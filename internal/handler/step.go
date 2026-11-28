@@ -234,6 +234,15 @@ func (h *StepHandler) ListSteps(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, invalidProjectIDMessage, http.StatusBadRequest)
 		return
 	}
+	if !isFragmentRequest(r) {
+		http.Redirect(
+			w,
+			r,
+			fmt.Sprintf("/projects/%d/steps-page", projectID),
+			http.StatusSeeOther,
+		)
+		return
+	}
 
 	steps, err := h.repo.Queries.ListStepsByProject(r.Context(), projectID)
 	if err != nil {
@@ -241,7 +250,8 @@ func (h *StepHandler) ListSteps(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := components.StepList(steps, projectID).Render(r.Context(), w); err != nil {
+	if err := components.StepList(steps, projectID).
+		Render(r.Context(), w); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
 }
@@ -377,7 +387,8 @@ func (h *StepHandler) CreateStep(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := components.StepList(steps, projectID).Render(r.Context(), w); err != nil {
+	if err := components.StepList(steps, projectID).
+		Render(r.Context(), w); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
 }
@@ -395,7 +406,11 @@ func (h *StepHandler) prepareStepForm(
 
 	image, names, message := parseStepContainerConfig(r, target)
 	if a, _ := formAnsible(r); a != nil && message == "" {
-		if err := h.repo.ValidateAnsibleReferences(r.Context(), step.ProjectID, a); err != nil {
+		if err := h.repo.ValidateAnsibleReferences(
+			r.Context(),
+			step.ProjectID,
+			a,
+		); err != nil {
 			message = err.Error()
 		}
 	}
@@ -488,7 +503,8 @@ func writeStepFormError(
 			w.Header().Set(hxRetargetHeader,
 				fmt.Sprintf("#mobile-step-edit-%d", step.ID))
 		} else {
-			w.Header().Set(hxRetargetHeader, fmt.Sprintf("#step-row-%d", step.ID))
+			w.Header().
+				Set(hxRetargetHeader, fmt.Sprintf("#step-row-%d", step.ID))
 			w.Header().Set("HX-Reswap", "outerHTML")
 		}
 	}
@@ -632,7 +648,11 @@ func (h *StepHandler) UpdateStep(w http.ResponseWriter, r *http.Request) {
 	sortOrder, _ := strconv.ParseInt(r.FormValue("sort_order"), 10, 64)
 
 	formStep, variableNames, formError := h.prepareStepForm(r, db.Step{
-		ID: stepID, ProjectID: projectID, Name: name, ScriptBody: script, SortOrder: sortOrder,
+		ID:              stepID,
+		ProjectID:       projectID,
+		Name:            name,
+		ScriptBody:      script,
+		SortOrder:       sortOrder,
 		ExecutionTarget: r.FormValue("execution_target"),
 	}, target, placementErr)
 	if formError != "" {
@@ -670,7 +690,8 @@ func (h *StepHandler) UpdateStep(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := components.StepList(steps, projectID).Render(r.Context(), w); err != nil {
+	if err := components.StepList(steps, projectID).
+		Render(r.Context(), w); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
 }
@@ -712,7 +733,8 @@ func (h *StepHandler) DeleteStep(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := components.StepList(steps, projectID).Render(r.Context(), w); err != nil {
+	if err := components.StepList(steps, projectID).
+		Render(r.Context(), w); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
 }
@@ -762,7 +784,8 @@ func (h *StepHandler) ReorderStep(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if target.SortOrder == newOrder {
-		if err := components.StepList(steps, projectID).Render(r.Context(), w); err != nil {
+		if err := components.StepList(steps, projectID).
+			Render(r.Context(), w); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 		}
 		return
@@ -795,7 +818,8 @@ func (h *StepHandler) ReorderStep(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := components.StepList(steps, projectID).Render(r.Context(), w); err != nil {
+	if err := components.StepList(steps, projectID).
+		Render(r.Context(), w); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
 }

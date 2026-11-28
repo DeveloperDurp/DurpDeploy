@@ -9,6 +9,7 @@ import (
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/httpstream"
 	"durpdeploy/internal/repository"
+	"durpdeploy/internal/verification"
 )
 
 type deploymentLogPanel struct {
@@ -29,9 +30,11 @@ type deploymentLogView struct {
 	Limit                  int64                `json:"limit"`
 	ByteLimit              int                  `json:"byteLimit"`
 	QueuedCancellationLine string               `json:"queuedCancellationLine"`
+	VerificationLogName    string               `json:"verificationLogName"`
 }
 
 func deploymentLogPanels(
+	hasVerification bool,
 	release db.Release,
 	deployment db.Deployment,
 	logs []db.DeploymentLog,
@@ -42,6 +45,9 @@ func deploymentLogPanels(
 		Limit:                  repository.LogPageLimit,
 		ByteLimit:              repository.LogPageByteLimit,
 		QueuedCancellationLine: repository.QueuedCancellationLogLine,
+	}
+	if hasVerification {
+		view.VerificationLogName = verification.LogStepName
 	}
 	for index, step := range steps {
 		view.Panels[index] = deploymentLogPanel{
@@ -65,7 +71,11 @@ func deploymentLogPanels(
 		func(i, j int) bool { return ordered[i].ID < ordered[j].ID },
 	)
 	for _, log := range ordered {
-		position := deploymentLogPanelIndex(steps, log)
+		position := deploymentLogPanelIndex(
+			steps,
+			log,
+			view.VerificationLogName,
+		)
 		appendDeploymentLog(&view.Panels[position], log)
 		if log.ID > view.LastID {
 			view.LastID = log.ID
@@ -86,13 +96,18 @@ func deploymentLogPanels(
 	return view
 }
 
-func deploymentLogPanelIndex(steps []ReleaseStep, log db.DeploymentLog) int {
+func deploymentLogPanelIndex(
+	steps []ReleaseStep,
+	log db.DeploymentLog,
+	verificationLogName string,
+) int {
 	if log.StepIndex.Valid && log.StepIndex.Int64 < int64(len(steps)) &&
 		log.StepIndex.Int64 >= 0 {
 		return int(log.StepIndex.Int64)
 	}
 	messagesIndex := len(steps)
-	if !log.StepName.Valid {
+	if !log.StepName.Valid ||
+		(verificationLogName != "" && log.StepName.String == verificationLogName) {
 		return messagesIndex
 	}
 	// Legacy rows are grouped by name only when the match is unambiguous.
@@ -140,6 +155,9 @@ func logStepKind(steps []ReleaseStep, log db.DeploymentLog) string {
 }
 
 func deploymentActiveStepLabel(view deploymentLogView, status string) string {
+	if isTerminalStatus(status) || status == "cleanup_unconfirmed" {
+		return "Deployment " + strings.ReplaceAll(status, "_", " ")
+	}
 	switch status {
 	case "queued", "publishing_artifact", "awaiting_artifact_approval":
 		return strings.ReplaceAll(status, "_", " ")
@@ -155,11 +173,23 @@ func deploymentActiveStepLabel(view deploymentLogView, status string) string {
 			)
 		}
 	}
-	if isTerminalStatus(status) || status == "cleanup_unconfirmed" {
-		return "Deployment " + strings.ReplaceAll(status, "_", " ")
-	}
 	if status == "running" {
-		return "Current step unavailable"
+		pending, succeeded, count := true, false, 0
+		for _, panel := range view.Panels {
+			if panel.Index < 0 {
+				continue
+			}
+			count++
+			pending = pending && panel.State == "pending"
+			succeeded = succeeded || panel.State == "succeeded"
+		}
+		if count > 0 && pending {
+			return "Waiting for the first step update"
+		}
+		if succeeded {
+			return "Waiting for the next step update"
+		}
+		return "Deployment running — waiting for step status"
 	}
 	return "Waiting to start"
 }

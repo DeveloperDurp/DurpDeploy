@@ -32,6 +32,18 @@ func (q *Queries) CountEnvironments(ctx context.Context) (int64, error) {
 	return count, err
 }
 
+const countEnvironmentsMatching = `-- name: CountEnvironmentsMatching :one
+SELECT COUNT(*) FROM environments
+WHERE CAST(?1 AS TEXT) IS NULL OR (LOWER(name) LIKE LOWER(?1) ESCAPE '!')
+`
+
+func (q *Queries) CountEnvironmentsMatching(ctx context.Context, fQuery sql.NullString) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countEnvironmentsMatching, fQuery)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createEnvironment = `-- name: CreateEnvironment :one
 INSERT INTO environments (name, description, tags, verification_type, verification_target, verification_timeout_seconds)
 VALUES (?1, ?2, ?3, ?4, ?5, COALESCE(NULLIF(CAST(?6 AS INTEGER), 0), 30)) RETURNING id, name, description, tags, created_at, verification_type, verification_target, verification_timeout_seconds
@@ -237,17 +249,20 @@ func (q *Queries) ListEnvironments(ctx context.Context) ([]Environment, error) {
 }
 
 const listEnvironmentsPaginated = `-- name: ListEnvironmentsPaginated :many
-SELECT id, name, description, tags, created_at, verification_type, verification_target, verification_timeout_seconds FROM environments ORDER BY created_at DESC
-LIMIT ? OFFSET ?
+SELECT id, name, description, tags, created_at, verification_type, verification_target, verification_timeout_seconds FROM environments
+WHERE CAST(?1 AS TEXT) IS NULL OR (LOWER(name) LIKE LOWER(?1) ESCAPE '!')
+ORDER BY created_at DESC, id DESC
+LIMIT ?3 OFFSET ?2
 `
 
 type ListEnvironmentsPaginatedParams struct {
-	Limit  int64 `json:"limit"`
-	Offset int64 `json:"offset"`
+	FQuery sql.NullString `json:"f_query"`
+	Offset int64          `json:"offset"`
+	Limit  int64          `json:"limit"`
 }
 
 func (q *Queries) ListEnvironmentsPaginated(ctx context.Context, arg ListEnvironmentsPaginatedParams) ([]Environment, error) {
-	rows, err := q.db.QueryContext(ctx, listEnvironmentsPaginated, arg.Limit, arg.Offset)
+	rows, err := q.db.QueryContext(ctx, listEnvironmentsPaginated, arg.FQuery, arg.Offset, arg.Limit)
 	if err != nil {
 		return nil, err
 	}

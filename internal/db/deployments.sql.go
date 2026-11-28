@@ -121,20 +121,26 @@ JOIN releases r ON d.release_id = r.id
 JOIN projects p ON r.project_id = p.id
 JOIN environments e ON d.environment_id = e.id
 WHERE d.kind = 'deployment'
-  AND (CAST(?1 AS TEXT) = '' OR p.id IN (
+  AND (CAST(?1 AS TEXT) IS NULL OR
+    (LOWER(p.name) LIKE LOWER(?1) ESCAPE '!') OR
+    (LOWER(e.name) LIKE LOWER(?1) ESCAPE '!') OR
+    (LOWER(r.version) LIKE LOWER(?1) ESCAPE '!') OR
+    (LOWER(COALESCE(d.note, '')) LIKE LOWER(?1) ESCAPE '!'))
+  AND (CAST(?2 AS TEXT) = '' OR p.id IN (
       SELECT tp.project_id FROM api_token_projects tp
-      WHERE tp.token_id = ?1))
-  AND (CAST(?2 AS INTEGER) = 1 OR p.id IN (
+      WHERE tp.token_id = ?2))
+  AND (CAST(?3 AS INTEGER) = 1 OR p.id IN (
       SELECT pm.project_id FROM project_members pm
-      WHERE pm.user_id = ?3))
-  AND (CAST(?4 AS INTEGER) IS NULL OR d.release_id IN (SELECT id FROM releases WHERE project_id = CAST(?4 AS INTEGER)))
-  AND (CAST(?5     AS INTEGER) IS NULL OR d.environment_id = CAST(?5 AS INTEGER))
-  AND (CAST(?6     AS TEXT)    IS NULL OR d.status = CAST(?6 AS TEXT))
-  AND (CAST(?7  AS INTEGER) IS NULL OR d.created_at >= CAST(?7 AS INTEGER))
-  AND (CAST(?8    AS INTEGER) IS NULL OR d.created_at <= CAST(?8 AS INTEGER))
+      WHERE pm.user_id = ?4))
+  AND (CAST(?5 AS INTEGER) IS NULL OR d.release_id IN (SELECT id FROM releases WHERE project_id = CAST(?5 AS INTEGER)))
+  AND (CAST(?6     AS INTEGER) IS NULL OR d.environment_id = CAST(?6 AS INTEGER))
+  AND (CAST(?7     AS TEXT)    IS NULL OR d.status = CAST(?7 AS TEXT))
+  AND (CAST(?8  AS INTEGER) IS NULL OR d.created_at >= CAST(?8 AS INTEGER))
+  AND (CAST(?9    AS INTEGER) IS NULL OR d.created_at <= CAST(?9 AS INTEGER))
 `
 
 type CountDeploymentsWithRefsFilteredParams struct {
+	FQuery     sql.NullString `json:"f_query"`
 	TokenID    string         `json:"token_id"`
 	IsAdmin    int64          `json:"is_admin"`
 	UserID     int64          `json:"user_id"`
@@ -147,6 +153,7 @@ type CountDeploymentsWithRefsFilteredParams struct {
 
 func (q *Queries) CountDeploymentsWithRefsFiltered(ctx context.Context, arg CountDeploymentsWithRefsFilteredParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countDeploymentsWithRefsFiltered,
+		arg.FQuery,
 		arg.TokenID,
 		arg.IsAdmin,
 		arg.UserID,
@@ -785,20 +792,26 @@ JOIN releases r ON d.release_id = r.id
 JOIN projects p ON r.project_id = p.id
 JOIN environments e ON d.environment_id = e.id
 WHERE d.kind = 'deployment'
-  AND (CAST(?1 AS TEXT) = '' OR EXISTS (
+  AND (CAST(?1 AS TEXT) IS NULL OR
+    (LOWER(p.name) LIKE LOWER(?1) ESCAPE '!') OR
+    (LOWER(e.name) LIKE LOWER(?1) ESCAPE '!') OR
+    (LOWER(r.version) LIKE LOWER(?1) ESCAPE '!') OR
+    (LOWER(COALESCE(d.note, '')) LIKE LOWER(?1) ESCAPE '!'))
+  AND (CAST(?2 AS TEXT) = '' OR EXISTS (
       SELECT 1 FROM api_token_projects tp
-      WHERE tp.project_id = p.id AND tp.token_id = ?1))
-  AND (CAST(?2 AS INTEGER) = 1 OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ?3))
-  AND (CAST(?4 AS INTEGER) IS NULL OR d.release_id IN (SELECT id FROM releases WHERE project_id = CAST(?4 AS INTEGER)))
-  AND (CAST(?5     AS INTEGER) IS NULL OR d.environment_id = CAST(?5 AS INTEGER))
-  AND (CAST(?6     AS TEXT)    IS NULL OR d.status = CAST(?6 AS TEXT))
-  AND (CAST(?7  AS INTEGER) IS NULL OR d.created_at >= CAST(?7 AS INTEGER))
-  AND (CAST(?8    AS INTEGER) IS NULL OR d.created_at <= CAST(?8 AS INTEGER))
+      WHERE tp.project_id = p.id AND tp.token_id = ?2))
+  AND (CAST(?3 AS INTEGER) = 1 OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ?4))
+  AND (CAST(?5 AS INTEGER) IS NULL OR d.release_id IN (SELECT id FROM releases WHERE project_id = CAST(?5 AS INTEGER)))
+  AND (CAST(?6     AS INTEGER) IS NULL OR d.environment_id = CAST(?6 AS INTEGER))
+  AND (CAST(?7     AS TEXT)    IS NULL OR d.status = CAST(?7 AS TEXT))
+  AND (CAST(?8  AS INTEGER) IS NULL OR d.created_at >= CAST(?8 AS INTEGER))
+  AND (CAST(?9    AS INTEGER) IS NULL OR d.created_at <= CAST(?9 AS INTEGER))
 ORDER BY d.created_at DESC, d.id DESC
-LIMIT ?10 OFFSET ?9
+LIMIT ?11 OFFSET ?10
 `
 
 type ListDeploymentsWithRefsFilteredParams struct {
+	FQuery     sql.NullString `json:"f_query"`
 	TokenID    string         `json:"token_id"`
 	IsAdmin    int64          `json:"is_admin"`
 	UserID     int64          `json:"user_id"`
@@ -830,6 +843,7 @@ type ListDeploymentsWithRefsFilteredRow struct {
 
 func (q *Queries) ListDeploymentsWithRefsFiltered(ctx context.Context, arg ListDeploymentsWithRefsFilteredParams) ([]ListDeploymentsWithRefsFilteredRow, error) {
 	rows, err := q.db.QueryContext(ctx, listDeploymentsWithRefsFiltered,
+		arg.FQuery,
 		arg.TokenID,
 		arg.IsAdmin,
 		arg.UserID,

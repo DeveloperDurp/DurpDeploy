@@ -107,8 +107,8 @@ func TestHomeMobileBrowserE2E(t *testing.T) {
 	b.wait(t, `(() => {
  const attention = [...document.querySelectorAll('#home-attention .badge')].map(el => el.textContent);
  const running = [...document.querySelectorAll('#home-running .badge')].map(el => el.textContent);
- return attention.length === 2 && attention.includes('pending_approval') &&
-  attention.includes('awaiting_artifact_approval') && running.length === 2 &&
+ return attention.length === 2 && attention.includes('pending approval') &&
+  attention.includes('awaiting artifact approval') && running.length === 2 &&
   running.includes('running') && running.includes('queued');
 })()`)
 	b.captureNavigation(t, "home-populated", func() {
@@ -119,11 +119,10 @@ func TestHomeMobileBrowserE2E(t *testing.T) {
   buttons.every(btn => !btn.disabled && btn.getBoundingClientRect().width > 0) &&
   tables.every(table => [...table.tBodies[0].rows].every(row => {
   const link = row.querySelector('a');
-  const box = row.getBoundingClientRect();
-  const target = link?.getBoundingClientRect();
+  const hitArea = getComputedStyle(link, '::after');
   return link?.getAttribute('href').startsWith('/deployments/') && !link.classList.contains('btn') &&
-   Math.abs(target.width - box.width) < 2 && Math.abs(target.height - box.height) < 2 &&
-   getComputedStyle(row).borderRadius === (innerWidth < 768 ? getComputedStyle(link).borderRadius : '0px') &&
+   link.textContent.trim().length > 0 && hitArea.position === 'absolute' &&
+   (innerWidth >= 768 || link.getBoundingClientRect().height >= 44) &&
    (innerWidth < 768 ? getComputedStyle(row).display === 'grid' && row.querySelector('span.md\\:hidden') :
     getComputedStyle(row).display === 'table-row' && table.tHead.getClientRects().length);
  })) && buttons.every(btn => !btn.disabled && btn.getBoundingClientRect().width > 0);
@@ -167,7 +166,7 @@ func TestHomeMobileBrowserE2E(t *testing.T) {
 	}, &struct{}{})
 	b.wait(t, `(() => {
  const link = document.querySelector('#home-running tbody tr a');
- const style = getComputedStyle(link);
+ const style = getComputedStyle(link, '::after');
  return link.matches(':hover') && style.cursor === 'pointer' &&
   style.backgroundColor !== 'rgba(0, 0, 0, 0)' && style.boxShadow !== 'none' &&
   document.getAnimations().every(a => a.playState !== 'running');
@@ -369,7 +368,7 @@ func TestHomeRunningPollBrowserE2E(t *testing.T) {
 	}
 	b.wait(
 		t,
-		`document.querySelector('#home-attention .badge')?.textContent === 'pending_approval' && !document.querySelector('#home-running .badge')`,
+		`document.querySelector('#home-attention .badge')?.textContent === 'pending approval' && !document.querySelector('#home-running .badge')`,
 	)
 	b.screenshot(t, "home-waiting-approval-375")
 	// While sections are present, confirm the scoped view transition and

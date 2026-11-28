@@ -449,7 +449,7 @@ import re
 import sys
 
 markup = sys.stdin.read()
-options = re.search(r"<select name=\"environment_id\"[^>]*>(.*?)</select>", markup, re.S)
+options = re.search(r"<select\b[^>]*\sname=\"environment_id\"[^>]*>(.*?)</select>", markup, re.S)
 assert options, "variable environment dropdown missing"
 options = options.group(1)
 assert "Unscoped" in options and sys.argv[1] in options, options
@@ -481,7 +481,7 @@ CODE=$(api_post_code "{\"name\":\"LC_UNBOUND_VAR\",\"environment_id\":$LC_OUT_ID
 curl_body "$BASE/projects/$PROJECT_ID/variables" | python3 -c '
 import re
 import sys
-options = re.search(r"<select name=\"environment_id\"[^>]*>(.*?)</select>", sys.stdin.read(), re.S)
+options = re.search(r"<select\b[^>]*\sname=\"environment_id\"[^>]*>(.*?)</select>", sys.stdin.read(), re.S)
 assert options and sys.argv[1] in options.group(1), "unbound variable option missing"
 ' "$LC_OUT"
 CODE=$(curl_silent -X POST -d "name=LC_UNBOUND_WEB&environment_id=$LC_OUT_ID&csrf_token=$CSRF" "$BASE/projects/$PROJECT_ID/variables")

@@ -1,0 +1,101 @@
+package pages
+
+import "durpdeploy/views/layouts"
+
+templ APIDocs(currentPath string) {
+	@layouts.Base("API documentation", currentPath) {
+		<link rel="stylesheet" href="/static/swagger-ui/swagger-ui.css"/>
+		<style>
+      .swagger-ui { color: var(--color-base-content); }
+      .swagger-ui :is(p,h1,h2,h3,h4,h5,label,th,td,small,pre,code,li) { color: inherit; }
+      .swagger-ui .info .title, .swagger-ui .opblock-tag, .swagger-ui .opblock-summary-description,
+      .swagger-ui .opblock .opblock-section-header h4, .swagger-ui .parameter__name,
+      .swagger-ui .parameter__type, .swagger-ui .parameter__in { color: var(--color-base-content); }
+      .swagger-ui .scheme-container, .swagger-ui .opblock .opblock-section-header,
+      .swagger-ui .dialog-ux .modal-ux, .swagger-ui .topbar { background: var(--color-base-200); color: var(--color-base-content); }
+      .swagger-ui :is(input,textarea,select) { background: var(--color-base-100); color: var(--color-base-content); border-color: var(--color-base-300); }
+      .swagger-ui a, .swagger-ui .opblock-summary-path { color: var(--color-primary); }
+      .swagger-ui .model-box, .swagger-ui section.models { background: var(--color-base-200); }
+      #swagger-ui :is(p,li,label,th,td,h1,h2,h3,h4,h5,h6,pre,code,.markdown,.renderedMarkdown,.base-url,.model,.model-title,.opblock-summary-path,.opblock-summary-description) { color: var(--color-base-content); }
+      #swagger-ui :is(input,textarea,select) { background: var(--color-base-100); color: var(--color-base-content); border-color: var(--color-base-300); }
+      #swagger-ui :is(.opblock, .opblock-tag, .models-control) svg { fill: var(--color-base-content); }
+      [data-theme="mocha"] #swagger-ui .model-toggle::after { filter: invert(0.85); }
+      #swagger-ui pre.microlight, #swagger-ui pre.microlight code {
+        color: #eee;
+        overflow-wrap: anywhere;
+        word-break: normal;
+      }
+      #swagger-ui .try-out__btn, #swagger-ui .btn-clear {
+        color: var(--color-base-content);
+        border-color: var(--color-base-content);
+      }
+      #swagger-ui .authorize { color: var(--color-base-content); border-color: currentColor; }
+      #swagger-ui .authorize svg { fill: currentColor; }
+      #swagger-ui .info a {
+        color: var(--color-base-content);
+        text-decoration: underline;
+      }
+      #swagger-ui .info .title small {
+        background: var(--color-base-300);
+        color: var(--color-base-content);
+      }
+      #swagger-ui :is(.copy-to-clipboard, .download-contents) { background-color: #475569; }
+      #swagger-ui .opblock-summary-method { color: #142032; }
+      #swagger-ui .execute {
+        background: var(--color-primary);
+        color: var(--color-primary-content);
+        border-color: var(--color-primary);
+      }
+      #swagger-ui .curl-command, #swagger-ui .highlight-code:has(> .download-contents) {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        align-items: center;
+        gap: 0.375rem;
+      }
+      #swagger-ui .curl-command > h4 { margin: 0 auto 0 0; }
+      #swagger-ui .curl-command > div:has(> pre),
+      #swagger-ui .highlight-code > pre { min-width: 0; flex-basis: 100%; }
+      #swagger-ui .curl-command pre code { white-space: pre-wrap !important; }
+      #swagger-ui .highlight-code > pre { order: -1; }
+      #swagger-ui .curl-command > .copy-to-clipboard,
+      #swagger-ui .highlight-code > :is(.copy-to-clipboard, .download-contents) {
+        position: static;
+      }
+      #swagger-ui .filter-container,
+      .api-search-active #swagger-ui .information-container { display: none; }
+      .api-search-active #swagger-ui .scheme-container { margin-bottom: 1rem; padding-block: 0.5rem; }
+      @media (max-width: 639px) {
+        #swagger-ui .responses-wrapper .opblock-section-header {
+          flex-wrap: wrap;
+          gap: 0.5rem;
+        }
+        #swagger-ui .responses-wrapper .opblock-section-header > label {
+          margin: 0;
+          flex-wrap: wrap;
+          gap: 0.375rem;
+        }
+        #swagger-ui .responses-wrapper .content-type { min-width: 9.5rem; }
+        #swagger-ui .response-col_status { width: 3.5rem; min-width: 3.5rem; }
+      }
+		</style>
+		<div x-data="apiDocs">
+			<div class="page-header">
+				<h1 class="text-3xl font-bold">API documentation</h1>
+			</div>
+			<p class="text-sm mb-4">API target: <code id="api-target" x-text="target"></code></p>
+			<label class="form-control max-w-md mb-4">
+				<span class="label-text">Search operations</span>
+				<input type="search" class="input input-bordered w-full" placeholder="Path or method, e.g. GET /deployments" x-on:input="filterOperations"/>
+			</label>
+			<div class="alert alert-error mb-4" role="alert" x-show="error" x-cloak>
+				<span x-text="error"></span>
+				<a href={ templ.SafeURL(currentPath) } class="btn btn-sm">Retry</a>
+			</div>
+			<p class="text-sm opacity-70 mb-3" role="status" x-show="matchCount !== null" x-text="matchLabel" x-cloak></p>
+			<div x-show="!noMatches" x-bind:class="{ 'api-search-active': query.trim() }">
+				<div id="swagger-ui" x-ignore></div>
+			</div>
+		</div>
+	}
+}

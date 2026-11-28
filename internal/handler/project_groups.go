@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
-	"strings"
 
 	"durpdeploy/internal/audit"
 	"durpdeploy/internal/auth"
@@ -37,14 +36,15 @@ func ProjectCatalogAccess(r *http.Request) repository.ProjectCatalogAccess {
 func ParseProjectCatalogOptions(
 	values url.Values,
 ) (repository.ProjectCatalogOptions, error) {
+	query, err := ParseListQuery(values)
+	if err != nil {
+		return repository.ProjectCatalogOptions{}, err
+	}
 	o := repository.ProjectCatalogOptions{
-		Query:   strings.TrimSpace(values.Get("q")),
+		Query:   query,
 		Sort:    values.Get("sort"),
 		GroupID: -1,
 		Limit:   100,
-	}
-	if len(o.Query) > 1000 {
-		return o, errors.New("search must not exceed 1000 bytes")
 	}
 	switch values.Get("updates_available") {
 	case "", "false":
@@ -128,7 +128,11 @@ func (h *ProjectHandler) ManageProjectGroups(
 		return
 	}
 	state := pages.ProjectListState{
-		Path: projectGroupsPath, Options: options, Groups: groups, Total: total, CanMove: canMove,
+		Path:      projectGroupsPath,
+		Options:   options,
+		Groups:    groups,
+		Total:     total,
+		CanMove:   canMove,
 		Ungrouped: ungrouped,
 		Modal: r.Header.Get(hxRequestHeader) == "true" &&
 			r.Header.Get("X-Group-Dialog") == "true",

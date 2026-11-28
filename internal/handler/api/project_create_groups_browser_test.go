@@ -86,13 +86,18 @@ document.querySelector('#project-edit-content select[name=group_id]')`,
  form.querySelector('[name=name]').value = %q;
  form.requestSubmit(); return true;
 })()`, name))
-			b.wait(t, `!document.querySelector('#project-edit-dialog').open`)
+			b.wait(t, `document.querySelector('#project-detail')`)
 			created := projectCreatedByName(t, f, name)
+			b.waitBackTestURL(
+				t,
+				fmt.Sprintf("%s/projects/%d", f.baseURL, created.ID),
+			)
 			require.Equal(t, &group, created.GroupID)
 			require.Equal(t, &lifecycle.ID, created.LifecycleID)
 			require.Equal(t, "Keep creation description", created.Description)
 			b.screenshot(t, fmt.Sprintf("project-create-group-saved-%d", width))
 
+			b.navigateBackTest(t, f.baseURL+"/projects")
 			open()
 			b.evaluate(t, fmt.Sprintf(`(() => {
  const form = document.querySelector('#project-form-new');
@@ -120,7 +125,7 @@ document.querySelector('#project-edit-content select[name=group_id]')`,
  form.querySelector('[name=name]').value = %q;
  form.requestSubmit(); return true;
 })()`, ungrouped))
-			b.wait(t, `!document.querySelector('#project-edit-dialog').open`)
+			b.wait(t, `document.querySelector('#project-detail')`)
 			require.Nil(t, projectCreatedByName(t, f, ungrouped).GroupID)
 
 			b.navigateBackTest(t, f.baseURL+"/projects/new")
@@ -135,11 +140,16 @@ document.querySelector('#project-edit-content select[name=group_id]')`,
  form.querySelector('[name=group_id]').value = '%d';
  form.requestSubmit(); return true;
 })()`, standalone, group))
-			b.waitBackTestURL(t, f.baseURL+"/projects")
+			b.wait(t, `document.querySelector('#project-detail')`)
+			created = projectCreatedByName(t, f, standalone)
+			b.waitBackTestURL(
+				t,
+				fmt.Sprintf("%s/projects/%d", f.baseURL, created.ID),
+			)
 			require.Equal(
 				t,
 				&group,
-				projectCreatedByName(t, f, standalone).GroupID,
+				created.GroupID,
 			)
 		})
 	}

@@ -114,7 +114,7 @@ export async function passwordLogin(page, url, email, password) {
 	await page.locator('input[name="password"]').fill(password);
 	await Promise.all([
 		page.waitForURL((current) => current.pathname === "/" || current.pathname === "/login/mfa"),
-		page.locator('button[type="submit"]').click(),
+		page.getByRole("button", { name: "Login", exact: true }).click(),
 	]);
 }
 

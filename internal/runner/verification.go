@@ -47,7 +47,7 @@ func (r *DeploymentRunner) verifyDeployment(
 	}
 	writer := &broadcastWriter{
 		broker: r.broker, repo: r.repo, deploymentID: deploymentID,
-		stepName: "Post-deployment verification", ctx: ctx,
+		stepName: verification.LogStepName, ctx: ctx,
 		scrubber: r.repo.NewScrubber(secretValues),
 	}
 	defer writer.Flush()

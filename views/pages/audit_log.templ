@@ -1,122 +1,142 @@
 package pages
 
 import (
-	"durpdeploy/internal/db"
 	"durpdeploy/internal/repository"
 	"durpdeploy/views/layouts"
 	"net/url"
 	"strconv"
+	"strings"
+	"time"
 )
 
-templ AuditLogPage(entries []repository.AuditLogEntry, currentPath string, currentUser *db.User, filters url.Values) {
+templ AuditLogPage(entries []repository.AuditLogEntry, currentPath string, filters url.Values) {
 	@layouts.Base("Audit Log", currentPath) {
-		<div class="flex justify-between items-center mb-4">
+		<div class="space-y-4">
 			<h1 class="text-3xl font-bold">Audit Log</h1>
+			@AuditFilters(filters)
+			if len(entries) == 0 {
+				<p class="rounded-box bg-base-200 p-6 text-center opacity-70">No audit entries match the filter.</p>
+			} else {
+				<div class="hidden lg:block" data-audit-desktop>
+					<table class="table table-zebra table-fixed w-full" data-audit-table>
+						<thead>
+							<tr>
+								<th class="w-1/6">Time</th>
+								<th class="w-1/4">Actor</th>
+								<th class="w-1/6">Action</th>
+								<th class="w-1/6">Target</th>
+								<th class="w-auto">Details</th>
+							</tr>
+						</thead>
+						<tbody>
+							for _, entry := range entries {
+								<tr class="align-top">
+									<td class="whitespace-nowrap">@AuditTime(entry.CreatedAt)</td>
+									<td>@AuditActor(entry, false)</td>
+									<td class="wrap-anywhere">{ auditLabel(entry.Action) }</td>
+									<td class="wrap-anywhere">@AuditTarget(entry)</td>
+									<td>@AuditDetails(entry)</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+				<ol class="space-y-2 lg:hidden" data-mobile-audit-list>
+					for _, entry := range entries {
+						@AuditLogMobileRecord(entry)
+					}
+				</ol>
+			}
 		</div>
-		<form method="get" action="/admin/audit" class="flex flex-wrap gap-2 mb-4 items-end">
-			<div class="form-control min-w-0 max-w-full">
-				<label class="label" for="audit-user"><span class="label-text">User name or email</span></label>
-				<input id="audit-user" type="text" name="user" value={ filters.Get("user") } class="input input-bordered input-sm w-64 max-w-full" aria-describedby="audit-user-help"/>
-				<p id="audit-user-help" class="text-xs mt-1">Enter the current name or email exactly.</p>
-			</div>
-			<div class="form-control">
-				<label class="label" for="audit-user-id">
-					<span class="label-text">User ID</span>
-				</label>
-				<input id="audit-user-id" type="number" name="user_id" value={ filters.Get("user_id") } class="input input-bordered input-sm w-32"/>
-			</div>
-			<div class="form-control">
-				<label class="label" for="audit-action">
-					<span class="label-text">Action</span>
-				</label>
-				<input id="audit-action" type="text" name="action" value={ filters.Get("action") } class="input input-bordered input-sm w-40"/>
-			</div>
-			<div class="form-control">
-				<label class="label" for="audit-entity-type">
-					<span class="label-text">Entity Type</span>
-				</label>
-				<input id="audit-entity-type" type="text" name="entity_type" value={ filters.Get("entity_type") } class="input input-bordered input-sm w-40"/>
-			</div>
-			<button type="submit" class="btn btn-primary btn-sm">Filter</button>
-			<a href="/admin/audit" class="btn btn-ghost btn-sm">Clear</a>
-		</form>
-		if len(entries) == 0 {
-			<div class="card bg-base-200 p-8 text-center">
-				<p class="text-gray-400">No audit entries match the filter.</p>
-			</div>
-		} else {
-			<div class="hidden lg:block" data-audit-desktop>
-				<table class="table table-zebra table-fixed w-full" data-audit-table>
-					<thead>
-						<tr>
-							<th class="w-1/6">Time</th>
-							<th class="w-1/4">User</th>
-							<th class="w-1/6">Action</th>
-							<th class="w-1/6">Target</th>
-							<th class="w-1/4">Details</th>
-						</tr>
-					</thead>
-					<tbody>
-						for _, entry := range entries {
-							@AuditLogRow(entry)
-						}
-					</tbody>
-				</table>
-			</div>
-			<ol class="space-y-3 lg:hidden" data-mobile-audit-list>
-				for _, entry := range entries {
-					@AuditLogMobileRecord(entry)
-				}
-			</ol>
-		}
 	}
 }
 
-templ AuditLogRow(entry repository.AuditLogEntry) {
-	<tr>
-		<td class="whitespace-nowrap">{ formatUnixTime(entry.CreatedAt) }</td>
-		<td class="min-w-0">@AuditActor(entry)</td>
-		<td class="truncate">{ entry.Action }</td>
-		<td class="break-words">@AuditTarget(entry)</td>
-		<td class="align-top p-4">
-			@AuditDetails(entry.AuditLog)
-		</td>
-	</tr>
+templ AuditFilters(filters url.Values) {
+	{{ active := filters.Get("user") != "" || filters.Get("user_id") != "" || filters.Get("action") != "" || filters.Get("entity_type") != "" }}
+	<div x-data="{ open: false }" class="space-y-2">
+		<button type="button" class="btn btn-outline min-h-11 md:hidden" x-cloak @click="open = !open" aria-expanded="false" :aria-expanded="open" aria-controls="audit-filters">
+			<span x-text="open ? 'Hide filters' : 'Filters'">Filters</span>
+			if active {
+				<span class="badge badge-primary badge-sm">Active</span>
+			}
+		</button>
+		<form id="audit-filters" method="get" action="/admin/audit" class="grid grid-cols-2 items-end gap-3 md:grid-cols-4 xl:grid-cols-[2fr_1fr_1.5fr_1.5fr_auto]" :class="{ 'max-md:hidden': !open }">
+			<label class="form-control col-span-2 min-w-0 gap-1 md:col-span-1">
+				<span class="label-text">User name or email (exact)</span>
+				<input id="audit-user" type="text" name="user" value={ filters.Get("user") } class="input input-bordered min-w-0 md:input-sm"/>
+			</label>
+			<label class="form-control min-w-0 gap-1">
+				<span class="label-text">User ID</span>
+				<input type="number" name="user_id" value={ filters.Get("user_id") } class="input input-bordered min-w-0 md:input-sm"/>
+			</label>
+			<label class="form-control min-w-0 gap-1">
+				<span class="label-text">Action code</span>
+				<input type="text" name="action" value={ filters.Get("action") } class="input input-bordered min-w-0 md:input-sm"/>
+			</label>
+			<label class="form-control min-w-0 gap-1">
+				<span class="label-text">Entity type</span>
+				<input type="text" name="entity_type" value={ filters.Get("entity_type") } class="input input-bordered min-w-0 md:input-sm"/>
+			</label>
+			<div class="flex flex-wrap items-center gap-1 md:col-span-4 xl:col-span-1">
+				<button type="submit" class="btn btn-primary min-h-11 md:btn-sm md:min-h-0">Filter</button>
+				if active {
+					<a href="/admin/audit" class="btn btn-ghost min-h-11 md:btn-sm md:min-h-0">Clear</a>
+				}
+			</div>
+		</form>
+	</div>
 }
 
 templ AuditLogMobileRecord(entry repository.AuditLogEntry) {
-	<li class="card bg-base-200 p-4 space-y-3">
-		<div class="flex items-start justify-between gap-4">
-			<div class="min-w-0">
-				<p class="font-medium break-words">{ entry.Action }</p>
-				<p class="text-sm">@AuditTarget(entry)</p>
-			</div>
-			<time class="shrink-0 text-xs whitespace-nowrap">{ formatUnixTime(entry.CreatedAt) }</time>
+	<li class="rounded-box bg-base-200 px-4 py-3">
+		<div class="flex items-start justify-between gap-3">
+			<p class="min-w-0 font-semibold wrap-anywhere">{ auditLabel(entry.Action) }</p>
+			@AuditTime(entry.CreatedAt)
 		</div>
-		<div class="min-w-0 text-sm">@AuditActor(entry)</div>
-		@AuditDetails(entry.AuditLog)
+		<div class="mt-1 flex flex-wrap items-center gap-x-2 text-sm wrap-anywhere">
+			@AuditActor(entry, auditOwnTarget(entry))
+			if !auditOwnTarget(entry) && entry.EntityType != "" {
+				<span aria-hidden="true" class="opacity-60">→</span>
+				@AuditTarget(entry)
+			}
+		</div>
+		@AuditDetails(entry)
 	</li>
 }
 
-templ AuditActor(entry repository.AuditLogEntry) {
-	<div data-audit-actor class="space-y-1 break-words">
-		if entry.ActorName != "" {
-			<p class="font-medium">{ entry.ActorName }</p>
+templ AuditTime(stamp int64) {
+	<time datetime={ time.Unix(stamp, 0).UTC().Format(time.RFC3339) } class="shrink-0 whitespace-nowrap text-xs opacity-75">{ formatUnixTime(stamp) }</time>
+}
+
+templ AuditActor(entry repository.AuditLogEntry, linkTarget bool) {
+	{{
+		name := entry.ActorName
+		email := auditActorEmail(entry)
+		if strings.TrimSpace(name) == "" {
+			name, email = entry.ActorEmail, ""
 		}
-		if entry.ActorEmail != "" {
-			<p class="text-sm break-all">{ entry.ActorEmail }</p>
+		if name == "" && entry.UserID.Valid {
+			name = "User ID " + strconv.FormatInt(entry.UserID.Int64, 10)
 		}
-		if entry.UserID.Valid {
-			<p class="text-xs">User ID { strconv.FormatInt(entry.UserID.Int64, 10) }</p>
+		if name == "" {
+			name = "No user ID"
+		}
+	}}
+	<span data-audit-actor class="min-w-0 wrap-anywhere">
+		if linkTarget && entry.TargetURL != "" {
+			<a href={ templ.SafeURL(entry.TargetURL) } class="link" data-audit-target>{ name }</a>
 		} else {
-			<p class="text-xs">No user ID</p>
+			{ name }
 		}
-	</div>
+		if email != "" {
+			<span class="block text-xs opacity-70">{ email }</span>
+		}
+	</span>
 }
 
 templ AuditTarget(entry repository.AuditLogEntry) {
 	if entry.TargetURL != "" {
-		<a href={ templ.SafeURL(entry.TargetURL) } class="link link-primary" data-audit-target>{ entry.EntityType } { strconv.FormatInt(entry.EntityID.Int64, 10) }</a>
+		<a href={ templ.SafeURL(entry.TargetURL) } class="link" data-audit-target>{ entry.EntityType } { strconv.FormatInt(entry.EntityID.Int64, 10) }</a>
 	} else {
 		<span>
 			{ entry.EntityType }
@@ -127,9 +147,43 @@ templ AuditTarget(entry repository.AuditLogEntry) {
 	}
 }
 
-templ AuditDetails(entry db.AuditLog) {
-	<details class="block w-full min-w-0 text-sm leading-relaxed" data-disclosure="audit-details">
-		<summary class="cursor-pointer text-primary">View details</summary>
-		<pre class="mt-4 block w-full max-w-full min-w-0 overflow-x-auto whitespace-pre-wrap break-words rounded bg-base-100 p-4 text-xs leading-relaxed"><code>{ entry.Details.String }</code></pre>
-	</details>
+templ AuditDetails(entry repository.AuditLogEntry) {
+	{{
+		raw := entry.Details.Valid && strings.TrimSpace(entry.Details.String) != ""
+		var fields []auditDetailField
+		if raw {
+			fields = auditDetailFields(entry.Details.String)
+		}
+	}}
+	if entry.Action != "" || entry.UserID.Valid || raw {
+		<details class="min-w-0 text-sm" data-disclosure="audit-details">
+			<summary class="min-h-11 cursor-pointer py-3 text-primary lg:min-h-0 lg:py-0">Details</summary>
+			<div class="space-y-3 rounded-lg bg-base-100 px-3 py-2.5">
+				if entry.Action != "" || entry.UserID.Valid || len(fields) > 0 {
+					<dl class="space-y-2">
+					if entry.UserID.Valid {
+						<div class="flex flex-wrap gap-x-2"><dt class="opacity-70">User ID</dt><dd>{ strconv.FormatInt(entry.UserID.Int64, 10) }</dd></div>
+					}
+					if entry.Action != "" {
+						<div class="flex flex-wrap gap-x-2"><dt class="opacity-70">Action code</dt><dd class="font-mono wrap-anywhere">{ entry.Action }</dd></div>
+					}
+					for _, field := range fields {
+						<div class="min-w-0">
+							<dt class="wrap-anywhere font-medium">{ field.Label }</dt>
+							<dd class="whitespace-pre-wrap wrap-anywhere text-sm opacity-80">{ field.Value }</dd>
+						</div>
+					}
+					</dl>
+				}
+				if raw && len(fields) == 0 {
+					<pre class="min-w-0 whitespace-pre-wrap wrap-anywhere text-xs"><code>{ entry.Details.String }</code></pre>
+				} else if raw {
+					<details>
+						<summary class="min-h-11 cursor-pointer py-2 text-xs opacity-75 lg:min-h-0">Raw details</summary>
+						<pre class="min-w-0 whitespace-pre-wrap wrap-anywhere text-xs"><code>{ entry.Details.String }</code></pre>
+					</details>
+				}
+			</div>
+		</details>
+	}
 }

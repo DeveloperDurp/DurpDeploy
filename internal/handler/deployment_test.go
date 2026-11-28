@@ -146,8 +146,12 @@ func (hc *harnessCtx) makeRelease(
 ) db.Release {
 	t.Helper()
 	steps := []map[string]any{
-		{"name": "s1", "script_body": scriptBody, "sort_order": 1,
-			"container_image": "harbor.durp.info/dockerhub/library/alpine:3.20"},
+		{
+			"name":            "s1",
+			"script_body":     scriptBody,
+			"sort_order":      1,
+			"container_image": "harbor.durp.info/dockerhub/library/alpine:3.20",
+		},
 	}
 	stepsJSON, _ := json.Marshal(steps)
 	rel, err := hc.h.repo.Queries.CreateRelease(
@@ -915,18 +919,12 @@ func TestReleaseAndDeploymentPages_RenderBackControls(t *testing.T) {
 			),
 		},
 		{
-			name: "deployment detail",
-			path: fmt.Sprintf("/deployments/%d", deployment.ID),
-			backHref: fmt.Sprintf(
-				"/projects/%d/releases/%d",
-				hc.project.ID,
-				release.ID,
-			),
+			name:      "deployment detail",
+			path:      fmt.Sprintf("/deployments/%d", deployment.ID),
+			backHref:  "/deployments",
 			backClass: "btn btn-ghost sm:btn-sm",
 			headerPattern: fmt.Sprintf(
-				`(?s)<div class="space-y-4">.*?<h1[^>]*>Deployment.*?</h1>.*?<a href="/projects/%d/releases/%d" class="btn btn-ghost sm:btn-sm" x-data="backNavigation" @click="back">Back</a>.*?<details[^>]*data-focus-menu[^>]*>\s*<summary[^>]*>More</summary>.*?<a href="/deployments/%d/logs.txt"[^>]*>Export logs</a>`,
-				hc.project.ID,
-				release.ID,
+				`(?s)<div class="space-y-4">.*?<h1[^>]*>Deployment.*?</h1>.*?<a href="/deployments" class="btn btn-ghost sm:btn-sm" x-data="backNavigation" @click="back">Back</a>.*?<h2[^>]*>Step logs</h2>.*?<a[^>]*href="/deployments/%d/logs.txt"[^>]*>Export all logs</a>`,
 				deployment.ID,
 			),
 		},

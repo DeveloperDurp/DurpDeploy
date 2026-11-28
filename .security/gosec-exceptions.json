@@ -120,7 +120,7 @@
     "rule": "G118",
     "file": "internal/handler/runbook_web_execution.go",
     "line": "270",
-    "source_sha256": "4c6cf6b8192934279ed207d3fb97aa59051273bf7809836630dd98719e0c5c20",
+    "source_sha256": "9451d902776def2660ccaaa2dd537376f2a73bf84cdda36d4c73065441b05169",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "Detached persisted deployment must outlive its HTTP/scheduler/startup request. DeploymentRunner.Run owns cancel registration; Cancel and KillAll cancel/drain work. Evidence: runner_control.go, shutdown_test.go, runbook_cancel_test.go."
@@ -129,7 +129,7 @@
     "rule": "G118",
     "file": "internal/handler/runbook_web_execution.go",
     "line": "212",
-    "source_sha256": "4c6cf6b8192934279ed207d3fb97aa59051273bf7809836630dd98719e0c5c20",
+    "source_sha256": "9451d902776def2660ccaaa2dd537376f2a73bf84cdda36d4c73065441b05169",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "Detached persisted deployment must outlive its HTTP/scheduler/startup request. DeploymentRunner.Run owns cancel registration; Cancel and KillAll cancel/drain work. Evidence: runner_control.go, shutdown_test.go, runbook_cancel_test.go."
@@ -479,8 +479,8 @@
   {
     "rule": "G710",
     "file": "internal/handler/project.go",
-    "line": "490",
-    "source_sha256": "6fbb02d5a8069eac35e8d71ab8bf67751727bbfc85e94ca562566d7f3db75f37",
+    "line": "486",
+    "source_sha256": "0f0232f04adf4bff975a43ba8b7339e52ee05a0ba23cacd60aa4626bb2b3fd95",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "The redirect uses a fixed /projects/ path prefix and an ID parsed as int64 by parseProjectID. The destination remains on the same origin. Evidence: ProjectHandler.UpdateProject and parseProjectID."
@@ -488,11 +488,20 @@
   {
     "rule": "G710",
     "file": "internal/handler/project.go",
-    "line": "276",
-    "source_sha256": "6fbb02d5a8069eac35e8d71ab8bf67751727bbfc85e94ca562566d7f3db75f37",
+    "line": "272",
+    "source_sha256": "0f0232f04adf4bff975a43ba8b7339e52ee05a0ba23cacd60aa4626bb2b3fd95",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "The redirect uses a fixed /projects/ path prefix and an ID parsed as int64 by parseProjectID. The destination remains on the same origin. Evidence: ProjectHandler.UpdateProjectNotifications and parseProjectID."
+  },
+  {
+    "rule": "G710",
+    "file": "internal/handler/step.go",
+    "line": "238",
+    "source_sha256": "30f458e0f2cde2e6a7a6b4adf6ea0b1f9dd10491d9b40ac6245eab2437dce700",
+    "owner": "DeveloperDurp",
+    "expires": "2027-01-01",
+    "reason": "The redirect uses the fixed /projects/ prefix and /steps-page suffix. parseProjectID parses the only variable as int64. Evidence: StepHandler.ListSteps and parseProjectID."
   },
   {
     "rule": "G710",

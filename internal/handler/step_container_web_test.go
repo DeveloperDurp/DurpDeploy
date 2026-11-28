@@ -401,7 +401,7 @@ func TestStepWebLegacyLocalStepShowsBadge(t *testing.T) {
 	}
 
 	response, err := h.authedClient().Get(
-		fmt.Sprintf("%s/projects/%d/steps", h.server.URL, project.ID),
+		fmt.Sprintf("%s/projects/%d/steps-page", h.server.URL, project.ID),
 	)
 	if err != nil {
 		t.Fatal(err)

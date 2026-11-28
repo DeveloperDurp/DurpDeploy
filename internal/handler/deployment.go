@@ -603,7 +603,8 @@ func (h *DeploymentHandler) renderCancellationStatus(
 	}
 
 	if r.Header.Get(hxRequestHeader) == "true" {
-		if err := pages.DeploymentStatusUpdate(deployment, false).
+		rollbackID := h.rollbackActionID(r.Context(), deployment)
+		if err := pages.DeploymentStatusUpdate(deployment, false, rollbackID).
 			Render(r.Context(), w); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 		}
@@ -860,10 +861,100 @@ func (h *DeploymentHandler) ListDeployments(
 		isAdmin = 1
 	}
 	f := ParseDeploymentsFilter(r)
+	q := r.URL.Query()
+	if (strings.TrimSpace(q.Get("from")) != "" && !f.FromUnix.Valid) ||
+		(strings.TrimSpace(q.Get("to")) != "" && !f.ToUnix.Valid) {
+		http.Error(
+			w,
+			"Enter valid dates in YYYY-MM-DD format.",
+			http.StatusBadRequest,
+		)
+		return
+	}
+	if f.FromUnix.Valid && f.ToUnix.Valid && f.FromUnix.Int64 > f.ToUnix.Int64 {
+		http.Error(
+			w,
+			"From date must be on or before To date.",
+			http.StatusBadRequest,
+		)
+		return
+	}
+	query, err := ParseListQuery(q)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 
+	items, total, err := h.deploymentHistoryResults(r, user, isAdmin, f, query)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	view := pages.DeploymentsView{
+		Query:         query,
+		Items:         items,
+		Total:         total,
+		Limit:         f.Limit,
+		Offset:        f.Offset,
+		FilterProject: f.ProjectID,
+		FilterEnv:     f.EnvID,
+		FilterStatus:  f.Status,
+		FilterFrom:    f.FromUnix,
+		FilterTo:      f.ToUnix,
+	}
+	if isFragmentRequest(r) {
+		if err := pages.DeploymentsList(view, r.Header.Get("HX-Target") != "deployments-content").
+			Render(r.Context(), w); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+		}
+		return
+	}
+	if isAdmin == 1 {
+		view.Projects, err = h.repo.Queries.ListProjects(r.Context())
+	} else {
+		view.Projects, err = h.repo.Queries.ListProjectsForUser(
+			r.Context(),
+			user.ID,
+		)
+	}
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if isAdmin == 1 {
+		view.Envs, err = h.repo.Queries.ListEnvironments(r.Context())
+	} else {
+		view.Envs, err = h.repo.Queries.ListDeploymentEnvironmentsForUser(
+			r.Context(),
+			user.ID,
+		)
+	}
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if err := pages.DeploymentsListPage(view, r.URL.Path).
+		Render(r.Context(), w); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+	}
+}
+
+func (h *DeploymentHandler) deploymentHistoryResults(
+	r *http.Request,
+	user *db.User,
+	isAdmin int64,
+	f DeploymentsFilter,
+	query string,
+) ([]pages.DeploymentListItem, int64, error) {
+	if number, found := strings.CutPrefix(query, "#"); found {
+		if id, err := strconv.ParseInt(number, 10, 64); err == nil && id > 0 {
+			return h.deploymentHistoryByID(r.Context(), user, f, id)
+		}
+	}
 	rows, err := h.repo.Queries.ListDeploymentsWithRefsFiltered(
 		r.Context(),
 		db.ListDeploymentsWithRefsFilteredParams{
+			FQuery:     ListSearchPattern(query),
 			UserID:     user.ID,
 			IsAdmin:    isAdmin,
 			FProjectID: f.ProjectID,
@@ -876,8 +967,7 @@ func (h *DeploymentHandler) ListDeployments(
 		},
 	)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
+		return nil, 0, err
 	}
 
 	items := make([]pages.DeploymentListItem, len(rows))
@@ -904,6 +994,7 @@ func (h *DeploymentHandler) ListDeployments(
 	total, err := h.repo.Queries.CountDeploymentsWithRefsFiltered(
 		r.Context(),
 		db.CountDeploymentsWithRefsFilteredParams{
+			FQuery:     ListSearchPattern(query),
 			UserID:     user.ID,
 			IsAdmin:    isAdmin,
 			FProjectID: f.ProjectID,
@@ -913,71 +1004,69 @@ func (h *DeploymentHandler) ListDeployments(
 			FToUnix:    f.ToUnix,
 		},
 	)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
+	return items, total, err
+}
 
-	if isFragmentRequest(r) {
-		view := pages.DeploymentsView{
-			Items:         items,
-			Total:         total,
-			Limit:         f.Limit,
-			Offset:        f.Offset,
-			FilterProject: f.ProjectID,
-			FilterEnv:     f.EnvID,
-			FilterStatus:  f.Status,
-			FilterFrom:    f.FromUnix,
-			FilterTo:      f.ToUnix,
+func (h *DeploymentHandler) deploymentHistoryByID(
+	ctx context.Context, user *db.User, f DeploymentsFilter, id int64,
+) ([]pages.DeploymentListItem, int64, error) {
+	q := h.repo.Queries
+	d, err := q.GetDeployment(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, 0, nil
+	}
+	if err != nil {
+		return nil, 0, err
+	}
+	if d.Kind != "deployment" ||
+		(f.EnvID.Valid && f.EnvID.Int64 != d.EnvironmentID) ||
+		(f.Status.Valid && f.Status.String != d.Status) ||
+		(f.FromUnix.Valid && d.CreatedAt < f.FromUnix.Int64) ||
+		(f.ToUnix.Valid && d.CreatedAt > f.ToUnix.Int64) {
+		return nil, 0, nil
+	}
+	release, err := q.GetDeploymentRelease(ctx, d.ReleaseID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, 0, nil
+	}
+	if err != nil {
+		return nil, 0, err
+	}
+	if f.ProjectID.Valid && f.ProjectID.Int64 != release.ProjectID {
+		return nil, 0, nil
+	}
+	if user.Role != "admin" {
+		_, err := q.GetProjectMember(ctx, db.GetProjectMemberParams{
+			ProjectID: release.ProjectID, UserID: user.ID,
+		})
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, 0, nil
 		}
-		if err := pages.DeploymentsList(view, true).
-			Render(r.Context(), w); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+		if err != nil {
+			return nil, 0, err
 		}
-		return
 	}
-
-	var projects []db.Project
-	if isAdmin == 1 {
-		projects, err = h.repo.Queries.ListProjects(r.Context())
-	} else {
-		projects, err = h.repo.Queries.ListProjectsForUser(r.Context(), user.ID)
+	if f.Offset > 0 {
+		return nil, 1, nil
 	}
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	var envs []db.Environment
-	if isAdmin == 1 {
-		envs, err = h.repo.Queries.ListEnvironments(r.Context())
-	} else {
-		envs, err = h.repo.Queries.ListDeploymentEnvironmentsForUser(
-			r.Context(),
-			user.ID,
-		)
+	project, err := q.GetProject(ctx, release.ProjectID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, 0, nil
 	}
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
+		return nil, 0, err
 	}
-
-	view := pages.DeploymentsView{
-		Items:         items,
-		Total:         total,
-		Limit:         f.Limit,
-		Offset:        f.Offset,
-		FilterProject: f.ProjectID,
-		FilterEnv:     f.EnvID,
-		FilterStatus:  f.Status,
-		FilterFrom:    f.FromUnix,
-		FilterTo:      f.ToUnix,
-		Projects:      projects,
-		Envs:          envs,
+	env, err := q.GetEnvironment(ctx, d.EnvironmentID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, 0, nil
 	}
-	if err := pages.DeploymentsListPage(view, r.URL.Path).
-		Render(r.Context(), w); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+	if err != nil {
+		return nil, 0, err
 	}
+	return []pages.DeploymentListItem{{
+		Deployment: d, ProjectName: project.Name,
+		ReleaseVersion: release.Version, EnvironmentName: env.Name,
+	}}, 1, nil
 }
 
 // ponytail: matches the StatusBadge switch; adding a new status here means

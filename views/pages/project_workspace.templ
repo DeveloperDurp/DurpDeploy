@@ -24,7 +24,6 @@ type LifecyclePanelStage struct {
 	LatestVersion    string
 	LatestAttempt    *db.Deployment
 	AttemptVersion   string
-	RecentAttempts   []db.Deployment
 }
 
 // variablesPreviewCap is the max number of variable rows shown per
@@ -55,7 +54,6 @@ templ ProjectDetail(project db.Project, panel LifecyclePanel, vars []db.Variable
 					<span>No description</span>
 				}
 			</p>
-			@ProjectPermissionSummary()
 			@ProjectReleaseBadge(panel.Releases)
 			@ProjectCredentialBanner(project.ID, panel.CredentialStatus)
 			@LifecyclePanelSection(project, panel)
@@ -82,10 +80,11 @@ templ EnvironmentReleaseUpdate(state *repository.EnvironmentReleaseAvailability,
 			<div class="font-mono break-all">
 				if state.CurrentRelease != nil {
 					{ state.CurrentRelease.Version }
+					<span> → </span>
 				} else {
-					No successful deploys
+					Release
 				}
-				<span> → </span>{ version }
+				{ version }
 			</div>
 			if state.ReadyToDeploy {
 				<span class="text-info">Ready to deploy</span>

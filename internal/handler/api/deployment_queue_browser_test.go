@@ -27,7 +27,10 @@ func TestEnvironmentQueueBrowserE2E(t *testing.T) {
 		t.Helper()
 		var cookie struct{ Success bool }
 		browser.call(t, "Network.setCookie", map[string]any{
-			"name": "session", "value": session, "url": f.baseURL, "httpOnly": true,
+			"name":     "session",
+			"value":    session,
+			"url":      f.baseURL,
+			"httpOnly": true,
 		}, &cookie)
 		if !cookie.Success {
 			t.Fatal("browser session was not established")
@@ -50,7 +53,10 @@ func TestEnvironmentQueueBrowserE2E(t *testing.T) {
 				t,
 				"Emulation.setDeviceMetricsOverride",
 				map[string]any{
-					"width": width, "height": 900, "deviceScaleFactor": 1, "mobile": false,
+					"width":             width,
+					"height":            900,
+					"deviceScaleFactor": 1,
+					"mobile":            false,
 				},
 				&struct{}{},
 			)
@@ -95,14 +101,23 @@ func TestEnvironmentQueueBrowserE2E(t *testing.T) {
 		"queue-browser-viewer@example.test",
 		"viewer",
 	)
-	if err := f.h.repo.Queries.AddProjectMember(t.Context(), db.AddProjectMemberParams{
-		ProjectID: f.project.ID, UserID: viewer.ID, Role: "deployer",
-	}); err != nil {
+	if err := f.h.repo.Queries.AddProjectMember(
+		t.Context(),
+		db.AddProjectMemberParams{
+			ProjectID: f.project.ID, UserID: viewer.ID, Role: "deployer",
+		},
+	); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.h.repo.Queries.CreateSession(t.Context(), db.CreateSessionParams{
-		ID: "queue-browser-viewer", UserID: viewer.ID, CsrfToken: f.csrf, ExpiresAt: 4102444800,
-	}); err != nil {
+	if _, err := f.h.repo.Queries.CreateSession(
+		t.Context(),
+		db.CreateSessionParams{
+			ID:        "queue-browser-viewer",
+			UserID:    viewer.ID,
+			CsrfToken: f.csrf,
+			ExpiresAt: 4102444800,
+		},
+	); err != nil {
 		t.Fatal(err)
 	}
 	setSession("queue-browser-viewer")
@@ -121,7 +136,7 @@ func TestEnvironmentQueueBrowserE2E(t *testing.T) {
 	navigate(next.ID)
 	browser.evaluate(
 		t,
-		`document.querySelector('button[hx-post$="/cancel"]').click(); true`,
+		`window.confirm = () => true; document.querySelector('button[hx-post$="/cancel"]').click(); true`,
 	)
 	browser.wait(
 		t,
@@ -161,7 +176,10 @@ func TestEnvironmentQueueBrowserE2E(t *testing.T) {
 		t,
 		`setTimeout(() => document.querySelector('form[action$="/cancel"]').requestSubmit(), 100); true`,
 	)
-	if err := browser.wire.waitEvent("Page.frameStoppedLoading", browser.session); err != nil {
+	if err := browser.wire.waitEvent(
+		"Page.frameStoppedLoading",
+		browser.session,
+	); err != nil {
 		t.Fatal(err)
 	}
 	browser.wait(

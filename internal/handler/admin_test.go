@@ -158,8 +158,9 @@ func TestAudit_AdminCanView(t *testing.T) {
 	if !strings.Contains(string(body), "Audit Log") {
 		t.Fatalf("body missing 'Audit Log': %s", body)
 	}
-	if !strings.Contains(string(body), "create_project") {
-		t.Fatalf("body missing create_project entry: %s", body)
+	if !strings.Contains(string(body), "Create project") ||
+		!strings.Contains(string(body), "create_project") {
+		t.Fatal("audit entry is missing its display label or exact action code")
 	}
 }
 

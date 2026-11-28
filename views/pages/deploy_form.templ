@@ -64,10 +64,11 @@ templ DeployFormPage(project db.Project, releases []db.Release, selectedRelease 
 					}
 				>
 				<div class="form-control">
-					<label class="label">
+					<label class="label" for="deploy-release">
 						<span class="label-text">Release</span>
 					</label>
 					<select
+						id="deploy-release"
 						name="release_id"
 						class="select select-bordered"
 						required
@@ -86,15 +87,6 @@ templ DeployFormPage(project db.Project, releases []db.Release, selectedRelease 
 							</option>
 						}
 					</select>
-					if selectedRelease != nil {
-						<p class="text-xs text-gray-500 mt-1">
-							Showing envs allowed for { selectedRelease.Version } based on the lifecycle.
-						</p>
-					} else {
-						<p class="text-xs text-gray-500 mt-1">
-							Pick a release to see which envs it's currently allowed to deploy to.
-						</p>
-					}
 				</div>
 				<div class="form-control">
 					<label class="label" for="deploy-environment">
@@ -103,6 +95,12 @@ templ DeployFormPage(project db.Project, releases []db.Release, selectedRelease 
 					if len(envs) == 0 {
 						<p class="text-gray-500 italic text-sm">No environments available.</p>
 					} else {
+						if len(envs) > 8 {
+							<div class="flex items-center gap-2 mb-2 min-w-0">
+								<input type="search" class="input input-bordered input-sm flex-1 min-w-0" placeholder="Search environments" aria-label="Search deployment environments" x-model="environmentSearch" x-on:keydown.enter.prevent :disabled="!releaseID || loadingRelease"/>
+								<span class="text-xs shrink-0" role="status" x-show="environmentSearch.trim()" x-text="environmentSearchSummary()" x-cloak></span>
+							</div>
+						}
 						if hasAlreadyDeployedEnvs(envs) {
 							<div
 								class="alert alert-warning text-sm mb-2"
@@ -115,6 +113,8 @@ templ DeployFormPage(project db.Project, releases []db.Release, selectedRelease 
 					<select
 						id="deploy-environment"
 						name="environment_id"
+						disabled?={ selectedRelease == nil }
+						x-bind:disabled="!releaseID || loadingRelease"
 						if hasForceableEnvs(envs) {
 							aria-describedby="promotion-guidance"
 						}
@@ -129,6 +129,7 @@ templ DeployFormPage(project db.Project, releases []db.Release, selectedRelease 
 									<option
 										value={ strconv.FormatInt(e.Environment.ID, 10) }
 										data-gate="ok"
+										x-bind:hidden="!environmentMatches($el)"
 										data-requires-approval={ strconv.FormatBool(e.State.RequiresApproval) }
 									>{ e.Environment.Name }</option>
 								}
@@ -144,6 +145,7 @@ templ DeployFormPage(project db.Project, releases []db.Release, selectedRelease 
 											<option
 												value={ strconv.FormatInt(e.Environment.ID, 10) }
 										data-gate="forceable"
+											x-bind:hidden="!environmentMatches($el)"
 										data-requires-approval={ strconv.FormatBool(e.State.RequiresApproval) }
 										title={ e.State.Reason }
 										x-bind:disabled="!forceVisible"
@@ -159,6 +161,7 @@ templ DeployFormPage(project db.Project, releases []db.Release, selectedRelease 
 											<option
 												value={ strconv.FormatInt(e.Environment.ID, 10) }
 												data-gate="already-deployed"
+											x-bind:hidden="!environmentMatches($el)"
 												data-requires-approval={ strconv.FormatBool(e.State.RequiresApproval) }
 											>{ e.Environment.Name }</option>
 										}
@@ -198,10 +201,10 @@ templ DeployFormPage(project db.Project, releases []db.Release, selectedRelease 
 					<input type="hidden" name="force" value="true" :disabled="!forceVisible"/>
 				}
 				<div class="form-control">
-					<label class="label">
+					<label class="label" for="deploy-note">
 						<span class="label-text">Note (optional — why this deploy, ticket #, etc.)</span>
 					</label>
-					<textarea name="note" class="textarea textarea-bordered" rows="2" placeholder=""></textarea>
+					<textarea id="deploy-note" name="note" class="textarea textarea-bordered" rows="2" placeholder=""></textarea>
 				</div>
 			<div class="flex gap-2 justify-end">
 				<a href={ fmt.Sprintf("/projects/%d", project.ID) } class="btn btn-ghost">Cancel</a>

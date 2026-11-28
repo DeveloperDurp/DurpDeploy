@@ -20,7 +20,10 @@ func TestRerunInputsBrowserE2E(t *testing.T) {
 	fixture.assertCount(t, 1)
 	for index, width := range []int{375, 1280} {
 		b.call(t, "Emulation.setDeviceMetricsOverride", map[string]any{
-			"width": width, "height": 844, "deviceScaleFactor": 1, "mobile": false,
+			"width":             width,
+			"height":            844,
+			"deviceScaleFactor": 1,
+			"mobile":            false,
 		}, &struct{}{})
 		b.navigateBackTest(t, f.baseURL+path)
 		var message string
@@ -130,18 +133,35 @@ func (fixture rerunInputsFixture) assertCount(t *testing.T, want int) {
 
 func confirmRerunInputs(t *testing.T, b *packageBrowser, accept bool) {
 	t.Helper()
-	b.wire.events = nil
 	b.evaluate(
 		t,
-		`setTimeout(() => document.querySelector('#deployment-actions [hx-confirm]').click(), 0); true`,
+		`document.querySelector('#deployment-actions [data-rerun-confirm]').click(); true`,
 	)
-	if err := b.wire.waitEvent("Page.javascriptDialogOpening", b.session); err != nil {
-		t.Fatal(err)
-	}
-	b.call(
+	b.wait(
 		t,
-		"Page.handleJavaScriptDialog",
-		map[string]bool{"accept": accept},
-		&struct{}{},
+		`document.querySelector('#rerun-confirmation').matches(':modal') && document.activeElement.textContent === 'Cancel'`,
 	)
+	b.screenshot(t, fmt.Sprintf("styled-rerun-confirm-%t", accept))
+	if accept {
+		b.evaluate(
+			t,
+			`const confirm = document.querySelector('#rerun-confirmation .btn-primary'); confirm.click(); confirm.click(); true`,
+		)
+	} else {
+		b.call(
+			t,
+			"Input.dispatchKeyEvent",
+			map[string]any{
+				"type":                  "keyDown",
+				"key":                   "Escape",
+				"code":                  "Escape",
+				"windowsVirtualKeyCode": 27,
+			},
+			&struct{}{},
+		)
+		b.wait(
+			t,
+			`!document.querySelector('#rerun-confirmation').open && document.activeElement.matches('[data-rerun-confirm]')`,
+		)
+	}
 }

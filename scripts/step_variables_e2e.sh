@@ -51,10 +51,8 @@ print(json.dumps({"name":"Print accepted identity", "container_image":sys.argv[1
 "script_body":"set -eu\ntest \"$SELECTED\" = kept\nprintf '\''identity=%s|%s\\n'\'' \"$DURPDEPLOY_ENVIRONMENT_NAME\" \"$DURPDEPLOY_ENVIRONMENT_ID\"\nif [ ! -e \"$DURPDEPLOY_STAGE_DIR/once\" ]; then touch \"$DURPDEPLOY_STAGE_DIR/once\"; exit 1; fi"}))' "$BASH_IMAGE")
 api_post "$IDENTITY_STEP" "$BASE/api/v1/projects/$IDENTITY_PID/steps" >/dev/null
 IDENTITY_RELEASE=$(api_post '{"version":"identity-v1"}' "$BASE/api/v1/projects/$IDENTITY_PID/releases" | step_variable_id)
-IDENTITY_ENV_IDS=()
-for IDENTITY_NAME in "identity-dev-$E2E_RUN_ID" "identity-prd-$E2E_RUN_ID"; do
-    IDENTITY_ENV=$(api_post "{\"name\":\"$IDENTITY_NAME\"}" "$BASE/api/v1/environments" | step_variable_id)
-    IDENTITY_ENV_IDS+=("$IDENTITY_ENV")
+for IDENTITY_ENV in "$API_ENV_ID" "$PROD_ENV_ID"; do
+    IDENTITY_NAME=$(api_get "$BASE/api/v1/environments/$IDENTITY_ENV" | python3 -c 'import json,sys; print(json.load(sys.stdin)["name"])')
     IDENTITY_DEP=$(api_post "{\"release_id\":$IDENTITY_RELEASE,\"environment_id\":$IDENTITY_ENV}" \
         "$BASE/api/v1/projects/$IDENTITY_PID/deployments" | step_variable_id)
     wait_running_deployment "$IDENTITY_DEP" succeeded

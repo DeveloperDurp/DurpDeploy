@@ -117,9 +117,9 @@ func (f permissionGuidanceFixture) checkGuidanceActor(
 	)
 	document := dashboardDocument(t, string(page))
 	summary := dashboardElements(document, "data-project-permissions", "")
-	if len(summary) != 1 || !strings.Contains(dashboardText(summary[0]),
-		"Effective project role: "+effective) {
-		t.Fatal("project page does not explain effective permissions")
+	if len(summary) != 0 ||
+		strings.Contains(string(page), "Effective project role:") {
+		t.Fatal("project overview includes the removed permission summary")
 	}
 	if roles.AtLeast(effective, "maintainer") {
 		return

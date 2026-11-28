@@ -1018,6 +1018,13 @@ done
 Both lists sort by creation time, newest first.
 When creation times match, larger deployment IDs come first.
 
+Use `q` to search project names, environment names, release versions, and deployment notes.
+Use `GET /api/v1/environments?q=development` to search environment names.
+Search ignores ASCII case and treats wildcard characters as literal characters.
+Search accepts no more than 1000 bytes.
+Use valid UTF-8 text without NUL bytes.
+Pagination and totals apply after filtering.
+
 `GET /api/v1/deployments/activity` returns 14 UTC calendar days, including
 today, in ascending order: `[{"date":"2026-10-04","counts":{"succeeded":2}}]`.
 Each `counts` object groups deployments by their current status; dates with

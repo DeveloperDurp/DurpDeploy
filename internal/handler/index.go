@@ -22,26 +22,12 @@ func NewIndexHandler(
 }
 
 func (h *IndexHandler) Index(w http.ResponseWriter, r *http.Request) {
-	admin, userID := dashboardScope(r)
-	projects, err := h.repo.Queries.CountDashboardProjects(
-		r.Context(),
-		db.CountDashboardProjectsParams{IsAdmin: admin, UserID: userID},
-	)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	envs, err := h.repo.Queries.CountEnvironments(r.Context())
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
 	data, err := h.deployments(r)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	if err := pages.IndexPage(r.URL.Path, int(projects), int(envs), data).
+	if err := pages.IndexPage(r.URL.Path, data).
 		Render(r.Context(), w); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}

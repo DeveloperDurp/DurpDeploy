@@ -32,6 +32,48 @@ Keep deployment and runbook schedules disabled.
 Run `TestNotificationDestinationValidationAPIWebE2E` and `TestPackageDestinationValidationAPIWebE2E` with the `e2e` tag for the HTTP matrix.
 Run `TestNotificationRecipientValidationBrowserE2E` with `e2e,packagebrowser` for the recipient form checks.
 
+## Persona usability checks
+
+Start a populated demo before these checks.
+Use a separate browser context for each persona.
+Keep created projects, releases, and deployments for manual review.
+
+1. As a DevOps operator, open Agents and inspect container runtimes and interpreters.
+2. Open agent Details and verify health.
+3. Deploy a retained release and inspect its step logs.
+4. As a developer, create a project with its labeled Name field.
+5. Open Project menu, select Steps, and add a script.
+6. Open Project menu and create a release through Releases.
+7. Select Deploy release and verify the selected release.
+8. Open API documentation from the account menu.
+9. Open deployment history from the main menu.
+10. Filter failed deployments and expand a failed step.
+11. Confirm or cancel Re-run in its confirmation dialog.
+
+Expect readable approval statuses, working Project menu links, and accessible form labels.
+Expect log limits and package details inside expandable disclosures.
+Record task results and separate scores for usability, cleanliness, ease of use, and aesthetics.
+
+Type a project name in the Projects and Deployments search fields.
+Expect filtered results without pressing Enter or losing keyboard focus.
+Type an environment name on the Environments page.
+Expect the matching environment cards and an updated URL.
+Create a project and confirm that its detail page opens.
+Confirm that step positions start at 1, including release snapshots.
+
+Open Deployments in a fresh browser context.
+Expect compact rows and a matching deployment count.
+Select Expanded view and reload the page.
+Expect the expanded layout and a Compact view button.
+Search environments in Deploy after selecting a release.
+Expect the match count before opening the environment list.
+Open a project's `/steps` URL without HTMX headers.
+Expect a redirect to its styled `/steps-page` page.
+
+For more than eight environments, search names on the project and deploy pages.
+Confirm that the selected environment remains selected when the search changes.
+Confirm that force and approval gates still apply after a search.
+
 ## Project release availability
 
 1. Open a project with two lifecycle stages.
@@ -149,19 +191,22 @@ Stop the retained fixture with `make dev-stack ACTION=down STATE=/home/user/.loc
 ## Foreign key validation (#189)
 
 Run `make e2e-test` against a running instance.
-Use the printed foreign key validation project and lifecycle links.
+Use the printed foreign key validation project links.
 Keep this retained stack outside the thread teardown registration.
 The regression creates no schedules.
 
-Open the retained environment edit page.
+Use the shared `test` environment and the retained `LC` lifecycle for the blocked-deletion check.
+Open the shared environment edit page.
 Select `Delete environment` and confirm deletion.
 Expect a toast with the lifecycle stage count.
 Confirm that the environment remains available.
 
-Remove the lifecycle stage through its lifecycle page.
-Delete the environment again.
+For successful deletion, create a disposable environment and a disposable lifecycle stage that references it.
+Remove that stage through its lifecycle page.
+Delete the disposable environment.
 Expect successful deletion.
-Use a disposable environment for this check.
+Delete the disposable lifecycle after the check.
+The automated deletion tests remove their own environments and lifecycles, including after failures.
 
 Post a project variable with an unused positive `environment_id`.
 Expect `422` with an environment validation message.
@@ -1288,7 +1333,28 @@ These checks create no executions or schedules.
 bash scripts/go_test.sh -tags=e2e,packagebrowser -race -count=1 -run '^TestStepFormActionsBrowserE2E$' ./internal/handler/api
 ```
 
+## Deployment history and review
+
+Search Deployments for `#ID` using a deployment number from a result card.
+Confirm that the result shows the exact run.
+Enter an impossible calendar date, such as `2026-02-30`.
+Confirm that the date field reports the error and keeps the last valid results.
+Open a run with verification output from a filtered result.
+Select View verification output and confirm that Deployment messages opens.
+Select Back once and confirm that the original filter remains applied.
+
 ## Swagger request target
+
+Open API documentation from the account menu.
+Confirm that the shared navigation, account menu, and theme control remain available.
+Use the shared menu to open Projects and return to API documentation.
+Repeat the check with a phone viewport.
+Search for `GET /healthz` and expand the result.
+Select Try it out, then select Execute.
+Confirm that the URL, command, headers, and response remain readable in both themes.
+At phone width, confirm that Copy and Download do not cover the response.
+Sign out and open API documentation again.
+Confirm that the documentation remains public and the navigation offers Sign in.
 
 ### Scoped-token verification (V01)
 
@@ -2496,7 +2562,7 @@ Use only the disposable E2E examples for edits and deletion checks.
 | Users on phones (A04) | Open `/admin/users` as an admin. Set the viewport to 390 pixels. Use a disposable account with a long email and name. Open Reset MFA. Check the target email. Select Cancel. Open Edit. Close it with Cancel, Escape, and the backdrop. Submit mismatched passwords. Correct the input and save. | Full identities wrap. Roles and actions do not overlap. Each action stays with its account. Edit opens the correct account in a modal. Dismissal returns focus to Edit. Validation keeps the modal open and focuses the error. Save returns to the updated list. Self-reset and self-delete are absent. |
 | New user role (A05) | Open `/admin/users/new` as an admin. Create a disposable user without changing Role. Check the account through `/api/v1/admin/users`. Repeat with Admin selected. Submit mismatched passwords before correcting them. | The initial role is Viewer. The API confirms the saved role. Admin requires an explicit selection. Validation preserves that selection. Role explanations remain visible. Existing edit forms retain their roles. |
 | User form accessibility (A06) | Open `/admin/users/new` as an admin at 390 and 1280 pixels. Click Email, then press Tab. Inspect control names in the accessibility tree. Submit mismatched passwords. Correct the passwords and create the account. Repeat validation from its Edit page. Check the saved account through `/api/v1/admin/users`. | Every control has an associated label and accessible name. Email receives focus when its label is clicked. Tab moves to Name. The error summary has the alert role and receives focus. Rejected forms retain non-secret values and clear passwords. Corrected submissions save successfully. Rejected edits do not change the account. |
-| Permission guidance (A07) | Open a project as a global Deployer with project Admin membership. Inspect its overview, Steps, Releases, project menu, and account menu. Repeat as a global Maintainer with project Viewer membership. Follow Project member settings. Compare `/api/v1/users/me` and `/api/v1/projects/{id}/members`. Try a rejected configuration write. | The effective role follows the lower role. Missing actions have explanations. Global limits point to Users. Project limits point to member settings. Restricted members can read the roster but cannot change roles. API roles agree with the overview. Rejected writes do not persist. |
+| Permission guidance (A07) | Open a project as a global Deployer with project Admin membership. Inspect Steps, Releases, the project menu, and the account menu. Repeat as a global Maintainer with project Viewer membership. Follow Project member settings. Compare `/api/v1/users/me` and `/api/v1/projects/{id}/members`. Try a rejected configuration write. | The effective role follows the lower role. The overview has no permission summary. Missing actions have explanations on their relevant pages. Restricted members can read the roster but cannot change roles. API roles remain available. Rejected writes do not persist. |
 | Read-only menu explanation (A07 follow-up) | Open the project menu as a Viewer or Deployer. Hover over the settings explanation. Use Tab to move through links. Select Members. Repeat at 390 px and 1280 px. Repeat as an Admin. | The explanation has no hover highlight or button cursor. It is outside the tab order. Clicking it keeps the menu open. Members opens the member settings. An Admin sees no read-only explanation. |
 | Token, health, project/environment/step/release API (A1–6) | Mint a token. GET `/healthz` with and without it. Inspect `e2e-api-project`, environment `dev`, `long-step`, and release `v1` through list/detail endpoints. Create disposable counterparts through POST. | Health 200; create returns IDs; lists and details show matching names. |
 | File handoff and retry | Deploy `stage-handoff` release `1` through the web and API. Inspect its producer/consumer scripts and logs. | Both succeed; logs show retry and `stage-handoff-content-and-size-ok`; each deployment starts with fresh staging data. |
@@ -2767,6 +2833,7 @@ Confirm neither variable shows a secret flag or an authoring value.
 Select another environment and repeat these checks.
 
 The running suite also prints a retained environment identity project and two deployment links.
+These deployments reuse the shared `dev` and `prod` environments.
 Open each deployment and inspect its logs.
 Confirm both attempts print the destination environment name and numeric ID.
 Confirm both deployments use the same release.
@@ -2935,7 +3002,7 @@ Inspect `/admin/audit` for successful group and assignment changes.
 8. Repeat with an unmatched environment and date range.
 9. Use an account without accessible deployment history.
 10. Open Deployments without filters.
-11. Confirm `No deployments yet. Deploy a release to see results here.` appears.
+11. Confirm `No deployments yet.` appears.
 
 The public `GET /api/v1/deployments` endpoint returns empty `items` and zero `total` for unmatched filters.
 Clear removes the filters and preserves deployment records.
@@ -3154,7 +3221,7 @@ Open two projects that use the same environment.
 Keep one successful deployment and at least six later failed attempts in the first project.
 Keep newer successful deployments in the second project.
 Open the first project list card and detail page.
-Expect its latest failed attempt and five failed history dots.
+Expect a failed status badge for the latest attempt.
 Expect its older successful version in the detail table.
 Expect no version from the second project in the first project panel.
 
@@ -4028,7 +4095,9 @@ bash scripts/go_test.sh -run '^TestReadJSONContentType' ./internal/handler
 ```
 
 Run `make e2e-test` against the thread stack for retained API and browser examples.
-The media-type checks retain an environment named `body-content-type-<run-id>`.
+The media-type checks create and remove a disposable environment.
+Repeat the request with a new disposable name to check creation manually.
+Delete that disposable environment after the check.
 These checks do not create schedules.
 
 ## Security consistency checks

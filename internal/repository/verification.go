@@ -34,7 +34,7 @@ func snapshotVerification(
 			)
 		}
 		step := steps[len(steps)-1]
-		step.Name = "Post-deployment verification"
+		step.Name = verification.LogStepName
 		// The encrypted target is the source of truth, not a plaintext script copy.
 		step.ScriptBody = ""
 		step.Interpreter = "bash"

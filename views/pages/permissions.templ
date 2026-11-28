@@ -50,23 +50,3 @@ templ PermissionHelp(requiredRole string) {
 		</p>
 	}
 }
-
-templ ProjectPermissionSummary() {
-	if user := auth.UserFromContext(ctx); user != nil {
-		<div class="text-sm space-y-2 mb-4" data-project-permissions>
-			<p>Effective project role: <strong>{ auth.ProjectRoleFromContext(ctx) }</strong>.</p>
-			<p>
-				Global role: { user.Role }.
-				if member := auth.MembershipRoleFromContext(ctx); member != "" {
-					Project role: { member }. The lower role sets your project permissions.
-				} else if user.Role == "admin" {
-					Global administrators bypass project membership.
-				}
-			</p>
-			if !CanWrite(ctx) {
-				<p>Content authoring and project settings require Maintainer or Admin access at both levels.</p>
-				@PermissionHelp("maintainer")
-			}
-		</div>
-	}
-}

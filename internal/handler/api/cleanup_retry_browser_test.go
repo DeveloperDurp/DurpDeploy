@@ -197,6 +197,16 @@ func verifyCleanupRetryInBrowser(
 			selector,
 		)+").click(); true",
 	)
+	if kind == "deployment" {
+		browser.wait(
+			t,
+			`document.querySelector('#rerun-confirmation').matches(':modal')`,
+		)
+		browser.evaluate(
+			t,
+			`document.querySelector('#rerun-confirmation .btn-primary').click(); true`,
+		)
+	}
 	waitCleanupRetryNavigation(
 		t,
 		browser,

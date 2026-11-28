@@ -62,6 +62,11 @@ func TestLegacyRunbookStreamDrainsAfterTerminalBadgeBrowserE2E(t *testing.T) {
 		t,
 		`document.querySelector('[x-ref=logs]').textContent.includes('before-cleanup')`,
 	)
+	// Completion must refresh the header without the periodic status poll.
+	b.evaluate(
+		t,
+		`(() => { const badge=document.querySelector('#status-badge'); badge.setAttribute('hx-trigger','deployment-complete'); htmx.process(badge); return true; })()`,
+	)
 	// When: the status UI becomes terminal before the server sends final cleanup output.
 	b.evaluate(
 		t,
@@ -96,6 +101,10 @@ func TestLegacyRunbookStreamDrainsAfterTerminalBadgeBrowserE2E(t *testing.T) {
 	b.wait(
 		t,
 		`Alpine.$data(document.querySelector('[x-data^=deploymentStream]')).source===null`,
+	)
+	b.wait(
+		t,
+		`document.querySelector('#status-badge').dataset.deploymentStatus === 'succeeded' && document.querySelector('#runbook-execution-actions [action$="/retry"]') && !document.querySelector('#runbook-execution-actions [action$="/cancel"]')`,
 	)
 	b.screenshot(t, "legacy-final-cleanup")
 }

@@ -239,9 +239,9 @@ const allTargets = [
 		mobileRow: "[data-mobile-audit-list] > li",
     rowText: "hostile.audit",
     controls: "#form-container button",
-    disclosure: "[data-disclosure=\"audit-details\"]",
+    disclosure: '[data-audit-desktop] tr:has-text("hostile.audit") [data-disclosure="audit-details"]',
 		mobileDisclosure: '[data-mobile-audit-list] > li:has-text("hostile.audit") [data-disclosure="audit-details"]',
-    disclosureRowName: /hostile\.audit/,
+    disclosureValue: "dd.whitespace-pre-wrap",
     disclosureContent: "audit-token",
     roles: ["admin"],
 		desktopTable: "[data-audit-desktop]",
@@ -407,7 +407,7 @@ async function inspectBrowser(context) {
 		const disclosure = await assertDisclosure(
 			page,
 			mobileLayout && target.mobileDisclosure
-				? { ...target, disclosure: target.mobileDisclosure, disclosureRowName: null }
+				? { ...target, disclosure: target.mobileDisclosure }
 				: target,
 		);
       const scrollContainer = await assertScrollContainer(page, target);
@@ -995,13 +995,7 @@ async function assertDisclosure(page, target) {
   if (!target.disclosure) {
     return null;
   }
-  const row = target.disclosureRowName
-    ? page.getByRole("row", { name: target.disclosureRowName })
-    : null;
-  if (row && (await row.count()) !== 1) {
-    throw new Error(`${target.name} disclosure row is missing or ambiguous`);
-  }
-  const details = row ? row.locator(target.disclosure) : page.locator(target.disclosure);
+  const details = page.locator(target.disclosure);
   if (await details.count() !== 1) {
     throw new Error(`${target.name} native disclosure is missing`);
   }
@@ -1011,11 +1005,11 @@ async function assertDisclosure(page, target) {
   }
   await summary.focus();
   await summary.press("Space");
-  const state = await details.evaluate((element, disclosureContent) => {
+  const state = await details.evaluate((element, { valueSelector, disclosureContent }) => {
     const summaryElement = element.querySelector("summary");
-    const code = element.querySelector("code");
-    const text = code?.textContent ?? "";
-    const rect = code?.getBoundingClientRect();
+    const value = element.querySelector(valueSelector);
+    const text = value?.textContent ?? "";
+    const rect = value?.getBoundingClientRect();
     return {
       focused: document.activeElement === summaryElement,
       focusVisible: summaryElement?.matches(":focus-visible") ?? false,
@@ -1024,7 +1018,7 @@ async function assertDisclosure(page, target) {
       contentMatches: !disclosureContent || text.includes(disclosureContent),
       contentVisible: Boolean(rect && rect.width > 0 && rect.height > 0),
     };
-  }, target.disclosureContent);
+  }, { valueSelector: target.disclosureValue ?? "code", disclosureContent: target.disclosureContent });
   if (!state.focused || !state.focusVisible || !state.open || !state.contentMatches || !state.contentVisible || state.textLength < 200) {
     throw new Error(`${target.name} disclosure cannot reveal hostile content`);
   }

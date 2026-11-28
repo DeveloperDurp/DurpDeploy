@@ -22,7 +22,7 @@ func TestVariableWeb_LifecycleEnvironmentOptions(t *testing.T) {
 	h.assignLifecycle(project.ID, lifecycle.ID)
 	path := fmt.Sprintf("%s/projects/%d/variables", h.server.URL, project.ID)
 	selectOptions := regexp.MustCompile(
-		`(?s)<select name="environment_id"[^>]*>(.*?)</select>`,
+		`(?s)<select\b[^>]*\bname="environment_id"[^>]*>(.*?)</select>`,
 	)
 
 	checkOptions := func(path string, outsideAllowed bool) string {

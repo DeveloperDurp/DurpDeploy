@@ -203,7 +203,6 @@ if [[ ${GITLAB_CI:-} == true ]]; then
     browser_command=(bash "$SCRIPT_DIR/ci_browser_shard.sh" -- "${browser_command[@]}")
 fi
 DURPDEPLOY_LIVE_BASE="$BASE" \
-DURPDEPLOY_FOREIGN_KEY_ENV_RECORD="$TMP/foreign-key-environments" \
 DURPDEPLOY_LIVE_TOKEN_PROJECTS="$PROJECT_TOKEN_BROWSER_IDS" \
 DURPDEPLOY_LIVE_LIFECYCLE="/lifecycles/$SHARED_LC_ID" \
 DURPDEPLOY_LIVE_INHERITED="/projects/${SHARED_PROJECT_IDS[0]}/variables" \

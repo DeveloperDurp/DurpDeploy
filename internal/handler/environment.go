@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -34,14 +35,42 @@ func (h *EnvironmentHandler) ListEnvironments(
 	w http.ResponseWriter,
 	r *http.Request,
 ) {
+	query, err := ParseListQuery(r.URL.Query())
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	h.renderEnvironmentList(w, r, query, false)
+}
+
+func (h *EnvironmentHandler) renderEnvironmentList(
+	w http.ResponseWriter,
+	r *http.Request,
+	query string,
+	fragment bool,
+) {
 	envs, err := h.Repo.Queries.ListEnvironments(r.Context())
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	if err := pages.EnvironmentsList(envs, r.URL.Path).Render(r.Context(), w); err != nil {
+	envs = FilterEnvironmentNames(envs, query)
+	page := pages.EnvironmentsList(envs, r.URL.Path, query)
+	if fragment {
+		page = pages.EnvironmentsListContent(envs, query)
+	}
+	if err := page.Render(r.Context(), w); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
+}
+
+func environmentListQuery(r *http.Request) string {
+	current, err := url.Parse(r.Header.Get("HX-Current-URL"))
+	if err != nil || current.Path != "/environments" {
+		return ""
+	}
+	query, _ := ParseListQuery(current.Query())
+	return query
 }
 
 func (h *EnvironmentHandler) NewEnvironment(
@@ -146,7 +175,7 @@ func (h *EnvironmentHandler) CreateEnvironment(
 	}
 
 	if retargetFormDialog(w, r, environmentsContentTarget) {
-		h.ListEnvironments(w, r)
+		h.renderEnvironmentList(w, r, environmentListQuery(r), true)
 		return
 	}
 
@@ -175,7 +204,8 @@ func (h *EnvironmentHandler) EditEnvironment(
 	}
 
 	if isFragmentRequest(r) {
-		if err := pages.EnvironmentFormFragment(&env, false, "").Render(r.Context(), w); err != nil {
+		if err := pages.EnvironmentFormFragment(&env, false, "").
+			Render(r.Context(), w); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 		}
 	} else {
@@ -282,11 +312,12 @@ func (h *EnvironmentHandler) UpdateEnvironment(
 	}
 
 	if retargetFormDialog(w, r, environmentsContentTarget) {
-		h.ListEnvironments(w, r)
+		h.renderEnvironmentList(w, r, environmentListQuery(r), true)
 		return
 	}
 	if r.Header.Get("HX-Request") == "true" {
-		if err := pages.EnvironmentFormFragment(&env, false, "").Render(r.Context(), w); err != nil {
+		if err := pages.EnvironmentFormFragment(&env, false, "").
+			Render(r.Context(), w); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 		}
 	} else {
@@ -316,13 +347,10 @@ func (h *EnvironmentHandler) DeleteEnvironment(
 		return
 	}
 
-	envs, err := h.Repo.Queries.ListEnvironments(r.Context())
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
+	query := ""
+	if retargetFormDialog(w, r, environmentsContentTarget) {
+		w.Header().Set("HX-Replace-Url", "false")
+		query = environmentListQuery(r)
 	}
-	retargetFormDialog(w, r, environmentsContentTarget)
-	if err := pages.EnvironmentsListContent(envs).Render(r.Context(), w); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-	}
+	h.renderEnvironmentList(w, r, query, true)
 }

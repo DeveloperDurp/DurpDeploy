@@ -316,20 +316,23 @@ html:has(#home-deployments)::view-transition-group(*) {
   @media (prefers-reduced-motion: reduce) {
     .project-menu-dialog[open] .project-menu-panel { animation: none; }
   }
-  .home-deployment-row a {
+  .home-deployment-link::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
     cursor: pointer;
     transition: background-color 150ms ease, box-shadow 150ms ease;
   }
-  .home-deployment-row a:hover,
-  .home-deployment-row a:focus-visible {
+  .home-deployment-link:is(:hover, :focus-visible)::after {
     background-color: color-mix(in oklab, var(--color-primary) 18%, transparent);
     box-shadow: inset 4px 0 var(--color-primary);
   }
-  .home-deployment-row a:active {
+  .home-deployment-link:active::after {
     background-color: color-mix(in oklab, var(--color-primary) 26%, transparent);
   }
   @media (prefers-reduced-motion: reduce) {
-    .home-deployment-row a { transition: none; }
+    .home-deployment-link::after { transition: none; }
   }
   /* Shared form and header rules override daisyUI's nested utility layer. */
   .form-control {
@@ -368,6 +371,10 @@ html:has(#home-deployments)::view-transition-group(*) {
       @apply min-h-12 h-auto py-2;
     }
   }
+  @media (max-width: 639px) {
+    .deployment-summary dd a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+    #deployment-actions .btn { min-height: 2.75rem; }
+  }
   /* Tables: fill viewport width, columns scale with window */
   .table {
     width: 100% !important;
@@ -378,4 +385,32 @@ html:has(#home-deployments)::view-transition-group(*) {
     word-wrap: break-word;
     overflow-wrap: break-word;
   }
+
 }
+
+  .deployment-fields dd { min-width: 0; overflow-wrap: anywhere; }
+  [x-data="deploymentList"] > .page-header { margin-bottom: .5rem; }
+  .deployment-fields .badge { overflow-wrap: normal; word-break: normal; }
+  @media (max-width: 47.999rem) {
+    .home-deployment-link::after { border-radius: var(--radius-box); }
+    #step-list [data-mobile-step] .btn { min-height: 2.75rem; min-width: 2.75rem; }
+    #home-deployments .home-deployment-row { gap: .5rem .75rem; }
+    #home-deployments .home-deployment-row > td { padding: 0; }
+    #home-deployments .home-deployment-row > td:nth-child(2),
+    #home-deployments .home-deployment-row > td:nth-child(3) { grid-column: span 1; }
+    #home-deployments .home-deployment-row > td:first-child > span:first-child { display: none; }
+    #home-deployments .home-deployment-row > td:nth-child(4) > span:first-child,
+    #home-deployments .home-deployment-row > td:nth-child(5) > span:first-child { display: inline; margin-right: .35rem; }
+  }
+  @media (max-width: 47.999rem) {
+    .deployment-fields > div { display: flex; flex-wrap: wrap; gap: 0 .35rem; align-items: baseline; }
+    .deployment-fields dt { margin-bottom: 0; }
+  }
+  .deployments-compact #deployments-tbody > [data-deployment-id] + [data-deployment-id] { margin-block-start: .25rem; margin-block-end: 0; }
+  .deployments-compact [data-resource-card] { padding: .75rem 1rem; border-radius: .25rem; }
+  .deployments-compact [data-resource-card] > div:first-child { margin-bottom: .35rem; }
+  .deployments-compact [data-resource-card] h2 { font-size: .875rem; }
+  @media (min-width: 48rem) {
+    .deployments-compact [data-resource-card] { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 4fr); gap: 1rem; align-items: center; }
+    .deployments-compact .deployment-fields { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  }

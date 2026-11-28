@@ -23,6 +23,7 @@ func TestDeploymentDetailsOwnsEventSourceLifecycle(t *testing.T) {
 		deployment,
 		nil,
 		false,
+		0,
 	).Render(context.Background(), &rendered)
 	if err != nil {
 		t.Fatalf("render deployment detail: %v", err)
@@ -37,7 +38,7 @@ func TestDeploymentDetailsOwnsEventSourceLifecycle(t *testing.T) {
 		`data-step-index="-1"`,
 		`id="status-badge"`,
 		`hx-get="/deployments/42/status"`,
-		`hx-trigger="every 3s"`,
+		`hx-trigger="every 3s, deployment-complete"`,
 		`hx-swap="outerHTML"`,
 		`hx-post="/deployments/42/cancel"`,
 		`hx-target="#status-badge"`,

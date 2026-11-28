@@ -5,6 +5,7 @@ import (
 
 	"durpdeploy/internal/auth"
 	"durpdeploy/internal/db"
+	"durpdeploy/internal/handler"
 )
 
 func (h *EnvironmentHandler) tokenEnvironments(r *http.Request) (
@@ -28,6 +29,10 @@ func (h *EnvironmentHandler) listTokenEnvironments(
 		)
 		return
 	}
+	query, _ := handler.ParseListQuery(
+		r.URL.Query(),
+	) // Validated by ListEnvironments.
+	rows = handler.FilterEnvironmentNames(rows, query)
 	page := tokenPage(rows, limit, offset)
 	items := make([]any, len(page))
 	for i, env := range page {

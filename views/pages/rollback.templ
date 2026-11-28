@@ -33,7 +33,7 @@ templ RollbackConfirmation(preview repository.RollbackPreview, currentPath strin
 								<button type="submit" class="btn btn-primary h-auto min-h-12 py-3 whitespace-normal break-all">Rollback to { preview.TargetVersion }</button>
 							</form>
 						}
-						<a href={ fmt.Sprintf("/deployments/%d", preview.SourceDeploymentID) } class="btn btn-ghost">Cancel</a>
+						<a href={ fmt.Sprintf("/deployments/%d", preview.SourceDeploymentID) } class="btn btn-ghost" x-data="backNavigation" data-back-in-app @click="back">Cancel</a>
 					</div>
 				</div>
 			</div>

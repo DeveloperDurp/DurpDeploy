@@ -186,8 +186,7 @@ func buildFreeFloatingPanel(
 	}
 }
 
-// populateStageView fills the latest-deploy / latest-attempt / streak fields
-// for a single stage view. Shared by lifecycle and free-floating paths.
+// populateStageView finds the latest attempt and latest successful deployment.
 func populateStageView(
 	projectID int64,
 	v pages.LifecyclePanelStage,
@@ -201,12 +200,9 @@ func populateStageView(
 			v.LatestDeployment = &deployment
 			v.LatestVersion = row.Version
 		}
-		if len(v.RecentAttempts) < 5 {
-			v.RecentAttempts = append(v.RecentAttempts, deployment)
-			if v.LatestAttempt == nil {
-				v.LatestAttempt = &deployment
-				v.AttemptVersion = row.Version
-			}
+		if v.LatestAttempt == nil {
+			v.LatestAttempt = &deployment
+			v.AttemptVersion = row.Version
 		}
 	}
 	return v

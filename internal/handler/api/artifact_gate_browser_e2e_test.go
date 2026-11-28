@@ -101,7 +101,7 @@ func TestArtifactGateBrowserE2E(t *testing.T) {
 	browser.wait(t, `document.querySelector('form[action$="/approve"]')`)
 	browser.evaluate(
 		t,
-		`document.querySelector('[hx-post$="/cancel"]').click()`,
+		`window.confirm = () => true; document.querySelector('[hx-post$="/cancel"]').click()`,
 	)
 	browser.wait(
 		t,
@@ -172,8 +172,8 @@ func verifyArtifactGateInvalidForms(
 		)
 		browser.wait(
 			t,
-			`document.querySelector('#home-attention')?.innerText.includes('awaiting_artifact_approval') &&
-			 !document.querySelector('#home-running')?.innerText.includes('awaiting_artifact_approval')`,
+			`document.querySelector('#home-attention')?.innerText.includes('awaiting artifact approval') &&
+			 !document.querySelector('#home-running')?.innerText.includes('awaiting artifact approval')`,
 		)
 		if string(
 			browser.evaluate(

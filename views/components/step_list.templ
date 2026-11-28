@@ -24,7 +24,7 @@ func stepListLegacyHostStep(step db.Step) bool {
 
 templ StepList(steps []db.Step, projectID int64) {
 	<div id="step-list">
-		<table class="hidden md:table table-zebra table-fixed w-full">
+		<table class="table table-zebra table-fixed w-full hidden! md:table!">
 			<thead>
 				<tr>
 					<th class="w-16">Order</th>
@@ -37,22 +37,28 @@ templ StepList(steps []db.Step, projectID int64) {
 				</tr>
 			</thead>
 			<tbody>
+				if len(steps) == 0 {
+					<tr><td colspan="7" class="text-center py-6 opacity-70">No steps yet.</td></tr>
+				}
 				for i, step := range steps {
-					@StepRow(step, projectID, i == 0, i == len(steps)-1)
+					@StepRow(step, projectID, i == 0, i == len(steps)-1, i+1)
 				}
 			</tbody>
 		</table>
 		<ol class="space-y-3 md:hidden" aria-label="Deployment steps" data-mobile-step-list>
 			for i, step := range steps {
-				@StepMobileRecord(step, projectID, i == 0, i == len(steps)-1)
+				@StepMobileRecord(step, projectID, i == 0, i == len(steps)-1, i+1)
 			}
 		</ol>
+		if len(steps) == 0 {
+			<p class="md:hidden text-sm py-4 opacity-70">No steps yet.</p>
+		}
 	</div>
 }
 
-templ StepRow(step db.Step, projectID int64, isFirst bool, isLast bool) {
+templ StepRow(step db.Step, projectID int64, isFirst bool, isLast bool, position int) {
 	<tr id={ fmt.Sprintf("step-row-%d", step.ID) }>
-		<td>{ strconv.FormatInt(step.SortOrder, 10) }</td>
+		<td>{ strconv.Itoa(position) }</td>
 		<td class="font-medium truncate">
 			{ step.Name }
 			if stepListLegacyHostStep(step) {
@@ -60,14 +66,11 @@ templ StepRow(step db.Step, projectID int64, isFirst bool, isLast bool) {
 			}
 		</td>
 		<td class="hidden md:table-cell whitespace-nowrap">{ stepLanguage(step) }</td>
-		<td class="hidden md:table-cell truncate">
-			<code class="text-sm bg-base-200 px-2 py-1 rounded">
-				if len(stepSource(step)) > 60 {
-					{ stepSource(step)[:60] + "..." }
-				} else {
-					{ stepSource(step) }
-				}
-			</code>
+		<td class="hidden md:table-cell">
+			<details>
+				<summary class="cursor-pointer text-primary">View script</summary>
+				<pre class="mt-2 whitespace-pre-wrap wrap-anywhere text-sm"><code>{ stepSource(step) }</code></pre>
+			</details>
 		</td>
 		<td class="hidden md:table-cell whitespace-nowrap text-sm">
 			@timeoutCell(step.TimeoutSeconds)
@@ -134,7 +137,7 @@ templ StepRow(step db.Step, projectID int64, isFirst bool, isLast bool) {
 	</tr>
 }
 
-templ StepMobileRecord(step db.Step, projectID int64, isFirst bool, isLast bool) {
+templ StepMobileRecord(step db.Step, projectID int64, isFirst bool, isLast bool, position int) {
 	<li class="card bg-base-200 p-4 space-y-3" data-mobile-step={ strconv.FormatInt(step.ID, 10) }>
 		if stepListLegacyHostStep(step) {
 			<div class="alert alert-warning text-xs" data-step-legacy-badge>
@@ -143,7 +146,7 @@ templ StepMobileRecord(step db.Step, projectID int64, isFirst bool, isLast bool)
 		}
 		<div class="flex items-start justify-between gap-3">
 			<div class="min-w-0">
-				<p class="text-sm text-gray-400">Step { strconv.FormatInt(step.SortOrder, 10) }</p>
+				<p class="text-sm text-gray-400">Step { strconv.Itoa(position) }</p>
 				<h3 class="font-medium break-words">{ step.Name }</h3>
 				<p class="text-xs text-gray-400">{ "Interpreter: " + stepLanguage(step) }</p>
 			</div>

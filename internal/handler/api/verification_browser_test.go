@@ -11,6 +11,7 @@ import (
 
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/events"
+	"durpdeploy/internal/verification"
 )
 
 func TestVerificationPollingBrowserE2E(t *testing.T) {
@@ -176,6 +177,39 @@ func TestVerificationRollbackBrowserE2E(t *testing.T) {
 	)
 	first := verificationDeploy(t, f, v1)
 	f.completion(t, first.ID, events.DeploymentSucceeded)
+	seen, err := f.h.repo.Queries.ListDeploymentLogsByDeployment(
+		t.Context(),
+		first.ID,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var before int64
+	for _, log := range seen {
+		if log.StepName.String == verification.LogStepName &&
+			!log.StepIndex.Valid {
+			before = log.ID
+			break
+		}
+	}
+	if before == 0 {
+		t.Fatal("expected a cursor before the verification output")
+	}
+	firstPath := fmt.Sprintf("/deployments/%d", first.ID)
+	browser.navigateBackTest(
+		t,
+		fmt.Sprintf("%s%s?before=%d", f.baseURL, firstPath, before),
+	)
+	browser.wait(t, `document.querySelector('a[href$="#deployment-messages"]')`)
+	browser.evaluate(
+		t,
+		`document.querySelector('a[href$="#deployment-messages"]').click(); true`,
+	)
+	browser.waitBackTestURL(t, f.baseURL+firstPath+"#deployment-messages")
+	browser.wait(
+		t,
+		`document.querySelector('#deployment-messages[open]').innerText.includes('browser-verified')`,
+	)
 	capture(
 		"release-used",
 		releasePath,
@@ -187,8 +221,10 @@ func TestVerificationRollbackBrowserE2E(t *testing.T) {
 	}
 	f.api(t, "PUT", fmt.Sprintf("%s/steps/%d", f.base(), steps[0].ID),
 		map[string]any{
-			"name": "Deploy", "script_body": "echo refreshed-release-step",
-			"interpreter": "bash", "container_image": "harbor.durp.info/dockerhub/library/bash:5.2",
+			"name":            "Deploy",
+			"script_body":     "echo refreshed-release-step",
+			"interpreter":     "bash",
+			"container_image": "harbor.durp.info/dockerhub/library/bash:5.2",
 		}, 200)
 	// When: the operator refreshes a deployed release through the HTMX form.
 	browser.evaluate(t, `(() => {
@@ -231,6 +267,22 @@ func TestVerificationRollbackBrowserE2E(t *testing.T) {
 	)
 	rollbackPath := fmt.Sprintf("/deployments/%d/rollback", second.ID)
 	capture(
+		"latest-rollback-action",
+		fmt.Sprintf("/deployments/%d", second.ID),
+		fmt.Sprintf(
+			`document.querySelector('#deployment-actions a[href=%q]')`,
+			rollbackPath,
+		),
+	)
+	capture(
+		"stale-rollback-action",
+		fmt.Sprintf("/deployments/%d", first.ID),
+		fmt.Sprintf(
+			`document.querySelector('#deployment-actions a[href=%q]')?.textContent.includes('Rollback from')`,
+			rollbackPath,
+		),
+	)
+	capture(
 		"rollback-confirmation",
 		rollbackPath,
 		"document.querySelector('[name=target_deployment_id]') !== null",
@@ -243,6 +295,34 @@ func TestVerificationRollbackBrowserE2E(t *testing.T) {
 	) != "true" {
 		t.Fatal("confirmation omitted exact versions")
 	}
+	browser.evaluate(
+		t,
+		`document.querySelector('main a[x-data="backNavigation"]').click(); true`,
+	)
+	browser.waitBackTestURL(
+		t,
+		fmt.Sprintf("%s/deployments/%d", f.baseURL, first.ID),
+	)
+	browser.wait(
+		t,
+		`document.querySelector('#deployment-actions a').textContent.includes('Rollback from')`,
+	)
+	// A direct preview can have a blank browser entry without app history.
+	browser.call(
+		t,
+		"Page.navigate",
+		map[string]string{"url": "about:blank"},
+		&struct{}{},
+	)
+	browser.navigateBackTest(t, f.baseURL+rollbackPath)
+	browser.evaluate(
+		t,
+		`document.querySelector('main a[data-back-in-app]').click(); true`,
+	)
+	browser.waitBackTestURL(
+		t,
+		fmt.Sprintf("%s/deployments/%d", f.baseURL, second.ID),
+	)
 
 	// Then: a viewer can inspect the deployment but sees no rollback submit form.
 	viewer := seedAPIUser(t, f.h.repo, "browser-viewer@example.test", "viewer")

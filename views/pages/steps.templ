@@ -44,13 +44,6 @@ templ StepsContent(project db.Project, steps []db.Step) {
 		<div class="card bg-base-200 p-4">
 			<div class="flex justify-between items-center mb-2">
 				<h2 class="text-lg font-bold">Deployment Process</h2>
-				<span class="text-xs text-gray-500">
-					if len(steps) == 0 {
-						no steps yet
-					} else {
-						{ fmt.Sprintf("%d step(s)", len(steps)) }
-					}
-				</span>
 			</div>
 			if !CanWrite(ctx) {
 				<p class="text-sm mb-4">Read-only: creating, editing, or deleting steps requires Maintainer or Admin access.</p>

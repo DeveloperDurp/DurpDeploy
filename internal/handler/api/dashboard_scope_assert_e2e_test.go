@@ -81,7 +81,7 @@ func verifyDashboardSection(
 					sectionID,
 				)
 			}
-			actual[id] = dashboardCount(t, badges)
+			actual[id] = strings.ReplaceAll(dashboardCount(t, badges), " ", "_")
 		}
 	}
 	if !reflect.DeepEqual(actual, expected) {

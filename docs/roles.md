@@ -47,7 +47,7 @@ Project memberships support all four roles.
 Ordinary project operations require permission from the global role, project membership, and any explicit token ceiling.
 A lower permission at any layer restricts the operation.
 
-The project overview shows the global role, project role, and effective project role.
+The user and project member APIs expose global and project roles.
 Steps, Releases, and the project menu explain unavailable authoring actions.
 The account menu explains the global role required for API tokens.
 For global-role restrictions, ask an administrator to use the Users page.

@@ -467,7 +467,8 @@ templ AgentExecutionMode(mode string, inputID string) {
 
 templ StepArtifactFields(step db.Step, isNew bool) {
 	<fieldset class="space-y-3 xl:col-span-7" x-cloak x-show="executionTarget === 'local'" x-bind:disabled="executionTarget !== 'local'">
-		<legend class="font-semibold">Network and artifact approval</legend>
+		<details class="space-y-3" open?={ step.NetworkMode == "bridge" || step.ApprovalArtifactPath != "" || step.ApprovalReviewPath != "" || step.ApprovalReviewFormat != "" }>
+		<summary class="cursor-pointer font-semibold">Network and artifact approval (optional)</summary>
 		<label class="label" for={ stepInputID(step, isNew, "network-mode") }>Container network</label>
 		<select id={ stepInputID(step, isNew, "network-mode") } name="network_mode" class="select select-bordered w-full"><option value="none" selected?={ step.NetworkMode != "bridge" }>Isolated</option><option value="bridge" selected?={ step.NetworkMode == "bridge" }>Network enabled</option></select>
 		<label class="label" for={ stepInputID(step, isNew, "approval_artifact_path") }>Artifact path to approve</label>
@@ -477,5 +478,6 @@ templ StepArtifactFields(step db.Step, isNew bool) {
 		<label class="label" for={ stepInputID(step, isNew, "review-format") }>Review format</label>
 		<select id={ stepInputID(step, isNew, "review-format") } name="approval_review_format" class="select select-bordered w-full"><option value="" selected?={ step.ApprovalReviewFormat == "" }>No approval gate</option><option value="summary" selected?={ step.ApprovalReviewFormat == "summary" }>Action counts</option><option value="terraform" selected?={ step.ApprovalReviewFormat == "terraform" }>Terraform show JSON</option></select>
 		<p class="text-sm">Paths are relative to DURPDEPLOY_STAGE_DIR. A gate pauses after this step; subsequent steps use DURPDEPLOY_APPROVED_DIR. Gated deployments require local execution and zero retries.</p>
+		</details>
 	</fieldset>
 }

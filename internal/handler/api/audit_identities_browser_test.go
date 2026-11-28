@@ -3,10 +3,13 @@
 package api_test
 
 import (
+	"database/sql"
 	"fmt"
 	"net/url"
 	"strings"
 	"testing"
+
+	"durpdeploy/internal/db"
 )
 
 func TestAuditIdentitiesBrowserE2E(t *testing.T) {
@@ -15,10 +18,27 @@ func TestAuditIdentitiesBrowserE2E(t *testing.T) {
 	b.setBackTestSession(t, f.server.URL, f.session)
 	for _, width := range []int{390, 1280} {
 		b.call(t, "Emulation.setDeviceMetricsOverride", map[string]any{
-			"width": width, "height": 900, "deviceScaleFactor": 1, "mobile": false,
+			"width":             width,
+			"height":            900,
+			"deviceScaleFactor": 1,
+			"mobile":            false,
 		}, &struct{}{})
 		b.navigateBackTest(t, f.server.URL+"/admin/audit")
 		checkAuditBrowserIdentity(t, b, f)
+		if width < 768 {
+			b.wait(
+				t,
+				`!document.querySelector('#audit-filters').getClientRects().length`,
+			)
+			b.evaluate(
+				t,
+				`document.querySelector('[aria-controls="audit-filters"]').click(); true`,
+			)
+			b.wait(
+				t,
+				`document.querySelector('#audit-user').getClientRects().length`,
+			)
+		}
 		b.evaluate(t, fmt.Sprintf(`(() => {
  const input = document.querySelector('#audit-user');
  input.value = %q;
@@ -29,6 +49,12 @@ func TestAuditIdentitiesBrowserE2E(t *testing.T) {
 			`new URL(location.href).searchParams.get('user') === 'OPERATOR@AUDIT.TEST'`,
 		)
 		checkAuditBrowserIdentity(t, b, f)
+		if width < 768 {
+			b.wait(
+				t,
+				`document.querySelector('[aria-controls="audit-filters"]').innerText.includes('Active')`,
+			)
+		}
 		b.screenshot(t, fmt.Sprintf("audit-identities-%d", width))
 	}
 	// A name containing HTML and SQL wildcard characters remains literal.
@@ -69,6 +95,55 @@ func TestAuditIdentitiesBrowserE2E(t *testing.T) {
 		t,
 		`document.querySelector('#audit-user')?.value === '' && !!document.querySelector('[data-audit-actor]')`,
 	)
+	checkAuditMobileDetails(t, b, f)
+}
+
+func checkAuditMobileDetails(
+	t *testing.T,
+	b *packageBrowser,
+	f auditIdentityFixture,
+) {
+	t.Helper()
+	f.request(
+		t,
+		"PUT",
+		fmt.Sprintf("/api/v1/admin/users/%d", f.actor.ID),
+		`{"name":"operator@audit.test","role":"admin"}`,
+		permissionCredentials{token: f.token},
+		false,
+		200,
+	)
+	const payload = `{"user_agent":"Test browser <display>","ip":"192.0.2.5","factor":"password","attempts":9007199254740993}`
+	id := sql.NullInt64{Int64: f.actor.ID, Valid: true}
+	if _, err := f.h.repo.Queries.CreateAuditLog(
+		t.Context(),
+		db.CreateAuditLogParams{
+			UserID: id, EntityID: id, Action: "login", EntityType: "user",
+			Details: sql.NullString{String: payload, Valid: true},
+		},
+	); err != nil {
+		t.Fatal(err)
+	}
+	b.call(t, "Emulation.setDeviceMetricsOverride", map[string]any{
+		"width": 390, "height": 840, "deviceScaleFactor": 1, "mobile": true,
+	}, &struct{}{})
+	b.navigateBackTest(t, f.server.URL+"/admin/audit?action=login")
+	b.wait(t, `(() => {
+ const card = document.querySelector('[data-mobile-audit-list] li');
+ return card.innerText.match(/operator@audit\.test/g)?.length === 1 &&
+  !!card.querySelector('[data-audit-actor] a[data-audit-target]') && !card.innerText.includes('192.0.2.5');
+})()`)
+	b.evaluate(
+		t,
+		`document.querySelector('[data-mobile-audit-list] summary').click(); true`,
+	)
+	b.wait(t, fmt.Sprintf(`(() => {
+ const card = document.querySelector('[data-mobile-audit-list] li');
+ return card.innerText.includes('IP address') && card.innerText.includes('192.0.2.5') &&
+  card.innerText.includes('9007199254740993') && card.innerText.includes('<display>') &&
+  card.querySelector('code').textContent === %q && document.documentElement.scrollWidth <= innerWidth;
+})()`, payload))
+	b.screenshot(t, "audit-mobile-structured-details")
 }
 
 func checkAuditBrowserIdentity(
@@ -87,7 +162,7 @@ func checkAuditBrowserIdentity(
  const correctLayout = innerWidth < 1024 ?
   !visible(table) && visible(cards) : visible(table) && !visible(cards);
  return actor?.textContent.includes(%q) && actor.textContent.includes(%q) &&
- actor.textContent.includes('User ID %d') &&
+ actor.closest('li, tr').querySelector('dl dd')?.textContent.trim() === '%d' &&
  target?.getAttribute('href') === '/admin/users/%d/edit' &&
  target.textContent.includes('user %d') &&
  input.labels[0]?.textContent.includes('User name or email') &&

@@ -15,10 +15,10 @@ type ReleaseStep struct {
 	Name            string   `json:"name"`
 	ScriptBody      string   `json:"script_body"`
 	Interpreter     string   `json:"interpreter"`
-	SortOrder       int64    `json:"sort_order"`
 	TimeoutSeconds  int64    `json:"timeout_seconds"`
 	MaxRetries      int64    `json:"max_retries"`
 	ExecutionTarget string   `json:"execution_target"`
+	AgentExecutionMode string `json:"agent_execution_mode"`
 	AgentSelectors  []string `json:"agent_selectors"`
 	ContainerImage  string   `json:"container_image"`
 	VariableNames   []string `json:"variable_names"`
@@ -183,10 +183,13 @@ templ ReleaseDetail(project db.Project, release db.Release, variables []db.Relea
 	<div class="space-y-6">
 		<div class="page-header">
 			<div class="min-w-0">
-				<h1 class="text-3xl font-bold break-all">Release { release.Version }</h1>
+				<h1 class="text-3xl font-bold break-words">Release { release.Version }</h1>
 				<p class="text-gray-400">Project: { project.Name }</p>
 			</div>
 			<div class="flex flex-wrap shrink-0 gap-2">
+				if CanDeploy(ctx) {
+					<a class="btn btn-primary btn-sm" href={ fmt.Sprintf("/projects/%d/deploy?release_id=%d", project.ID, release.ID) }>Deploy release</a>
+				}
 				if CanWrite(ctx) {
 					<form
 						method="post"
@@ -221,8 +224,8 @@ templ ReleaseDetail(project db.Project, release db.Release, variables []db.Relea
 					</span>
 				</div>
 			}
-			<table class="table table-zebra table-fixed w-full">
-				<thead>
+			<table class="table table-zebra table-fixed w-full block! md:table!">
+				<thead class="hidden md:table-header-group">
 					<tr>
 						<th class="w-16">Order</th>
 						<th class="w-1/4">Name</th>
@@ -230,32 +233,54 @@ templ ReleaseDetail(project db.Project, release db.Release, variables []db.Relea
 						<th class="w-auto">Script</th>
 					</tr>
 				</thead>
-				<tbody>
+				<tbody class="block md:table-row-group">
 					if len(parseReleaseSteps(release.StepsJson)) == 0 {
 						<tr>
 							<td colspan="4" class="text-gray-500 italic text-center py-4">No steps in this release.</td>
 						</tr>
 					} else {
 						for index, step := range parseReleaseSteps(release.StepsJson) {
-							<tr>
-								<td>{ strconv.FormatInt(step.SortOrder, 10) }</td>
-								<td class="font-medium truncate">
+							<tr class="grid grid-cols-2 gap-2 md:table-row">
+								<td><span class="md:hidden">Order: </span>{ strconv.Itoa(index+1) }</td>
+								<td class="col-span-2 min-w-0 font-medium break-words whitespace-normal md:truncate">
 									{ step.Name }
 									if releaseStepLegacyHost(step) {
 										<span class="badge badge-warning badge-xs ml-1 align-middle" data-release-step-legacy title="Legacy local step without a container image. Recreate with a container image before it can run again.">legacy</span>
 									}
 								</td>
-								<td class="whitespace-nowrap">{ releaseStepInterpreter(step) }</td>
-								<td class="truncate">
-									<code class="text-sm bg-base-300 px-2 py-1 rounded">
+								<td class="whitespace-nowrap"><span class="md:hidden">Interpreter: </span>{ releaseStepInterpreter(step) }</td>
+								<td class="col-span-2 min-w-0 md:truncate">
+									<code class="line-clamp-2 md:line-clamp-none md:inline whitespace-pre-wrap md:whitespace-normal break-words text-sm bg-base-300 px-2 py-1 rounded">
 										{ step.ScriptBody }
 									</code>
 								</td>
 							</tr>
-							<tr>
-								<td colspan="4">
+							<tr class="block md:table-row">
+								<td colspan="4" class="block md:table-cell">
 									<details class="min-w-0" data-release-script data-release-script-index={ strconv.Itoa(index) }>
 										<summary class="cursor-pointer text-primary min-h-12 py-3 break-all">View full script: { step.Name }</summary>
+										<dl class="space-y-1 pb-2 text-sm">
+											<div class="flex flex-wrap gap-x-2">
+												<dt class="opacity-70">Execution target:</dt>
+												if step.ExecutionTarget == "agent" {
+													if step.AgentExecutionMode == "container" {
+														<dd class="inline"> Agent container</dd>
+													} else {
+														<dd class="inline"> Agent host</dd>
+													}
+												} else if releaseStepLegacyHost(step) {
+													<dd class="inline"> Server (legacy)</dd>
+												} else {
+													<dd class="inline"> Server container</dd>
+												}
+											</div>
+											if step.ContainerImage != "" {
+												<div class="space-y-1">
+													<dt class="opacity-70">Container image</dt>
+													<dd class="wrap-anywhere font-mono">{ step.ContainerImage }</dd>
+												</div>
+											}
+										</dl>
 										<pre class="mt-2 whitespace-pre-wrap break-all rounded bg-base-300 p-3 text-sm" data-release-full-content><code>{ step.ScriptBody }</code></pre>
 									</details>
 								</td>

@@ -78,7 +78,10 @@ func checkProjectPanelBrowser(
 		t,
 		"Emulation.setDeviceMetricsOverride",
 		map[string]any{
-			"width": width, "height": 900, "deviceScaleFactor": 1, "mobile": false,
+			"width":             width,
+			"height":            900,
+			"deviceScaleFactor": 1,
+			"mobile":            false,
 		},
 		&struct{}{},
 	)
@@ -119,12 +122,11 @@ func checkProjectPanelBrowser(
    .find(row => row.querySelector('[data-project-environment-name]')?.textContent === %q);
  if (!row || !row.innerText.includes('own-success') || !row.innerText.includes('own-attempt') ||
  row.textContent.includes('No successful deploys') || row.textContent.includes('foreign-version')) return false;
- const dots = [...row.querySelectorAll('span.w-2')].map(dot => dot.title);
- return dots.join(',') === 'failed,failed,failed,failed,failed' && row.querySelector('.badge')?.textContent.includes('failed') &&
+ return !row.querySelector('span.w-2') && row.querySelector('.badge')?.textContent.trim() === 'failed' &&
  document.documentElement.scrollWidth <= innerWidth;
 })()`, f.environment.Name))) != "true" {
 		t.Fatal(
-			"rendered project detail lost its own success, failure, or streak",
+			"project detail must show the deployed release and latest status without history dots",
 		)
 	}
 	b.screenshot(

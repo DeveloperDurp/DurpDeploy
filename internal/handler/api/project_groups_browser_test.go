@@ -158,7 +158,14 @@ func TestProjectGroupsWorkspacePartialMoveBrowserE2E(t *testing.T) {
 	)
 	user := seedAPIUser(t, f.h.repo, "partial-mover@groups.test", "maintainer")
 	for _, id := range []int64{first, second, visible} {
-		if err := f.h.repo.Queries.AddProjectMember(t.Context(), db.AddProjectMemberParams{ProjectID: id, UserID: user.ID, Role: "maintainer"}); err != nil {
+		if err := f.h.repo.Queries.AddProjectMember(
+			t.Context(),
+			db.AddProjectMemberParams{
+				ProjectID: id,
+				UserID:    user.ID,
+				Role:      "maintainer",
+			},
+		); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -176,7 +183,14 @@ func TestProjectGroupsWorkspacePartialMoveBrowserE2E(t *testing.T) {
 		t,
 		clickWorkspaceSelectAll,
 	)
-	if err := f.h.repo.Queries.AddProjectMember(t.Context(), db.AddProjectMemberParams{ProjectID: second, UserID: user.ID, Role: "viewer"}); err != nil {
+	if err := f.h.repo.Queries.AddProjectMember(
+		t.Context(),
+		db.AddProjectMemberParams{
+			ProjectID: second,
+			UserID:    user.ID,
+			Role:      "viewer",
+		},
+	); err != nil {
 		t.Fatal(err)
 	}
 	openWorkspaceMove(t, b, destination)
@@ -241,7 +255,7 @@ func TestProjectGroupsFilterControlsBrowserE2E(t *testing.T) {
 		}, &struct{}{})
 		for _, path := range []string{"/projects", "/project-groups"} {
 			b.navigateBackTest(t, f.baseURL+path)
-			assertProjectFilterVisibility(t, b, width, false)
+			assertProjectFilterVisibility(t, b, width, false, false)
 			b.evaluate(t, fmt.Sprintf(`(() => {
  const form = document.querySelector('[data-project-filters]');
  form.querySelector('[name=q]').value = 'Filter';
@@ -255,14 +269,20 @@ func TestProjectGroupsFilterControlsBrowserE2E(t *testing.T) {
 				t,
 				`location.search.includes('limit=1') && document.querySelector('[data-project-total]').textContent.includes('Matching projects: 2.')`,
 			)
-			assertProjectFilterVisibility(t, b, width, true)
+			assertProjectFilterVisibility(
+				t,
+				b,
+				width,
+				true,
+				width < 768 && path == "/projects",
+			)
 			assertProjectFilterClear(t, b, path, width)
 		}
 	}
 }
 
 func assertProjectFilterVisibility(
-	t *testing.T, b *packageBrowser, width int, active bool,
+	t *testing.T, b *packageBrowser, width int, active, open bool,
 ) {
 	const toggleFilters = `document.querySelector('[data-project-filter-toggle]').click(); true`
 	// Pagination restores CSS classes when the HTMX swap settles.
@@ -274,23 +294,23 @@ func assertProjectFilterVisibility(
 	if string(b.evaluate(t, fmt.Sprintf(`(() => {
  const toggle = document.querySelector('[data-project-filter-toggle]');
  const form = document.querySelector('[data-project-filters]');
+ const indicator = toggle.querySelector('.badge');
  return (getComputedStyle(form).display !== 'none') === %t &&
  (getComputedStyle(toggle).display !== 'none') === %t &&
- !!toggle.querySelector('.badge') === %t &&
- toggle.getAttribute('aria-expanded') === 'false' &&
+ (getComputedStyle(indicator).display !== 'none') === %t &&
+ toggle.getAttribute('aria-expanded') === %q &&
  document.documentElement.scrollWidth <= innerWidth;
-})()`, width >= 768, width < 768, active))) != "true" {
+})()`, width >= 768 || open, width < 768, active, fmt.Sprint(open)))) != "true" {
 		t.Fatal("filter visibility, active indicator, or mobile layout differs")
 	}
 	if width < 768 {
-		b.evaluate(
-			t,
-			toggleFilters,
-		)
-		b.wait(
-			t,
-			`document.querySelector('[data-project-filter-toggle]').getAttribute('aria-expanded') === 'true' && getComputedStyle(document.querySelector('[data-project-filters]')).display !== 'none'`,
-		)
+		if !open {
+			b.evaluate(t, toggleFilters)
+			b.wait(
+				t,
+				`document.querySelector('[data-project-filter-toggle]').getAttribute('aria-expanded') === 'true' && getComputedStyle(document.querySelector('[data-project-filters]')).display !== 'none'`,
+			)
+		}
 		b.screenshot(
 			t,
 			fmt.Sprintf("project-filters-open-%d-%t", width, active),
@@ -325,7 +345,7 @@ func assertProjectFilterClear(
 		t,
 		`location.search.includes('offset=1') && [...document.querySelectorAll('nav[aria-label="Project pagination"] a')].some(a => a.textContent === 'Previous')`,
 	)
-	assertProjectFilterVisibility(t, b, width, true)
+	assertProjectFilterVisibility(t, b, width, true, false)
 	b.evaluate(
 		t,
 		`document.querySelector('[data-project-filters] a').click(); true`,
@@ -337,7 +357,7 @@ func assertProjectFilterClear(
 			path,
 		),
 	)
-	assertProjectFilterVisibility(t, b, width, false)
+	assertProjectFilterVisibility(t, b, width, false, false)
 	if string(b.evaluate(t, `(() => {
  const form = document.querySelector('[data-project-filters]');
  return form.querySelector('[name=q]').value === '' &&
@@ -411,7 +431,7 @@ func TestProjectGroupsUnavailableFilterBrowserE2E(t *testing.T) {
 	}
 }
 
-func TestProjectGroupsCreateModalResetsFiltersBrowserE2E(t *testing.T) {
+func TestProjectGroupsCreateFromFilteredCatalogBrowserE2E(t *testing.T) {
 	f := newProjectGroupsE2E(t)
 	group := createGroupE2E(t, f, "Modal group")
 	createGroupedProjectE2E(t, f, "Modal Alpha", &group)
@@ -436,41 +456,18 @@ func TestProjectGroupsCreateModalResetsFiltersBrowserE2E(t *testing.T) {
 	)
 	b.evaluate(
 		t,
-		`window.groupCreateSentinel = true; document.querySelector('#project-edit-content input[name="name"]').value = 'Created outside filter'; document.querySelector('#project-edit-content button[form]').click(); true`,
+		`document.querySelector('#project-edit-content input[name="name"]').value = 'Created outside filter'; document.querySelector('#project-edit-content button[form]').click(); true`,
 	)
 	b.wait(
 		t,
-		`!document.querySelector('#project-edit-dialog').open && location.pathname === '/projects' && location.search === '' && document.querySelectorAll('[data-group-project]').length === 3`,
+		`document.querySelector('#project-detail h1')?.textContent === 'Created outside filter'`,
 	)
-	if string(b.evaluate(t, `(() => {
- const filters = document.querySelector('[data-project-filters]');
- return window.groupCreateSentinel === true &&
- filters.querySelector('[name=q]').value === '' &&
- filters.querySelector('[name=group_id]').value === '' &&
- filters.querySelector('[name=sort]').value === 'name' &&
- filters.querySelector('[name=limit]').value === '100' &&
- [...document.querySelectorAll('[data-group-project]')].some(p => p.textContent.includes('Created outside filter'));
-})()`)) != "true" {
-		t.Fatal("modal creation left catalog filters inconsistent with the URL")
+	created := projectCreatedByName(t, f, "Created outside filter")
+	b.waitBackTestURL(t, fmt.Sprintf("%s/projects/%d", f.baseURL, created.ID))
+	if created.GroupID != nil {
+		t.Fatal("the catalog filter changed the new project's group")
 	}
-	b.screenshot(t, "project-groups-create-modal-reset")
-	var listed struct {
-		Total int64
-	}
-	decodeStepLogTest(
-		t,
-		f.api(
-			t,
-			"GET",
-			"/api/v1/projects?q=Created%20outside%20filter&group_id=0",
-			nil,
-			200,
-		),
-		&listed,
-	)
-	if listed.Total != 1 {
-		t.Fatal("modal-created project missing from public API")
-	}
+	b.screenshot(t, "project-groups-create-from-filtered-catalog")
 }
 
 func TestProjectGroupsBrowserE2E(t *testing.T) {
@@ -557,7 +554,14 @@ func TestProjectGroupsBrowserE2E(t *testing.T) {
 		"groups-browser-viewer@example.test",
 		"viewer",
 	)
-	if err := f.h.repo.Queries.AddProjectMember(t.Context(), db.AddProjectMemberParams{ProjectID: first, UserID: viewer.ID, Role: "admin"}); err != nil {
+	if err := f.h.repo.Queries.AddProjectMember(
+		t.Context(),
+		db.AddProjectMemberParams{
+			ProjectID: first,
+			UserID:    viewer.ID,
+			Role:      "admin",
+		},
+	); err != nil {
 		t.Fatal(err)
 	}
 	b.setBackTestSession(t, f.baseURL, memberRoleSession(t, f.h, viewer.ID))

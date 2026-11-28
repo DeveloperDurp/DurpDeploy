@@ -382,10 +382,13 @@ type updateTokenScopeBodyParam struct {
 
 // Query parameter structs.
 
-// swagger:parameters listDeployments
+// swagger:parameters listDeployments listAllDeployments
 //
 //nolint:unused // Used by Swagger specification generation.
 type listDeploymentsQueryParam struct {
+	// Literal case-insensitive search of project, environment, release, or note. Maximum 1000 bytes.
+	// in: query
+	Q string `json:"q"`
 	// in: query
 	ProjectID int64 `json:"project_id"`
 	// in: query
@@ -542,6 +545,9 @@ type listUsersQueryParam struct {
 //
 //nolint:unused // Used by Swagger specification generation.
 type listEnvironmentsQueryParam struct {
+	// Literal case-insensitive environment name search. Maximum 1000 bytes.
+	// in: query
+	Q string `json:"q"`
 	// in: query
 	Limit int64 `json:"limit"`
 	// in: query

@@ -14,6 +14,7 @@ import (
 	"durpdeploy/internal/auth"
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/gate"
+	"durpdeploy/internal/handler"
 	"durpdeploy/internal/httpstream"
 	"durpdeploy/internal/provenance"
 	"durpdeploy/internal/repository"
@@ -235,6 +236,11 @@ func (h *DeploymentHandler) ListDeployments(
 	w http.ResponseWriter,
 	r *http.Request,
 ) {
+	query, err := handler.ParseListQuery(r.URL.Query())
+	if err != nil {
+		RespondError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	user := auth.UserFromContext(r.Context())
 	if user == nil {
 		RespondError(w, http.StatusUnauthorized, "Unauthorized")
@@ -301,6 +307,7 @@ func (h *DeploymentHandler) ListDeployments(
 	deployments, err := h.repo.Queries.ListDeploymentsWithRefsFiltered(
 		r.Context(),
 		db.ListDeploymentsWithRefsFilteredParams{
+			FQuery:     handler.ListSearchPattern(query),
 			TokenID:    auth.ScopedTokenID(r.Context()),
 			UserID:     user.ID,
 			IsAdmin:    isAdmin,
@@ -321,6 +328,7 @@ func (h *DeploymentHandler) ListDeployments(
 	total, err := h.repo.Queries.CountDeploymentsWithRefsFiltered(
 		r.Context(),
 		db.CountDeploymentsWithRefsFilteredParams{
+			FQuery:     handler.ListSearchPattern(query),
 			TokenID:    auth.ScopedTokenID(r.Context()),
 			UserID:     user.ID,
 			IsAdmin:    isAdmin,

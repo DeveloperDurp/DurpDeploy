@@ -184,7 +184,7 @@ templ DiscordNotificationCard(configured bool) {
 }
 
 templ LifecyclePanelSection(project db.Project, panel LifecyclePanel) {
-	<div class="mt-8">
+	<div class="mt-8" x-data="environmentFilter">
 		<div class="flex items-center mb-2">
 			<h2 class="text-xl font-bold">
 				if panel.Lifecycle.ID == 0 {
@@ -200,22 +200,28 @@ templ LifecyclePanelSection(project db.Project, panel LifecyclePanel) {
 			<div class="text-sm text-gray-400 mb-2">{ panel.Lifecycle.Name }</div>
 		}
 		<div class="card bg-base-200 p-4">
+			if len(panel.Stages) > 8 {
+				<input type="search" class="input input-bordered input-sm mb-3 w-full sm:max-w-sm" placeholder="Search environments" aria-label="Search project environments" x-model="environmentSearch"/>
+			}
 			<table class="table table-zebra table-fixed w-full">
 				<thead>
 					<tr>
 						if panel.Lifecycle.ID == 0 {
 							<th class="w-2/5 md:w-1/3">Environment</th>
-							<th class="hidden md:table-cell w-1/3">Last Deployed</th>
+							<th class="hidden md:table-cell w-1/3">Deployed release</th>
 							<th class="w-3/5 md:w-1/3">Status</th>
 						} else {
 							<th class="hidden md:table-cell w-16">Order</th>
 							<th class="w-2/5 md:w-auto">Environment</th>
-							<th class="hidden md:table-cell w-1/3">Last Deployed</th>
+							<th class="hidden md:table-cell w-1/3">Deployed release</th>
 							<th class="w-3/5 md:w-1/3">Status</th>
 						}
 					</tr>
 				</thead>
 				<tbody>
+					if len(panel.Stages) > 8 {
+						<tr x-show="!hasEnvironmentMatches()" x-cloak><td if panel.Lifecycle.ID == 0 { colspan="3" } else { colspan="4" } class="text-center opacity-70">No matching environments.</td></tr>
+					}
 					if len(panel.Stages) == 0 {
 						<tr>
 							<td colspan="3" class="text-gray-500 italic text-center py-4">No environments yet.</td>
@@ -236,11 +242,11 @@ templ LifecyclePanelRow(index int, s LifecyclePanelStage) {
 }
 
 templ LifecyclePanelRowImpl(index int, s LifecyclePanelStage, hasLifecycle bool) {
-	<tr>
+	<tr data-environment-name={ s.Environment.Name } x-show="environmentMatches($el)">
 		if hasLifecycle {
 			<td class="hidden md:table-cell">{ fmt.Sprintf("%d", index+1) }</td>
 		}
-		<td class="font-medium truncate">
+		<td class="font-medium break-words whitespace-normal md:truncate">
 			if hasLifecycle {
 				<span class="md:hidden">{ fmt.Sprintf("%d. ", index+1) }</span>
 			}
@@ -258,42 +264,19 @@ templ LifecyclePanelRowImpl(index int, s LifecyclePanelStage, hasLifecycle bool)
 		</td>
 		<td>
 			if s.LatestAttempt == nil {
-				<span class="badge badge-ghost">empty</span>
+				<span class="badge badge-ghost">Not deployed</span>
 			} else {
 				@StatusBadge(*s.LatestAttempt)
 				if s.AttemptVersion != s.LatestVersion {
 					<span class="text-xs text-gray-500 ml-1">({ s.AttemptVersion })</span>
 				}
 			}
-			if len(s.RecentAttempts) > 0 {
-				<div class="flex gap-0.5 mt-1">
-					for _, d := range s.RecentAttempts {
-						@AttemptDot(d)
-					}
-				</div>
-			}
 			if s.LatestDeployment != nil {
-				<div class="md:hidden text-xs mt-1 break-all">Last Deployed: { s.LatestVersion }</div>
+				<div class="md:hidden text-xs mt-1 break-all">Deployed release: { s.LatestVersion }</div>
 			}
 			@EnvironmentReleaseUpdate(s.ReleaseUpdate, s.AvailableVersion)
 		</td>
 	</tr>
-}
-
-// AttemptDot renders a single 8x8 square whose color encodes the deployment
-// status. Used in the lifecycle panel's streak strip.
-templ AttemptDot(d db.Deployment) {
-	<span
-		class={
-			templ.KV("w-2 h-2 rounded-sm", true),
-			templ.KV("bg-success", d.Status == "succeeded"),
-			templ.KV("bg-error", d.Status == "failed"),
-			templ.KV("bg-warning", d.Status == "cancelled"),
-			templ.KV("bg-info animate-pulse", d.Status == "running"),
-			templ.KV("bg-base-300", d.Status == "pending" || (d.Status != "succeeded" && d.Status != "failed" && d.Status != "cancelled" && d.Status != "running")),
-		}
-		title={ d.Status }
-	></span>
 }
 
 // VariablesPreviewSection renders a read-only summary of the project's

@@ -211,16 +211,12 @@ func (h *ProjectHandler) CreateProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if retargetFormDialog(w, r, "#projects-list") {
-		w.Header().Set("HX-Push-Url", r.URL.Path)
-		h.ListProjects(w, r)
-		return
-	}
+	destination := fmt.Sprintf("/projects/%d", created.ID)
 	if r.Header.Get(hxRequestHeader) == "true" {
-		w.Header().Set(hxRedirectHeader, projectsPath)
+		w.Header().Set(hxRedirectHeader, destination)
 		return
 	}
-	http.Redirect(w, r, projectsPath, http.StatusSeeOther)
+	http.Redirect(w, r, destination, http.StatusSeeOther)
 }
 
 // UpdateProjectNotifications saves the project's Slack webhook URL,

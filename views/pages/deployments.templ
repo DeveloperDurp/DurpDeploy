@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -21,6 +22,7 @@ type DeploymentListItem struct {
 // DeploymentsView is the full state the deployments page needs to render the
 // filter bar, table, and "Load more" affordance. Handler builds this once.
 type DeploymentsView struct {
+	Query string
 	Items         []DeploymentListItem
 	Total         int64
 	Limit         int64
@@ -45,9 +47,10 @@ templ DeploymentsListPage(view DeploymentsView, currentPath string) {
 }
 
 templ DeploymentsContent(view DeploymentsView) {
-	<div class="space-y-6">
+	<div class="space-y-4 deployments-compact" data-deployment-list x-data="deploymentList" :class="{ 'deployments-compact': compact }">
 		<div class="page-header">
 			<h1 class="text-3xl font-bold">Deployments</h1>
+			<button type="button" class="btn btn-ghost md:btn-sm" @click="toggleDensity" x-bind:title="densityTitle" x-text="compact ? 'Show expanded' : 'Show compact'">Show expanded</button>
 		</div>
 		@DeploymentsFilterBar(view)
 		@DeploymentsList(view, false)
@@ -58,11 +61,13 @@ templ DeploymentsFilterBar(view DeploymentsView) {
 	<div x-data="{ open: false }" class="space-y-2">
 		<button type="button" class="btn btn-ghost md:hidden" @click="open = !open" aria-expanded="false" :aria-expanded="open" aria-controls="deployment-filters">
 			<span x-text="open ? 'Hide filters' : 'Filters'">Filters</span>
-			if view.FilterProject.Valid || view.FilterEnv.Valid || view.FilterStatus.Valid || view.FilterFrom.Valid || view.FilterTo.Valid {
-				<span class="badge badge-primary">Active</span>
-			}
+			<span class="badge badge-primary" x-show="filtersActive" x-cloak>Active</span>
 		</button>
-	<form id="deployment-filters" method="get" action="/deployments" class="hidden grid grid-cols-2 md:!flex md:flex-wrap gap-2 items-end" :class="{ hidden: !open }">
+	<form id="deployment-filters" method="get" action="/deployments" @input="updateFilters" @submit="validateDates" @htmx:before-request.camel="validateDates" hx-get="/deployments" hx-target="#deployments-content" hx-select="#deployments-content" hx-swap="outerHTML" hx-trigger="submit, input delay:300ms" hx-sync="closest [data-deployment-list]:replace" hx-push-url="true" class="hidden grid grid-cols-2 md:!flex md:flex-wrap gap-2 items-end" :class="{ hidden: !open }">
+		<label class="form-control min-w-0 col-span-2 md:col-span-1">
+			<span class="label-text">Search deployments</span>
+			<input type="search" name="q" maxlength="1000" value={ view.Query } placeholder="Project, release, note, or #ID" class="input input-bordered md:input-sm w-full"/>
+		</label>
 		<label class="form-control min-w-0 col-span-2 md:col-span-1">
 			<span class="label-text">Project</span>
 			<select name="project_id" class="select select-bordered md:select-sm w-full">
@@ -97,28 +102,31 @@ templ DeploymentsFilterBar(view DeploymentsView) {
 				<option value="">All</option>
 				<option value="queued" selected?={ view.FilterStatus.String == "queued" }>queued</option>
 				<option value="pending" if view.FilterStatus.String == "pending" { selected }>pending</option>
-				<option value="pending_approval" selected?={ view.FilterStatus.String == "pending_approval" }>pending_approval</option>
+				<option value="pending_approval" selected?={ view.FilterStatus.String == "pending_approval" }>Pending approval</option>
 				<option value="running" if view.FilterStatus.String == "running" { selected }>running</option>
 				<option value="succeeded" if view.FilterStatus.String == "succeeded" { selected }>succeeded</option>
 				<option value="failed" if view.FilterStatus.String == "failed" { selected }>failed</option>
 				<option value="cancelled" if view.FilterStatus.String == "cancelled" { selected }>cancelled</option>
-				<option value="publishing_artifact" selected?={ view.FilterStatus.String == "publishing_artifact" }>publishing_artifact</option>
-				<option value="awaiting_artifact_approval" selected?={ view.FilterStatus.String == "awaiting_artifact_approval" }>awaiting_artifact_approval</option>
+				<option value="publishing_artifact" selected?={ view.FilterStatus.String == "publishing_artifact" }>Publishing artifact</option>
+				<option value="awaiting_artifact_approval" selected?={ view.FilterStatus.String == "awaiting_artifact_approval" }>Awaiting artifact approval</option>
 				<option value="rejected" selected?={ view.FilterStatus.String == "rejected" }>rejected</option>
 				<option value="expired" selected?={ view.FilterStatus.String == "expired" }>expired</option>
 			</select>
 		</label>
 		<label class="form-control min-w-0">
 			<span class="label-text">From</span>
-			<input type="date" name="from" value={ filterFromDate(view.FilterFrom) } class="input input-bordered md:input-sm w-full min-w-0"/>
+			<input type="text" name="from" value={ filterFromDate(view.FilterFrom) } placeholder="YYYY-MM-DD" pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}" title="Use YYYY-MM-DD (UTC)" aria-label="From date (YYYY-MM-DD, UTC)" aria-describedby="deployment-date-error" x-bind:aria-invalid="invalidDateField === 'from'" class="input input-bordered md:input-sm w-full min-w-0"/>
 		</label>
 		<label class="form-control min-w-0">
 			<span class="label-text">To</span>
-			<input type="date" name="to" value={ filterToDate(view.FilterTo) } class="input input-bordered md:input-sm w-full min-w-0"/>
+			<input type="text" name="to" value={ filterToDate(view.FilterTo) } placeholder="YYYY-MM-DD" pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}" title="Use YYYY-MM-DD (UTC)" aria-label="To date (YYYY-MM-DD, UTC)" aria-describedby="deployment-date-error" x-bind:aria-invalid="invalidDateField === 'to'" class="input input-bordered md:input-sm w-full min-w-0"/>
 		</label>
 		<button type="submit" class="btn md:btn-sm btn-primary">Filter</button>
 		<a href="/deployments" class="btn md:btn-sm btn-ghost">Clear</a>
 	</form>
+	<p id="deployment-date-error" class="text-sm text-error" x-show="dateError" x-cloak role="alert">
+		<span x-text="dateError"></span> Showing results from the last valid filter.
+	</p>
 	</div>
 }
 
@@ -128,15 +136,17 @@ templ DeploymentsList(view DeploymentsView, appendRows bool) {
 			@DeploymentListRow(item)
 		}
 		@LoadMoreRegionOOB(view)
+		@DeploymentMatchCount(view, true)
 	} else {
 		<div id="deployments-content">
+			@DeploymentMatchCount(view, false)
 			if len(view.Items) == 0 {
 				<div class="card bg-base-200 p-8 text-center">
-					if view.FilterProject.Valid || view.FilterEnv.Valid || view.FilterStatus.Valid || view.FilterFrom.Valid || view.FilterTo.Valid || view.Total > 0 {
+					if view.Query != "" || view.FilterProject.Valid || view.FilterEnv.Valid || view.FilterStatus.Valid || view.FilterFrom.Valid || view.FilterTo.Valid || view.Total > 0 {
 						<p>No deployments match these filters</p>
 						<a href="/deployments" class="btn mt-4 self-center">Clear</a>
 					} else {
-						<p class="text-gray-400">No deployments yet. Deploy a release to see results here.</p>
+						<p class="text-gray-400">No deployments yet.</p>
 					}
 				</div>
 			} else {
@@ -144,6 +154,10 @@ templ DeploymentsList(view DeploymentsView, appendRows bool) {
 			}
 		</div>
 	}
+}
+
+templ DeploymentMatchCount(view DeploymentsView, outOfBand bool) {
+	<p id="deployment-match-count" class="text-sm opacity-70 mb-3" role="status" if outOfBand { hx-swap-oob="outerHTML" }>Matching deployments: { strconv.FormatInt(view.Total, 10) }.</p>
 }
 
 templ DeploymentListCards(view DeploymentsView) {
@@ -161,9 +175,9 @@ templ DeploymentListCards(view DeploymentsView) {
 
 templ DeploymentListRow(item DeploymentListItem) {
 	<div data-deployment-id={ strconv.FormatInt(item.Deployment.ID, 10) }>
-		@ResourceCard(item.ProjectName, fmt.Sprintf("/deployments/%d", item.Deployment.ID)) {
+		@ResourceCard(fmt.Sprintf("#%d · %s", item.Deployment.ID, item.ProjectName), fmt.Sprintf("/deployments/%d", item.Deployment.ID)) {
 			@components.AnsibleCheckBadge(item.Deployment.AnsibleCheckMode)
-			<dl class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+			<dl class="deployment-fields grid grid-cols-2 lg:grid-cols-4 gap-x-3 gap-y-2">
 				<div class="min-w-0"><dt class="text-xs opacity-70 mb-1">Version</dt><dd>{ item.ReleaseVersion }</dd></div>
 				<div class="min-w-0"><dt class="text-xs opacity-70 mb-1">Environment</dt><dd>{ item.EnvironmentName }</dd></div>
 				<div class="min-w-0"><dt class="text-xs opacity-70 mb-1">Status</dt><dd>@StatusBadge(item.Deployment)</dd></div>
@@ -181,6 +195,7 @@ templ DeploymentListRow(item DeploymentListItem) {
 
 templ LoadMoreButton(url string) {
 	<button
+		hx-sync="closest [data-deployment-list]:abort"
 		class="btn md:btn-sm btn-ghost mt-2"
 		hx-get={ templ.URL(url) }
 		hx-target="#deployments-tbody"
@@ -207,6 +222,9 @@ func hasMoreDeployments(view DeploymentsView) bool {
 
 func loadMoreURL(view DeploymentsView) string {
 	v := url.Values{}
+	if view.Query != "" {
+		v.Set("q", view.Query)
+	}
 	if view.FilterProject.Valid {
 		v.Set("project_id", strconv.FormatInt(view.FilterProject.Int64, 10))
 	}
@@ -279,8 +297,8 @@ func isTerminalStatus(status string) bool {
 }
 
 templ StatusBadge(deployment db.Deployment) {
-	<span class={ fmt.Sprintf("badge max-w-full h-auto whitespace-normal break-all %s", statusBadgeClass(deployment.Status)) }>
-		{ deployment.Status }
+	<span class={ fmt.Sprintf("badge max-w-full h-auto whitespace-normal break-words %s", statusBadgeClass(deployment.Status)) }>
+		{ strings.ReplaceAll(deployment.Status, "_", " ") }
 	</span>
 }
 
@@ -293,9 +311,10 @@ templ StatusBadgeContainer(deployment db.Deployment, waitingForAgents bool) {
 		if isTerminalStatus(deployment.Status) {
 			hx-trigger="none"
 		} else {
-			hx-trigger="every 3s"
+			hx-trigger="every 3s, deployment-complete"
 		}
 		hx-swap="outerHTML"
+		hx-sync="this:replace"
 		aria-live="polite"
 	>
 		if isTerminalStatus(deployment.Status) {
@@ -310,7 +329,7 @@ templ StatusBadgeContainer(deployment db.Deployment, waitingForAgents bool) {
 	</div>
 }
 
-templ DeploymentActions(deployment db.Deployment, outOfBand bool) {
+templ DeploymentActions(deployment db.Deployment, outOfBand bool, rollbackID int64) {
 	<div
 		id="deployment-actions"
 		class="flex flex-wrap items-center gap-2"
@@ -322,6 +341,7 @@ templ DeploymentActions(deployment db.Deployment, outOfBand bool) {
 			if isTerminalStatus(deployment.Status) {
 				<button
 					class="btn btn-primary sm:btn-sm"
+					data-rerun-confirm
 					hx-post={ fmt.Sprintf("/deployments/%d/redeploy", deployment.ID) }
 					hx-confirm="Re-run this release in the same environment? Uses the original steps with current release and lifecycle variables. Refreshing the release can change its variables. Original logs stay unchanged."
 					hx-disable-elt
@@ -335,7 +355,7 @@ templ DeploymentActions(deployment db.Deployment, outOfBand bool) {
 				<button
 					class="btn btn-success sm:btn-sm"
 					hx-post={ fmt.Sprintf("/deployments/%d/approve", deployment.ID) }
-					hx-confirm="Approve this deployment and start the runner?"
+					hx-confirm={ fmt.Sprintf("Approve deployment #%d and start the runner?", deployment.ID) }
 					hx-disable-elt
 					data-toast-success="Deployment approved"
 					data-toast-error="Failed to approve"
@@ -348,6 +368,7 @@ templ DeploymentActions(deployment db.Deployment, outOfBand bool) {
 					id="deployment-cancel"
 					class="btn btn-error sm:btn-sm"
 					hx-post={ fmt.Sprintf("/deployments/%d/cancel", deployment.ID) }
+					hx-confirm={ fmt.Sprintf("Cancel deployment #%d? This stops its current work.", deployment.ID) }
 					hx-target="#status-badge"
 					hx-swap="outerHTML"
 					data-toast-success="Cancellation requested"
@@ -357,35 +378,35 @@ templ DeploymentActions(deployment db.Deployment, outOfBand bool) {
 				</button>
 			}
 		}
-		<details class="dropdown dropdown-end ml-auto" data-focus-menu @click.outside="$el.open = false">
-			<summary class="btn btn-ghost sm:btn-sm">More</summary>
-			<ul class="dropdown-content menu bg-base-200 rounded-box z-[1] w-44 p-2 shadow">
-				<li><a href={ fmt.Sprintf("/deployments/%d/logs.txt", deployment.ID) } class="min-h-12 sm:min-h-0">Export logs</a></li>
-				if CanWrite(ctx) && (deployment.Status == "succeeded" || deployment.Status == "failed" || deployment.Status == "cancelled") {
-					<li><a href={ fmt.Sprintf("/deployments/%d/rollback", deployment.ID) } class="min-h-12 sm:min-h-0">Rollback</a></li>
+		if CanWrite(ctx) && rollbackID > 0 {
+			<a class="btn btn-ghost sm:btn-sm" href={ fmt.Sprintf("/deployments/%d/rollback", rollbackID) }>
+				if rollbackID != deployment.ID {
+					Rollback from #{ strconv.FormatInt(rollbackID, 10) }
+				} else {
+					Rollback
 				}
-			</ul>
-		</details>
+			</a>
+		}
 	</div>
 }
 
-templ DeploymentStatusUpdate(deployment db.Deployment, waitingForAgents bool) {
+templ DeploymentStatusUpdate(deployment db.Deployment, waitingForAgents bool, rollbackID int64) {
 	@StatusBadgeContainer(deployment, waitingForAgents)
-	@DeploymentActions(deployment, true)
+	@DeploymentActions(deployment, true, rollbackID)
 }
 
-templ DeploymentDetailPage(project db.Project, release db.Release, environment db.Environment, deployment db.Deployment, logs []db.DeploymentLog, waitingForAgents bool, currentPath string) {
+templ DeploymentDetailPage(project db.Project, release db.Release, environment db.Environment, deployment db.Deployment, logs []db.DeploymentLog, waitingForAgents bool, rollbackID int64, currentPath string) {
 	@layouts.Base(fmt.Sprintf("Deployment %d", deployment.ID), currentPath) {
 		@components.Breadcrumbs([]components.Crumb{
 			{Label: "Home", Href: "/"},
 			{Label: "Deployments", Href: "/deployments"},
 			{Label: fmt.Sprintf("#%d", deployment.ID)},
 		})
-		@DeploymentDetail(project, release, environment, deployment, logs, waitingForAgents)
+		@DeploymentDetail(project, release, environment, deployment, logs, waitingForAgents, rollbackID)
 	}
 }
 
-templ DeploymentDetail(project db.Project, release db.Release, environment db.Environment, deployment db.Deployment, logs []db.DeploymentLog, waitingForAgents bool) {
+templ DeploymentDetail(project db.Project, release db.Release, environment db.Environment, deployment db.Deployment, logs []db.DeploymentLog, waitingForAgents bool, rollbackID int64) {
 	{{ logView := deploymentPageLogView(ctx, release, deployment, logs) }}
 	<div class="space-y-6" x-data={ fmt.Sprintf("deploymentStepLogs({ url: '/deployments/%d/logs/stream?format=structured&preview=true', status: %q, view: %s })", deployment.ID, deployment.Status, deploymentLogConfig(logView)) } x-bind="logFollowing" x-on:htmx:after-swap.camel.window="statusChanged($event)">
 		if warning := artifactDecisionWarning(ctx); warning != "" {
@@ -398,19 +419,19 @@ templ DeploymentDetail(project db.Project, release db.Release, environment db.En
 					@StatusBadgeContainer(deployment, waitingForAgents)
 					@components.AnsibleCheckBadge(deployment.AnsibleCheckMode)
 				</div>
-				<a href={ fmt.Sprintf("/projects/%d/releases/%d", project.ID, release.ID) } class="btn btn-ghost sm:btn-sm" x-data="backNavigation" @click="back">Back</a>
+				<a href="/deployments" class="btn btn-ghost sm:btn-sm" x-data="backNavigation" @click="back">Back</a>
 			</div>
 			<p class="font-medium break-words" role="status" x-text="activeStepText()">{ deploymentActiveStepLabel(logView, deployment.Status) }</p>
-			<dl class="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-4 text-sm">
-				<div class="flex gap-2 sm:block min-w-0">
+			<dl class="deployment-summary grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-4 text-sm">
+				<div class="flex items-center gap-2 sm:block min-w-0">
 					<dt class="w-24 shrink-0 sm:w-auto opacity-70">Project</dt>
-					<dd class="min-w-0 break-all">{ project.Name }</dd>
+					<dd class="min-w-0 break-all"><a class="link" href={ fmt.Sprintf("/projects/%d", project.ID) }>{ project.Name }</a></dd>
 				</div>
-				<div class="flex gap-2 sm:block min-w-0">
+				<div class="flex items-center gap-2 sm:block min-w-0">
 					<dt class="w-24 shrink-0 sm:w-auto opacity-70">Release</dt>
-					<dd class="min-w-0 break-all">{ release.Version }</dd>
+					<dd class="min-w-0 break-all"><a class="link" href={ fmt.Sprintf("/projects/%d/releases/%d", project.ID, release.ID) }>{ release.Version }</a></dd>
 				</div>
-				<div class="flex gap-2 sm:block min-w-0">
+				<div class="flex items-center gap-2 sm:block min-w-0">
 					<dt class="w-24 shrink-0 sm:w-auto opacity-70">Environment</dt>
 					<dd class="min-w-0 break-all">{ environment.Name }</dd>
 				</div>
@@ -420,7 +441,7 @@ templ DeploymentDetail(project db.Project, release db.Release, environment db.En
 					{ deployment.Note.String }
 				</blockquote>
 			}
-			@DeploymentActions(deployment, false)
+			@DeploymentActions(deployment, false, rollbackID)
 		</div>
 		<div hx-get={ fmt.Sprintf("/deployments/%d/artifact-gates", deployment.ID) } hx-trigger="load" hx-swap="outerHTML" data-artifact-gates aria-live="polite"></div>
 		@ReleaseProvenance(release)
@@ -435,6 +456,7 @@ templ DeploymentDetail(project db.Project, release db.Release, environment db.En
 					data-log-kind={ panel.Kind }
 					open?={ panel.Open }
 					if panel.Index == -1 {
+						id="deployment-messages"
 						if len(panel.Logs) == 0 {
 							style="display:none"
 						}

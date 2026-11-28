@@ -28,6 +28,7 @@ func TestAlpineRegistryDefinesComplianceComponents(t *testing.T) {
 				"submitLabel", "environmentAlreadyDeployed", "forceVisible",
 			},
 			methods: []string{
+				"environmentSearchSummary",
 				"releaseChanged", "environmentChanged", "forceChanged",
 			},
 		},

@@ -34,6 +34,33 @@ func TestSwagger_ServesSpec(t *testing.T) {
 	}
 }
 
+func TestSwagger_SearchQueryOnListEndpoints(t *testing.T) {
+	raw, err := swagger.ReadSpec()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Paths map[string]map[string]struct {
+			Parameters []struct{ Name, In, Type string }
+		}
+	}
+	if err := json.Unmarshal([]byte(raw), &doc); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/deployments", "/projects/{id}/deployments", "/environments"} {
+		found := 0
+		for _, param := range doc.Paths[path]["get"].Parameters {
+			if param.In == "query" && param.Name == "q" &&
+				param.Type == "string" {
+				found++
+			}
+		}
+		if found != 1 {
+			t.Errorf("%s: found %d q parameters, want 1", path, found)
+		}
+	}
+}
+
 func TestSwagger_UIRenders(t *testing.T) {
 	h := NewSwaggerHandler()
 
@@ -51,22 +78,15 @@ func TestSwagger_UIRenders(t *testing.T) {
 	if body[0] != '<' {
 		t.Fatal("expected UI to start with <")
 	}
-	config := regexp.MustCompile(`url:\s*'([^']*)'`).FindStringSubmatch(body)
-	if len(config) != 2 {
-		t.Fatal("Swagger UI omits its specification URL")
-	}
-	var specURL string
-	if err := json.Unmarshal([]byte(`"`+config[1]+`"`), &specURL); err != nil {
-		t.Fatalf("decode specification URL: %v", err)
-	}
-	if specURL != "/api/swagger/spec" {
-		t.Errorf("specification URL = %q", specURL)
-	}
 	for _, expected := range []string{
-		"/static/swagger-ui/swagger-ui-bundle.js",
-		"/static/swagger-ui/swagger-ui-standalone-preset.js",
 		"/static/swagger-ui/swagger-ui.css",
-		"durpdeployAuthInterceptor",
+		`x-data="apiDocs"`,
+		"/static/js/app.bundle.js",
+		"/static/css/tailwind.min.css",
+		`id="app-navbar"`,
+		`id="page-content"`,
+		`href="/projects"`,
+		`aria-label="Toggle theme"`,
 	} {
 		if !strings.Contains(body, expected) {
 			t.Errorf("Swagger UI omits %q", expected)
@@ -74,6 +94,10 @@ func TestSwagger_UIRenders(t *testing.T) {
 	}
 	if strings.Contains(body, "https://unpkg.com/") {
 		t.Error("Swagger UI must use the bundled assets")
+	}
+	if strings.Contains(body, "api-theme-toggle") ||
+		strings.Contains(body, "Back to application") {
+		t.Error("Swagger retained its separate application header")
 	}
 }
 

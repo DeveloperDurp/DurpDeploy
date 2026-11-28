@@ -10,16 +10,20 @@ import (
 
 type logHistoryKey struct{}
 type logHistory struct {
-	Page   repository.LogPage
-	States []db.ListDeploymentLogStateMetadataRow
+	Page            repository.LogPage
+	States          []db.ListDeploymentLogStateMetadataRow
+	HasVerification bool
 }
 
 func WithLogHistory(
 	ctx context.Context,
 	page repository.LogPage,
 	states []db.ListDeploymentLogStateMetadataRow,
+	hasVerification bool,
 ) context.Context {
-	return context.WithValue(ctx, logHistoryKey{}, logHistory{page, states})
+	return context.WithValue(ctx, logHistoryKey{}, logHistory{
+		Page: page, States: states, HasVerification: hasVerification,
+	})
 }
 
 func logHistoryPage(ctx context.Context) repository.LogPage {
@@ -39,7 +43,7 @@ func deploymentPageLogView(
 ) deploymentLogView {
 	history, ok := ctx.Value(logHistoryKey{}).(logHistory)
 	if !ok {
-		return deploymentLogPanels(release, deployment, logs)
+		return deploymentLogPanels(false, release, deployment, logs)
 	}
 	visible := make(map[int64]bool, len(logs))
 	combined := append([]db.DeploymentLog(nil), logs...)
@@ -55,7 +59,12 @@ func deploymentPageLogView(
 			})
 		}
 	}
-	view := deploymentLogPanels(release, deployment, combined)
+	view := deploymentLogPanels(
+		history.HasVerification,
+		release,
+		deployment,
+		combined,
+	)
 	for i := range view.Panels {
 		panel := &view.Panels[i]
 		rows := panel.Logs[:0]

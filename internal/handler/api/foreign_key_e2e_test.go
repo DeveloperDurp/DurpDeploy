@@ -3,6 +3,7 @@
 package api_test
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -50,24 +51,8 @@ func foreignKeyReferences(
 		),
 		&environment,
 	)
-	if path := os.Getenv("DURPDEPLOY_FOREIGN_KEY_ENV_RECORD"); path != "" {
-		record, err := os.OpenFile(
-			path,
-			os.O_CREATE|os.O_APPEND|os.O_WRONLY,
-			0600,
-		)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, writeErr := fmt.Fprintln(record, environment.ID)
-		closeErr := record.Close()
-		if writeErr != nil {
-			t.Fatal(writeErr)
-		}
-		if closeErr != nil {
-			t.Fatal(closeErr)
-		}
-	}
+	cleanupForeignKeyReference(t, f,
+		fmt.Sprintf("/api/v1/environments/%d", environment.ID))
 	var lifecycle struct{ ID int64 }
 	decodeStepLogTest(
 		t,
@@ -80,6 +65,9 @@ func foreignKeyReferences(
 		),
 		&lifecycle,
 	)
+	// Cleanup runs in reverse order: remove references before the environment.
+	cleanupForeignKeyReference(t, f,
+		fmt.Sprintf("/api/v1/lifecycles/%d", lifecycle.ID))
 	var stage struct{ ID int64 }
 	decodeStepLogTest(
 		t,
@@ -93,13 +81,38 @@ func foreignKeyReferences(
 		&stage,
 	)
 	t.Logf(
-		"Retained lifecycle: %s/lifecycles/%d; environment: %s/environments/%d/edit",
+		"Disposable lifecycle: %s/lifecycles/%d; environment: %s/environments/%d/edit",
 		f.baseURL,
 		lifecycle.ID,
 		f.baseURL,
 		environment.ID,
 	)
 	return environment, lifecycle.ID
+}
+
+func cleanupForeignKeyReference(t *testing.T, f *artifactE2E, path string) {
+	t.Helper()
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		req, err := http.NewRequestWithContext(ctx,
+			http.MethodDelete, f.baseURL+path, nil)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		req.Header.Set("Authorization", "Bearer "+f.token)
+		response, err := f.client.Do(req)
+		if err != nil {
+			t.Errorf("cleanup %s: %v", path, err)
+			return
+		}
+		defer response.Body.Close()
+		if response.StatusCode != http.StatusNoContent &&
+			response.StatusCode != http.StatusNotFound {
+			t.Errorf("cleanup %s: status=%d", path, response.StatusCode)
+		}
+	})
 }
 
 func TestForeignKeyValidationAPIWebE2E(t *testing.T) {
@@ -132,8 +145,6 @@ func TestForeignKeyValidationAPIWebE2E(t *testing.T) {
 		204,
 	)
 	f.api(t, "DELETE", "/api/v1"+path, nil, 204)
-	// Recreate a blocked example for manual checks on running servers.
-	foreignKeyReferences(t, f)
 	var project struct{ ID int64 }
 	decodeStepLogTest(
 		t,

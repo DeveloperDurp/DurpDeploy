@@ -7,17 +7,17 @@ import (
 	"strconv"
 )
 
-templ EnvironmentsList(environments []db.Environment, currentPath string) {
+templ EnvironmentsList(environments []db.Environment, currentPath string, query string) {
 	@layouts.Base("Environments", currentPath) {
 		@components.Breadcrumbs([]components.Crumb{
 			{Label: "Home", Href: "/"},
 			{Label: "Environments"},
 		})
-		@EnvironmentsListContent(environments)
+		@EnvironmentsListContent(environments, query)
 	}
 }
 
-templ EnvironmentsListContent(environments []db.Environment) {
+templ EnvironmentsListContent(environments []db.Environment, query string) {
 	<div id="environments-content" class="space-y-4" x-data="formDialogHost" x-on:htmx:after-settle.camel="afterSettle" x-on:htmx:before-swap.camel="beforeSwap" x-on:form-saved="saved">
 		<div class="page-header">
 			<h1 class="text-3xl font-bold">Environments</h1>
@@ -25,9 +25,16 @@ templ EnvironmentsListContent(environments []db.Environment) {
 				@NewResourceButton("/environments/new", "New Environment")
 			}
 		</div>
-		@EnvironmentsListFragment(environments)
+		<form method="get" action="/environments" hx-get="/environments" hx-target="#environments-list" hx-select="#environments-list" hx-swap="outerHTML" hx-trigger="submit, input delay:300ms" hx-sync="this:replace" hx-push-url="true">
+			<input type="search" name="q" maxlength="1000" value={ query } class="input input-bordered w-full sm:max-w-sm" placeholder="Search environments" aria-label="Search environments"/>
+		</form>
+		if query != "" && len(environments) == 0 {
+			<div id="environments-list" class="card bg-base-200 p-6">No matching environments.</div>
+		} else {
+			@EnvironmentsListFragment(environments)
+		}
 		if CanWrite(ctx) {
-			@ResourceFormDialog("New Environment", "[data-create-form]")
+			@ResourceFormDialog("Environment", "[data-create-form]")
 		}
 	</div>
 }
@@ -37,7 +44,7 @@ templ EnvironmentsListFragment(environments []db.Environment) {
 		if len(environments) == 0 {
 			<div class="card bg-base-200 p-8 text-center">
 				if CanWrite(ctx) {
-					<p class="text-gray-400 mb-4">No environments yet. Create your first environment to define deployment targets.</p>
+					<p class="text-gray-400 mb-4">No environments yet.</p>
 					@NewResourceButton("/environments/new", "New Environment")
 				} else {
 					<p class="text-gray-400">No environments are available.</p>

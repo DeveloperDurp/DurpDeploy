@@ -13,8 +13,14 @@ WHERE EXISTS (
 ORDER BY e.created_at DESC;
 
 -- name: ListEnvironmentsPaginated :many
-SELECT * FROM environments ORDER BY created_at DESC
-LIMIT ? OFFSET ?;
+SELECT * FROM environments
+WHERE CAST(sqlc.narg(f_query) AS TEXT) IS NULL OR (LOWER(name) LIKE LOWER(sqlc.narg(f_query)) ESCAPE '!')
+ORDER BY created_at DESC, id DESC
+LIMIT sqlc.arg(limit) OFFSET sqlc.arg(offset);
+
+-- name: CountEnvironmentsMatching :one
+SELECT COUNT(*) FROM environments
+WHERE CAST(sqlc.narg(f_query) AS TEXT) IS NULL OR (LOWER(name) LIKE LOWER(sqlc.narg(f_query)) ESCAPE '!');
 
 -- name: CountEnvironments :one
 SELECT COUNT(*) FROM environments;

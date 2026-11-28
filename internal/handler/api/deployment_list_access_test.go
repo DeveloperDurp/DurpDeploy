@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -51,6 +52,15 @@ func TestGlobalDeploymentList_ProjectAccess(t *testing.T) {
 			verifyInvalidDeploymentProjectFilters(t, router, token)
 			cases := []deploymentListFilterCase{
 				{"all", "", 2, 2},
+				{"search", "?q=" + url.QueryEscape(owned.Name), 2, 2},
+				{
+					"combined-search",
+					"?q=" + url.QueryEscape(owned.Name) + "&status=pending",
+					1,
+					1,
+				},
+				{"foreign-search", "?q=" + url.QueryEscape(foreign.Name), 0, 0},
+				{"literal-wildcard", "?q=%25", 0, 0},
 				{"page", "?limit=1", 2, 1},
 				{"offset", "?limit=1&offset=2", 2, 0},
 				{"project", fmt.Sprintf("?project_id=%d", owned.ID), 2, 2},
@@ -178,7 +188,7 @@ func expectedDeploymentListCounts(
 			wantTotal, wantRows = 4, 4
 		case "page", "offset":
 			wantTotal, wantRows = 4, 1
-		case "foreign", "environment":
+		case "foreign", "environment", "foreign-search":
 			wantTotal, wantRows = 2, 2
 		case "status":
 			wantTotal, wantRows = 2, 2

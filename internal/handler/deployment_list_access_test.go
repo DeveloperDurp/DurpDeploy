@@ -42,12 +42,13 @@ func testDeploymentListWebRole(t *testing.T, role string) {
 		"foreign-list",
 	)
 	env, foreignEnv := h.makeEnv("owned-env"), h.makeEnv("foreign-env")
+	deployments := make(map[int64]int64)
 	for _, fixture := range []struct {
 		project db.Project
 		env     db.Environment
 	}{{owned, env}, {foreign, foreignEnv}} {
 		release := h.makeRelease(fixture.project.ID, "1.0", "exit 0")
-		_, err := h.repo.Queries.CreateDeployment(context.Background(),
+		deployment, err := h.repo.Queries.CreateDeployment(context.Background(),
 			db.CreateDeploymentParams{
 				ReleaseID: release.ID, EnvironmentID: fixture.env.ID,
 				Status: "pending",
@@ -55,6 +56,7 @@ func testDeploymentListWebRole(t *testing.T, role string) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		deployments[fixture.project.ID] = deployment.ID
 	}
 	userRole := role
 	if role == "nonmember" {
@@ -85,6 +87,9 @@ func testDeploymentListWebRole(t *testing.T, role string) {
 		{"partial", "?limit=1", 1, true},
 		{"offset", "?limit=1&offset=1", 0, true},
 		{"foreign", fmt.Sprintf("?project_id=%d", foreign.ID), 0, false},
+		{"exact own", fmt.Sprintf("?q=%%23%d", deployments[owned.ID]), 1, true},
+		{"exact foreign", fmt.Sprintf("?q=%%23%d", deployments[foreign.ID]), 0, false},
+		{"exact filtered", fmt.Sprintf("?q=%%23%d&status=failed", deployments[owned.ID]), 0, true},
 		{"nonexistent", "?project_id=999999", 0, false},
 		{"environment", fmt.Sprintf("?env_id=%d", foreignEnv.ID), 0, false},
 		{"combined", fmt.Sprintf(
@@ -132,7 +137,7 @@ func verifyDeploymentListWebCase(
 	if role == "nonmember" {
 		rows = 0
 	} else if role == "admin" && (tc.name == "offset" ||
-		tc.name == "foreign" || tc.name == "environment") {
+		tc.name == "foreign" || tc.name == "environment" || tc.name == "exact foreign") {
 		rows = 1
 	}
 	if got := rowCount(page); got != rows {

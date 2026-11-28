@@ -86,8 +86,9 @@ try {
 		await page.screenshot({ path: join(artifactDir, `passkey-warning-${width}.png`), fullPage: true });
 	}
 	await page.goto(`${record.url}/admin/audit?action=mfa_passkey_clone_warning`);
-	await page.getByText("mfa_passkey_clone_warning", { exact: true }).first().waitFor();
-	await page.getByText("View details", { exact: true }).first().click();
+	const details = page.locator('[data-disclosure="audit-details"]:visible').first();
+	await details.locator(":scope > summary").click();
+	await details.getByText("mfa_passkey_clone_warning", { exact: true }).waitFor({ state: "visible" });
 	await page.screenshot({ path: join(artifactDir, "passkey-audit.png"), fullPage: true });
 	const current = await authenticator.cdp.send("WebAuthn.getCredentials", params);
 	identity.credential = current.credentials[0];

@@ -106,8 +106,12 @@ func (h *projectHarness) makeRelease(
 ) db.Release {
 	h.t.Helper()
 	steps := []map[string]any{
-		{"name": "s1", "script_body": scriptBody, "sort_order": 1,
-			"container_image": "harbor.durp.info/dockerhub/library/alpine:3.20"},
+		{
+			"name":            "s1",
+			"script_body":     scriptBody,
+			"sort_order":      1,
+			"container_image": "harbor.durp.info/dockerhub/library/alpine:3.20",
+		},
 	}
 	stepsJSON, _ := json.Marshal(steps)
 	r, err := h.repo.Queries.CreateRelease(
@@ -309,66 +313,6 @@ func TestProjectPanel_FailedAttemptIsVisible(t *testing.T) {
 	if !strings.Contains(page, "No successful deploys") {
 		t.Errorf(
 			"Last Deployed column should say 'No successful deploys' for env that never succeeded",
-		)
-	}
-}
-
-// TestProjectPanel_StreakStrip verifies that the per-row 5-dot streak reflects
-// the recent deployment history in newest-first order.
-func TestProjectPanel_StreakStrip(t *testing.T) {
-	h := newProjectHarness(t)
-	proj := h.makeProject("p")
-	dev := h.makeEnv("dev")
-	lc := h.makeLifecycle("d", dev.ID)
-	h.assignLifecycle(proj.ID, lc.ID)
-
-	// Three sequential deploys to dev, distinct versions to satisfy
-	// UNIQUE(project_id, version). The test only cares about the resulting
-	// streak colors, not the version numbers.
-	for i := 0; i < 3; i++ {
-		rel := h.makeRelease(proj.ID, fmt.Sprintf("1.0.%d", i), "exit 0")
-		_, depID := h.postDeploy(proj.ID, rel.ID, dev.ID)
-		h.waitForDeploymentStatus(depID, "succeeded")
-	}
-	// Patch the 2nd-most-recent deployment's status to "failed" so we can
-	// verify the streak renders a red dot for it.
-	recents, err := h.repo.Queries.ListRecentDeploymentsForProjectEnv(
-		context.Background(),
-		db.ListRecentDeploymentsForProjectEnvParams{
-			ProjectID:     proj.ID,
-			EnvironmentID: dev.ID,
-			Limit:         5,
-		},
-	)
-	if err != nil || len(recents) < 2 {
-		t.Fatalf("expected >=2 deployments, got %d (err=%v)", len(recents), err)
-	}
-	second := recents[1]
-	if err := h.repo.Queries.UpdateDeploymentStatus(
-		context.Background(),
-		db.UpdateDeploymentStatusParams{
-			ID:         second.ID,
-			Status:     "failed",
-			StartedAt:  sql.NullInt64{Int64: time.Now().Unix(), Valid: true},
-			FinishedAt: sql.NullInt64{Int64: time.Now().Unix(), Valid: true},
-		},
-	); err != nil {
-		t.Fatalf("patch status: %v", err)
-	}
-
-	page := h.getProjectPage(proj.ID)
-
-	// The streak should contain at least one red and one green dot. We can't
-	// easily count from HTML, but the bg-error and bg-success classes only
-	// appear on AttemptDots, so their presence is a sufficient check.
-	if !strings.Contains(page, "bg-error") {
-		t.Errorf(
-			"expected a failed dot in the streak strip; bg-error class not found",
-		)
-	}
-	if !strings.Contains(page, "bg-success") {
-		t.Errorf(
-			"expected a success dot in the streak strip; bg-success class not found",
 		)
 	}
 }

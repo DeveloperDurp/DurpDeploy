@@ -153,9 +153,9 @@ func TestStepAddModalBrowserE2E(t *testing.T) {
 		if string(b.evaluate(t, `(() => {
  const rows = [...document.querySelectorAll('#step-list tbody tr')];
  const cards = [...document.querySelectorAll('[data-mobile-step]')];
- return rows.length === 2 && rows[0].cells[0].textContent === '0' &&
- rows[1].cells[0].textContent === '1' &&
- cards[0].textContent.includes('Step 0') && cards[1].textContent.includes('Step 1');
+ return rows.length === 2 && rows[0].cells[0].textContent === '1' &&
+ rows[1].cells[0].textContent === '2' &&
+ cards[0].textContent.includes('Step 1') && cards[1].textContent.includes('Step 2');
 })()`)) != "true" {
 			t.Fatal("step table and mobile cards disagree with API ordering")
 		}

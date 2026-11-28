@@ -13,26 +13,11 @@ type HomeDeploymentsView struct {
 
 templ IndexPage(
 	currentPath string,
-	projectCount int,
-	envCount int,
 	data HomeDeploymentsView,
 ) {
 	@layouts.Base("DurpDeploy", currentPath) {
-		if projectCount == 0 && envCount == 0 && len(data.Attention) == 0 && len(data.Running) == 0 {
-			<div class="hero min-h-[50vh]">
-				<div class="hero-content min-w-0 text-center">
-					<div class="min-w-0 max-w-md">
-						<h1 class="text-3xl sm:text-4xl font-bold break-words">Deployment overview</h1>
-						<p class="py-6 text-gray-400">Manage releases, automate operations, and track deployments across environments.</p>
-					</div>
-				</div>
-			</div>
-		} else {
-			<div class="space-y-6">
-				<h1 class="sr-only">Dashboard</h1>
-				@HomeDeploymentSections(data)
-			</div>
-		}
+		<h1 class="sr-only">Dashboard</h1>
+		@HomeDeploymentSections(data)
 	}
 }
 
@@ -95,13 +80,12 @@ templ HomeDeploymentTable(items []DeploymentListItem, withActions bool) {
 				>
 					<td class="col-span-2 min-w-0 break-all">
 						<span class="block md:hidden text-xs opacity-70 mb-1">Project</span>
-						<span class="block font-semibold md:font-normal md:truncate">{ item.ProjectName }</span>
 						<a
 							href={ "/deployments/" + strconv.FormatInt(item.Deployment.ID, 10) }
-							class="absolute inset-0 max-md:rounded-box focus-visible:outline-2 focus-visible:outline-primary focus-visible:-outline-offset-2"
+							class="home-deployment-link link flex items-center min-h-11 md:min-h-0 md:block font-semibold md:font-normal md:truncate"
 							aria-label={ "Open deployment #" + strconv.FormatInt(item.Deployment.ID, 10) + ": " + item.ProjectName + " / " + item.ReleaseVersion + " / " + item.EnvironmentName }
 						>
-							<span class="sr-only">Open deployment #{ strconv.FormatInt(item.Deployment.ID, 10) }</span>
+							{ fmt.Sprintf("#%d · %s", item.Deployment.ID, item.ProjectName) }
 						</a>
 					</td>
 					<td class="col-span-2 min-w-0 break-all md:truncate">
@@ -136,12 +120,15 @@ templ HomeDeploymentTable(items []DeploymentListItem, withActions bool) {
 
 templ HomeDeploymentActions(item DeploymentListItem) {
 	<div class="text-right max-md:text-left max-md:mt-1">
+		if item.Deployment.Status == "awaiting_artifact_approval" {
+			<a class="btn btn-xs btn-warning whitespace-nowrap" href={ fmt.Sprintf("/deployments/%d", item.Deployment.ID) }>Review artifact</a>
+		}
 		if item.Deployment.Status == "pending_approval" && CanManageAgents(ctx) {
 			<button
-				class="btn btn-xs btn-success whitespace-nowrap"
+				class="btn btn-success md:btn-xs whitespace-nowrap"
 				hx-post={ fmt.Sprintf("/deployments/%d/approve", item.Deployment.ID) }
 				hx-vals={ `{"stay":1}` }
-				hx-confirm="Approve this deployment and start the runner?"
+				hx-confirm={ fmt.Sprintf("Approve deployment #%d (%s %s in %s) and start the runner?", item.Deployment.ID, item.ProjectName, item.ReleaseVersion, item.EnvironmentName) }
 				hx-disable-elt
 				data-toast-success="Deployment approved"
 				data-toast-error="Failed to approve"
@@ -152,6 +139,7 @@ templ HomeDeploymentActions(item DeploymentListItem) {
 		if (item.Deployment.Status == "failed" || item.Deployment.Status == "expired") && CanDeploy(ctx) {
 			<button
 				class="btn btn-xs btn-primary whitespace-nowrap"
+				data-rerun-confirm
 				hx-post={ fmt.Sprintf("/deployments/%d/redeploy", item.Deployment.ID) }
 				hx-vals={ `{"stay":1}` }
 				hx-confirm="Re-run this release in the same environment? Uses the original steps with current release and lifecycle variables. Refreshing the release can change its variables. Original logs stay unchanged."

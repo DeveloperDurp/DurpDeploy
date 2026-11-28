@@ -88,8 +88,10 @@ async function accountContract(page, url, role, tokensVisible, artifactDir) {
 		await check((await menu.locator('a[href="/settings/tokens"]').count()) === (tokensVisible ? 1 : 0), `${role} token visibility is wrong`);
 		await check(await menu.locator('button[type="submit"]', { hasText: "Logout" }).isVisible(), `${role} lacks Logout`);
 		const labels = await menu.locator("a, button").allTextContents();
-		const expectedOrder = tokensVisible ? "Security|Version|Tokens|Logout" : "Security|Version|Logout";
-		check(labels.join("|").startsWith(expectedOrder), `${role} account order is wrong`);
+		const expected = ["API documentation", "Security", "Version"];
+		if (tokensVisible) expected.push("Tokens");
+		expected.push("Logout");
+		check(labels.join("|") === expected.join("|"), `${role} account order is wrong`);
 		await page.keyboard.press("Escape");
 		await page.waitForFunction((element) => !element.parentElement?.open, summaryElement);
 		await page.waitForFunction((element) => document.activeElement === element, summaryElement);
@@ -512,7 +514,9 @@ async function passkeyCounterWarningContract(page, adminPage, app, authenticator
 	check(events.items.length === 1, "equal-counter login did not emit exactly one warning event");
 	check(JSON.parse(events.items[0].details.String).purpose === "login", "warning event lost ceremony attribution");
 	await adminPage.goto(`${app.url}/admin/audit?action=mfa_passkey_clone_warning`);
-	await adminPage.getByText("mfa_passkey_clone_warning", { exact: true }).first().waitFor({ state: "visible" });
+	const details = adminPage.locator('[data-disclosure="audit-details"]:visible').first();
+	await details.locator(":scope > summary").click();
+	await details.getByText("mfa_passkey_clone_warning", { exact: true }).waitFor({ state: "visible" });
 	await adminPage.screenshot({ path: join(artifactDir, "passkey-counter-audit.png") });
 	await passkeyLogin(page, app.url);
 	await page.goto(`${app.url}/settings/security`);

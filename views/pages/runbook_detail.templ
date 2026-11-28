@@ -342,15 +342,17 @@ templ RunbookExecutionPage(project db.Project, book db.Runbook, execution db.Get
 templ RunbookExecutionStatus(projectID int64, execution db.GetRunbookExecutionRow) {
 	<div
 		id="status-badge"
+		data-deployment-status={ execution.Status }
 		class="flex flex-wrap items-center gap-2"
 		aria-live="polite"
 		hx-get={ fmt.Sprintf("/projects/%d/runbooks/executions/%d/status", projectID, execution.ID) }
 		if execution.Status == "running" || execution.Status == "pending" || execution.Status == "pending_approval" || execution.Status == "queued" {
-			hx-trigger="every 3s"
+			hx-trigger="every 3s, deployment-complete"
 		} else {
 			hx-trigger="none"
 		}
 		hx-swap="outerHTML"
+		hx-sync="this:replace"
 	>
 		<span class={ "badge " + statusBadgeClass(execution.Status) }>{ execution.Status }</span>
 		@DeploymentQueueStatus()

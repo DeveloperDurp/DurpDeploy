@@ -21,7 +21,18 @@ func TestQueuedCancellationBrowserE2E(t *testing.T) {
 	)
 	b.evaluate(
 		t,
-		`document.querySelector('button[hx-post$="/cancel"]').click(); true`,
+		`window.confirm = message => { window.cancelPrompt = message; return false; }; document.querySelector('button[hx-post$="/cancel"]').click(); true`,
+	)
+	b.wait(
+		t,
+		fmt.Sprintf(
+			`window.cancelPrompt?.includes('deployment #%d') && document.querySelector('#deployment-cancel')`,
+			queued.ID,
+		),
+	)
+	b.evaluate(
+		t,
+		`window.confirm = () => true; document.querySelector('button[hx-post$="/cancel"]').click(); true`,
 	)
 	check := `(() => {
  const panels = [...document.querySelectorAll('details[data-step-index]')]
@@ -65,15 +76,24 @@ func TestQueuedCancellationBrowserE2E(t *testing.T) {
 		"queued-cancel-viewer@example.test",
 		"viewer",
 	)
-	if err := f.h.repo.Queries.AddProjectMember(t.Context(), db.AddProjectMemberParams{
-		ProjectID: f.project.ID, UserID: viewer.ID, Role: "viewer",
-	}); err != nil {
+	if err := f.h.repo.Queries.AddProjectMember(
+		t.Context(),
+		db.AddProjectMemberParams{
+			ProjectID: f.project.ID, UserID: viewer.ID, Role: "viewer",
+		},
+	); err != nil {
 		t.Fatal(err)
 	}
 	const session = "queued-cancel-viewer"
-	if _, err := f.h.repo.Queries.CreateSession(t.Context(), db.CreateSessionParams{
-		ID: session, UserID: viewer.ID, CsrfToken: f.csrf, ExpiresAt: 4102444800,
-	}); err != nil {
+	if _, err := f.h.repo.Queries.CreateSession(
+		t.Context(),
+		db.CreateSessionParams{
+			ID:        session,
+			UserID:    viewer.ID,
+			CsrfToken: f.csrf,
+			ExpiresAt: 4102444800,
+		},
+	); err != nil {
 		t.Fatal(err)
 	}
 	b.setStepLogSession(t, f.baseURL, session)

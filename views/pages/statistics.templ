@@ -23,7 +23,7 @@ templ StatisticsPage(
 			<div class="grid grid-cols-2 lg:grid-cols-3 gap-3">
 				@HomeStat("Projects", strconv.Itoa(projectCount), nil)
 				@HomeStat("Environments", strconv.Itoa(envCount), nil)
-				@HomeStat("Deployments today", strconv.FormatInt(todayCount, 10), nil)
+				@HomeStat("Deployments today (UTC)", strconv.FormatInt(todayCount, 10), nil)
 			</div>
 			@HomeCharts()
 		</div>
@@ -39,8 +39,8 @@ templ HomeCharts() {
 		<div x-show="ready" x-cloak class="grid grid-cols-1 lg:grid-cols-2 gap-4">
 			<div class="card bg-base-200 min-w-0">
 				<div class="card-body p-4 sm:p-6">
-					<h2 class="text-xl font-bold">Deployment outcomes</h2>
-					<p class="text-sm opacity-70">Current status · last 14 days (UTC)</p>
+					<h2 class="text-xl font-bold">Deployment outcomes · 14 days</h2>
+					<p class="text-sm opacity-70">Latest status by creation date (UTC)</p>
 					<div class="relative h-64 min-w-0"><canvas x-ref="outcomes" role="img" aria-label="Deployment status totals. Exact counts follow below."></canvas></div>
 					<dl class="flex flex-wrap gap-x-4 gap-y-2 text-sm" data-chart-totals>
 						<template x-for="item in totals" :key="item.status">
@@ -66,15 +66,15 @@ templ HomeCharts() {
 			<span x-ref="gridColor" class="text-base-300"></span>
 			<span data-chart-color="succeeded" class="text-success"></span>
 			<span data-chart-color="failed" class="text-error"></span>
-			<span data-chart-color="cancelled" class="text-secondary"></span>
+			<span data-chart-color="cancelled" class="text-base-content"></span>
 			<span data-chart-color="running" class="text-info"></span>
 			<span data-chart-color="pending" class="text-primary"></span>
 			<span data-chart-color="queued" class="text-primary"></span>
 			<span data-chart-color="publishing_artifact" class="text-warning"></span>
 			<span data-chart-color="awaiting_artifact_approval" class="text-warning"></span>
-			<span data-chart-color="rejected" class="text-error"></span>
+			<span data-chart-color="rejected" class="text-accent"></span>
 			<span data-chart-color="expired" class="text-error"></span>
-			<span data-chart-color="pending_approval" class="text-warning"></span>
+			<span data-chart-color="pending_approval" class="text-secondary"></span>
 			<span data-chart-color="cleanup_unconfirmed" class="text-warning"></span>
 		</div>
 	</section>

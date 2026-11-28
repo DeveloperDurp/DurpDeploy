@@ -80,7 +80,7 @@ func TestPageNavigationBrowserE2E(t *testing.T) {
 	if string(
 		b.evaluate(
 			t,
-			`!document.querySelector('a[href$="/logs.txt"]').hasAttribute('hx-boost')`,
+			`document.querySelectorAll('a[href$="/logs.txt"]').length === 1 && document.querySelector('a[href$="/logs.txt"]').getAttribute('hx-boost') === 'false'`,
 		),
 	) != "true" {
 		t.Fatal("log download was boosted")
@@ -99,14 +99,14 @@ func TestPageNavigationBrowserE2E(t *testing.T) {
 	if string(
 		b.evaluate(
 			t,
-			`!document.querySelector('main form').hasAttribute('hx-boost') && !document.querySelector('form[action="/logout"]').hasAttribute('hx-boost')`,
+			`!document.querySelector('#project-edit-content form').hasAttribute('hx-boost') && !document.querySelector('form[action="/logout"]').hasAttribute('hx-boost')`,
 		),
 	) != "true" {
 		t.Fatal("page navigation changed form behavior")
 	}
 	b.evaluate(
 		t,
-		`document.querySelector('main input[name="name"]').value = 'navigation-created'; document.querySelector('main form').requestSubmit(); true`,
+		`document.querySelector('#project-edit-content input[name="name"]').value = 'navigation-created'; document.querySelector('#project-edit-content form').requestSubmit(); true`,
 	)
 	b.wait(
 		t,

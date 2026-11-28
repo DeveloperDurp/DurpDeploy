@@ -6,6 +6,7 @@ import (
 	"durpdeploy/views/components"
 	"durpdeploy/views/layouts"
 	"fmt"
+	"strconv"
 )
 
 templ ProjectsList(projects []db.Project, panels []LifecyclePanel, state ProjectListState) {
@@ -22,6 +23,8 @@ templ ProjectsList(projects []db.Project, panels []LifecyclePanel, state Project
 			</div>
 		</div>
 		@ProjectCatalogControls(state)
+		<div id="project-catalog-results" class="space-y-4">
+		<p class="text-sm" data-project-total>Matching projects: { strconv.FormatInt(state.Total, 10) }.</p>
 		if len(projects) == 0 {
 			<div class="card bg-base-200 p-8 text-center">
 				<p class="text-base-content/70 mb-4">No matching projects.</p>
@@ -42,6 +45,7 @@ templ ProjectsList(projects []db.Project, panels []LifecyclePanel, state Project
 			</div>
 		}
 		@ProjectCatalogPagination(state)
+		</div>
 		if CanWrite(ctx) {
 			@ResourceFormDialog("New Project", "[data-project-form]")
 		}

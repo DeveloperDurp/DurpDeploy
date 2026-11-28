@@ -51,8 +51,7 @@ func (h *AdminHandler) ListAudit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	user := auth.UserFromContext(r.Context())
-	if err := pages.AuditLogPage(entries, r.URL.Path, user, r.URL.Query()).
+	if err := pages.AuditLogPage(entries, r.URL.Path, r.URL.Query()).
 		Render(r.Context(), w); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}

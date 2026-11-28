@@ -96,7 +96,14 @@ CODE=$(curl -sS -H "Authorization: Bearer $API_TOKEN" \
     -o "$BODY_DIR/media-type.json" -w "$BODY_HTTP_STATUS_FORMAT" "$BASE/api/v1/environments")
 [[ "$CODE" == 201 ]] || { echo "FAIL: parameterized JSON got $CODE"; exit 1; }
 BODY_MEDIA_ID=$(python3 -c 'import json,sys;print(int(json.load(open(sys.argv[1]))["id"]))' "$BODY_DIR/media-type.json")
-echo "  Parameterized JSON example: $BASE/environments/$BODY_MEDIA_ID/edit"
+CODE=$(curl -sS -H "Authorization: Bearer $API_TOKEN" -X DELETE \
+    -o /dev/null -w '%{http_code}' "$BASE/api/v1/environments/$BODY_MEDIA_ID")
+[[ "$CODE" == 204 ]] || { echo "FAIL: delete media-type environment got $CODE"; exit 1; }
+[[ "$(api_get_code "$BASE/api/v1/environments/$BODY_MEDIA_ID")" == 404 ]] || {
+    echo 'FAIL: media-type environment still exists'; exit 1;
+}
+BODY_MEDIA_ID=""
+echo '  Parameterized JSON accepted; disposable environment removed: OK'
 
 for BODY_TOKEN_SOURCE in form header; do
     BODY_HEADERS=()

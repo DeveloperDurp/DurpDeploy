@@ -1,12 +1,14 @@
 package handler
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
 
+	"durpdeploy/internal/db"
 	"durpdeploy/internal/repository"
 	"durpdeploy/internal/verification"
 	"durpdeploy/views/pages"
@@ -14,6 +16,41 @@ import (
 )
 
 const rollbackRenderError = "Cannot render rollback"
+
+func (h *DeploymentHandler) rollbackActionID(
+	ctx context.Context, deployment db.Deployment,
+) int64 {
+	if !pages.CanWrite(ctx) ||
+		(deployment.Status != "succeeded" && deployment.Status != "failed" &&
+			deployment.Status != "cancelled") {
+		return 0
+	}
+	if _, err := h.repo.PreviewRollback(ctx, deployment.ID); err == nil {
+		return deployment.ID
+	} else if !errors.Is(err, repository.ErrRollbackConflict) {
+		return 0
+	}
+	release, err := h.repo.Queries.GetDeploymentRelease(
+		ctx,
+		deployment.ReleaseID,
+	)
+	if err != nil {
+		return 0
+	}
+	latest, err := h.repo.Queries.GetLatestProjectEnvironmentDeployment(ctx,
+		db.GetLatestProjectEnvironmentDeploymentParams{
+			ProjectID:     release.ProjectID,
+			EnvironmentID: deployment.EnvironmentID,
+		})
+	if err != nil || latest.ID == deployment.ID {
+		return 0
+	}
+	if preview, err := h.repo.PreviewRollback(ctx, latest.ID); err == nil &&
+		!preview.Blocked {
+		return latest.ID
+	}
+	return 0
+}
 
 func RollbackErrorStatus(err error) int {
 	var gateErr *repository.RollbackGateError

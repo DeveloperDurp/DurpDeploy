@@ -154,6 +154,19 @@ templ Base(title string, currentPath string) {
 					{ children... }
 				</div>
 			</main>
+			if auth.UserFromContext(ctx) != nil {
+				<dialog id="rerun-confirmation" class="modal" x-data="rerunConfirmation" x-on:htmx:confirm.window="request" x-on:close="closed" aria-labelledby="rerun-confirmation-title" aria-describedby="rerun-confirmation-message">
+					<div class="modal-box flex min-h-0 flex-col overflow-hidden bg-base-200">
+						<h2 id="rerun-confirmation-title" class="text-lg font-bold">Re-run deployment?</h2>
+						<div class="min-h-0 overflow-y-auto" data-modal-scroll-body><p id="rerun-confirmation-message" class="mt-3 text-sm" x-text="message"></p></div>
+						<div class="modal-action">
+							<form method="dialog"><button type="submit" class="btn btn-ghost" autofocus>Cancel</button></form>
+							<button type="button" class="btn btn-primary" @click="approve">Confirm re-run</button>
+						</div>
+					</div>
+					<form method="dialog" class="modal-backdrop"><button type="submit" aria-label="Cancel re-run"></button></form>
+				</dialog>
+			}
 			<div
 				x-data="toast"
 				x-show="visible"
@@ -192,6 +205,7 @@ templ AdminNavLinks() {
 }
 
 templ AccountMenuItems(currentPath string, role string) {
+	<li><a href="/api/swagger/index.html">API documentation</a></li>
 	<li><a href="/settings/security" class={ activeClass(currentPath, "/settings/security") }>Security</a></li>
 	<li><a href="/settings/version" class={ activeClass(currentPath, "/settings/version") }>Version</a></li>
 	if role == "maintainer" || role == "admin" {
@@ -214,5 +228,6 @@ templ ThemeToggle(classes string) {
 	<button class={ classes } aria-label="Toggle theme" @click="theme = theme === 'mocha' ? 'light' : 'mocha'">
 		<span class="theme-dark">☀️</span>
 		<span class="theme-light">🌙</span>
+		<span class="xl:hidden">Theme</span>
 	</button>
 }

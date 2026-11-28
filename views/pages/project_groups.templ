@@ -91,11 +91,11 @@ templ ProjectGroupWorkspace(projects []db.Project, state ProjectListState, curre
 			if state.Modal {
 				hx-headers={ `{"X-Group-Dialog":"true"}` }
 			}>
-			<div class="page-header">
-				<div><h1 class="text-3xl font-bold">Manage Groups</h1><p class="text-sm opacity-70">Groups organize projects without changing permissions.</p></div>
+			<div class="page-header gap-2 md:gap-4">
+				<h1 class="text-3xl font-bold">Manage Groups</h1>
 				<div class="flex flex-wrap gap-2">
 					if state.Modal {
-						<button type="button" class="btn btn-ghost btn-sm" @click="closeWorkspace" :disabled="busy" data-group-workspace-cancel>Cancel</button>
+						<button type="button" class="btn btn-ghost btn-sm" @click="closeWorkspace" :disabled="busy" data-group-workspace-close>Close</button>
 					} else {
 						<a class="btn btn-ghost btn-sm" href="/projects">Projects</a>
 					}
@@ -104,10 +104,7 @@ templ ProjectGroupWorkspace(projects []db.Project, state ProjectListState, curre
 					}
 				</div>
 			</div>
-			if state.Modal {
-				<p class="text-xs opacity-70 mb-4 shrink-0">Changes save as you apply them.</p>
-			}
-			<div class="grid grid-cols-1 md:grid-cols-[12rem_minmax(0,1fr)] content-start gap-6" data-group-workspace-body>
+			<div class="grid grid-cols-1 max-md:auto-rows-max md:grid-cols-[12rem_minmax(0,1fr)] content-start gap-3 md:gap-6" data-group-workspace-body>
 				<nav class="flex gap-2 overflow-x-auto pb-2 md:block md:space-y-1 md:border-r md:border-base-300 md:pr-4" aria-label="Project groups">
 					@ProjectGroupNavigation(state, -1, "All projects", state.AllProjectCount())
 					for _, group := range state.Groups {
@@ -274,15 +271,23 @@ templ ProjectGroupMoveDialog(state ProjectListState) {
 }
 
 templ ProjectCatalogControls(state ProjectListState) {
+	{{ filtersActive := state.Options.Query != "" || state.Options.GroupID >= 0 || state.Options.Sort != "name" || state.Options.Limit != 100 || state.Options.UpdatesAvailable }}
 	<div x-data="{ open: false }" class="space-y-2 mb-4">
 		<button type="button" class="btn btn-ghost md:hidden" @click="open = !open" aria-expanded="false" :aria-expanded="open" aria-controls={ state.FilterID() } data-project-filter-toggle>
 			<span x-text="open ? 'Hide filters' : 'Filters'">Filters</span>
-			if state.Options.Query != "" || state.Options.GroupID >= 0 || state.Options.Sort != "name" || state.Options.Limit != 100 || state.Options.UpdatesAvailable {
-				<span class="badge badge-primary">Active</span>
-			}
+			<span id={ state.FilterID() + "-active" } class={ "badge badge-primary", templ.KV("hidden", !filtersActive) }>Active</span>
 		</button>
 	<form id={ state.FilterID() } method="get" action={ state.Path } hx-boost="false" class="hidden grid grid-cols-2 md:!flex md:flex-wrap gap-2 items-end" :class="{ hidden: !open }" data-project-filters
-		if state.Modal {
+		if !state.Modal && state.Path == "/projects" {
+			hx-get={ state.Path }
+			hx-target="#project-catalog-results"
+			hx-select="#project-catalog-results"
+			hx-select-oob="#project-filters-active"
+			hx-swap="outerHTML"
+			hx-trigger="submit, input delay:300ms"
+			hx-sync="this:replace"
+			hx-push-url="true"
+		} else if state.Modal {
 			hx-get={ state.Path }
 			hx-target="#project-edit-content"
 			hx-select="[data-group-workspace]"
@@ -322,7 +327,9 @@ templ ProjectCatalogControls(state ProjectListState) {
 		}>Clear</a>
 	</form>
 	</div>
-	<p class="text-sm mb-4" data-project-total>Matching projects: { strconv.FormatInt(state.Total, 10) }. Counts include only accessible projects.</p>
+	if state.Path != "/projects" {
+		<p class="text-sm mb-4" data-project-total>Matching projects: { strconv.FormatInt(state.Total, 10) }.</p>
+	}
 }
 
 templ ProjectCatalogGroup(id int64, name string, count int, projects []db.Project, panels []LifecyclePanel) {

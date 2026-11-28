@@ -1154,11 +1154,13 @@ func newRouter(
 
 	swaggerH := api.NewSwaggerHandler()
 	r.Get("/api/swagger/spec", swaggerH.Spec)
-	r.Get("/api/swagger/index.html", swaggerH.UI)
+	r.With(auth.OptionalAuthMiddleware(repo)).
+		Get("/api/swagger/index.html", swaggerH.UI)
 	r.Get("/api/swagger", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/api/swagger/index.html", http.StatusFound)
 	})
-	r.Get("/api/swagger/", swaggerH.UI)
+	r.With(auth.OptionalAuthMiddleware(repo)).
+		Get("/api/swagger/", swaggerH.UI)
 
 	return r
 }

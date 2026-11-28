@@ -95,6 +95,11 @@ func (h *EnvironmentHandler) ListEnvironments(
 	w http.ResponseWriter,
 	r *http.Request,
 ) {
+	query, err := handler.ParseListQuery(r.URL.Query())
+	if err != nil {
+		RespondError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	limit, offset, ok := parsePagination(w, r)
 	if !ok {
 		return
@@ -107,6 +112,7 @@ func (h *EnvironmentHandler) ListEnvironments(
 	envs, err := h.repo.ListEnvironmentsForDisplay(
 		r.Context(),
 		db.ListEnvironmentsPaginatedParams{
+			FQuery: handler.ListSearchPattern(query),
 			Limit:  limit,
 			Offset: offset,
 		},
@@ -117,7 +123,10 @@ func (h *EnvironmentHandler) ListEnvironments(
 		return
 	}
 
-	total, err := h.repo.Queries.CountEnvironments(r.Context())
+	total, err := h.repo.Queries.CountEnvironmentsMatching(
+		r.Context(),
+		handler.ListSearchPattern(query),
+	)
 	if err != nil {
 		RespondError(w, http.StatusInternalServerError, err.Error())
 		return

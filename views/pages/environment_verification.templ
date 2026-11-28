@@ -43,12 +43,21 @@ templ DeploymentVerificationStatus(deployment db.Deployment, check db.Deployment
 			<p>Verification disabled</p>
 		} else {
 			<h2 class="text-xl font-bold">Verification</h2>
-			<p>{ check.Status }
+			<p>
+			if check.Status == "failed" && !check.StartedAt.Valid {
+				Not run
+			} else {
+				{ check.Status }
+			}
 			if check.Type != "" {
 				<span class="text-sm opacity-70"> ({ check.Type }, { strconv.FormatInt(check.TimeoutSeconds, 10) }s timeout)</span>
 			}
 			</p>
-			<p class="text-sm opacity-70">Verification output appears in the deployment logs.</p>
+			if check.Status == "failed" && !check.StartedAt.Valid {
+				<p class="text-sm opacity-70">The deployment ended before verification started.</p>
+			} else if check.StartedAt.Valid {
+				<a class="link text-sm" href={ fmt.Sprintf("/deployments/%d#deployment-messages", deployment.ID) } hx-boost="false" x-on:click="showDeploymentMessages">View verification output</a>
+			}
 		}
 	</div>
 }

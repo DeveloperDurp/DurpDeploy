@@ -76,13 +76,8 @@ func verifyArtifactGateTerminalVerificationAndRerun(
 	}
 	webPath := fmt.Sprintf("/deployments/%d", deployment.ID)
 	detail := f.web(t, "GET", webPath, nil, 200)
-	if strings.Contains(
-		detail,
-		webPath+"/rollback",
-	) != (terminal == "cancelled") {
-		t.Fatal(
-			"rollback control does not match supported terminal statuses",
-		)
+	if strings.Contains(detail, "/rollback") {
+		t.Fatal("rollback control is visible without a successful target")
 	}
 	panel := f.web(t, "GET", webPath+"/artifact-gates", nil, 200)
 	if strings.Contains(panel, "every 3s") {

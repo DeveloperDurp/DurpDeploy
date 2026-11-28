@@ -80,21 +80,39 @@ func (h *DeploymentHandler) GetDeployment(
 		return
 	}
 	logs := page.Logs()
+	_, verificationErr := h.repo.Queries.GetDeploymentVerification(
+		r.Context(),
+		id,
+	)
+	if verificationErr != nil && verificationErr != sql.ErrNoRows {
+		http.Error(
+			w,
+			"Cannot read verification state",
+			http.StatusInternalServerError,
+		)
+		return
+	}
 
 	queueCtx, waiting, ok := h.deploymentQueueState(w, r, &deployment)
 	if !ok {
 		return
 	}
-	queueCtx = pages.WithLogHistory(queueCtx, page, states)
+	queueCtx = pages.WithLogHistory(
+		queueCtx,
+		page,
+		states,
+		verificationErr == nil,
+	)
 	queueCtx = pages.WithArtifactDecisionWarning(
 		queueCtx,
 		r.URL.Query().Get("artifact_decision"),
 	)
+	rollbackID := h.rollbackActionID(queueCtx, deployment)
 	content := pages.DeploymentDetailPage(project, release, environment,
-		deployment, logs, waiting != 0, r.URL.Path)
+		deployment, logs, waiting != 0, rollbackID, r.URL.Path)
 	if isFragmentRequest(r) {
 		content = pages.DeploymentDetail(project, release, environment,
-			deployment, logs, waiting != 0)
+			deployment, logs, waiting != 0, rollbackID)
 	}
 	if err := content.Render(queueCtx, w); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -114,7 +132,8 @@ func (h *DeploymentHandler) GetDeploymentStatus(
 	if !ok {
 		return
 	}
-	if err := pages.DeploymentStatusUpdate(deployment, waiting != 0).
+	rollbackID := h.rollbackActionID(queueCtx, deployment)
+	if err := pages.DeploymentStatusUpdate(deployment, waiting != 0, rollbackID).
 		Render(queueCtx, w); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}

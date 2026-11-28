@@ -33,13 +33,20 @@ document.addEventListener('htmx:beforeTransition', (event) => {
 	}
 });
 
+document.addEventListener('htmx:beforeCleanupElement', (event) => {
+	Alpine.destroyTree(event.detail.elt);
+});
+
 document.addEventListener('htmx:beforeSwap', (event) => {
 	if (event.detail.xhr.status >= 400 && event.detail.xhr.status < 500 &&
 		event.detail.xhr.getResponseHeader('HX-Retarget')) {
 		event.detail.shouldSwap = true;
 	}
 	const target = event.detail.target;
-	if (target.dataset.artifactGates !== undefined &&
+	if (target.id === 'home-deployments' && document.getElementById('rerun-confirmation')?.open) {
+		event.detail.shouldSwap = false;
+	}
+	if (target.hasAttribute('data-artifact-gates') &&
 		target.contains(document.activeElement)) {
 		event.detail.shouldSwap = false;
 	}
@@ -55,6 +62,93 @@ document.addEventListener('htmx:afterRequest', (event) => {
 });
 
 let chartLibrary;
+
+function durpdeployAuthInterceptor(request) {
+	const authorization = request.headers?.Authorization;
+	if (typeof authorization === 'string' && authorization.length > 0 &&
+		!/^Bearer\s/i.test(authorization) && !/^Basic\s/i.test(authorization)) {
+		request.headers.Authorization = 'Bearer ' + authorization;
+	}
+	return request;
+}
+
+function swaggerOperationSearch() {
+	return { fn: {
+		opsFilter(tags, filter) {
+			const query = filter.trim().toLowerCase();
+			return tags.map((group, tag) => tag.toLowerCase().includes(query) ? group
+				: group.update('operations', operations => operations.filter(operation =>
+					`${operation.get('method')} ${operation.get('path')}`.toLowerCase().includes(query),
+				))).filter(group => group.get('operations').size > 0);
+		},
+	} };
+}
+
+Alpine.data('apiDocs', () => {
+	let ui;
+	let observer;
+	let alive = true;
+	return {
+		target: location.origin + '/api/v1',
+		error: '',
+		query: '',
+		matchCount: null,
+		get noMatches() { return this.matchCount === 0; },
+		get matchLabel() {
+			if (this.noMatches) return 'No operations match this search.';
+			return this.matchCount === 1 ? '1 matching operation' : `${this.matchCount} matching operations`;
+		},
+		filterOperations(event) {
+			this.query = event.target.value;
+			this.applyOperationFilter();
+		},
+		applyOperationFilter() {
+			if (!alive || !ui) return;
+			ui.layoutActions.updateFilter(this.query);
+			this.matchCount = this.query.trim() ? ui.specSelectors.taggedOperations().reduce(
+				(count, group) => count + group.get('operations').size, 0,
+			) : null;
+		},
+		async init() {
+			try {
+				if (!window.SwaggerUIBundle) {
+					await new Promise((resolve, reject) => {
+						const script = document.createElement('script');
+						script.src = '/static/swagger-ui/swagger-ui-bundle.js';
+						script.onload = resolve;
+						script.onerror = () => { script.remove(); reject(new Error('Swagger bundle could not be loaded')); };
+						document.head.appendChild(script);
+					});
+				}
+				if (!alive || !this.$el.isConnected) return;
+				const mount = this.$el.querySelector('#swagger-ui');
+				// Swagger's icon buttons do not supply accessible names.
+				observer = new MutationObserver(() => {
+					for (const button of mount.querySelectorAll('.copy-to-clipboard button:not([aria-label])')) {
+						button.setAttribute('aria-label', button.closest('.curl-command') ? 'Copy cURL command' : 'Copy response');
+					}
+				});
+				observer.observe(mount, { childList: true, subtree: true });
+				ui = window.SwaggerUIBundle({
+					url: '/api/swagger/spec', dom_id: '#swagger-ui', deepLinking: true,
+					presets: [window.SwaggerUIBundle.presets.apis],
+					plugins: [window.SwaggerUIBundle.plugins.DownloadUrl, swaggerOperationSearch],
+					requestInterceptor: durpdeployAuthInterceptor, layout: 'BaseLayout',
+					onComplete: () => this.applyOperationFilter(),
+				});
+				window.ui = ui;
+			} catch {
+				if (alive && this.$el.isConnected) this.error = 'API documentation could not be loaded.';
+			}
+		},
+		destroy() {
+			alive = false;
+			observer?.disconnect();
+			if (window.ui === ui) delete window.ui;
+		},
+	};
+});
+
 function loadChartLibrary(src) {
 	if (!chartLibrary) {
 		chartLibrary = new Promise((resolve, reject) => {
@@ -244,8 +338,11 @@ Alpine.data('backNavigation', () => ({
 		// Navigation entries omit other origins. Only fall back when the
 		// browser proves there is no previous entry; otherwise use real history.
 		event.preventDefault();
+		const inAppOnly = event.currentTarget.hasAttribute('data-back-in-app');
+		const previous = inAppOnly && navigation?.entries()[navigation.currentEntry?.index - 1];
 		if (history.length === 1 || (navigation && !navigation.canGoBack &&
-			navigation.entries().length === history.length)) {
+			(inAppOnly || navigation.entries().length === history.length)) ||
+			(inAppOnly && previous?.url === 'about:blank')) {
 			location.replace(event.currentTarget.href);
 			return;
 		}
@@ -283,6 +380,8 @@ Alpine.data('toast', () => ({
 	},
 	show(msg, type = 'success') {
 		if (this.timeout) clearTimeout(this.timeout);
+		const navbar = document.getElementById('app-navbar');
+		this.$el.style.top = `${Math.max(0, navbar?.getBoundingClientRect().bottom || 0) + 12}px`;
 		this.message = String(msg);
 		this.type = type;
 		this.visible = true;
@@ -416,13 +515,117 @@ Alpine.data('navbar', () => ({
 	},
 }));
 
+function environmentFilter() {
+	return {
+		environmentSearch: '',
+		environmentMatches(element) {
+			const name = element.dataset.environmentName || element.textContent;
+			return (element.tagName === 'OPTION' && element.value === String(this.environmentID)) || name.toLocaleLowerCase().includes(this.environmentSearch.trim().toLocaleLowerCase());
+		},
+		hasEnvironmentMatches() {
+			return [...this.$root.querySelectorAll('[data-environment-name]')].some(element => this.environmentMatches(element));
+		},
+	};
+}
+Alpine.data('environmentFilter', environmentFilter);
+
+Alpine.data('agentInventory', () => ({
+	query: '',
+	agentMatches(row) {
+		return row.dataset.agentSearch.toLowerCase().includes(this.query.trim().toLowerCase());
+	},
+	hasAgentMatches() {
+		return [...this.$root.querySelectorAll('[data-agent-search]')].some(row => this.agentMatches(row));
+	},
+}));
+
+Alpine.data('deploymentList', () => ({
+	compact: localStorage.getItem('deployment-density') !== 'comfortable',
+	filtersActive: false,
+	dateError: '',
+	invalidDateField: '',
+	get densityTitle() { return this.compact ? 'Current view: compact' : 'Current view: expanded'; },
+	init() { this.updateFilters(); },
+	updateFilters() {
+		const form = this.$root.querySelector('#deployment-filters');
+		const values = new FormData(form);
+		this.filtersActive = [...values.values()].some(value => value.trim() !== '');
+		const from = values.get('from').trim();
+		const to = values.get('to').trim();
+		this.invalidDateField = '';
+		this.dateError = '';
+		if (!validFilterDate(from)) {
+			this.invalidDateField = 'from';
+			this.dateError = 'Enter a valid From date in YYYY-MM-DD format.';
+		} else if (!validFilterDate(to)) {
+			this.invalidDateField = 'to';
+			this.dateError = 'Enter a valid To date in YYYY-MM-DD format.';
+		} else if (from && to && from > to) {
+			this.invalidDateField = 'to';
+			this.dateError = 'From date must be on or before To date.';
+		}
+	},
+	validateDates(event) {
+		this.updateFilters();
+		if (!this.dateError) return;
+		event.preventDefault();
+		if (event.type === 'submit' || event.detail?.requestConfig?.triggeringEvent?.type === 'submit') {
+			this.$root.querySelector('#deployment-filters').elements[this.invalidDateField].focus();
+		}
+	},
+	toggleDensity() {
+		this.compact = !this.compact;
+		localStorage.setItem('deployment-density', this.compact ? 'compact' : 'comfortable');
+	},
+}));
+
+function validFilterDate(value) {
+	if (value === '') return true;
+	if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+	const date = new Date(value + 'T00:00:00Z');
+	return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+Alpine.data('rerunConfirmation', () => ({
+	pending: null, opener: null, message: '',
+	request(event) {
+		if (!event.detail?.elt?.matches('[data-rerun-confirm]') || !event.detail.question) return;
+		event.preventDefault();
+		if (this.$root.open) return;
+		this.opener = event.detail.elt;
+		this.message = event.detail.question;
+		this.pending = () => event.detail.issueRequest(true);
+		this.$root.showModal();
+	},
+	approve() {
+		const issue = this.pending;
+		this.pending = null;
+		this.$root.close();
+		if (this.opener?.isConnected) issue?.();
+	},
+	closed() {
+		this.pending = null;
+		if (this.opener?.isConnected) this.opener.focus();
+	},
+}));
+
 Alpine.data('deploymentForm', ({ releaseID, environmentID }) => ({
+	...environmentFilter(),
 	releaseID,
 	environmentID,
+	loadingRelease: false,
 	submitLabel: 'Deploy',
 	environmentAlreadyDeployed: false,
 	forceVisible: false,
+	environmentSearchSummary() {
+		const options = [...this.$root.querySelector('#deploy-environment').options]
+			.filter(option => option.value && (option.dataset.gate !== 'forceable' || this.forceVisible));
+		const query = this.environmentSearch.trim().toLocaleLowerCase();
+		const matches = options.filter(option => option.textContent.toLocaleLowerCase().includes(query)).length;
+		return `${matches} of ${options.length} match`;
+	},
 	releaseChanged() {
+		this.loadingRelease = true;
 		window.location.href = `?release_id=${this.releaseID}`;
 	},
 	environmentChanged(event) {
@@ -750,7 +953,9 @@ Alpine.data('formDialogHost', () => ({
 		if (title) this.$refs.dialog.setAttribute('aria-label', title);
 		if (!this.$refs.dialog.open) this.$refs.dialog.showModal();
 		const error = this.$refs.content.querySelector('[data-form-error]');
-		if (error) error.focus();
+		const invalidField = this.$refs.content.querySelector('[aria-invalid="true"]');
+		if (invalidField) invalidField.focus();
+		else if (error) error.focus();
 		else focusFormField(this.$refs.content.querySelector('input[name="email"], input[name="name"]'));
 	},
 	beforeSwap(event) {
@@ -871,6 +1076,12 @@ Alpine.data('stepEditor', () => ({
 		).join('\n');
 		if (this.timer) clearTimeout(this.timer);
 		if (this.request) this.request.abort();
+		if (!this.script.trim()) {
+			this.timer = null;
+			this.request = null;
+			this.diagnostics = [];
+			return;
+		}
 		this.timer = setTimeout(async () => {
 			this.timer = null;
 			const request = new AbortController();

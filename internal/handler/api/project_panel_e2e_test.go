@@ -286,14 +286,10 @@ func (p projectPanelFixture) checkDetail(t *testing.T) {
 		strings.Contains(text, "No successful deploys") {
 		t.Fatalf("project detail lost or mixed history: %s", text)
 	}
-	dots := dashboardElements(row, "class", "w-2")
-	if len(dots) != 5 {
-		t.Fatal("project streak lost or reordered its attempts")
-	}
-	for _, dot := range dots {
-		if len(dashboardElements(dot, "title", "failed")) != 1 {
-			t.Fatal("older success displaced a recent failed attempt")
-		}
+	badges := dashboardElements(row, "class", "badge-error")
+	if len(badges) != 1 ||
+		strings.TrimSpace(dashboardText(badges[0])) != "failed" {
+		t.Fatal("project detail must show the latest attempt's failed status")
 	}
 }
 

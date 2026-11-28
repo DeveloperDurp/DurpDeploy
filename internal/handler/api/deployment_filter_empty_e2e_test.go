@@ -13,7 +13,7 @@ import (
 func TestDeploymentFilterEmptyAPIWebE2E(t *testing.T) {
 	f := newArtifactE2E(t)
 	assertEmptyDeploymentList(t, f, "", "",
-		"No deployments yet. Deploy a release to see results here.")
+		"No deployments yet.")
 
 	release := seedRelease(t, f.h.repo, f.project.ID)
 	deployment := seedDeployment(t, f.h.repo, release.ID,
@@ -66,7 +66,7 @@ func TestDeploymentFilterEmptyAPIWebE2E(t *testing.T) {
 	// Other projects' history must not change an empty account's onboarding.
 	viewer, _ := newDeletionMember(t, f, "viewer")
 	assertEmptyDeploymentList(t, &viewer, "", "",
-		"No deployments yet. Deploy a release to see results here.")
+		"No deployments yet.")
 }
 
 func assertEmptyDeploymentList(

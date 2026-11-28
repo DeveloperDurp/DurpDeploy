@@ -12,12 +12,19 @@ import (
 func TestStepFieldsBrowserE2E(t *testing.T) {
 	f := newArtifactE2E(t)
 	want := stepdefinition.Definition{
-		Name: "field preservation", ScriptBody: "echo original", Interpreter: "python3",
-		SortOrder: 7, TimeoutSeconds: 4321, MaxRetries: 4,
-		ExecutionTarget: "local", AgentExecutionMode: "host",
-		ContainerImage: "harbor.durp.info/dockerhub/library/python:3.12",
-		NetworkMode:    "bridge", VariableNames: []string{"API_TOKEN", "DEPLOY_ENV"},
-		ApprovalArtifactPath: "plan.bin", ApprovalReviewPath: "review.json",
+		Name:                 "field preservation",
+		ScriptBody:           "echo original",
+		Interpreter:          "python3",
+		SortOrder:            7,
+		TimeoutSeconds:       4321,
+		MaxRetries:           4,
+		ExecutionTarget:      "local",
+		AgentExecutionMode:   "host",
+		ContainerImage:       "harbor.durp.info/dockerhub/library/python:3.12",
+		NetworkMode:          "bridge",
+		VariableNames:        []string{"API_TOKEN", "DEPLOY_ENV"},
+		ApprovalArtifactPath: "plan.bin",
+		ApprovalReviewPath:   "review.json",
 		ApprovalReviewFormat: "summary",
 	}
 	var created struct{ ID int64 }
@@ -35,6 +42,13 @@ func TestStepFieldsBrowserE2E(t *testing.T) {
 	b.wait(
 		t,
 		`document.querySelector('[data-step-action="edit"]') && window.Alpine`,
+	)
+	b.call(t, "Emulation.setDeviceMetricsOverride", map[string]any{
+		"width": 390, "height": 844, "deviceScaleFactor": 1, "mobile": true,
+	}, &struct{}{})
+	b.wait(
+		t,
+		`!document.querySelector('#step-list table').getClientRects().length && [...document.querySelectorAll('[data-step-action="edit"]')].filter(el=>el.getClientRects().length).length === 1`,
 	)
 	b.evaluate(
 		t,
@@ -73,4 +87,18 @@ func TestStepFieldsBrowserE2E(t *testing.T) {
 		want,
 	)
 	b.captureNavigation(t, "step-fields-preserved")
+	var release struct{ ID int64 }
+	decodeLifecycleTest(t, f.api(t, "POST", f.base()+"/releases",
+		map[string]string{"version": "step-fields-snapshot"}, 201), &release)
+	b.navigateBackTest(t, fmt.Sprintf("%s/projects/%d/releases/%d", f.baseURL,
+		f.project.ID, release.ID))
+	b.wait(t, `document.querySelector('[data-release-script]')`)
+	b.evaluate(
+		t,
+		`document.querySelector('[data-release-script] summary').click(); true`,
+	)
+	b.wait(
+		t,
+		`document.querySelector('[data-release-script]').innerText.includes('Server container') && document.querySelector('[data-release-script]').innerText.includes('library/python:3.12')`,
+	)
 }

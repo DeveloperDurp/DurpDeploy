@@ -73,12 +73,15 @@ func checkSwaggerInstance(t *testing.T, instance *httptest.Server) {
 	for _, path := range []string{"/api/swagger/", "/api/swagger/index.html"} {
 		if !strings.Contains(
 			string(swaggerInstanceGet(t, instance, path, 200)),
-			"SwaggerUIBundle({",
+			`x-data="apiDocs"`,
 		) {
 			t.Fatalf("%s did not render Swagger UI", path)
 		}
 	}
-	if err := json.Unmarshal(swaggerInstanceGet(t, instance, "/api/swagger/spec", 200), &spec); err != nil {
+	if err := json.Unmarshal(
+		swaggerInstanceGet(t, instance, "/api/swagger/spec", 200),
+		&spec,
+	); err != nil {
 		t.Fatal(err)
 	}
 	if spec.Host != "" || len(spec.Schemes) != 0 ||
@@ -99,8 +102,10 @@ func checkSwaggerInstance(t *testing.T, instance *httptest.Server) {
 		}
 	}
 	var health struct{ OK bool }
-	if err := json.Unmarshal(swaggerInstanceGet(t, instance, spec.BasePath+"/healthz", 200),
-		&health); err != nil ||
+	if err := json.Unmarshal(
+		swaggerInstanceGet(t, instance, spec.BasePath+"/healthz", 200),
+		&health,
+	); err != nil ||
 		!health.OK {
 		t.Fatalf("health response: ok=%v err=%v", health.OK, err)
 	}

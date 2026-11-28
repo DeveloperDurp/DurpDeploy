@@ -7,6 +7,70 @@ import (
 	"testing"
 )
 
+func TestProjectGroupsMobileSwitcherBrowserE2E(t *testing.T) {
+	f := newProjectGroupsE2E(t)
+	group := createGroupE2E(t, f, "A long destination group name")
+	for i := range 20 {
+		createGroupedProjectE2E(t, f, fmt.Sprintf("Project %02d", i), nil)
+	}
+	b := startPackageBrowser(t)
+	b.setBackTestSession(t, f.baseURL, f.session)
+	b.call(t, "Emulation.setDeviceMetricsOverride", map[string]any{
+		"width": 375, "height": 600, "deviceScaleFactor": 1, "mobile": true,
+	}, &struct{}{})
+	b.navigateBackTest(t, f.baseURL+"/projects")
+	b.evaluate(
+		t,
+		`document.querySelector('[data-manage-groups]').click(); true`,
+	)
+	waitProjectGroupModal(
+		t,
+		b,
+		`document.querySelector('#project-edit-dialog[open] [data-group-workspace-body]')`,
+	)
+	b.wait(
+		t,
+		`document.querySelector('#project-edit-dialog > .modal-box').getAnimations().every(animation => animation.playState !== 'running')`,
+	)
+
+	if string(b.evaluate(t, `(() => {
+ const body = document.querySelector('[data-group-workspace-body]');
+ const nav = body.querySelector('nav[aria-label="Project groups"]');
+ const link = nav.lastElementChild;
+ nav.scrollLeft = nav.scrollWidth;
+ const rect = link.getBoundingClientRect();
+ const target = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+ return body.scrollHeight > body.clientHeight && nav.scrollLeft > 0 &&
+   nav.clientHeight >= rect.height && link.contains(target);
+})()`)) != "true" {
+		t.Fatal(
+			"group switcher is clipped or cannot be scrolled to the last group",
+		)
+	}
+	b.screenshot(t, "project-groups-mobile-switcher")
+	b.evaluate(
+		t,
+		`document.querySelector('[data-group-manage="0"]').click(); true`,
+	)
+	waitProjectGroupModal(
+		t,
+		b,
+		`document.querySelector('[data-active-group]').textContent === 'Ungrouped'`,
+	)
+	b.evaluate(
+		t,
+		fmt.Sprintf(
+			`document.querySelector('[data-group-manage="%d"]').click(); true`,
+			group,
+		),
+	)
+	waitProjectGroupModal(
+		t,
+		b,
+		`document.querySelector('[data-active-group]').textContent === 'A long destination group name'`,
+	)
+}
+
 func TestProjectGroupsModalBrowserE2E(t *testing.T) {
 	f := newProjectGroupsE2E(t)
 	source := createGroupE2E(t, f, "Modal source")
@@ -21,7 +85,10 @@ func TestProjectGroupsModalBrowserE2E(t *testing.T) {
 			height = 600
 		}
 		b.call(t, "Emulation.setDeviceMetricsOverride", map[string]any{
-			"width": width, "height": height, "deviceScaleFactor": 1, "mobile": false,
+			"width":             width,
+			"height":            height,
+			"deviceScaleFactor": 1,
+			"mobile":            false,
 		}, &struct{}{})
 		b.navigateBackTest(t, f.baseURL+"/projects?q=Modal&limit=1")
 		b.evaluate(
@@ -31,7 +98,7 @@ func TestProjectGroupsModalBrowserE2E(t *testing.T) {
 		waitProjectGroupModal(
 			t,
 			b,
-			`document.querySelector('#project-edit-dialog[open] [data-group-dialog="true"]') && document.querySelector('[data-group-workspace-cancel]')`,
+			`document.querySelector('#project-edit-dialog[open] [data-group-dialog="true"]') && document.querySelector('[data-group-workspace-close]')`,
 		)
 		b.wait(
 			t,
@@ -122,7 +189,7 @@ func TestProjectGroupsModalBrowserE2E(t *testing.T) {
 		)
 		b.evaluate(
 			t,
-			`document.querySelector('[data-group-workspace-cancel]').click(); true`,
+			`document.querySelector('[data-group-workspace-close]').click(); true`,
 		)
 		waitProjectGroupModal(
 			t,
@@ -176,7 +243,7 @@ func TestProjectGroupsModalBrowserE2E(t *testing.T) {
 	)
 	b.evaluate(
 		t,
-		`document.querySelector('[data-group-workspace-cancel]').click(); true`,
+		`document.querySelector('[data-group-workspace-close]').click(); true`,
 	)
 	waitProjectGroupModal(
 		t,
@@ -209,7 +276,7 @@ func assertProjectGroupModalFrame(t *testing.T, b *packageBrowser) {
  const box = document.querySelector('#project-edit-dialog > .modal-box').getBoundingClientRect();
  const initial = window.groupModalFrame;
  const body = document.querySelector('[data-group-workspace-body]').getBoundingClientRect();
- const controls = [...document.querySelectorAll('[data-group-workspace-cancel], [data-group-create-button]')];
+ const controls = [...document.querySelectorAll('[data-group-workspace-close], [data-group-create-button]')];
  return ['x', 'y', 'width', 'height'].every(key => Math.abs(box[key] - initial[key]) < 1) &&
    controls.every(control => {
      const rect = control.getBoundingClientRect();

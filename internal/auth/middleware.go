@@ -43,15 +43,39 @@ func SessionFromContext(ctx context.Context) *db.Session {
 func AuthMiddleware(
 	repo *repository.Repository,
 ) func(http.Handler) http.Handler {
+	return sessionMiddleware(repo, true)
+}
+
+// OptionalAuthMiddleware adds valid browser identity to a public page.
+// Missing, invalid, or expired sessions leave the request anonymous.
+func OptionalAuthMiddleware(
+	repo *repository.Repository,
+) func(http.Handler) http.Handler {
+	return sessionMiddleware(repo, false)
+}
+
+func sessionMiddleware(
+	repo *repository.Repository, required bool,
+) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")
 			w.Header().Set("Referrer-Policy", "no-referrer")
 			w.Header().
 				Add("Vary", "HX-Request, HX-Boosted, HX-History-Restore-Request")
+			if !required {
+				w.Header().Add("Vary", "Cookie")
+			}
+			unauthenticated := func() {
+				if required {
+					redirectToLogin(w, r)
+				} else {
+					next.ServeHTTP(w, r)
+				}
+			}
 			cookie, err := r.Cookie("session")
 			if err != nil {
-				redirectToLogin(w, r)
+				unauthenticated()
 				return
 			}
 
@@ -63,7 +87,7 @@ func AuthMiddleware(
 				},
 			)
 			if err != nil {
-				redirectToLogin(w, r)
+				unauthenticated()
 				return
 			}
 

@@ -2059,10 +2059,58 @@
         "operationId": "listAllDeployments",
         "parameters": [
           {
+            "type": "string",
+            "x-go-name": "Q",
+            "description": "Literal case-insensitive search of project, environment, release, or note. Maximum 1000 bytes.",
+            "name": "q",
+            "in": "query"
+          },
+          {
             "type": "integer",
             "format": "int64",
             "description": "Positive project ID; inaccessible or nonexistent projects return an empty list.",
             "name": "project_id",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "EnvID",
+            "name": "env_id",
+            "in": "query"
+          },
+          {
+            "type": "string",
+            "x-go-name": "Status",
+            "name": "status",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "From",
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "To",
+            "name": "to",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "Limit",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "Offset",
+            "name": "offset",
             "in": "query"
           }
         ],
@@ -3502,6 +3550,13 @@
         "summary": "List all environments.",
         "operationId": "listEnvironments",
         "parameters": [
+          {
+            "type": "string",
+            "x-go-name": "Q",
+            "description": "Literal case-insensitive environment name search. Maximum 1000 bytes.",
+            "name": "q",
+            "in": "query"
+          },
           {
             "type": "integer",
             "format": "int64",
@@ -6929,6 +6984,13 @@
             "name": "id",
             "in": "path",
             "required": true
+          },
+          {
+            "type": "string",
+            "x-go-name": "Q",
+            "description": "Literal case-insensitive search of project, environment, release, or note. Maximum 1000 bytes.",
+            "name": "q",
+            "in": "query"
           },
           {
             "type": "integer",

@@ -37,6 +37,7 @@ templ TokensSettings(
 	} else {
 		@layouts.Base("API tokens", currentPath) {
 			<h1 class="text-3xl font-bold mb-4">API tokens</h1>
+			<p class="mb-4 text-sm"><a class="link" href="/api/swagger/index.html">API documentation</a> explains endpoints, request examples, and token authentication.</p>
 			<p class="mb-4 text-sm opacity-70">
 				Tokens authenticate API access (e.g. <span class="font-mono">curl</span> deploys).
 				Treat them like passwords — copy once, store securely.
@@ -204,26 +205,24 @@ templ AdminTokensPage(
 	view TokenSettingsView,
 ) {
 	@layouts.Base("API tokens (admin)", currentPath) {
-		<div class="flex justify-between items-center mb-4">
-			<h1 class="text-3xl font-bold">API tokens</h1>
-		</div>
+		<h1 class="mb-4 text-3xl font-bold">API tokens</h1>
 		if len(tokens) == 0 {
 			<div class="card bg-base-200 p-8 text-center">
 				<p class="text-gray-400">No tokens yet.</p>
 			</div>
 		} else {
-			<div class="overflow-x-auto">
-				<table class="table table-zebra table-fixed w-full min-w-[72rem]">
+			<div class="hidden xl:block" data-admin-token-table>
+				<table class="table table-zebra table-fixed w-full">
 					<thead>
 						<tr>
-							<th class="w-1/6">Name</th>
-							<th class="w-1/4">Access</th>
-								<th class="w-1/6">Prefix</th>
-							<th class="w-1/4">User</th>
-							<th class="w-1/6">Created</th>
-							<th class="w-1/6 hidden md:table-cell">Last used</th>
-							<th class="w-1/6">Status</th>
-							<th class="w-48">Actions</th>
+							<th class="w-[15%]">Name</th>
+							<th class="w-[17%]">Access</th>
+							<th class="w-[10%]">Prefix</th>
+							<th class="w-[16%]">Owner</th>
+							<th class="w-[13%]">Created</th>
+							<th class="w-[13%]">Last used</th>
+							<th class="w-[8%]">Status</th>
+							<th class="w-[8%]">Actions</th>
 						</tr>
 					</thead>
 					<tbody>
@@ -233,35 +232,74 @@ templ AdminTokensPage(
 					</tbody>
 				</table>
 			</div>
+			<div class="grid min-w-0 gap-3 md:grid-cols-2 xl:hidden" data-admin-token-cards>
+				for _, t := range tokens {
+					@adminTokenMobileCard(t, view)
+				}
+			</div>
 		}
 	}
 }
 
 templ adminTokensRow(t db.ListAllApiTokensRow, view TokenSettingsView) {
-	<tr>
-		<td class="truncate">{ t.Name }</td>
-		<td class="truncate">@TokenScopeLabel(t.Scope, t.TokenRole, view.Selections[t.ID], view.Projects)</td>
-		<td class="truncate font-mono text-sm">{ t.TokenPrefix }…</td>
-		<td class="truncate font-mono text-sm">{ t.Email }</td>
+	<tr data-token-record={ t.ID }>
+		<td class="wrap-anywhere" data-token-name>{ t.Name }</td>
+		<td class="wrap-anywhere" data-token-access>@TokenScopeLabel(t.Scope, t.TokenRole, view.Selections[t.ID], view.Projects)</td>
+		<td class="wrap-anywhere font-mono text-xs" data-token-prefix>{ t.TokenPrefix }…</td>
+		<td class="wrap-anywhere text-sm">{ t.Email }</td>
 		<td class="truncate whitespace-nowrap text-sm" title={ formatUnixTime(t.CreatedAt) }>{ formatUnixTime(t.CreatedAt) }</td>
 		<td class="truncate whitespace-nowrap text-sm hidden md:table-cell">
 			if t.LastUsedAt.Valid {
-				{ formatUnixTime(t.LastUsedAt.Int64) }
+				<span title={ formatUnixTime(t.LastUsedAt.Int64) }>{ formatUnixTime(t.LastUsedAt.Int64) }</span>
 			} else {
 				<span class="text-gray-500">never</span>
 			}
 		</td>
-		<td>
-			if t.RevokedAt.Valid {
-				<span class="badge badge-error badge-outline">Revoked</span>
-			} else {
-				<span class="badge badge-success badge-outline">Active</span>
+		<td>@adminTokenStatus(t)</td>
+		<td class="whitespace-nowrap">@adminTokenRevoke(t)</td>
+	</tr>
+}
+
+templ adminTokenMobileCard(t db.ListAllApiTokensRow, view TokenSettingsView) {
+	<article class="min-w-0 rounded-box bg-base-200 p-4 space-y-3" data-token-record={ t.ID }>
+		<div class="flex items-start justify-between gap-3">
+			<h2 class="min-w-0 wrap-anywhere font-semibold" data-token-name>{ t.Name }</h2>
+			@adminTokenStatus(t)
+		</div>
+		<p class="wrap-anywhere text-sm" data-token-access>@TokenScopeLabel(t.Scope, t.TokenRole, view.Selections[t.ID], view.Projects)</p>
+		<dl class="grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+			<div class="col-span-2 min-w-0"><dt class="opacity-70">Owner</dt><dd class="wrap-anywhere">{ t.Email }</dd></div>
+			<div class="min-w-0"><dt class="opacity-70">Prefix</dt><dd class="font-mono wrap-anywhere" data-token-prefix>{ t.TokenPrefix }…</dd></div>
+			<div class="min-w-0"><dt class="opacity-70">Created</dt><dd>{ formatUnixTime(t.CreatedAt) }</dd></div>
+			<div class="min-w-0">
+				<dt class="opacity-70">Last used</dt>
+				if t.LastUsedAt.Valid {
+					<dd>{ formatUnixTime(t.LastUsedAt.Int64) }</dd>
+				} else {
+					<dd>Never</dd>
+				}
+			</div>
+			if t.ExpiresAt.Valid {
+				<div class="min-w-0"><dt class="opacity-70">Expires</dt><dd>{ formatUnixTime(t.ExpiresAt.Int64) }</dd></div>
 			}
-		</td>
-		<td class="whitespace-nowrap">
+		</dl>
+		@adminTokenRevoke(t)
+	</article>
+}
+
+templ adminTokenStatus(t db.ListAllApiTokensRow) {
+			if t.RevokedAt.Valid {
+				<span class="badge badge-error badge-outline shrink-0">Revoked</span>
+			} else {
+				<span class="badge badge-success badge-outline shrink-0">Active</span>
+			}
+}
+
+templ adminTokenRevoke(t db.ListAllApiTokensRow) {
 			if !t.RevokedAt.Valid {
 				<button
-					class="btn btn-error btn-xs"
+					type="button"
+					class="btn btn-error btn-outline btn-sm min-h-11 xl:btn-xs xl:min-h-0"
 					hx-post={ "/admin/tokens/" + t.ID + "/revoke" }
 					hx-confirm={ "Revoke token " + t.Name + " (owned by " + t.Email + ")?" }
 					data-toast-success="Token revoked"
@@ -270,8 +308,6 @@ templ adminTokensRow(t db.ListAllApiTokensRow, view TokenSettingsView) {
 					Revoke
 				</button>
 			}
-		</td>
-	</tr>
 }
 
 // NewTokenBanner shows the freshly-created token's plaintext. The

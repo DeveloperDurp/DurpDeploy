@@ -20,8 +20,10 @@ func TestConfiguredStagingArchiveBrowserE2E(t *testing.T) {
 			}
 			f := newStagingLimitsFixture(t, limits)
 			f.api(t, "POST", f.base()+"/steps", map[string]any{
-				"name": "Archive boundary", "container_image": "harbor.durp.info/dockerhub/library/bash:5.2",
-				"approval_artifact_path": "plan", "approval_review_path": "review",
+				"name":                   "Archive boundary",
+				"container_image":        "harbor.durp.info/dockerhub/library/bash:5.2",
+				"approval_artifact_path": "plan",
+				"approval_review_path":   "review",
 				"approval_review_format": "summary",
 				"script_body": `set -eu
 printf plan > "$DURPDEPLOY_STAGE_DIR/plan"
@@ -29,8 +31,9 @@ printf '{"create":0}' > "$DURPDEPLOY_STAGE_DIR/review"
 printf 12345678 > "$DURPDEPLOY_STAGE_DIR/extra"`,
 			}, 201)
 			f.api(t, "POST", f.base()+"/steps", map[string]any{
-				"name": "After context", "container_image": "harbor.durp.info/dockerhub/library/bash:5.2",
-				"script_body": "echo must-not-run",
+				"name":            "After context",
+				"container_image": "harbor.durp.info/dockerhub/library/bash:5.2",
+				"script_body":     "echo must-not-run",
 			}, 201)
 			release := verificationRelease(t, f, "archive-boundary")
 			b := startPackageBrowser(t)
@@ -62,7 +65,9 @@ field.form.requestSubmit(); return true;
 				`location.pathname.startsWith('/deployments/') || window.archiveFormError`,
 				time.Minute,
 			)
-			if message := string(b.evaluate(t, `window.archiveFormError || ''`)); message != `""` {
+			if message := string(
+				b.evaluate(t, `window.archiveFormError || ''`),
+			); message != `""` {
 				t.Fatalf("deployment form failed: %s", message)
 			}
 			d := latestNotesDeployment(t, f)
@@ -77,7 +82,10 @@ field.form.requestSubmit(); return true;
 			)
 			b.wait(
 				t,
-				fmt.Sprintf(`document.body.textContent.includes(%q)`, want),
+				fmt.Sprintf(
+					`document.querySelector('#status-badge')?.dataset.deploymentStatus === %q`,
+					want,
+				),
 			)
 			b.captureNavigation(t, fmt.Sprintf("staging-archive-%d", limit))
 			if limit == 4096 {

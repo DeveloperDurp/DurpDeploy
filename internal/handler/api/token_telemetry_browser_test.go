@@ -4,6 +4,7 @@ package api_test
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,6 +17,15 @@ func TestAPITokenTelemetryBrowserE2E(t *testing.T) {
 		Concurrency: 2, IntervalSeconds: 120, WriteTimeoutSeconds: 1,
 	}
 	f := newConfiguredTokenUsageFixture(t, false, settings)
+	name := strings.Repeat("mobile token name ", 6) + "last word"
+	if _, err := f.repo.DB.ExecContext(
+		t.Context(),
+		"UPDATE api_tokens SET name=? WHERE id=?",
+		name,
+		f.tokenID,
+	); err != nil {
+		t.Fatal(err)
+	}
 	close(f.probe.release)
 	b := startPackageBrowser(t)
 	b.setBackTestSession(t, f.srv.URL, f.session)
@@ -44,20 +54,32 @@ func TestAPITokenTelemetryBrowserE2E(t *testing.T) {
 			&struct{}{},
 		)
 		for _, path := range []string{"/settings/tokens", "/admin/tokens"} {
-			if width == 375 && path == "/admin/tokens" {
-				continue
-			}
 			b.navigateBackTest(t, f.srv.URL+path)
 			b.wait(
 				t,
 				fmt.Sprintf(`document.body.textContent.includes(%q)`, stamp),
 			)
-			if path == "/settings/tokens" &&
-				string(b.evaluate(t, fmt.Sprintf(`(() => {
+			if string(b.evaluate(t, fmt.Sprintf(`(() => {
  const record=[...document.querySelectorAll('[data-token-record=%q]')].find(el=>el.getClientRects().length);
  return !!record && record.textContent.includes(%q) && document.documentElement.scrollWidth<=innerWidth;
 })()`, f.tokenID, stamp))) != "true" {
 				t.Fatal("visible token record lost last-used reporting")
+			}
+			if path == "/admin/tokens" {
+				b.wait(t, fmt.Sprintf(`(() => {
+ const narrow = innerWidth < 1280;
+ const record = [...document.querySelectorAll('[data-token-record=%q]')].find(el => el.getClientRects().length);
+ const table = document.querySelector('[data-admin-token-table]');
+ const card = record.querySelector('[data-token-name]');
+ const prefix = record.querySelector('[data-token-prefix]');
+ const revoke = record.querySelector('button[hx-post$="/revoke"]');
+ return !!table.getClientRects().length === !narrow && card.textContent.trim() === %q &&
+  prefix.scrollWidth <= prefix.clientWidth && prefix.textContent.endsWith('…') &&
+  record.innerText.includes('usage-load@example.test') && record.innerText.includes('Active') &&
+  (!narrow || (record.tagName === 'ARTICLE' && card.scrollWidth <= card.clientWidth &&
+   revoke.getBoundingClientRect().height >= 44)) &&
+  revoke.getAttribute('hx-confirm').includes('owned by usage-load@example.test');
+})()`, f.tokenID, name))
 			}
 			b.screenshot(
 				t,

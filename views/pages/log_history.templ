@@ -14,14 +14,18 @@ templ LogFollowControl() {
 templ LogHistoryNavigation(base, exportURL string) {
 	{{ page := logHistoryPage(ctx) }}
 	<div class="flex flex-wrap items-center gap-2" aria-label="Log history">
-		<p class="text-sm opacity-70 grow">
-			if page.Before != 0 {
-				Older log page. Live updates are paused.
-			} else {
+		if page.Before != 0 {
+			<p class="w-full text-sm opacity-70">Older log page. Live updates are paused.</p>
+		}
+		<details class="text-sm opacity-70 grow">
+			<summary class="cursor-pointer">Log preview limits</summary>
+			<p>
+			if page.Before == 0 {
 				Showing up to { strconv.FormatInt(page.Limit, 10) } recent entries and { strconv.Itoa(page.ByteLimit) } bytes of previews.
 			}
 			Lines over { strconv.Itoa(page.LineByteLimit) } bytes are shortened. Export all logs includes complete output.
-		</p>
+			</p>
+		</details>
 		if page.NextBefore != 0 || page.Before == 0 {
 			<a
 				class="btn btn-ghost sm:btn-sm"

@@ -165,8 +165,17 @@ E2E_RUN_ID="${DURPDEPLOY_E2E_RUN_ID:-$(date -u +%Y%m%d%H%M%S)-$$}"
     exit 2
 }
 SCHEDULE_NOTE="e2e-scheduled-$E2E_RUN_ID"
+BODY_MEDIA_ID=''
 cleanup() {
     local status=$?
+    if [[ -n "${BODY_MEDIA_ID:-}" ]]; then
+        local code
+        code=$(curl -sS -H "Authorization: Bearer $API_TOKEN" -X DELETE \
+            -o /dev/null -w '%{http_code}' "$BASE/api/v1/environments/$BODY_MEDIA_ID") || code=0
+        [[ "$code" == 204 || "$code" == 404 ]] || {
+            echo "FAIL: could not remove media-type environment $BODY_MEDIA_ID" >&2; status=1;
+        }
+    fi
     if [[ -n "${VERIFY_ENV_RESTORE:-}" ]]; then
         api_put "$VERIFY_ENV_RESTORE" "$BASE/api/v1/environments/$TEST_ENV_ID" >/dev/null || \
             { echo "FAIL: could not restore test environment verification" >&2; status=1; }
@@ -234,7 +243,7 @@ source "$SCRIPT_DIR/e2e_fixture_reset.sh"
 reset_e2e_fixtures
 
 echo "=== F3.1: Happy Path ==="
-OTHER_ENV_COUNT=$(db_query "SELECT COUNT(*) FROM environments WHERE name NOT IN ('dev','test','prod');")
+OTHER_ENV_IDS=$(db_query "SELECT id FROM environments WHERE name NOT IN ('dev','test','prod') ORDER BY id;")
 PROJECT_NAME="TestProject"
 ENV_NAME=dev
 CODE=$(curl_silent -X POST -d "name=$PROJECT_NAME&description=Managed by make e2e-test.&csrf_token=$CSRF" "$BASE/projects")
@@ -1430,11 +1439,11 @@ source "$SCRIPT_DIR/running_features_e2e.sh"
 # Retain the pending artifact example last: it owns this project's dev slot
 # until approved, rejected, expired, or cancelled.
 source "$SCRIPT_DIR/terraform_approval_e2e.sh"
-FOREIGN_KEY_ENV_IDS=$(paste -sd, "$TMP/foreign-key-environments")
-[[ "$(db_query "SELECT COUNT(*) FROM environments WHERE name NOT IN ('dev','test','prod') AND id NOT IN (${IDENTITY_ENV_IDS[0]},${IDENTITY_ENV_IDS[1]},$BODY_MEDIA_ID,${FOREIGN_KEY_ENV_IDS:-0});")" == "$OTHER_ENV_COUNT" ]] || {
+CURRENT_OTHER_ENV_IDS=$(db_query "SELECT id FROM environments WHERE name NOT IN ('dev','test','prod') ORDER BY id;")
+[[ "$CURRENT_OTHER_ENV_IDS" == "$OTHER_ENV_IDS" ]] || {
     echo "FAIL: E2E left extra temporary environments behind"; exit 1;
 }
-echo "  Shared environments and identity examples retained; temporary environments removed: OK"
+echo "  Shared environments reused; original environment IDs preserved; disposable environments removed: OK"
 
 echo '=== Retained lifecycle promotion fixture ==='
 api_get "$BASE/api/v1/projects/$LC_PROJECT_ID" | python3 -c '

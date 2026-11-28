@@ -90,29 +90,11 @@ func verifyDeploymentMobileStatus(
 	if state != "failed" {
 		return
 	}
-	b.captureNavigation(t, "mobile-deployment-menu", func() {
-		b.evaluate(t, `(() => {
- window.scrollTo(0, 0);
- const menu = document.querySelector('main details[data-focus-menu]');
- menu.open = true; menu.querySelector('summary').focus(); return true;
-})()`)
-		if string(b.evaluate(t, `(() => {
- const menu = document.querySelector('main details[data-focus-menu] ul');
- const box = menu.getBoundingClientRect();
- return box.left >= 0 && box.right <= innerWidth &&
- menu.querySelector('a[href$="/rollback"]') &&
- !menu.querySelector('a[href$="/logs.txt"]').hasAttribute('hx-boost');
-})()`)) != "true" {
-			t.Fatal("secondary actions overflow or boost downloads")
-		}
-	})
-	b.call(t, "Input.dispatchKeyEvent", map[string]any{
-		"type": "keyDown", "key": "Escape", "code": "Escape",
-		"windowsVirtualKeyCode": 27,
-	}, &struct{}{})
 	b.wait(
 		t,
-		`!document.querySelector('main details[data-focus-menu]').open`,
+		`document.querySelectorAll('a[href$="/logs.txt"]').length === 1 &&
+ document.querySelector('a[href$="/logs.txt"]').getAttribute('hx-boost') === 'false' &&
+ !document.querySelector('#deployment-actions a[href$="/rollback"]')`,
 	)
 }
 

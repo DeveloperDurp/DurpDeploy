@@ -22,7 +22,10 @@ templ ReleaseForm(projectID int64, errorMsg string) {
 templ ReleaseCreationForm(state ReleaseFormState) {
 	<div class="card bg-base-200 p-4 mb-6">
 		<h3 class="text-lg font-bold mb-4">Create Release</h3>
-		<p class="text-sm opacity-70 mb-4">Attached packages are pulled when deploying. A failed pull stops the deployment before any steps run; the first valid pull locks the package checksum.</p>
+		<details class="text-sm opacity-70 mb-4">
+			<summary class="cursor-pointer">If your project uses packages</summary>
+			<p class="mt-2">Attached packages are pulled when deploying. A failed pull stops the deployment before any steps run. The first valid pull locks the package checksum.</p>
+		</details>
 		<form
 			hx-post={ fmt.Sprintf("/projects/%d/releases", state.ProjectID) }
 			hx-target="#releases-content"
@@ -40,8 +43,8 @@ templ ReleaseCreationForm(state ReleaseFormState) {
 					<p id="release-create-error" class="text-error text-sm mt-1 break-words" role="alert">{ state.Error }</p>
 				}
 			</div>
-			<fieldset class="w-full min-w-0 space-y-3">
-				<legend class="font-medium">Source provenance (optional)</legend>
+			<details class="w-full min-w-0 space-y-3" open?={ state.Error != "" || state.Source.RepositoryURL != "" || state.Source.CommitSHA != "" || state.Source.ArtifactRef != "" || state.Source.CIRunURL != "" }>
+				<summary class="font-medium cursor-pointer">Source provenance (optional)</summary>
 				<p class="text-sm opacity-70">Use public identifiers without credentials. Source provenance cannot change after release creation.</p>
 				<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
 					for _, field := range []struct{ Name, Label, Value string }{
@@ -56,7 +59,7 @@ templ ReleaseCreationForm(state ReleaseFormState) {
 						</div>
 					}
 				</div>
-			</fieldset>
+			</details>
 			<button type="submit" class="btn btn-primary">Create Release</button>
 		</form>
 	</div>

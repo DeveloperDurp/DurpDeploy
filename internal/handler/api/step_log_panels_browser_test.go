@@ -111,10 +111,20 @@ func TestDeploymentStepPanelsBrowserE2E(t *testing.T) {
 			t.Fatalf("%q event changed a manual panel choice", state)
 		}
 	}
-	if err := f.h.repo.Queries.UpdateDeploymentStatus(t.Context(),
-		db.UpdateDeploymentStatusParams{ID: d.ID, Status: "failed"}); err != nil {
+	if err := f.h.repo.Queries.UpdateDeploymentStatus(
+		t.Context(),
+		db.UpdateDeploymentStatusParams{
+			ID:     d.ID,
+			Status: "failed",
+		},
+	); err != nil {
 		t.Fatal(err)
 	}
+	// Disable timed polling to prove SSE completion updates the header itself.
+	b.evaluate(
+		t,
+		`const badge = document.querySelector('#status-badge'); badge.setAttribute('hx-trigger', 'deployment-complete'); htmx.process(badge); true`,
+	)
 	f.h.runner.Broker().Broadcast(d.ID, "complete")
 	b.wait(
 		t,

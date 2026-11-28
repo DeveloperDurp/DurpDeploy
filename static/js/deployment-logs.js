@@ -10,6 +10,20 @@ function isVisibleLogRow(row) {
 // Both log views scroll the page and leave manually collapsed panels closed.
 function logFollowing() {
 	return {
+		completedStatus: null,
+		refreshStatus(status) {
+			this.completedStatus = status;
+			const badge = document.getElementById('status-badge');
+			if (badge) window.htmx.trigger(badge, 'deployment-complete');
+		},
+		beforeStatusSwap(event) {
+			if (!this.completedStatus || event.detail?.target?.id !== 'status-badge') return;
+			const response = new DOMParser().parseFromString(event.detail.xhr.responseText, 'text/html');
+			const status = response.querySelector('#status-badge')?.dataset.deploymentStatus;
+			if (['pending', 'queued', 'pending_approval', 'running', 'publishing_artifact', 'awaiting_artifact_approval'].includes(status)) {
+				event.detail.shouldSwap = false;
+			}
+		},
 		followingLogs: false,
 		logUpdate: null,
 		logFrame: null,
@@ -200,6 +214,7 @@ function renderLogEntry(element, entry) {
 export function registerLogComponents(Alpine) {
 	Alpine.data('ansibleLog', () => ({ init() { renderLogLine(this.$el); } }));
 	Alpine.bind('logFollowing', () => ({
+		'@htmx:before-swap.camel.window': 'beforeStatusSwap',
 		'@scroll.window': 'trackLogScroll',
 		'@resize.window': 'trackLogScroll',
 		'@toggle.capture': 'trackLogScroll',
@@ -260,7 +275,8 @@ export function registerLogComponents(Alpine) {
 			address.searchParams.set('after', this.lastID);
 			this.source = new EventSource(address);
 			this.source.addEventListener('log', event => this.message(event));
-			this.source.addEventListener('complete', () => {
+			this.source.addEventListener('complete', event => {
+				this.refreshStatus(JSON.parse(event.data).status);
 				this.source?.close();
 				this.source = null;
 			});
@@ -305,6 +321,14 @@ export function registerLogComponents(Alpine) {
 		retained: [],
 		retainedBytes: 0,
 		source: null,
+		showDeploymentMessages(event) {
+			if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+			const panel = this.$root.querySelector('#deployment-messages');
+			if (view.historical || !panel?.getClientRects().length) return;
+			event.preventDefault();
+			panel.open = true;
+			panel.querySelector('summary')?.focus();
+		},
 		init() {
 			initialize(this);
 			if (view.historical) return;
@@ -330,7 +354,7 @@ export function registerLogComponents(Alpine) {
 			this.beforeLogUpdate();
 			this.lastID = entry.id;
 			let panel = this.panels.find(item => item.index === entry.step_index);
-			if (!panel && entry.step) {
+			if (!panel && entry.step && entry.step !== view.verificationLogName) {
 				const matches = this.panels.filter(item => item.index >= 0 &&
 					(entry.step === item.name || entry.step.startsWith(`${item.name} @ `)));
 				if (matches.length === 1) panel = matches[0];
@@ -356,13 +380,18 @@ export function registerLogComponents(Alpine) {
 			return state === 'not_run_queued' ? 'No output exists because this step never started.' : 'No output yet.';
 		},
 		activeStepText() {
+			if (this.terminal()) return `Deployment ${this.deploymentStatus.replaceAll('_', ' ')}`;
 			if (['queued', 'publishing_artifact', 'awaiting_artifact_approval'].includes(this.deploymentStatus)) {
 				return this.deploymentStatus.replaceAll('_', ' ');
 			}
 			const active = this.panels.find(panel => panel.index >= 0 && ['running', 'waiting'].includes(panel.state));
 			if (active) return `${this.stateLabel(active.state)}: Step ${active.index + 1} — ${active.name}`;
-			if (this.terminal()) return `Deployment ${this.deploymentStatus.replaceAll('_', ' ')}`;
-			if (this.deploymentStatus === 'running') return 'Current step unavailable';
+			if (this.deploymentStatus === 'running') {
+				const steps = this.panels.filter(panel => panel.index >= 0);
+				if (steps.length && steps.every(panel => panel.state === 'pending')) return 'Waiting for the first step update';
+				if (steps.some(panel => panel.state === 'succeeded')) return 'Waiting for the next step update';
+				return 'Deployment running — waiting for step status';
+			}
 			return 'Waiting to start';
 		},
 		statusChanged(event) {
@@ -373,6 +402,7 @@ export function registerLogComponents(Alpine) {
 		},
 		finish(status) {
 			this.deploymentStatus = status;
+			this.refreshStatus(status);
 			for (const panel of this.panels) {
 				if (panel.state === 'pending') panel.state = 'unknown';
 				if (['running', 'waiting'].includes(panel.state)) {

@@ -7,6 +7,9 @@ import (
 	"testing"
 )
 
+const environmentSearchPreserved = `new URLSearchParams(location.search).get('q') === 'environments' &&
+ document.querySelector('#environments-content input[name=q]')?.value === 'environments'`
+
 func TestResourceCreateModalBrowserE2E(t *testing.T) {
 	f := newArtifactE2E(t)
 	b := startPackageBrowser(t)
@@ -33,7 +36,11 @@ func verifyResourceCreateModal(
 		payload["interpreter"] = "bash"
 	}
 	f.api(t, "POST", api, payload, 201)
-	b.navigateBackTest(t, f.baseURL+"/"+resource)
+	listURL := f.baseURL + "/" + resource
+	if resource == "environments" {
+		listURL += "?q=environments"
+	}
+	b.navigateBackTest(t, listURL)
 	open := func() {
 		b.wait(
 			t,
@@ -139,23 +146,23 @@ func verifyResourceCreateModal(
 			name,
 		),
 	)
-	b.wait(
-		t,
-		fmt.Sprintf(
-			`!document.querySelector('#project-edit-dialog').open && document.querySelector('main').textContent.includes(%q)`,
+	if resource == "projects" {
+		b.wait(t, fmt.Sprintf(
+			`document.querySelector('#project-detail h1')?.textContent === %q`,
 			name,
-		),
-	)
-	if string(
-		b.evaluate(
+		))
+	} else {
+		b.wait(
 			t,
 			fmt.Sprintf(
-				`location.pathname === %q && window.createModalSentinel === true`,
+				`!document.querySelector('#project-edit-dialog').open && document.querySelector('main').textContent.includes(%q) && location.pathname === %q && window.createModalSentinel === true`,
+				name,
 				"/"+resource,
 			),
-		),
-	) != "true" {
-		t.Fatal("creating navigated or reloaded the document")
+		)
+		if resource == "environments" {
+			b.wait(t, environmentSearchPreserved)
+		}
 	}
 	var result struct {
 		Items []struct {
@@ -175,6 +182,9 @@ func verifyResourceCreateModal(
 	}
 	if id == 0 {
 		t.Fatal("creation missing from API list")
+	}
+	if resource == "projects" {
+		b.waitBackTestURL(t, fmt.Sprintf("%s/projects/%d", f.baseURL, id))
 	}
 	f.api(t, "GET", fmt.Sprintf("%s/%d", api, id), nil, 200)
 }
@@ -210,7 +220,11 @@ func verifyResourceEditModal(
 	f.api(t, "POST", api, payload, 201)
 	apiPath := fmt.Sprintf("%s/%d", api, created.ID)
 	href := fmt.Sprintf("/%s/%d/edit", resource, created.ID)
-	b.navigateBackTest(t, f.baseURL+"/"+resource)
+	listURL := f.baseURL + "/" + resource
+	if resource == "environments" {
+		listURL += "?q=environments"
+	}
+	b.navigateBackTest(t, listURL)
 	open := func() {
 		b.wait(
 			t,
@@ -330,6 +344,9 @@ func verifyResourceEditModal(
 	if saved.Name != name {
 		t.Fatal("Save missing from API")
 	}
+	if resource == "environments" {
+		b.wait(t, environmentSearchPreserved)
+	}
 	open()
 	b.wait(
 		t,
@@ -353,4 +370,7 @@ func verifyResourceEditModal(
 		),
 	)
 	f.api(t, "GET", apiPath, nil, 404)
+	if resource == "environments" {
+		b.wait(t, environmentSearchPreserved)
+	}
 }

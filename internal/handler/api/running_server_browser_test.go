@@ -32,6 +32,17 @@ func TestRunningServerBrowserE2E(t *testing.T) {
 	b := startLivePackageBrowser(t, base)
 	b.setBackTestSession(t, base, session)
 	b.navigateBackTest(t, base+"/")
+	b.wait(
+		t,
+		`document.querySelector('a[href="/deployments"]') && document.querySelector('h1')`,
+	)
+	b.navigateBackTest(t, base+"/deployments")
+	b.wait(
+		t,
+		`document.querySelector('option[value="pending_approval"]')?.textContent === 'Pending approval'`,
+	)
+	b.navigateBackTest(t, base+"/settings/tokens")
+	b.wait(t, `document.querySelector('a[href="/api/swagger/index.html"]')`)
 	if lifecycle := os.Getenv("DURPDEPLOY_LIVE_LIFECYCLE"); lifecycle != "" {
 		b.navigateBackTest(t, base+lifecycle)
 		b.wait(t, `!!document.querySelector('[data-shared-variable="REGION"]')`)
@@ -125,7 +136,10 @@ func verifyRunningRunbookEditor(
 	var detail struct {
 		Versions []json.RawMessage `json:"versions"`
 	}
-	if err := json.Unmarshal(api(t, strings.TrimSuffix(editor, "/edit"), 200), &detail); err != nil {
+	if err := json.Unmarshal(
+		api(t, strings.TrimSuffix(editor, "/edit"), 200),
+		&detail,
+	); err != nil {
 		t.Fatal(err)
 	}
 	if len(detail.Versions) != 3 {
@@ -146,6 +160,9 @@ func verifyRunningResourceModal(
 	name := "live-modal-" + uuid.NewString()
 	id := createRunningResourceViaModal(t, b, api, base, resource, name)
 	path := fmt.Sprintf("/%s/%d", resource, id)
+	if resource == "projects" {
+		b.waitBackTestURL(t, base+path)
+	}
 	editPath := path + "/edit"
 	if resource == "lifecycles" {
 		editPath = path
@@ -266,6 +283,12 @@ func createRunningResourceViaModal(
 		)
 	}
 	openCreate()
+	if resource == "projects" {
+		b.wait(
+			t,
+			`document.querySelector('#project-name')?.labels[0]?.textContent.trim() === 'Name'`,
+		)
+	}
 	// Outside closes without creating anything; the same opener works again.
 	for _, kind := range []string{"mousePressed", "mouseReleased"} {
 		b.call(t, "Input.dispatchMouseEvent", map[string]any{
@@ -282,11 +305,6 @@ func createRunningResourceViaModal(
 	b.evaluate(t, fmt.Sprintf(`(() => {
  const root = document.querySelector('#project-edit-content');
  root.querySelector('[name=name]').value = %q;
- const projectForm = root.querySelector('form[hx-post="/projects"]');
- if (projectForm) {
-   projectForm.setAttribute('hx-post', '/projects?q=' + encodeURIComponent(root.querySelector('[name=name]').value));
-   htmx.process(projectForm);
- }
  const image = root.querySelector('[name=container_image]');
  const script = root.querySelector('[name=script_body]');
  if (image) image.value = 'harbor.durp.info/dockerhub/library/bash:5.2';
@@ -297,11 +315,11 @@ func createRunningResourceViaModal(
 	b.wait(
 		t,
 		fmt.Sprintf(
-			`!document.querySelector('#project-edit-dialog').open && document.querySelector('main').textContent.includes(%q)`,
+			`!document.querySelector('#project-edit-dialog[open]') && document.querySelector('main').textContent.includes(%q)`,
 			name,
 		),
 	)
-	if string(
+	if resource != "projects" && string(
 		b.evaluate(t, `window.liveModalSentinel === true`),
 	) != "true" {
 		t.Fatal("modal Save replaced the document")

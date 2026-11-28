@@ -87,7 +87,7 @@ func (h *RunbookHandler) Execution(w http.ResponseWriter, r *http.Request) {
 		)
 		return
 	}
-	queueCtx = pages.WithLogHistory(queueCtx, page, nil)
+	queueCtx = pages.WithLogHistory(queueCtx, page, nil, false)
 	source, err := h.repo.Queries.GetDeploymentStepSource(
 		r.Context(),
 		execution.DeploymentID,

@@ -28,8 +28,10 @@ func TestPermissionGuidanceBrowserE2E(t *testing.T) {
 						t,
 						"Emulation.setDeviceMetricsOverride",
 						map[string]any{
-							"width": width, "height": 900, "deviceScaleFactor": 1,
-							"mobile": false,
+							"width":             width,
+							"height":            900,
+							"deviceScaleFactor": 1,
+							"mobile":            false,
 						},
 						&struct{}{},
 					)
@@ -54,7 +56,7 @@ func TestPermissionGuidanceBrowserE2E(t *testing.T) {
 			b.wait(
 				t,
 				`document.querySelector('#project-detail .page-header a[hx-get]') &&
- document.querySelector('[data-project-permissions]').innerText.includes('Effective project role: maintainer')`,
+ !document.querySelector('[data-project-permissions]')`,
 			)
 			f.request(
 				t,
@@ -86,15 +88,12 @@ func checkPermissionGuidanceBrowser(
 	b.navigateBackTest(t, f.server.URL+path)
 	b.wait(
 		t,
-		fmt.Sprintf(
-			`document.querySelector('[data-project-permissions]')?.innerText.includes(%q)`,
-			"Effective project role: "+effective,
-		),
+		`document.querySelector('#project-detail') && !document.querySelector('[data-project-permissions]') && !document.querySelector('[aria-label="Project workflow"]')`,
 	)
 	if string(
 		b.evaluate(t, `document.documentElement.scrollWidth <= innerWidth`),
 	) != "true" {
-		t.Fatal("permission summary overflows the viewport")
+		t.Fatal("project overview overflows the viewport")
 	}
 	b.evaluate(
 		t,

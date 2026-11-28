@@ -248,6 +248,11 @@ JOIN releases r ON d.release_id = r.id
 JOIN projects p ON r.project_id = p.id
 JOIN environments e ON d.environment_id = e.id
 WHERE d.kind = 'deployment'
+  AND (CAST(sqlc.narg(f_query) AS TEXT) IS NULL OR
+    (LOWER(p.name) LIKE LOWER(sqlc.narg(f_query)) ESCAPE '!') OR
+    (LOWER(e.name) LIKE LOWER(sqlc.narg(f_query)) ESCAPE '!') OR
+    (LOWER(r.version) LIKE LOWER(sqlc.narg(f_query)) ESCAPE '!') OR
+    (LOWER(COALESCE(d.note, '')) LIKE LOWER(sqlc.narg(f_query)) ESCAPE '!'))
   AND (CAST(sqlc.arg(token_id) AS TEXT) = '' OR EXISTS (
       SELECT 1 FROM api_token_projects tp
       WHERE tp.project_id = p.id AND tp.token_id = sqlc.arg(token_id)))
@@ -267,6 +272,11 @@ JOIN releases r ON d.release_id = r.id
 JOIN projects p ON r.project_id = p.id
 JOIN environments e ON d.environment_id = e.id
 WHERE d.kind = 'deployment'
+  AND (CAST(sqlc.narg(f_query) AS TEXT) IS NULL OR
+    (LOWER(p.name) LIKE LOWER(sqlc.narg(f_query)) ESCAPE '!') OR
+    (LOWER(e.name) LIKE LOWER(sqlc.narg(f_query)) ESCAPE '!') OR
+    (LOWER(r.version) LIKE LOWER(sqlc.narg(f_query)) ESCAPE '!') OR
+    (LOWER(COALESCE(d.note, '')) LIKE LOWER(sqlc.narg(f_query)) ESCAPE '!'))
   AND (CAST(sqlc.arg(token_id) AS TEXT) = '' OR p.id IN (
       SELECT tp.project_id FROM api_token_projects tp
       WHERE tp.token_id = sqlc.arg(token_id)))
