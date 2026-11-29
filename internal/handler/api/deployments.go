@@ -659,81 +659,49 @@ func (h *DeploymentHandler) CancelDeployment(
 		RespondError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if deployment.Status == "queued" ||
-		!deployment.AssignedAgentID.Valid &&
-			(deployment.Status == "pending" || deployment.Status == "pending_approval") {
-		status, err := h.runner.CancelPrestart(r.Context(), depID)
-		if err != nil {
-			RespondError(
-				w,
-				http.StatusConflict,
-				"Cannot cancel deployment in its current state",
-			)
-			return
-		}
-		RespondJSON(w, http.StatusOK, map[string]string{"status": status})
-		return
-	}
-	if deployment.Status == "awaiting_artifact_approval" {
-		if err := h.repo.RejectArtifact(
-			r.Context(),
-			depID,
-			"cancelled",
-		); err != nil {
-			RespondError(w, http.StatusConflict, "Artifact cancellation failed")
-			return
-		}
-		RespondJSON(w, http.StatusOK, map[string]string{"status": "cancelled"})
-		return
-	}
-	if deployment.AssignedAgentID.Valid {
-		err := h.repo.CancelAssignedRemoteDeployment(
-			r.Context(),
-			repository.RemoteAssignedDeployment{
-				DeploymentID: deployment.ID,
-				AgentID:      deployment.AssignedAgentID.String,
-			},
-		)
-		if errors.Is(err, repository.ErrRemoteLifecycleConflict) {
-			RespondError(
-				w,
-				http.StatusUnprocessableEntity,
-				"Cannot cancel a deployment in its current state",
-			)
-			return
-		}
-		if err != nil {
-			RespondError(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		updated, err := h.repo.Queries.GetDeployment(r.Context(), depID)
-		if err != nil {
-			RespondError(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		RespondJSON(w, http.StatusOK,
-			map[string]string{"status": updated.Status})
-		return
-	}
-	if deployment.Status != "running" &&
-		deployment.Status != "publishing_artifact" {
+	result, err := h.runner.CancelDeployment(r.Context(), deployment)
+	switch {
+	case result.Kind == runner.CancellationIneligible:
 		RespondError(
 			w,
 			http.StatusUnprocessableEntity,
 			"Cannot cancel a deployment that is not running",
 		)
 		return
-	}
-
-	if err := h.runner.Cancel(depID); err != nil {
-		RespondError(w, http.StatusBadRequest, err.Error())
+	case err != nil:
+		respondDeploymentCancellationError(w, result.Kind, err)
 		return
+	case result.Kind == runner.CancellationRemote:
+		updated, err := h.repo.Queries.GetDeployment(r.Context(), depID)
+		if err != nil {
+			RespondError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		result.Status = updated.Status
 	}
-	RespondJSON(
-		w,
-		http.StatusOK,
-		map[string]string{"status": deployment.Status},
-	)
+	RespondJSON(w, http.StatusOK, map[string]string{"status": result.Status})
+}
+
+func respondDeploymentCancellationError(
+	w http.ResponseWriter,
+	kind runner.DeploymentCancellationKind,
+	err error,
+) {
+	switch {
+	case kind == runner.CancellationPrestart:
+		RespondError(w, http.StatusConflict,
+			"Cannot cancel deployment in its current state")
+	case kind == runner.CancellationArtifact:
+		RespondError(w, http.StatusConflict, "Artifact cancellation failed")
+	case kind == runner.CancellationRemote &&
+		errors.Is(err, repository.ErrRemoteLifecycleConflict):
+		RespondError(w, http.StatusUnprocessableEntity,
+			"Cannot cancel a deployment in its current state")
+	case kind == runner.CancellationLocal:
+		RespondError(w, http.StatusBadRequest, err.Error())
+	default:
+		RespondError(w, http.StatusInternalServerError, err.Error())
+	}
 }
 
 // swagger:route POST /deployments/{id}/retry deployments retryDeployment

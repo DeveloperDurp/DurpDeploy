@@ -1067,6 +1067,21 @@ Run the focused API and browser regression with:
 bash scripts/go_test.sh -tags=e2e,packagebrowser -race -count=1 -timeout=4m -v -run '^TestQueuedCancellation(APIWeb|Browser)E2E$' ./internal/handler/api
 ```
 
+### Deployment cancellation responses (#155)
+
+1. Open the retained cancellation project and its release.
+2. Deploy the release to the same environment twice.
+3. Cancel the queued deployment through the deployment API or the web page.
+4. Confirm the queued step explanations and the first deployment's running state.
+5. Cancel the running deployment and wait until its status is `cancelled`.
+6. Repeat the cancel request on the local terminal deployment.
+7. Confirm that the API returns `422` and the web URL returns `400`.
+
+Use the retained Terraform approval release for artifact cancellation.
+Cancel a deployment while it shows `awaiting_artifact_approval`.
+Confirm that the deployment and its gate show `cancelled`.
+Use the same release to create a fresh approval when the retained approval expires.
+
 ## Dedicated agent port
 
 Run `make agent-e2e-sqlite` to check explicit ports and the default dedicated port `23187`.

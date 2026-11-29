@@ -277,13 +277,16 @@ func TestArtifactGateCancellationAndAccessE2E(t *testing.T) {
 	}
 	f.token = adminToken
 	// When: the authorized operator cancels pending work through the API.
-	f.api(
+	body := f.api(
 		t,
 		"POST",
 		fmt.Sprintf("/api/v1/deployments/%d/cancel", deployment.ID),
 		nil,
 		200,
 	)
+	if string(body) != "{\"status\":\"cancelled\"}\n" {
+		t.Fatalf("cancel response=%s", body)
+	}
 	// Then: cancellation is terminal and approval cannot start apply.
 	f.api(
 		t,

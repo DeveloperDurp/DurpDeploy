@@ -65,13 +65,16 @@ func TestArtifactGateCancellationAcrossPublicationE2E(t *testing.T) {
 			_, deployment, _ := createGateDeployment(t, f)
 			stale.enabled.Store(true)
 			if surface == "api" {
-				f.api(
+				body := f.api(
 					t,
 					"POST",
 					fmt.Sprintf("/api/v1/deployments/%d/cancel", deployment.ID),
 					nil,
 					200,
 				)
+				if string(body) != "{\"status\":\"publishing_artifact\"}\n" {
+					t.Fatalf("local cancellation response=%s", body)
+				}
 			} else {
 				f.web(
 					t,

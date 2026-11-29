@@ -128,6 +128,7 @@ case ${1:?usage: ci_test_shard.sh SUITE} in
       '^TestConfiguredLogsBrowserE2E$'
       '^TestLogFollowingBrowserE2E$'
       '^TestQueuedCancellation(APIWeb|Browser)E2E$'
+      '^TestDeploymentCancellation(Responses|WebReloadError)E2E$'
       '^Test(DeploymentStepLogs|DeploymentStepPanels|DeploymentStepLogsHistoricalQuiet|DeploymentLogHistory|RunbookLogHistory|TextLogExport|RunbookLogRevocation|DeploymentStagingFailure|LegacyRunbookStreamDrainsAfterTerminalBadge)BrowserE2E$'
       '^TestVerification(Rollback|Polling|CleanupRetry)BrowserE2E$'
       '^TestEnvironmentQueueBrowserE2E$'

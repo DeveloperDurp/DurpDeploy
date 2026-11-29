@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"time"
 
+	"durpdeploy/internal/db"
 	"durpdeploy/internal/repository"
 )
 
@@ -45,4 +46,62 @@ func (r *DeploymentRunner) CancelPrestart(
 		return "cancellation_requested", r.Cancel(id)
 	}
 	return "cancelled", err
+}
+
+type DeploymentCancellationKind int
+
+const (
+	CancellationIneligible DeploymentCancellationKind = iota
+	CancellationPrestart
+	CancellationArtifact
+	CancellationRemote
+	CancellationLocal
+)
+
+type DeploymentCancellation struct {
+	Kind DeploymentCancellationKind
+	// Status is meaningful on success for prestart, artifact, and local cancellation.
+	Status string
+}
+
+// CancelDeployment selects and requests cancellation for a deployment.
+// It returns the selected kind even if the request fails.
+func (r *DeploymentRunner) CancelDeployment(
+	ctx context.Context,
+	deployment db.Deployment,
+) (DeploymentCancellation, error) {
+	id, status := deployment.ID, deployment.Status
+	switch {
+	case status == "queued" ||
+		!deployment.AssignedAgentID.Valid && (status == "pending" || status == "pending_approval"):
+		status, err := r.CancelPrestart(ctx, id)
+		return DeploymentCancellation{
+			Kind:   CancellationPrestart,
+			Status: status,
+		}, err
+	case status == "awaiting_artifact_approval":
+		const cancelled = "cancelled"
+		err := r.repo.RejectArtifact(ctx, id, cancelled)
+		return DeploymentCancellation{
+			Kind:   CancellationArtifact,
+			Status: cancelled,
+		}, err
+	case deployment.AssignedAgentID.Valid:
+		err := r.repo.CancelAssignedRemoteDeployment(
+			ctx,
+			repository.RemoteAssignedDeployment{
+				DeploymentID: id,
+				AgentID:      deployment.AssignedAgentID.String,
+			},
+		)
+		return DeploymentCancellation{Kind: CancellationRemote}, err
+	case status == "running" || status == "publishing_artifact":
+		err := r.Cancel(id)
+		return DeploymentCancellation{
+			Kind:   CancellationLocal,
+			Status: status,
+		}, err
+	default:
+		return DeploymentCancellation{Kind: CancellationIneligible}, nil
+	}
 }

@@ -529,66 +529,21 @@ func (h *DeploymentHandler) CancelDeployment(
 	if !ok {
 		return
 	}
-	id := deployment.ID
-
-	if deployment.Status == "queued" ||
-		!deployment.AssignedAgentID.Valid &&
-			(deployment.Status == "pending" || deployment.Status == "pending_approval") {
-		if _, err := h.runner.CancelPrestart(r.Context(), id); err != nil {
-			http.Error(
-				w,
-				deploymentCannotCancelMessage,
-				http.StatusConflict,
-			)
-			return
-		}
-	} else if deployment.Status == "awaiting_artifact_approval" {
-		if err := h.repo.RejectArtifact(
-			r.Context(),
-			id,
-			"cancelled",
-		); err != nil {
-			http.Error(w, "Artifact cancellation failed", http.StatusConflict)
-			return
-		}
-	} else if deployment.AssignedAgentID.Valid {
-		err := h.repo.CancelAssignedRemoteDeployment(
-			r.Context(),
-			repository.RemoteAssignedDeployment{
-				DeploymentID: deployment.ID,
-				AgentID:      deployment.AssignedAgentID.String,
-			},
-		)
-		if errors.Is(err, repository.ErrRemoteLifecycleConflict) {
-			http.Error(
-				w,
-				deploymentCannotCancelMessage,
-				http.StatusBadRequest,
-			)
-			return
-		}
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-	} else {
-		if deployment.Status != "running" &&
-			deployment.Status != "publishing_artifact" &&
-			deployment.Status != "pending_approval" {
-			http.Error(
-				w,
-				deploymentCannotCancelMessage,
-				http.StatusBadRequest,
-			)
-			return
-		}
-		if err := h.runner.Cancel(id); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
+	result, err := h.runner.CancelDeployment(r.Context(), deployment)
+	switch {
+	case result.Kind == runner.CancellationIneligible,
+		result.Kind == runner.CancellationRemote &&
+			errors.Is(err, repository.ErrRemoteLifecycleConflict):
+		http.Error(w, deploymentCannotCancelMessage, http.StatusBadRequest)
+	case err == nil:
+		h.renderCancellationStatus(w, r, deployment.ID)
+	case result.Kind == runner.CancellationPrestart:
+		http.Error(w, deploymentCannotCancelMessage, http.StatusConflict)
+	case result.Kind == runner.CancellationArtifact:
+		http.Error(w, "Artifact cancellation failed", http.StatusConflict)
+	default:
+		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
-
-	h.renderCancellationStatus(w, r, id)
 }
 
 func (h *DeploymentHandler) renderCancellationStatus(
