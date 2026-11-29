@@ -202,6 +202,11 @@ the displayed values in approved protected storage. MFA ceremony and secret
 responses use `Cache-Control: no-store`. Do not put recovery codes, TOTP
 seeds, cookies, challenges, or assertions in URLs, logs, tickets, or docs.
 
+Regeneration requires a current browser session with recent authentication.
+It replaces the recovery codes, retires old browser sessions and pending MFA
+challenges, and creates a new browser session in one transaction.
+If a database write fails, the prior credentials stay valid.
+
 A newly minted API token is a one-time value too. The web create flow stores
 the plaintext in a short-lived single-use flash record bound to the creating
 user and session, redirects with an opaque flash identifier, and consumes the

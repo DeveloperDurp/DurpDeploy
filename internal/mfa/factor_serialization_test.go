@@ -3,7 +3,11 @@ package mfa
 import (
 	"bytes"
 	"context"
+	"database/sql"
+	"errors"
+	"reflect"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"durpdeploy/internal/db"
@@ -95,7 +99,10 @@ func TestFactorStore_RegenerateRecovery_rollsBackReplacementOnInsertFailure(
 		t.Fatalf("hash collision code: %v", err)
 	}
 	other, err := queries.CreateUser(ctx, db.CreateUserParams{
-		Email: "collision@example.com", PasswordHash: "hash", Name: "Collision", Role: "admin",
+		Email:        "collision@example.com",
+		PasswordHash: "hash",
+		Name:         "Collision",
+		Role:         "admin",
 	})
 	if err != nil {
 		t.Fatalf("create collision user: %v", err)
@@ -106,25 +113,65 @@ func TestFactorStore_RegenerateRecovery_rollsBackReplacementOnInsertFailure(
 		t.Fatalf("create collision recovery row: %v", err)
 	}
 	store.recoveryRandom = bytes.NewReader(randomness)
+	source := seedBrowserStateForFactorInvalidation(t, repo, user)
 
 	// When: regeneration encounters the globally unique hash after deleting old rows.
-	_, err = store.RegenerateRecovery(ctx, user.ID)
+	assertRecoveryWriteRolledBack(t, store, user.ID, source, original)
+}
 
-	// Then: the transaction rolls back and every original row remains.
-	if err == nil {
-		t.Fatal("regeneration with a duplicate hash succeeded")
-	}
-	remaining, err := queries.ListUnusedRecoveryCodesByUserID(ctx, user.ID)
+func TestFactorStore_RegenerateRecovery_rollsBackOnSessionInsertFailure(
+	t *testing.T,
+) {
+	queries, repo, conn, user := newFactorStoreFixture(t)
+	store := NewFactorStore(FactorStoreConfig{
+		Repository: repo, Box: newFactorBox(t, 0), TOTP: NewTOTP(nil, nil),
+	})
+	activateTOTPForInvalidationTest(t, store, user)
+	source := seedBrowserStateForFactorInvalidation(t, repo, user)
+	original, err := queries.ListUnusedRecoveryCodesByUserID(
+		t.Context(),
+		user.ID,
+	)
 	if err != nil {
-		t.Fatalf("list recovered rows after rollback: %v", err)
+		t.Fatal(err)
 	}
-	if len(remaining) != len(original) {
-		t.Fatalf(
-			"recovery rows after rollback = %d, want %d",
-			len(remaining),
-			len(original),
-		)
+	if _, err := conn.ExecContext(t.Context(), `
+CREATE TRIGGER block_replacement_session BEFORE INSERT ON sessions
+BEGIN SELECT RAISE(ABORT, 'fixture session write failure'); END`); err != nil {
+		t.Fatal(err)
 	}
+	assertRecoveryWriteRolledBack(t, store, user.ID, source, original)
+}
+
+func assertRecoveryWriteRolledBack(
+	t *testing.T,
+	store *FactorStore,
+	userID int64,
+	source string,
+	original []db.MfaRecoveryCode,
+) {
+	t.Helper()
+	ctx := t.Context()
+	issue := recoverySessionIssue(userID)
+	audited := false
+	issue.Audit = func(db.Session) { audited = true }
+	codes, session, err := store.RegenerateRecovery(ctx, source, issue)
+	if !errors.Is(err, ErrMFAFactorOperation) || codes != nil ||
+		session != (db.Session{}) || audited {
+		t.Fatal("failed regeneration returned credentials or audited success")
+	}
+	repo := store.repo
+	remaining, err := repo.Queries.ListUnusedRecoveryCodesByUserID(ctx, userID)
+	if err != nil || !reflect.DeepEqual(remaining, original) {
+		t.Fatalf("original recovery rows did not survive rollback: %v", err)
+	}
+	if _, err := repo.Queries.GetSession(
+		ctx,
+		db.GetSessionParams{ID: source},
+	); err != nil {
+		t.Fatalf("source session did not survive rollback: %v", err)
+	}
+	assertBrowserAuthCounts(t, repo, userID, 1, 1)
 }
 
 func TestFactorStore_CredentialLoadAndCounterUpdate_roundTrip(t *testing.T) {
@@ -192,8 +239,17 @@ func TestFactorStore_ConcurrentRegeneration_persistsOneCompleteReplacement(
 	); err != nil {
 		t.Fatalf("activate TOTP: %v", err)
 	}
+	source := seedBrowserStateForFactorInvalidation(t, repo, user)
+	issue := recoverySessionIssue(user.ID)
+	var audited atomic.Int32
+	issue.Audit = func(db.Session) { audited.Add(1) }
 	start := make(chan struct{})
-	results := make(chan factorActivationResult, 2)
+	type result struct {
+		codes   []string
+		session db.Session
+		err     error
+	}
+	results := make(chan result, 2)
 	var group sync.WaitGroup
 	group.Add(2)
 
@@ -202,22 +258,46 @@ func TestFactorStore_ConcurrentRegeneration_persistsOneCompleteReplacement(
 		go func() {
 			defer group.Done()
 			<-start
-			codes, err := store.RegenerateRecovery(ctx, user.ID)
-			results <- factorActivationResult{codes: codes, err: err}
+			codes, session, err := store.RegenerateRecovery(ctx, source, issue)
+			results <- result{codes: codes, session: session, err: err}
 		}()
 	}
 	close(start)
 	group.Wait()
 	close(results)
 
-	// Then: persisted hashes exactly match one whole successful replacement set.
-	var replacements [][]string
-	for result := range results {
-		if result.err != nil {
-			t.Fatalf("regenerate recovery codes: %v", result.err)
+	// Then: one request commits a complete replacement, and the other fails.
+	var winner result
+	for outcome := range results {
+		if outcome.err == nil {
+			if winner.session.ID != "" {
+				t.Fatal("both regenerations succeeded")
+			}
+			winner = outcome
+		} else if !errors.Is(outcome.err, ErrMFAFactorOperation) ||
+			outcome.codes != nil || outcome.session != (db.Session{}) {
+			t.Fatal("rejected regeneration did not fail closed")
 		}
-		replacements = append(replacements, result.codes)
 	}
+	if winner.session.ID == "" || audited.Load() != 1 {
+		t.Fatal("expected one committed and audited regeneration")
+	}
+	if _, err := queries.GetSession(
+		ctx,
+		db.GetSessionParams{ID: source},
+	); !errors.Is(
+		err,
+		sql.ErrNoRows,
+	) {
+		t.Fatalf("source session survived regeneration: %v", err)
+	}
+	if _, err := queries.GetSession(
+		ctx,
+		db.GetSessionParams{ID: winner.session.ID},
+	); err != nil {
+		t.Fatalf("replacement session missing: %v", err)
+	}
+	assertBrowserAuthCounts(t, repo, user.ID, 1, 0)
 	rows, err := queries.ListUnusedRecoveryCodesByUserID(ctx, user.ID)
 	if err != nil {
 		t.Fatalf("list regenerated recovery rows: %v", err)
@@ -229,8 +309,7 @@ func TestFactorStore_ConcurrentRegeneration_persistsOneCompleteReplacement(
 			recoveryCodeCount,
 		)
 	}
-	if !matchesRecoveryReplacement(rows, replacements[0]) &&
-		!matchesRecoveryReplacement(rows, replacements[1]) {
+	if !matchesRecoveryReplacement(rows, winner.codes) {
 		t.Fatal("persisted recovery hashes do not match a complete replacement")
 	}
 }

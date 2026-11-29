@@ -33,6 +33,11 @@ func SessionFromContext(ctx context.Context) *db.Session {
 	return s
 }
 
+// SetSession returns a new request with the session stored in context.
+func SetSession(r *http.Request, session *db.Session) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), sessionKey, session))
+}
+
 // AuthMiddleware reads the session cookie, validates it against the DB,
 // extends expiry via TouchSession, and injects the user + session into
 // request context. Any unauthenticated request is redirected to /login.
@@ -115,9 +120,7 @@ func sessionMiddleware(
 				UserAgent:         session.UserAgent,
 				ReauthenticatedAt: session.ReauthenticatedAt,
 			}
-			r = r.WithContext(context.WithValue(r.Context(), sessionKey, sess))
-
-			next.ServeHTTP(w, r)
+			next.ServeHTTP(w, SetSession(r, sess))
 		})
 	}
 }

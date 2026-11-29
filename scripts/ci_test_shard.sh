@@ -73,6 +73,7 @@ case ${1:?usage: ci_test_shard.sh SUITE} in
       '^TestConfiguredExecutionPrecisionBrowserE2E$'
       '^TestConfiguredStagingArchiveBrowserE2E$'
       '^TestSelfPasswordChange'
+      '^TestSecurityRecoveryRegeneration(APIWeb|Browser)E2E$'
       '^TestStaleFormBackBrowserE2E$'
       '^TestSwaggerTokensBrowserE2E$'
       '^TestStaticAssetsBrowserE2E$'

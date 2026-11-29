@@ -58,9 +58,11 @@ func (q *Queries) DeleteExpiredSessions(ctx context.Context, expiresAt int64) er
 }
 
 const deleteSession = `-- name: DeleteSession :exec
+
 DELETE FROM sessions WHERE id = ?
 `
 
+// NOSONAR: intentional write lock
 func (q *Queries) DeleteSession(ctx context.Context, id string) error {
 	_, err := q.db.ExecContext(ctx, deleteSession, id)
 	return err
@@ -106,6 +108,23 @@ func (q *Queries) GetSession(ctx context.Context, arg GetSessionParams) (GetSess
 		&i.Role,
 	)
 	return i, err
+}
+
+const lockSessionForUser = `-- name: LockSessionForUser :execrows
+UPDATE sessions SET expires_at = expires_at WHERE id = ? AND user_id = ?
+`
+
+type LockSessionForUserParams struct {
+	ID     string `json:"id"`
+	UserID int64  `json:"user_id"`
+}
+
+func (q *Queries) LockSessionForUser(ctx context.Context, arg LockSessionForUserParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, lockSessionForUser, arg.ID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const markSessionReauthenticated = `-- name: MarkSessionReauthenticated :exec

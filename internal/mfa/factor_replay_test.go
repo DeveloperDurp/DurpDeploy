@@ -91,7 +91,10 @@ func TestRecoveryConsume_ConcurrentReuseAndRegenerationAreAtomic(t *testing.T) {
 	close(start)
 	group.Wait()
 	close(results)
-	regenerated, err := store.RegenerateRecovery(ctx, user.ID)
+	source := seedRecoverySession(t, repo, user.ID)
+	regenerated, _, err := store.RegenerateRecovery(
+		ctx, source.ID, recoverySessionIssue(user.ID),
+	)
 	if err != nil {
 		t.Fatalf("regenerate recovery codes: %v", err)
 	}
@@ -120,6 +123,22 @@ func TestRecoveryConsume_ConcurrentReuseAndRegenerationAreAtomic(t *testing.T) {
 			len(regenerated),
 			recoveryCodeCount,
 		)
+	}
+	if err := store.ConsumeRecovery(
+		ctx,
+		user.ID,
+		regenerated[0],
+		1_700_000_002,
+	); err != nil {
+		t.Fatalf("consume regenerated code: %v", err)
+	}
+	if err := store.ConsumeRecovery(
+		ctx,
+		user.ID,
+		regenerated[0],
+		1_700_000_003,
+	); err == nil {
+		t.Fatal("regenerated code could be reused")
 	}
 }
 

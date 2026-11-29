@@ -4,18 +4,30 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"time"
 
+	"durpdeploy/internal/auth"
 	"durpdeploy/internal/db"
 )
 
 func (s *FactorStore) RegenerateRecovery(
 	ctx context.Context,
-	userID int64,
-) ([]string, error) {
+	sourceSessionID string,
+	issue auth.BrowserSessionIssue,
+) ([]string, db.Session, error) {
 	var codes []string
+	var replacement db.Session
 	err := s.repo.WithTx(ctx, func(queries *db.Queries) error {
+		userID := issue.UserID
 		if err := s.lockUser(ctx, queries, userID); err != nil {
 			return err
+		}
+		// Keep the user lock first. Logout can delete the session directly.
+		locked, err := queries.LockSessionForUser(ctx,
+			db.LockSessionForUserParams{ID: sourceSessionID, UserID: userID},
+		)
+		if err != nil || locked != 1 {
+			return ErrMFAFactorOperation
 		}
 		factors, err := queries.CountMFAFactors(ctx, userID)
 		if err != nil {
@@ -24,20 +36,32 @@ func (s *FactorStore) RegenerateRecovery(
 		if factors == 0 {
 			return ErrMFAFactorRequired
 		}
-		var replaceErr error
-		codes, replaceErr = s.replaceRecoveryCodes(ctx, queries, userID)
-		if replaceErr != nil {
-			return replaceErr
+		current, err := queries.GetSession(ctx, db.GetSessionParams{
+			ID: sourceSessionID, ExpiresAt: time.Now().Unix(),
+		})
+		if err != nil || !auth.IsRecentlyAuthenticated(&db.Session{
+			ReauthenticatedAt: current.ReauthenticatedAt,
+		}) {
+			return ErrMFAFactorOperation
 		}
-		return s.invalidateBrowserAuth(ctx, queries, userID)
+		codes, err = s.replaceRecoveryCodes(ctx, queries, userID)
+		if err != nil {
+			return err
+		}
+		if err := s.invalidateBrowserAuth(ctx, queries, userID); err != nil {
+			return err
+		}
+		replacement, err = auth.IssueBrowserSessionWith(ctx, queries, issue)
+		return err
 	})
 	if err != nil {
 		if errors.Is(err, ErrMFAFactorRequired) {
-			return nil, ErrMFAFactorRequired
+			return nil, db.Session{}, ErrMFAFactorRequired
 		}
-		return nil, ErrMFAFactorOperation
+		return nil, db.Session{}, ErrMFAFactorOperation
 	}
-	return codes, nil
+	issue.Audit(replacement)
+	return codes, replacement, nil
 }
 
 func (s *FactorStore) replaceRecoveryCodes(

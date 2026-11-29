@@ -840,6 +840,33 @@ Run the focused API and browser regressions:
 bash scripts/go_test.sh -tags=e2e,packagebrowser -race -count=1 -timeout=4m -v -run '^TestSelfPasswordChange' ./internal/handler/api
 ```
 
+## Regenerate recovery codes (#168)
+
+Use a disposable local account with MFA enabled and an unrestricted global API token.
+Keep recovery codes and session credentials out of evidence and logs.
+
+1. Sign in to the account in two separate browser profiles.
+2. Open **Security** in the first profile.
+3. If required, select **Confirm identity** and complete the configured checks.
+4. Select **Regenerate codes** under **MFA & recovery**.
+5. Confirm that **Save your recovery codes** displays ten codes.
+6. Select **Back to Security** and confirm that the first profile remains signed in.
+7. Reload **Security** in the second profile and expect the login page.
+8. Change the account password through `POST /api/v1/users/me/password` as described above.
+9. Reload **Security** in the first profile and expect the login page.
+10. Call `GET /api/v1/users/me` with the same bearer token and expect `200`.
+
+The backend regression checks expired, stale, foreign, and retired source sessions with synthetic records.
+The factor-store rollback tests confirm that original credentials survive a failed write.
+
+```sh
+bash scripts/go_test.sh -race -count=1 -run '^TestSecurityRecoveryBackendParity$' ./internal/handler
+bash scripts/go_test.sh -race -count=1 -run '^TestFactorStore_RegenerateRecovery' ./internal/mfa
+DURPDEPLOY_CONTAINER_RUNTIME=podman bash scripts/ci_browser_shard.sh -- \
+  bash scripts/go_test.sh -tags=e2e,packagebrowser -race -count=1 \
+    -run '^TestSecurityRecoveryRegeneration(APIWeb|Browser)E2E$' ./internal/handler/api
+```
+
 ## Reusable project templates (#76)
 
 The running-server suite retains a source project, template, destination project, frozen release, and restricted token metadata.

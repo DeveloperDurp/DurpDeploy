@@ -84,14 +84,9 @@ func (h *AuthHandler) SecurityRecoveryRegeneratePost(
 		h.writeFactorError(w, err)
 		return
 	}
-	codes, err := factors.RegenerateRecovery(r.Context(), user.ID)
-	if err != nil {
-		h.writeFactorError(w, err)
-		return
-	}
-	replacement, err := auth.IssueBrowserSession(
+	codes, replacement, err := factors.RegenerateRecovery(
 		r.Context(),
-		h.repo,
+		session.ID,
 		auth.BrowserSessionIssue{
 			UserID: user.ID,
 			Audit: func(db.Session) {
@@ -104,10 +99,11 @@ func (h *AuthHandler) SecurityRecoveryRegeneratePost(
 		return
 	}
 	h.setFinalBrowserSessionCookie(w, replacement)
+	r = auth.SetSession(r, &replacement)
 	if err := pages.RecoveryCodesPage(
 		r.URL.Path,
 		codes,
-		session.CsrfToken,
+		replacement.CsrfToken,
 		false,
 	).
 		Render(r.Context(), w); err != nil {

@@ -14,13 +14,14 @@ func TestFactorStoreMutations_invalidateBrowserSessionsAndPendingChallenges(
 	t *testing.T,
 ) {
 	tests := []struct {
-		name   string
-		setup  func(t *testing.T, store *FactorStore, user db.User)
-		mutate func(t *testing.T, store *FactorStore, user db.User)
+		name     string
+		setup    func(t *testing.T, store *FactorStore, user db.User)
+		mutate   func(t *testing.T, store *FactorStore, user db.User, source string)
+		sessions int
 	}{
 		{
 			name: "activate TOTP",
-			mutate: func(t *testing.T, store *FactorStore, user db.User) {
+			mutate: func(t *testing.T, store *FactorStore, user db.User, _ string) {
 				t.Helper()
 				if _, err := store.ActivateTOTP(
 					context.Background(), user.ID, "JBSWY3DPEHPK3PXP", 1,
@@ -31,7 +32,7 @@ func TestFactorStoreMutations_invalidateBrowserSessionsAndPendingChallenges(
 		},
 		{
 			name: "create credential",
-			mutate: func(t *testing.T, store *FactorStore, user db.User) {
+			mutate: func(t *testing.T, store *FactorStore, user db.User, _ string) {
 				t.Helper()
 				if _, err := store.CreateCredential(
 					context.Background(), credentialParams(user.ID, []byte{1}),
@@ -46,15 +47,15 @@ func TestFactorStoreMutations_invalidateBrowserSessionsAndPendingChallenges(
 				t.Helper()
 				activateTOTPForInvalidationTest(t, store, user)
 			},
-			mutate: func(t *testing.T, store *FactorStore, user db.User) {
+			mutate: func(t *testing.T, store *FactorStore, user db.User, source string) {
 				t.Helper()
-				if _, err := store.RegenerateRecovery(
-					context.Background(),
-					user.ID,
+				if _, _, err := store.RegenerateRecovery(
+					t.Context(), source, recoverySessionIssue(user.ID),
 				); err != nil {
 					t.Fatalf("regenerate recovery codes: %v", err)
 				}
 			},
+			sessions: 1,
 		},
 		{
 			name: "delete TOTP",
@@ -67,7 +68,7 @@ func TestFactorStoreMutations_invalidateBrowserSessionsAndPendingChallenges(
 					t.Fatalf("create second factor: %v", err)
 				}
 			},
-			mutate: func(t *testing.T, store *FactorStore, user db.User) {
+			mutate: func(t *testing.T, store *FactorStore, user db.User, _ string) {
 				t.Helper()
 				if err := store.DeleteTOTP(
 					context.Background(),
@@ -90,13 +91,13 @@ func TestFactorStoreMutations_invalidateBrowserSessionsAndPendingChallenges(
 			if test.setup != nil {
 				test.setup(t, store, user)
 			}
-			seedBrowserStateForFactorInvalidation(t, repo, user)
+			source := seedBrowserStateForFactorInvalidation(t, repo, user)
 
 			// When
-			test.mutate(t, store, user)
+			test.mutate(t, store, user, source)
 
 			// Then
-			assertBrowserStateInvalidated(t, repo, user)
+			assertBrowserAuthCounts(t, repo, user.ID, test.sessions, 0)
 		})
 	}
 }
@@ -118,23 +119,9 @@ func seedBrowserStateForFactorInvalidation(
 	t *testing.T,
 	repo *repository.Repository,
 	user db.User,
-) {
+) string {
 	t.Helper()
-	token, csrf, err := auth.NewSessionToken()
-	if err != nil {
-		t.Fatalf("create session credentials: %v", err)
-	}
-	if _, err := repo.Queries.CreateSession(
-		context.Background(),
-		db.CreateSessionParams{
-			ID:        token,
-			UserID:    user.ID,
-			CsrfToken: csrf,
-			ExpiresAt: time.Now().Add(24 * time.Hour).Unix(),
-		},
-	); err != nil {
-		t.Fatalf("create session: %v", err)
-	}
+	session := seedRecoverySession(t, repo, user.ID)
 	challenge, err := NewChallengeService(
 		ChallengeServiceConfig{Repository: repo},
 	).Issue(
@@ -144,6 +131,7 @@ func seedBrowserStateForFactorInvalidation(
 	if err != nil || challenge.Token == "" {
 		t.Fatalf("create MFA challenge: %v", err)
 	}
+	return session.ID
 }
 
 func assertBrowserStateInvalidated(
@@ -152,22 +140,60 @@ func assertBrowserStateInvalidated(
 	user db.User,
 ) {
 	t.Helper()
+	assertBrowserAuthCounts(t, repo, user.ID, 0, 0)
+}
+
+func assertBrowserAuthCounts(
+	t *testing.T,
+	repo *repository.Repository,
+	userID int64,
+	wantSessions, wantChallenges int,
+) {
+	t.Helper()
 	var sessions, challenges int
 	if err := repo.DB.QueryRowContext(
 		context.Background(),
 		"SELECT COUNT(*) FROM sessions WHERE user_id = ?",
-		user.ID,
+		userID,
 	).Scan(&sessions); err != nil {
 		t.Fatalf("count sessions: %v", err)
 	}
 	if err := repo.DB.QueryRowContext(
 		context.Background(),
 		"SELECT COUNT(*) FROM mfa_challenges WHERE user_id = ?",
-		user.ID,
+		userID,
 	).Scan(&challenges); err != nil {
 		t.Fatalf("count MFA challenges: %v", err)
 	}
-	if sessions != 0 || challenges != 0 {
-		t.Fatalf("sessions=%d challenges=%d, want 0", sessions, challenges)
+	if sessions != wantSessions || challenges != wantChallenges {
+		t.Fatalf("sessions=%d challenges=%d, want %d and %d",
+			sessions, challenges, wantSessions, wantChallenges)
 	}
+}
+
+func seedRecoverySession(
+	t *testing.T,
+	repo *repository.Repository,
+	userID int64,
+) db.Session {
+	t.Helper()
+	token, csrf, err := auth.NewSessionToken()
+	if err != nil {
+		t.Fatalf("create session credentials: %v", err)
+	}
+	session, err := repo.Queries.CreateSession(
+		t.Context(),
+		db.CreateSessionParams{
+			ID: token, UserID: userID, CsrfToken: csrf,
+			ExpiresAt: time.Now().Add(24 * time.Hour).Unix(),
+		},
+	)
+	if err != nil {
+		t.Fatalf("create session: %v", err)
+	}
+	return session
+}
+
+func recoverySessionIssue(userID int64) auth.BrowserSessionIssue {
+	return auth.BrowserSessionIssue{UserID: userID, Audit: func(db.Session) {}}
 }
