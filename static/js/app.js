@@ -948,14 +948,15 @@ Alpine.data('formDialogHost', () => ({
 	groupsDirty: false,
 	rememberOpener(event) { this.opener = event.currentTarget; },
 	afterSettle(event) {
-		if (event.detail?.target?.id !== 'project-edit-content') return;
+		if (event.detail?.target?.id !== 'project-edit-content' ||
+			!this.$refs.content?.firstElementChild) return;
 		const title = this.$refs.content.querySelector('.page-header h1')?.textContent.trim();
 		if (title) this.$refs.dialog.setAttribute('aria-label', title);
 		if (!this.$refs.dialog.open) this.$refs.dialog.showModal();
 		const error = this.$refs.content.querySelector('[data-form-error]');
 		const invalidField = this.$refs.content.querySelector('[aria-invalid="true"]');
-		if (invalidField) invalidField.focus();
-		else if (error) error.focus();
+		const errorTarget = error?.dataset.formError === 'summary' ? error : invalidField || error;
+		if (errorTarget) errorTarget.focus();
 		else focusFormField(this.$refs.content.querySelector('input[name="email"], input[name="name"]'));
 	},
 	beforeSwap(event) {
@@ -967,7 +968,7 @@ Alpine.data('formDialogHost', () => ({
 		event.detail.isError = false;
 	},
 	backClicked(event) {
-		if (!event.target.closest('[x-data="backNavigation"]')) return;
+		if (!event.target.closest('[x-data="backNavigation"], [data-form-cancel]')) return;
 		event.preventDefault();
 		event.stopImmediatePropagation();
 		this.$refs.dialog.close();

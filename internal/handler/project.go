@@ -13,6 +13,7 @@ import (
 
 	"durpdeploy/internal/auth"
 	"durpdeploy/internal/db"
+	"durpdeploy/internal/provenance"
 	"durpdeploy/internal/repository"
 	"durpdeploy/views/pages"
 )
@@ -172,17 +173,23 @@ func (h *ProjectHandler) CreateProject(w http.ResponseWriter, r *http.Request) {
 		submitted.GroupID = sql.NullInt64{Int64: id, Valid: true}
 	}
 
+	source := provenance.Source{
+		RepositoryURL: r.PostFormValue("default_repository_url"),
+	}
+	if err := source.ValidateWithScrubber(h.repo.NewScrubber(nil)); err != nil {
+		h.renderNewProjectForm(w, r, submitted, err.Error())
+		return
+	}
+	submitted.DefaultRepositoryUrl = source.RepositoryURL
 	if name == "" {
 		h.renderNewProjectForm(w, r, submitted, projectNameRequired)
 		return
 	}
 
 	params := db.CreateProjectParams{
-		Name: name,
-		Description: sql.NullString{
-			String: desc,
-			Valid:  desc != "",
-		},
+		Name:                 submitted.Name,
+		Description:          submitted.Description,
+		DefaultRepositoryUrl: submitted.DefaultRepositoryUrl,
 	}
 
 	created, err := h.repo.CreateProject(
@@ -330,6 +337,9 @@ func (h *ProjectHandler) EditProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	project.DefaultRepositoryUrl = provenance.PublicRepositoryURL(
+		project.DefaultRepositoryUrl, h.repo.NewScrubber(nil),
+	)
 	lifecycles, err := h.repo.Queries.ListLifecycles(r.Context())
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -359,60 +369,41 @@ func (h *ProjectHandler) UpdateProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	name := strings.TrimSpace(r.FormValue("name"))
 	desc := r.FormValue("description")
-
-	if name == "" {
-		project := db.Project{ID: id, Name: name}
-		project.Description = sql.NullString{String: desc, Valid: desc != ""}
-		if lifecycleID, parseErr := strconv.ParseInt(
-			r.FormValue("lifecycle_id"),
-			10,
-			64,
-		); parseErr == nil {
-			project.LifecycleID = sql.NullInt64{Int64: lifecycleID, Valid: true}
-		}
-		lifecycles, _ := h.repo.Queries.ListLifecycles(r.Context())
-		members, available, canManage := h.loadMembersContext(r, id)
-		WriteFormError(
-			w,
-			r,
-			pages.ProjectForm(
-				project,
-				true,
-				projectNameRequired,
-				lifecycles,
-				nil,
-				members,
-				available,
-				canManage,
-			),
-			pages.ProjectFormPage(
-				project,
-				true,
-				projectNameRequired,
-				lifecycles,
-				nil,
-				members, available, canManage,
-				r.URL.Path,
-			),
-		)
+	submitted := db.Project{
+		ID:          id,
+		Name:        strings.TrimSpace(r.FormValue("name")),
+		Description: sql.NullString{String: desc, Valid: desc != ""},
+	}
+	lifecycleID, err := projectLifecycleID(r)
+	submitted.LifecycleID = sql.NullInt64{
+		Int64: lifecycleID,
+		Valid: lifecycleID > 0,
+	}
+	source := provenance.Source{
+		RepositoryURL: r.PostFormValue("default_repository_url"),
+	}
+	if sourceErr := source.ValidateWithScrubber(h.repo.NewScrubber(nil)); sourceErr != nil {
+		h.renderEditProjectError(w, r, submitted, sourceErr.Error())
 		return
 	}
-
-	params := db.UpdateProjectParams{
-		ID:   id,
-		Name: name,
-		Description: sql.NullString{
-			String: desc,
-			Valid:  desc != "",
-		},
+	submitted.DefaultRepositoryUrl = source.RepositoryURL
+	if submitted.Name == "" {
+		h.renderEditProjectError(w, r, submitted, projectNameRequired)
+		return
 	}
-
-	lifecycleID, err := projectLifecycleID(r)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
+	}
+	params := db.UpdateProjectParams{
+		ID:          id,
+		Name:        submitted.Name,
+		Description: submitted.Description,
+		DefaultRepositoryUrl: sql.NullString{
+			String: submitted.DefaultRepositoryUrl,
+			Valid:  r.PostForm.Has("default_repository_url"),
+		},
 	}
 	if _, err = UpdateProjectWithLifecycle(
 		r.Context(), h.repo, params, lifecycleID,
@@ -427,41 +418,7 @@ func (h *ProjectHandler) UpdateProject(w http.ResponseWriter, r *http.Request) {
 			if errors.Is(err, repository.ErrProjectName) {
 				message = err.Error()
 			}
-			project := db.Project{ID: id, Name: name}
-			project.Description = params.Description
-			if lifecycleID, parseErr := strconv.ParseInt(
-				r.FormValue("lifecycle_id"),
-				10,
-				64,
-			); parseErr == nil {
-				project.LifecycleID = sql.NullInt64{
-					Int64: lifecycleID,
-					Valid: true,
-				}
-			}
-			lifecycles, _ := h.repo.Queries.ListLifecycles(r.Context())
-			members, available, canManage := h.loadMembersContext(r, id)
-			WriteFormError(
-				w,
-				r,
-				pages.ProjectForm(
-					project,
-					true,
-					message,
-					lifecycles,
-					nil,
-					members, available, canManage,
-				),
-				pages.ProjectFormPage(
-					project,
-					true,
-					message,
-					lifecycles,
-					nil,
-					members, available, canManage,
-					r.URL.Path,
-				),
-			)
+			h.renderEditProjectError(w, r, submitted, message)
 			return
 		}
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -484,6 +441,23 @@ func (h *ProjectHandler) UpdateProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, fmt.Sprintf("/projects/%d", id), http.StatusSeeOther)
+}
+
+func (h *ProjectHandler) renderEditProjectError(
+	w http.ResponseWriter, r *http.Request, project db.Project, message string,
+) {
+	lifecycles, err := h.repo.Queries.ListLifecycles(r.Context())
+	if err != nil {
+		http.Error(w, "Cannot read lifecycles", http.StatusInternalServerError)
+		return
+	}
+	members, available, canManage := h.loadMembersContext(r, project.ID)
+	WriteFormError(w, r,
+		pages.ProjectForm(project, true, message, lifecycles, nil,
+			members, available, canManage),
+		pages.ProjectFormPage(project, true, message, lifecycles, nil,
+			members, available, canManage, r.URL.Path),
+	)
 }
 
 // applyLifecycleSelection reads the lifecycle_id form field and updates the

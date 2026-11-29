@@ -19,7 +19,7 @@ func TestReleaseDuplicateRecoveryBrowserE2E(t *testing.T) {
 		b.call(t, "Emulation.setDeviceMetricsOverride", map[string]any{
 			"width": width, "height": 844, "deviceScaleFactor": 1, "mobile": false,
 		}, &struct{}{})
-		b.navigateBackTest(t, f.baseURL+path)
+		b.navigateBackTest(t, f.baseURL+path+"/new")
 		b.evaluate(t, fmt.Sprintf(`(() => {
  const input = document.querySelector('#release-version');
  input.value = %q;
@@ -36,9 +36,9 @@ func TestReleaseDuplicateRecoveryBrowserE2E(t *testing.T) {
  const toast = document.querySelector('[x-data="toast"]');
  return input.value === %q && error.textContent.includes('different version') &&
  input.getAttribute('aria-describedby') === error.id && error.getAttribute('role') === 'alert' &&
- !document.querySelector('#releases-content b') && location.pathname === %q &&
+ !document.querySelector('#release-create-form b') && location.pathname === %q &&
  Alpine.$data(toast).type === 'error' && document.documentElement.scrollWidth <= innerWidth;
-})()`, version, path))) != "true" {
+})()`, version, path+"/new"))) != "true" {
 			b.screenshot(t, "release-duplicate-recovery-failure")
 			t.Fatal(
 				"duplicate rejection lost input, safe recovery, or error feedback",

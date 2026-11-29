@@ -86,7 +86,7 @@ type ReleaseView struct {
 	Active  bool
 }
 
-templ ReleasesPage(project db.Project, releases []ReleaseView, errorMsg string, currentPath string) {
+templ ReleasesPage(project db.Project, releases []ReleaseView, currentPath string) {
 	@layouts.Base("Releases", currentPath) {
 		@components.Breadcrumbs([]components.Crumb{
 			{Label: "Home", Href: "/"},
@@ -94,31 +94,42 @@ templ ReleasesPage(project db.Project, releases []ReleaseView, errorMsg string, 
 			{Label: project.Name, Href: fmt.Sprintf("/projects/%d", project.ID)},
 			{Label: "Releases"},
 		})
-		@ReleasesContent(project, releases, errorMsg)
+		@ReleasesFragment(project, releases)
 	}
 }
 
-templ ReleasesContent(project db.Project, releases []ReleaseView, errorMsg string) {
-	<div class="space-y-6">
+templ ReleasesFragment(project db.Project, releases []ReleaseView) {
+	<div class="space-y-6" x-data="formDialogHost" x-on:htmx:after-settle.camel="afterSettle" x-on:htmx:before-swap.camel="beforeSwap">
 		<div class="page-header">
 			<h1 class="text-3xl font-bold">Releases — { project.Name }</h1>
 			<div class="flex gap-2">
+				if CanWrite(ctx) {
+					{{ newPath := fmt.Sprintf("/projects/%d/releases/new", project.ID) }}
+					<a
+						href={ templ.SafeURL(newPath) }
+						hx-get={ newPath }
+						hx-target="#project-edit-content"
+						hx-select="[data-create-form], [data-permission-denial]"
+						hx-swap="innerHTML ignoreTitle:true"
+						hx-push-url="false"
+						hx-boost="false"
+						x-ref="editButton"
+						class="btn btn-primary"
+					>New Release</a>
+				}
 				<a href={ fmt.Sprintf("/projects/%d", project.ID) } class="btn btn-ghost btn-sm" x-data="backNavigation" @click="back">Back</a>
 			</div>
 		</div>
-		@ReleasesFragment(project, releases, errorMsg)
-	</div>
-}
-
-templ ReleasesFragment(project db.Project, releases []ReleaseView, errorMsg string) {
-	<div id="releases-content">
+		<div id="releases-content">
+			if !CanWrite(ctx) {
+				<p class="text-sm mb-4">Read-only: creating, refreshing, or deleting releases requires Maintainer or Admin access.</p>
+				@PermissionHelp("maintainer")
+			}
+			@ReleasesTable(project, releases)
+		</div>
 		if CanWrite(ctx) {
-			@ReleaseForm(project.ID, errorMsg)
-		} else {
-			<p class="text-sm mb-4">Read-only: creating, refreshing, or deleting releases requires Maintainer or Admin access.</p>
-			@PermissionHelp("maintainer")
+			@resourceFormDialog("New Release", "[data-create-form]", "max-w-lg")
 		}
-		@ReleasesTable(project, releases)
 	</div>
 }
 

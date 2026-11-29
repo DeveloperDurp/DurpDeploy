@@ -30,7 +30,7 @@ func TestReleaseCaptureBrowserE2E(t *testing.T) {
 	b := startPackageBrowser(t)
 	b.setBackTestSession(t, f.baseURL, f.session)
 	list := fmt.Sprintf("/projects/%d/releases", f.project.ID)
-	b.navigateBackTest(t, f.baseURL+list)
+	b.navigateBackTest(t, f.baseURL+list+"/new")
 	b.wait(t, `document.querySelector('#release-version') && window.htmx`)
 	b.evaluate(
 		t,

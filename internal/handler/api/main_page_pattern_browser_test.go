@@ -133,15 +133,23 @@ func verifyMainPageReleaseCreation(
 	path string,
 ) {
 	t.Helper()
+	b.evaluate(
+		t,
+		fmt.Sprintf(
+			`document.querySelector('a[href=%q]').click(); true`,
+			path+"/new",
+		),
+	)
+	b.wait(t, `document.querySelector('dialog[open] #release-create-form')`)
 	b.evaluate(t, `(() => {
- const form = document.querySelector('#releases-content form[hx-post]');
+ const form = document.querySelector('#release-create-form');
  form.querySelector('[name=version]').value = 'design-v2';
- form.querySelector('[type=submit]').click();
+ form.querySelector('button[type="submit"]').click();
  return true;
 })()`)
 	b.wait(
 		t,
-		`document.querySelector('#releases-content').textContent.includes('design-v2') && !document.querySelector('.htmx-request, .htmx-settling')`,
+		`document.querySelector('#releases-content')?.textContent.includes('design-v2') && !document.querySelector('.htmx-request, .htmx-settling')`,
 	)
 	if string(b.evaluate(t, `(() => {
  const content = document.querySelector('#releases-content');

@@ -112,7 +112,7 @@ WITH successful_deployments AS (
         WHERE d.ansible_check_mode IS NULL AND s.deployment_id = d.id
         AND s.kind = 'ansible' AND s.ansible_json LIKE '%"check":true%')
 )
-SELECT p.id, p.name, p.description, p.created_at, p.lifecycle_id, p.slack_webhook_url, p.notify_emails, p.gotify_url, p.gotify_token, p.discord_webhook_url, p.group_id, CAST(COUNT(*) OVER () AS BIGINT) AS total FROM projects p
+SELECT p.id, p.name, p.description, p.created_at, p.lifecycle_id, p.slack_webhook_url, p.notify_emails, p.gotify_url, p.gotify_token, p.discord_webhook_url, p.group_id, p.default_repository_url, CAST(COUNT(*) OVER () AS BIGINT) AS total FROM projects p
 WHERE (CAST(?1 AS INTEGER) = 1 OR p.id IN (
     SELECT pm.project_id FROM project_members pm
     WHERE pm.user_id = ?2))
@@ -197,6 +197,7 @@ func (q *Queries) ListProjectCatalog(ctx context.Context, arg ListProjectCatalog
 			&i.Project.GotifyToken,
 			&i.Project.DiscordWebhookUrl,
 			&i.Project.GroupID,
+			&i.Project.DefaultRepositoryUrl,
 			&i.Total,
 		); err != nil {
 			return nil, err
@@ -213,7 +214,7 @@ func (q *Queries) ListProjectCatalog(ctx context.Context, arg ListProjectCatalog
 }
 
 const setProjectGroup = `-- name: SetProjectGroup :one
-UPDATE projects SET group_id = ? WHERE id = ? RETURNING id, name, description, created_at, lifecycle_id, slack_webhook_url, notify_emails, gotify_url, gotify_token, discord_webhook_url, group_id
+UPDATE projects SET group_id = ? WHERE id = ? RETURNING id, name, description, created_at, lifecycle_id, slack_webhook_url, notify_emails, gotify_url, gotify_token, discord_webhook_url, group_id, default_repository_url
 `
 
 type SetProjectGroupParams struct {
@@ -236,6 +237,7 @@ func (q *Queries) SetProjectGroup(ctx context.Context, arg SetProjectGroupParams
 		&i.GotifyToken,
 		&i.DiscordWebhookUrl,
 		&i.GroupID,
+		&i.DefaultRepositoryUrl,
 	)
 	return i, err
 }

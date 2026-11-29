@@ -8334,6 +8334,7 @@
         ]
       },
       "post": {
+        "description": "If repository_url is empty or omitted, snapshot the project's default URL.",
         "consumes": [
           "application/json"
         ],
@@ -13241,6 +13242,12 @@
       "type": "object",
       "title": "CreateProjectRequest is the body for project creation.",
       "properties": {
+        "default_repository_url": {
+          "description": "Public HTTPS repository URL for future releases. Omit or send null to\npreserve the value on update. Send an empty string to clear it.",
+          "type": "string",
+          "x-go-name": "DefaultRepositoryURL",
+          "x-nullable": true
+        },
         "description": {
           "type": "string",
           "x-go-name": "Description"
@@ -15556,6 +15563,12 @@
       "type": "object",
       "title": "ProjectRequest is the body for project updates.",
       "properties": {
+        "default_repository_url": {
+          "description": "Public HTTPS repository URL for future releases. Omit or send null to\npreserve the value on update. Send an empty string to clear it.",
+          "type": "string",
+          "x-go-name": "DefaultRepositoryURL",
+          "x-nullable": true
+        },
         "description": {
           "type": "string",
           "x-go-name": "Description"
@@ -15582,6 +15595,10 @@
           "type": "integer",
           "format": "int64",
           "x-go-name": "CreatedAt"
+        },
+        "default_repository_url": {
+          "type": "string",
+          "x-go-name": "DefaultRepositoryURL"
         },
         "description": {
           "type": "string",
@@ -16011,6 +16028,7 @@
       "x-go-package": "durpdeploy/internal/repository"
     },
     "ReleaseRequest": {
+      "description": "An omitted or empty repository_url uses the project default.\nAn explicit URL overrides it.",
       "type": "object",
       "title": "ReleaseRequest is the body for create release.",
       "properties": {

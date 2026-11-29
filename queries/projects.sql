@@ -1,5 +1,5 @@
 -- name: ListProjects :many
-SELECT id, name, description, created_at, lifecycle_id, slack_webhook_url, notify_emails, gotify_url, gotify_token, discord_webhook_url, group_id FROM projects ORDER BY created_at DESC;
+SELECT id, name, description, created_at, lifecycle_id, slack_webhook_url, notify_emails, gotify_url, gotify_token, discord_webhook_url, group_id, default_repository_url FROM projects ORDER BY created_at DESC;
 
 -- name: ListProjectsPaginated :many
 SELECT * FROM projects ORDER BY created_at DESC
@@ -12,10 +12,12 @@ SELECT COUNT(*) FROM projects;
 SELECT * FROM projects WHERE id = ?;
 
 -- name: CreateProject :one
-INSERT INTO projects (name, description) VALUES (?, ?) RETURNING *;
+INSERT INTO projects (name, description, default_repository_url) VALUES (?, ?, ?) RETURNING *;
 
 -- name: UpdateProject :one
-UPDATE projects SET name = ?, description = ? WHERE id = ? RETURNING *;
+UPDATE projects SET name = sqlc.arg(name), description = sqlc.arg(description),
+    default_repository_url = COALESCE(CAST(sqlc.narg(default_repository_url) AS TEXT), default_repository_url)
+WHERE id = sqlc.arg(id) RETURNING *;
 
 -- name: DeleteProject :exec
 DELETE FROM projects WHERE id = ?;

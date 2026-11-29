@@ -47,12 +47,12 @@ func (h *ReleaseHandler) ListReleases(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if isFragmentRequest(r) {
-		if err := pages.ReleasesFragment(project, views, "").
+		if err := pages.ReleasesFragment(project, views).
 			Render(r.Context(), w); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 		}
 	} else {
-		if err := pages.ReleasesPage(project, views, "", r.URL.Path).
+		if err := pages.ReleasesPage(project, views, r.URL.Path).
 			Render(r.Context(), w); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 		}

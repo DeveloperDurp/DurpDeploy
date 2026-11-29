@@ -5,6 +5,7 @@ import (
 	"durpdeploy/internal/audit"
 	"durpdeploy/internal/handler"
 	"durpdeploy/internal/provenance"
+	"errors"
 	"github.com/go-chi/chi/v5"
 	"net/http"
 	"strconv"
@@ -13,6 +14,7 @@ import (
 // swagger:route POST /projects/{id}/releases releases createRelease
 //
 // Create a release snapshot for a project.
+// If repository_url is empty or omitted, snapshot the project's default URL.
 //
 //	Consumes:
 //	- application/json
@@ -74,6 +76,10 @@ func (h *ReleaseHandler) CreateRelease(w http.ResponseWriter, r *http.Request) {
 	)
 	if err != nil {
 		if replayCreation(w, r, h.repo, request) {
+			return
+		}
+		if errors.Is(err, handler.ErrReleaseRepositoryDefault) {
+			RespondError(w, http.StatusUnprocessableEntity, err.Error())
 			return
 		}
 		if writeArtifactError(w, err) {

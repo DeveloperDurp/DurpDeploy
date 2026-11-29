@@ -534,6 +534,7 @@ func newRouter(
 			ppr.Delete("/projects/{id}/variables/{varId}", vh.DeleteVariable)
 
 			ppr.Get("/projects/{id}/releases", rh.ListReleases)
+			ppr.Get("/projects/{id}/releases/new", rh.NewRelease)
 			ppr.Post("/projects/{id}/releases", rh.CreateRelease)
 			ppr.Get("/projects/{id}/releases/{releaseId}", rh.GetRelease)
 			ppr.Delete("/projects/{id}/releases/{releaseId}", rh.DeleteRelease)

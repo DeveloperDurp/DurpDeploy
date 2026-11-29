@@ -2,10 +2,15 @@ package handler
 
 import (
 	"context"
+	"errors"
 
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/provenance"
 	"durpdeploy/internal/repository"
+)
+
+var ErrReleaseRepositoryDefault = errors.New(
+	"the project repository URL default is invalid. Update it in project settings or enter a repository URL for this release",
 )
 
 func CreateReleaseSnapshot(
@@ -23,7 +28,8 @@ func CreateReleaseWithProvenance(
 	projectID int64, version string, source provenance.Source,
 	request repository.IdempotencyRequest,
 ) (db.Release, error) {
-	if err := source.ValidateWithScrubber(repo.NewScrubber(nil)); err != nil {
+	scrubber := repo.NewScrubber(nil)
+	if err := source.ValidateWithScrubber(scrubber); err != nil {
 		return db.Release{}, err
 	}
 	snapshot, err := buildReleaseSnapshot(ctx, repo, projectID)
@@ -44,13 +50,27 @@ func CreateReleaseWithProvenance(
 		if err := request.Claim(ctx, queries); err != nil {
 			return err
 		}
+		repositoryURL := source.RepositoryURL
+		if repositoryURL == "" {
+			project, err := queries.GetProject(ctx, projectID)
+			if err != nil {
+				return err
+			}
+			inherited := provenance.Source{
+				RepositoryURL: project.DefaultRepositoryUrl,
+			}
+			if err := inherited.ValidateWithScrubber(scrubber); err != nil {
+				return ErrReleaseRepositoryDefault
+			}
+			repositoryURL = inherited.RepositoryURL
+		}
 		var err error
 		release, err = queries.CreateReleaseWithProvenance(ctx,
 			db.CreateReleaseWithProvenanceParams{
 				ProjectID:     projectID,
 				Version:       version,
 				StepsJson:     snapshot.stepsJSON,
-				RepositoryUrl: source.RepositoryURL,
+				RepositoryUrl: repositoryURL,
 				CommitSha:     source.CommitSHA,
 				ArtifactRef:   source.ArtifactRef,
 				CiRunUrl:      source.CIRunURL,

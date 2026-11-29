@@ -300,6 +300,142 @@ func TestReleaseProvenanceIdempotencyAPIWebE2E(t *testing.T) {
 	}
 }
 
+func TestReleaseProvenanceProjectDefaultAPIE2E(t *testing.T) {
+	for _, backend := range []string{"SQLite", "PostgreSQL", "SQLServer"} {
+		t.Run(backend, func(t *testing.T) {
+			f, restart := newProvenanceE2E(t, provenanceDSN(t, backend))
+			checkRepositoryDefaultRelease(t, f, restart)
+		})
+	}
+}
+
+func TestReleaseProvenanceDefaultPolicyAPIWebE2E(t *testing.T) {
+	f, restart := newProvenanceE2E(t, provenanceDSN(t, "SQLite"))
+	const marker = "newly-rejected-repository"
+	const saved = "https://git.example.test/team/" + marker
+	f.api(t, "PUT", f.base(), map[string]string{
+		"name": f.project.Name, "default_repository_url": saved,
+	}, 200)
+	if body := f.api(t, "GET", f.base(), nil, 200); !bytes.Contains(
+		body,
+		[]byte(saved),
+	) {
+		t.Fatal("project did not save its repository default")
+	}
+
+	t.Setenv("DURPDEPLOY_EXTRA_SCRUB_PATTERNS", marker)
+	restart()
+	for _, endpoint := range []string{"/api/v1/projects", f.base()} {
+		if body := f.api(t, "GET", endpoint, nil, 200); bytes.Contains(
+			body,
+			[]byte(marker),
+		) {
+			t.Fatal(
+				"project read exposed a default rejected by the current policy",
+			)
+		}
+	}
+	webPath := strings.TrimPrefix(f.base(), "/api/v1")
+	for _, suffix := range []string{"/edit", "/releases/new"} {
+		if page := f.web(t, "GET", webPath+suffix, nil, 200); strings.Contains(
+			page,
+			marker,
+		) {
+			t.Fatal(
+				"project page exposed a default rejected by the current policy",
+			)
+		}
+	}
+	path := f.base() + "/releases"
+	if body := f.api(t, "POST", path, map[string]string{"version": "v1"}, 422); bytes.Contains(
+		body,
+		[]byte(marker),
+	) {
+		t.Fatal("release failure exposed an invalid project default")
+	}
+	explicit := "https://git.example.test/team/explicit"
+	assertProvenance(t, f.api(t, "POST", path, map[string]string{
+		"version": "v1", "repository_url": explicit,
+	}, 201), provenance.Source{RepositoryURL: explicit})
+}
+
+func checkRepositoryDefaultRelease(
+	t *testing.T,
+	f *artifactE2E,
+	restart func(),
+) {
+	t.Helper()
+	const initial = "https://git.example.test/group/initial.git"
+	const updated = "https://git.example.test/group/updated.git"
+	project := map[string]string{
+		"name":                   "Source defaults",
+		"default_repository_url": initial,
+	}
+	var created struct {
+		ID                   int64  `json:"id"`
+		DefaultRepositoryURL string `json:"default_repository_url"`
+	}
+	decodeStepLogTest(
+		t,
+		f.api(t, "POST", "/api/v1/projects", project, 201),
+		&created,
+	)
+	if created.DefaultRepositoryURL != initial {
+		t.Fatal("project creation omitted its repository default")
+	}
+	projectPath := fmt.Sprintf("/api/v1/projects/%d", created.ID)
+	releases := projectPath + "/releases"
+	delete(project, "default_repository_url")
+	f.api(t, "PUT", projectPath, project, 200)
+	decodeStepLogTest(t, f.api(t, "GET", projectPath, nil, 200), &created)
+	if created.DefaultRepositoryURL != initial {
+		t.Fatal("omitting the default during an update cleared it")
+	}
+	body := map[string]string{"version": "inherited"}
+	original := requireIdempotent(
+		t,
+		sendIdempotent(t, f, releases, "inherited", body),
+		201,
+	)
+	assertProvenance(t, original, provenance.Source{RepositoryURL: initial})
+	var release db.Release
+	decodeStepLogTest(t, original, &release)
+	path := fmt.Sprintf("%s/%d", releases, release.ID)
+
+	project["default_repository_url"] = "https://user:project-credential@example.test/repo"
+	if rejected := f.api(t, "PUT", projectPath, project, 422); bytes.Contains(
+		rejected,
+		[]byte("project-credential"),
+	) {
+		t.Fatal("project validation echoed rejected credentials")
+	}
+	project["default_repository_url"] = updated
+	f.api(t, "PUT", projectPath, project, 200)
+	restart()
+	replay := sendIdempotent(t, f, releases, "inherited", body)
+	if !bytes.Equal(original, requireIdempotent(t, replay, 201)) ||
+		replay.replayed != "true" {
+		t.Fatal("changing the default changed the original idempotent response")
+	}
+	assertProvenance(t, f.api(t, "POST", path+"/refresh", nil, 200),
+		provenance.Source{RepositoryURL: initial})
+	assertProvenance(t, f.api(t, "POST", releases,
+		map[string]string{"version": "new-default", "repository_url": ""}, 201),
+		provenance.Source{RepositoryURL: updated})
+	override := publicSource()
+	assertProvenance(t, f.api(t, "POST", releases, struct {
+		Version string `json:"version"`
+		provenance.Source
+	}{Version: "override", Source: override}, 201), override)
+
+	project["default_repository_url"] = ""
+	f.api(t, "PUT", projectPath, project, 200)
+	assertProvenance(t, f.api(t, "POST", releases,
+		map[string]string{"version": "cleared"}, 201), provenance.Source{})
+	assertProvenance(t, f.api(t, "GET", path, nil, 200),
+		provenance.Source{RepositoryURL: initial})
+}
+
 func checkIdempotencyRollback(t *testing.T, f *artifactE2E) {
 	t.Helper()
 	path := f.base() + "/releases"

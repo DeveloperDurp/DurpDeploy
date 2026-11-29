@@ -265,5 +265,5 @@ func (h *ProjectHandler) MoveProjectGroup(
 		return
 	}
 	audit.SetProjectGroupChange(r, id, "", groupID)
-	RespondJSON(w, 200, toProjectResponse(project))
+	RespondJSON(w, 200, toProjectResponse(project, h.repo.NewScrubber(nil)))
 }

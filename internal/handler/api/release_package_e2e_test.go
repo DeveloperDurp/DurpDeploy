@@ -30,6 +30,7 @@ func TestReleaseDeferredPackageAPIWebE2E(t *testing.T) {
 		"name": "SNAPSHOT", "value": "saved",
 	}, 201)
 	f.changePackage("missing")
+	checkInvalidPackageReleaseVersion(t, f)
 	f.web(t, "POST", webBase+"/releases",
 		url.Values{"version": {"web-deferred"}}, 303)
 	body := f.api(t, "POST", base+"/releases",
@@ -165,4 +166,27 @@ func TestReleaseDeferredPackageAPIWebE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	deploy(events.DeploymentFailed)
+}
+
+func checkInvalidPackageReleaseVersion(t *testing.T, f *artifactE2E) {
+	t.Helper()
+	path := f.base() + "/releases"
+	invalid := f.web(
+		t,
+		"POST",
+		strings.TrimPrefix(path, "/api/v1"),
+		url.Values{
+			"version":      {"feature/42"},
+			"artifact_ref": {"kept.zip"},
+		},
+		422,
+	)
+	if !strings.Contains(invalid, `id="release-create-error"`) ||
+		!strings.Contains(invalid, `value="feature/42"`) ||
+		!strings.Contains(invalid, `value="kept.zip"`) {
+		t.Fatal(
+			"package version validation discarded the release form or safe values",
+		)
+	}
+	f.api(t, "POST", path, map[string]string{"version": "feature/42"}, 422)
 }

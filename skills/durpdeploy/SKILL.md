@@ -923,6 +923,14 @@ or refresh; recreate their steps and create a new release (`409` on launch).
 5. **Release** (snapshot of current steps + variables)
    `POST /api/v1/projects/$PID/releases` `{"version":"1.2.0"}` → `id`.
    Optionally supply `repository_url`, `commit_sha`, `artifact_ref`, and `ci_run_url` as top-level JSON fields.
+   Set `default_repository_url` in `POST /api/v1/projects` or `PUT /api/v1/projects/$PID`.
+   Omit the field on update to preserve the current default.
+   Send an empty string to clear the project default.
+   Omit `repository_url` or send an empty string to use the project default for a new release.
+   Supply a repository URL to override the default for one release.
+   A default rejected by the current credential rules is hidden on project reads.
+   Replace an invalid default or supply a valid repository URL before creating a release.
+   Project edits preserve the repository URL already recorded on a release.
    Use HTTPS URLs without credentials, query parameters, or fragments.
    Use a full hexadecimal SHA-1 or SHA-256 value for `commit_sha`.
    Use a public HTTPS URL or artifact identifier for `artifact_ref`.
@@ -967,6 +975,7 @@ or refresh; recreate their steps and create a new release (`409` on launch).
    Keep the same key and JSON field values when retrying a request.
    JSON field order and insignificant JSON whitespace do not affect matching.
    Matching retries return the original `201` response with `Idempotency-Replayed: true`.
+   A matching release retry returns the original repository URL after a project default changes.
    Reuse with different field values returns `409`.
    Keys are scoped to the authenticated user, project, and creation operation.
    Another token for the same user can retry the request.

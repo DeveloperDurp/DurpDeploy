@@ -435,6 +435,7 @@ type swaggerProjectResponse struct {
 	ID                          int64                                  `json:"id"`
 	Name                        string                                 `json:"name"`
 	Description                 string                                 `json:"description"`
+	DefaultRepositoryURL        string                                 `json:"default_repository_url"`
 	CreatedAt                   int64                                  `json:"created_at"`
 	LifecycleID                 *int64                                 `json:"lifecycle_id"`
 	// Extensions:
@@ -507,6 +508,12 @@ type swaggerProjectRequest struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	LifecycleID int64  `json:"lifecycle_id"`
+	// Public HTTPS repository URL for future releases. Omit or send null to
+	// preserve the value on update. Send an empty string to clear it.
+	// Extensions:
+	// ---
+	// x-nullable: true
+	DefaultRepositoryURL *string `json:"default_repository_url"`
 }
 
 // EnvironmentRequest is the body for create/update environment.
@@ -653,6 +660,9 @@ type swaggerVariableResponse struct {
 }
 
 // ReleaseRequest is the body for create release.
+//
+// An omitted or empty repository_url uses the project default.
+// An explicit URL overrides it.
 // swagger:model ReleaseRequest
 //
 //nolint:unused // Used by Swagger specification generation.

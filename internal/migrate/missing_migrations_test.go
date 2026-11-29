@@ -97,14 +97,23 @@ func checkMissingMigrationUpgrade(
 	}
 	latest, err := goose.GetDBVersion(conn)
 	requireNoError(t, err, "read upgraded version")
+	later, err := goose.CollectMigrations(
+		".",
+		deployedVersion,
+		goose.MaxVersion,
+	)
+	requireNoError(t, err, "list migrations after deployed version")
+	last, err := later.Last()
+	requireNoError(t, err, "find latest embedded migration")
 	err = conn.QueryRow("SELECT COUNT(*) FROM goose_db_version").Scan(&count)
 	requireNoError(t, err, "read upgraded migration history")
-	wantCount := historyCount + 1 + int(latest-deployedVersion)
-	if latest <= deployedVersion || count != wantCount {
+	wantCount := historyCount + 1 + len(later)
+	if latest != last.Version || count != wantCount {
 		t.Fatalf(
-			"version=%d history=%d, want %d rows",
+			"version=%d history=%d, want version=%d and %d rows",
 			latest,
 			count,
+			last.Version,
 			wantCount,
 		)
 	}

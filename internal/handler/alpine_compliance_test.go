@@ -143,7 +143,7 @@ func TestAlpineCompliancePolicy(t *testing.T) {
 			{
 				"views/pages/release_form.templ",
 				[]string{
-					`hx-target="#releases-content"`,
+					`hx-target="#release-create-form"`,
 					`hx-swap="outerHTML"`,
 				},
 			},

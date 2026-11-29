@@ -464,17 +464,18 @@ type PackageRepository struct {
 }
 
 type Project struct {
-	ID                int64          `json:"id"`
-	Name              string         `json:"name"`
-	Description       sql.NullString `json:"description"`
-	CreatedAt         int64          `json:"created_at"`
-	LifecycleID       sql.NullInt64  `json:"lifecycle_id"`
-	SlackWebhookUrl   sql.NullString `json:"slack_webhook_url"`
-	NotifyEmails      sql.NullString `json:"notify_emails"`
-	GotifyUrl         sql.NullString `json:"gotify_url"`
-	GotifyToken       sql.NullString `json:"gotify_token"`
-	DiscordWebhookUrl sql.NullString `json:"discord_webhook_url"`
-	GroupID           sql.NullInt64  `json:"group_id"`
+	ID                   int64          `json:"id"`
+	Name                 string         `json:"name"`
+	Description          sql.NullString `json:"description"`
+	CreatedAt            int64          `json:"created_at"`
+	LifecycleID          sql.NullInt64  `json:"lifecycle_id"`
+	SlackWebhookUrl      sql.NullString `json:"slack_webhook_url"`
+	NotifyEmails         sql.NullString `json:"notify_emails"`
+	GotifyUrl            sql.NullString `json:"gotify_url"`
+	GotifyToken          sql.NullString `json:"gotify_token"`
+	DiscordWebhookUrl    sql.NullString `json:"discord_webhook_url"`
+	GroupID              sql.NullInt64  `json:"group_id"`
+	DefaultRepositoryUrl string         `json:"default_repository_url"`
 }
 
 type ProjectArtifactRepository struct {

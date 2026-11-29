@@ -37,6 +37,14 @@ func (s Source) Validate() error {
 	return s.ValidateWithScrubber(logscrub.New(nil))
 }
 
+// PublicRepositoryURL hides a saved default rejected by the current policy.
+func PublicRepositoryURL(value string, scrubber *logscrub.Scrubber) string {
+	if err := (Source{RepositoryURL: value}).ValidateWithScrubber(scrubber); err != nil {
+		return ""
+	}
+	return value
+}
+
 func (s Source) ValidateWithScrubber(scrubber *logscrub.Scrubber) error {
 	for _, value := range []string{
 		s.RepositoryURL, s.CommitSHA, s.ArtifactRef, s.CIRunURL,

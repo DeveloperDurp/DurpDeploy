@@ -48,16 +48,17 @@ func (q *Queries) CountProjects(ctx context.Context) (int64, error) {
 }
 
 const createProject = `-- name: CreateProject :one
-INSERT INTO projects (name, description) VALUES (?, ?) RETURNING id, name, description, created_at, lifecycle_id, slack_webhook_url, notify_emails, gotify_url, gotify_token, discord_webhook_url, group_id
+INSERT INTO projects (name, description, default_repository_url) VALUES (?, ?, ?) RETURNING id, name, description, created_at, lifecycle_id, slack_webhook_url, notify_emails, gotify_url, gotify_token, discord_webhook_url, group_id, default_repository_url
 `
 
 type CreateProjectParams struct {
-	Name        string         `json:"name"`
-	Description sql.NullString `json:"description"`
+	Name                 string         `json:"name"`
+	Description          sql.NullString `json:"description"`
+	DefaultRepositoryUrl string         `json:"default_repository_url"`
 }
 
 func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (Project, error) {
-	row := q.db.QueryRowContext(ctx, createProject, arg.Name, arg.Description)
+	row := q.db.QueryRowContext(ctx, createProject, arg.Name, arg.Description, arg.DefaultRepositoryUrl)
 	var i Project
 	err := row.Scan(
 		&i.ID,
@@ -71,6 +72,7 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (P
 		&i.GotifyToken,
 		&i.DiscordWebhookUrl,
 		&i.GroupID,
+		&i.DefaultRepositoryUrl,
 	)
 	return i, err
 }
@@ -85,7 +87,7 @@ func (q *Queries) DeleteProject(ctx context.Context, id int64) error {
 }
 
 const getProject = `-- name: GetProject :one
-SELECT id, name, description, created_at, lifecycle_id, slack_webhook_url, notify_emails, gotify_url, gotify_token, discord_webhook_url, group_id FROM projects WHERE id = ?
+SELECT id, name, description, created_at, lifecycle_id, slack_webhook_url, notify_emails, gotify_url, gotify_token, discord_webhook_url, group_id, default_repository_url FROM projects WHERE id = ?
 `
 
 func (q *Queries) GetProject(ctx context.Context, id int64) (Project, error) {
@@ -103,6 +105,7 @@ func (q *Queries) GetProject(ctx context.Context, id int64) (Project, error) {
 		&i.GotifyToken,
 		&i.DiscordWebhookUrl,
 		&i.GroupID,
+		&i.DefaultRepositoryUrl,
 	)
 	return i, err
 }
@@ -164,7 +167,7 @@ func (q *Queries) ListProjectDeploymentIDs(ctx context.Context, projectID int64)
 }
 
 const listProjects = `-- name: ListProjects :many
-SELECT id, name, description, created_at, lifecycle_id, slack_webhook_url, notify_emails, gotify_url, gotify_token, discord_webhook_url, group_id FROM projects ORDER BY created_at DESC
+SELECT id, name, description, created_at, lifecycle_id, slack_webhook_url, notify_emails, gotify_url, gotify_token, discord_webhook_url, group_id, default_repository_url FROM projects ORDER BY created_at DESC
 `
 
 func (q *Queries) ListProjects(ctx context.Context) ([]Project, error) {
@@ -188,6 +191,7 @@ func (q *Queries) ListProjects(ctx context.Context) ([]Project, error) {
 			&i.GotifyToken,
 			&i.DiscordWebhookUrl,
 			&i.GroupID,
+			&i.DefaultRepositoryUrl,
 		); err != nil {
 			return nil, err
 		}
@@ -203,7 +207,7 @@ func (q *Queries) ListProjects(ctx context.Context) ([]Project, error) {
 }
 
 const listProjectsPaginated = `-- name: ListProjectsPaginated :many
-SELECT id, name, description, created_at, lifecycle_id, slack_webhook_url, notify_emails, gotify_url, gotify_token, discord_webhook_url, group_id FROM projects ORDER BY created_at DESC
+SELECT id, name, description, created_at, lifecycle_id, slack_webhook_url, notify_emails, gotify_url, gotify_token, discord_webhook_url, group_id, default_repository_url FROM projects ORDER BY created_at DESC
 LIMIT ? OFFSET ?
 `
 
@@ -233,6 +237,7 @@ func (q *Queries) ListProjectsPaginated(ctx context.Context, arg ListProjectsPag
 			&i.GotifyToken,
 			&i.DiscordWebhookUrl,
 			&i.GroupID,
+			&i.DefaultRepositoryUrl,
 		); err != nil {
 			return nil, err
 		}
@@ -276,17 +281,25 @@ func (q *Queries) SetProjectLifecycle(ctx context.Context, arg SetProjectLifecyc
 }
 
 const updateProject = `-- name: UpdateProject :one
-UPDATE projects SET name = ?, description = ? WHERE id = ? RETURNING id, name, description, created_at, lifecycle_id, slack_webhook_url, notify_emails, gotify_url, gotify_token, discord_webhook_url, group_id
+UPDATE projects SET name = ?1, description = ?2,
+    default_repository_url = COALESCE(CAST(?3 AS TEXT), default_repository_url)
+WHERE id = ?4 RETURNING id, name, description, created_at, lifecycle_id, slack_webhook_url, notify_emails, gotify_url, gotify_token, discord_webhook_url, group_id, default_repository_url
 `
 
 type UpdateProjectParams struct {
-	Name        string         `json:"name"`
-	Description sql.NullString `json:"description"`
-	ID          int64          `json:"id"`
+	Name                 string         `json:"name"`
+	Description          sql.NullString `json:"description"`
+	DefaultRepositoryUrl sql.NullString `json:"default_repository_url"`
+	ID                   int64          `json:"id"`
 }
 
 func (q *Queries) UpdateProject(ctx context.Context, arg UpdateProjectParams) (Project, error) {
-	row := q.db.QueryRowContext(ctx, updateProject, arg.Name, arg.Description, arg.ID)
+	row := q.db.QueryRowContext(ctx, updateProject,
+		arg.Name,
+		arg.Description,
+		arg.DefaultRepositoryUrl,
+		arg.ID,
+	)
 	var i Project
 	err := row.Scan(
 		&i.ID,
@@ -300,6 +313,7 @@ func (q *Queries) UpdateProject(ctx context.Context, arg UpdateProjectParams) (P
 		&i.GotifyToken,
 		&i.DiscordWebhookUrl,
 		&i.GroupID,
+		&i.DefaultRepositoryUrl,
 	)
 	return i, err
 }

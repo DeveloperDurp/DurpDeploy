@@ -24,16 +24,52 @@ func TestReleaseDeferredPackageBrowserE2E(t *testing.T) {
 	if !cookie.Success {
 		t.Fatal("browser session was not established")
 	}
-	pageURL := fmt.Sprintf("%s/projects/%d/releases", f.baseURL, f.project.ID)
+	pageURL := fmt.Sprintf(
+		"%s/projects/%d/releases", f.baseURL, f.project.ID,
+	)
 	browser.call(t, "Page.navigate", map[string]string{"url": pageURL},
 		&struct{}{})
 	browser.wait(
 		t,
-		"document.readyState === 'complete' && window.htmx && document.querySelector('[name=version]')",
+		"document.readyState === 'complete' && window.htmx && document.querySelector('a[href$=\"/releases/new\"]')",
 	)
 	browser.evaluate(
 		t,
-		`document.querySelector('[name=version]').value = '2.0.0'; document.querySelector('form[hx-post$="/releases"] button.btn-primary').click(); true`,
+		`document.querySelector('a[href$="/releases/new"]').click(); true`,
+	)
+	browser.wait(
+		t,
+		`document.querySelector('dialog[open] #release-create-form')`,
+	)
+	browser.evaluate(t, `(() => {
+ const form = document.querySelector('#release-create-form');
+ form.elements.version.value = 'feature/42';
+ form.elements.artifact_ref.value = 'kept.zip';
+ form.requestSubmit();
+ return true;
+})()`)
+	browser.wait(
+		t,
+		`document.querySelector('#release-create-error') && !document.querySelector('.htmx-request, .htmx-settling')`,
+	)
+	if string(browser.evaluate(t, `(() => {
+ const form = document.querySelector('#release-create-form');
+ return form.elements.version.value === 'feature/42' &&
+ form.elements.artifact_ref.value === 'kept.zip' && form.querySelector('details').open;
+})()`)) != "true" {
+		t.Fatal("package version validation did not preserve safe values")
+	}
+	browser.evaluate(
+		t,
+		`document.querySelector('[data-release-package-help] summary').click(); true`,
+	)
+	browser.wait(
+		t,
+		`document.querySelector('[data-release-package-help][open]')?.textContent.includes('first valid pull locks the package checksum')`,
+	)
+	browser.evaluate(
+		t,
+		`document.querySelector('#release-version').value = '2.0.0'; document.querySelector('#release-create-form button[type="submit"]').click(); true`,
 	)
 	browser.wait(
 		t,

@@ -1,11 +1,14 @@
 package handler
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 
+	"durpdeploy/internal/artifact"
 	"durpdeploy/internal/audit"
+	"durpdeploy/internal/logscrub"
 	"durpdeploy/internal/provenance"
 	"durpdeploy/internal/repository"
 	"durpdeploy/views/pages"
@@ -23,77 +26,83 @@ func (h *ReleaseHandler) CreateRelease(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	version := strings.TrimSpace(r.FormValue("version"))
-	source := provenance.Source{
-		RepositoryURL: r.FormValue("repository_url"),
-		CommitSHA:     r.FormValue("commit_sha"),
-		ArtifactRef:   r.FormValue("artifact_ref"),
-		CIRunURL:      r.FormValue("ci_run_url"),
+	state := pages.ReleaseFormState{
+		Version: strings.TrimSpace(r.FormValue("version")),
 	}
-	if err := source.ValidateWithScrubber(h.repo.NewScrubber(nil)); err != nil {
-		// Discard rejected metadata so credentials cannot enter rendered errors.
-		h.renderReleaseCreateError(w, r, pages.ReleaseFormState{
-			ProjectID: projectID, Version: version, Error: err.Error(),
-		})
+	state.Source, state.SourceErrors = validateReleaseSourceFields(
+		provenance.Source{
+			RepositoryURL: r.FormValue("repository_url"),
+			CommitSHA:     r.FormValue("commit_sha"),
+			ArtifactRef:   r.FormValue("artifact_ref"),
+			CIRunURL:      r.FormValue("ci_run_url"),
+		},
+		h.repo.NewScrubber(nil),
+	)
+	if len(state.SourceErrors) != 0 {
+		state.Error = "Check the source details below."
+		h.renderReleaseCreateForm(w, r, projectID, state)
 		return
 	}
 
-	if version == "" {
-		h.renderReleaseCreateError(w, r, pages.ReleaseFormState{
-			ProjectID: projectID, Source: source, Error: "Version is required",
-		})
+	if state.Version == "" {
+		state.Error = "Version is required"
+		state.VersionInvalid = true
+		h.renderReleaseCreateForm(w, r, projectID, state)
 		return
 	}
 
 	release, err := CreateReleaseWithProvenance(r.Context(), h.repo,
-		projectID, version, source, repository.IdempotencyRequest{})
+		projectID, state.Version, state.Source, repository.IdempotencyRequest{})
 	if err != nil {
-		if writeArtifactError(w, err) {
+		switch {
+		case errors.Is(err, ErrReleaseRepositoryDefault):
+			state.SourceErrors["repository_url"] = err.Error()
+			state.Error = "Check the source details below."
+		case ArtifactErrorStatus(err) == http.StatusUnprocessableEntity:
+			state.Error = err.Error()
+			state.VersionInvalid = errors.Is(err, artifact.ErrInvalid)
+		case IsUniqueViolation(err):
+			state.Error = "A release with this version already exists. " +
+				"Enter a different version to create a new release."
+			state.VersionInvalid = true
+		default:
+			if !writeArtifactError(w, err) {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+			}
 			return
 		}
-		if IsUniqueViolation(err) {
-			h.renderReleaseCreateError(w, r, pages.ReleaseFormState{
-				ProjectID: projectID, Version: version, Source: source,
-				Error: "A release with this version already exists. " +
-					"Enter a different version to create a new release.",
-			})
-			return
-		}
-
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		h.renderReleaseCreateForm(w, r, projectID, state)
 		return
 	}
 
 	audit.SetReleaseProvenance(r, release)
-	h.renderCreatedRelease(w, r, projectID)
+	location := fmt.Sprintf("/projects/%d/releases", projectID)
+	if r.Header.Get(hxRequestHeader) == "true" {
+		w.Header().Set(hxRedirectHeader, location)
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	http.Redirect(w, r, location, http.StatusSeeOther)
 }
 
-func (h *ReleaseHandler) renderCreatedRelease(
-	w http.ResponseWriter,
-	r *http.Request,
-	projectID int64,
-) {
-	if r.Header.Get("HX-Request") != "true" {
-		http.Redirect(
-			w,
-			r,
-			fmt.Sprintf("/projects/%d/releases", projectID),
-			http.StatusSeeOther,
-		)
-		return
+func validateReleaseSourceFields(
+	source provenance.Source, scrubber *logscrub.Scrubber,
+) (provenance.Source, map[string]string) {
+	fieldErrors := make(map[string]string)
+	for _, field := range []struct {
+		name  string
+		value *string
+		only  provenance.Source
+	}{
+		{"repository_url", &source.RepositoryURL, provenance.Source{RepositoryURL: source.RepositoryURL}},
+		{"commit_sha", &source.CommitSHA, provenance.Source{CommitSHA: source.CommitSHA}},
+		{"artifact_ref", &source.ArtifactRef, provenance.Source{ArtifactRef: source.ArtifactRef}},
+		{"ci_run_url", &source.CIRunURL, provenance.Source{CIRunURL: source.CIRunURL}},
+	} {
+		if err := field.only.ValidateWithScrubber(scrubber); err != nil {
+			fieldErrors[field.name] = err.Error()
+			*field.value = ""
+		}
 	}
-	project, err := h.repo.Queries.GetProject(r.Context(), projectID)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	views, err := loadReleaseViews(r.Context(), h.repo, projectID)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	if err := pages.ReleasesFragment(project, views, "").
-		Render(r.Context(), w); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-	}
+	return source, fieldErrors
 }

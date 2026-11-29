@@ -2,6 +2,7 @@ package pages
 
 import (
 	"fmt"
+	"durpdeploy/internal/auth"
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/provenance"
 	"durpdeploy/views/components"
@@ -10,84 +11,108 @@ import (
 
 type ReleaseFormState struct {
 	Source provenance.Source
-	ProjectID int64
+	SourceErrors map[string]string
 	Version string
 	Error string
+	VersionInvalid bool
 }
 
-templ ReleaseForm(projectID int64, errorMsg string) {
-	@ReleaseCreationForm(ReleaseFormState{ProjectID: projectID, Error: errorMsg})
+templ NewReleasePage(project db.Project, state ReleaseFormState) {
+	{{
+		projectPath := fmt.Sprintf("/projects/%d", project.ID)
+		releasesPath := projectPath + "/releases"
+		newPath := releasesPath + "/new"
+	}}
+	if !CanWrite(ctx) {
+		@ViewerForbiddenMessage("New Release", "create", "a release", releasesPath, newPath)
+	} else {
+		@layouts.Base("New Release", newPath) {
+			@components.Breadcrumbs([]components.Crumb{
+				{Label: "Home", Href: "/"},
+				{Label: "Projects", Href: "/projects"},
+				{Label: project.Name, Href: projectPath},
+				{Label: "Releases", Href: releasesPath},
+				{Label: "New Release"},
+			})
+			@ReleaseCreationContent(releasesPath, project.DefaultRepositoryUrl, state)
+		}
+	}
 }
 
-templ ReleaseCreationForm(state ReleaseFormState) {
-	<div class="card bg-base-200 p-4 mb-6">
-		<h3 class="text-lg font-bold mb-4">Create Release</h3>
-		<details class="text-sm opacity-70 mb-4">
-			<summary class="cursor-pointer">If your project uses packages</summary>
-			<p class="mt-2">Attached packages are pulled when deploying. A failed pull stops the deployment before any steps run. The first valid pull locks the package checksum.</p>
-		</details>
-		<form
-			hx-post={ fmt.Sprintf("/projects/%d/releases", state.ProjectID) }
-			hx-target="#releases-content"
-			hx-swap="outerHTML"
-			method="post"
-			action={ fmt.Sprintf("/projects/%d/releases", state.ProjectID) }
-			data-toast-success="Release created"
-			data-toast-error="Failed to create release"
-			class="flex flex-wrap gap-4 items-end"
-		>
-			<div class="form-control flex-1 min-w-[200px]">
-				<label class="label" for="release-version"><span class="label-text">Version</span></label>
-				<input id="release-version" type="text" name="version" value={ state.Version } class="input input-bordered" placeholder="e.g. 1.0.0" required aria-describedby="release-create-error"/>
-				if state.Error != "" {
-					<p id="release-create-error" class="text-error text-sm mt-1 break-words" role="alert">{ state.Error }</p>
+templ ReleaseCreationContent(releasesPath string, defaultRepositoryURL string, state ReleaseFormState) {
+	<div class="w-full max-w-lg" data-create-form>
+		<div class="page-header">
+			<h1 class="text-2xl font-bold">New Release</h1>
+		</div>
+		@ReleaseCreationForm(releasesPath, defaultRepositoryURL, state)
+	</div>
+}
+
+templ ReleaseCreationForm(releasesPath string, defaultRepositoryURL string, state ReleaseFormState) {
+	<form
+		id="release-create-form"
+		hx-post={ releasesPath }
+		hx-target="#release-create-form"
+		hx-swap="outerHTML"
+		method="post"
+		action={ releasesPath }
+		data-toast-success="Release created"
+		data-toast-error="Failed to create release"
+		class="space-y-4"
+	>
+		if session := auth.SessionFromContext(ctx); session != nil {
+			<input type="hidden" name="csrf_token" value={ session.CsrfToken }/>
+		}
+		<div class="form-control">
+			<label class="label" for="release-version"><span class="label-text">Version</span></label>
+			<input id="release-version" type="text" name="version" value={ state.Version } class="input input-bordered w-full" placeholder="e.g. 1.0.0" required
+				if state.VersionInvalid {
+					aria-invalid="true" aria-describedby="release-create-error"
+				}
+			/>
+			if state.Error != "" {
+				<p id="release-create-error" class="text-error text-sm mt-1 break-words" data-form-error="summary" role="alert" tabindex="-1">{ state.Error }</p>
+			}
+		</div>
+		<details class="border border-base-300 rounded-box p-4" open?={ len(state.SourceErrors) > 0 || state.Source != (provenance.Source{}) }>
+			<summary class="font-medium cursor-pointer">Source details (optional)</summary>
+			<p class="text-sm opacity-70 mt-3 mb-3">These public identifiers record where the release came from. They are independent of checkout, package downloads, and deployment execution.</p>
+			<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+				for _, field := range []struct{ Name, Label, Value string }{
+					{"repository_url", "Repository URL", state.Source.RepositoryURL},
+					{"commit_sha", "Commit SHA", state.Source.CommitSHA},
+					{"artifact_ref", "Artifact reference", state.Source.ArtifactRef},
+					{"ci_run_url", "CI run URL", state.Source.CIRunURL},
+				} {
+					{{
+						id := "release-" + field.Name
+						message := state.SourceErrors[field.Name]
+					}}
+					<div class="form-control min-w-0">
+						<label class="label" for={ id }><span class="label-text">{ field.Label }</span></label>
+						<input id={ id } name={ field.Name } value={ field.Value } type="text" maxlength="2048" autocomplete="off" spellcheck="false" class="input input-bordered w-full"
+							if message != "" {
+								aria-invalid="true" aria-describedby={ id + "-error" }
+							} else if field.Name == "repository_url" && defaultRepositoryURL != "" {
+								aria-describedby="release-repository-default"
+							}
+						/>
+						if message != "" {
+							<p id={ id + "-error" } class="text-error text-sm mt-1 break-words">{ message }</p>
+						} else if field.Name == "repository_url" && defaultRepositoryURL != "" {
+							<p id="release-repository-default" class="text-sm opacity-70 mt-1 break-all">Project default: { defaultRepositoryURL }</p>
+						}
+					</div>
 				}
 			</div>
-			<details class="w-full min-w-0 space-y-3" open?={ state.Error != "" || state.Source.RepositoryURL != "" || state.Source.CommitSHA != "" || state.Source.ArtifactRef != "" || state.Source.CIRunURL != "" }>
-				<summary class="font-medium cursor-pointer">Source provenance (optional)</summary>
-				<p class="text-sm opacity-70">Use public identifiers without credentials. Source provenance cannot change after release creation.</p>
-				<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-					for _, field := range []struct{ Name, Label, Value string }{
-						{"repository_url", "Repository URL", state.Source.RepositoryURL},
-						{"commit_sha", "Commit SHA", state.Source.CommitSHA},
-						{"artifact_ref", "Artifact reference", state.Source.ArtifactRef},
-						{"ci_run_url", "CI run URL", state.Source.CIRunURL},
-					} {
-						<div class="form-control min-w-0">
-							<label class="label" for={ "release-" + field.Name }><span class="label-text">{ field.Label }</span></label>
-							<input id={ "release-" + field.Name } name={ field.Name } value={ field.Value } type="text" maxlength="2048" autocomplete="off" spellcheck="false" class="input input-bordered w-full"/>
-						</div>
-					}
-				</div>
+			<details class="text-sm opacity-70 mt-3" data-release-package-help>
+				<summary class="cursor-pointer">If your project uses packages</summary>
+				<p class="mt-2">Attached packages are pulled when deploying. A failed pull stops the deployment before any steps run. The first valid pull locks the package checksum.</p>
 			</details>
+		</details>
+		<div class="flex flex-wrap justify-end gap-2">
+			<a href={ templ.SafeURL(releasesPath) } class="btn btn-ghost" data-form-cancel hx-boost="false">Cancel</a>
 			<button type="submit" class="btn btn-primary">Create Release</button>
-		</form>
-	</div>
-}
-
-templ ReleaseCreateErrorFragment(project db.Project, releases []ReleaseView, state ReleaseFormState) {
-	<div id="releases-content">
-		if CanWrite(ctx) {
-			@ReleaseCreationForm(state)
-		}
-		@ReleasesTable(project, releases)
-	</div>
-}
-
-templ ReleaseCreateErrorPage(project db.Project, releases []ReleaseView, state ReleaseFormState) {
-	@layouts.Base("Releases", fmt.Sprintf("/projects/%d/releases", project.ID)) {
-		@components.Breadcrumbs([]components.Crumb{
-			{Label: "Home", Href: "/"},
-			{Label: "Projects", Href: "/projects"},
-			{Label: project.Name, Href: fmt.Sprintf("/projects/%d", project.ID)},
-			{Label: "Releases"},
-		})
-		<div class="space-y-6">
-			<div class="page-header">
-				<h1 class="text-3xl font-bold">Releases — { project.Name }</h1>
-				<a href={ fmt.Sprintf("/projects/%d", project.ID) } class="btn btn-ghost btn-sm">Back</a>
-			</div>
-			@ReleaseCreateErrorFragment(project, releases, state)
 		</div>
-	}
+	</form>
 }

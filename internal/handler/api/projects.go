@@ -8,7 +8,9 @@ import (
 	"durpdeploy/internal/auth"
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/handler"
+	"durpdeploy/internal/logscrub"
 	"durpdeploy/internal/notify"
+	"durpdeploy/internal/provenance"
 	"durpdeploy/internal/repository"
 )
 
@@ -23,9 +25,10 @@ func NewProjectHandler(repo *repository.Repository) *ProjectHandler {
 }
 
 type projectRequest struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	LifecycleID int64  `json:"lifecycle_id"`
+	Name                 string  `json:"name"`
+	Description          string  `json:"description"`
+	LifecycleID          int64   `json:"lifecycle_id"`
+	DefaultRepositoryURL *string `json:"default_repository_url"`
 }
 
 type createProjectRequest struct {
@@ -52,6 +55,7 @@ type projectResponse struct {
 	ID                          int64                                  `json:"id"`
 	Name                        string                                 `json:"name"`
 	Description                 string                                 `json:"description"`
+	DefaultRepositoryURL        string                                 `json:"default_repository_url"`
 	CreatedAt                   int64                                  `json:"created_at"`
 	LifecycleID                 *int64                                 `json:"lifecycle_id"`
 	GroupID                     *int64                                 `json:"group_id"`
@@ -62,7 +66,10 @@ type projectResponse struct {
 	DiscordWebhookURL           string                                 `json:"discord_webhook_url"`
 }
 
-func toProjectResponse(p db.Project) projectResponse {
+func toProjectResponse(
+	p db.Project,
+	scrubber *logscrub.Scrubber,
+) projectResponse {
 	var lcID *int64
 	var groupID *int64
 	if p.GroupID.Valid {
@@ -72,9 +79,12 @@ func toProjectResponse(p db.Project) projectResponse {
 		lcID = &p.LifecycleID.Int64
 	}
 	return projectResponse{
-		ID:                          p.ID,
-		Name:                        p.Name,
-		Description:                 p.Description.String,
+		ID:          p.ID,
+		Name:        p.Name,
+		Description: p.Description.String,
+		DefaultRepositoryURL: provenance.PublicRepositoryURL(
+			p.DefaultRepositoryUrl, scrubber,
+		),
 		CreatedAt:                   p.CreatedAt,
 		LifecycleID:                 lcID,
 		GroupID:                     groupID,
@@ -166,8 +176,9 @@ func (h *ProjectHandler) ListProjects(w http.ResponseWriter, r *http.Request) {
 		RespondError(w, 500, "could not load release availability")
 		return
 	}
+	scrubber := h.repo.NewScrubber(nil)
 	for i, project := range rows {
-		item := toProjectResponse(project)
+		item := toProjectResponse(project, scrubber)
 		state := availability[project.ID]
 		item.ReleaseAvailability = &state
 		items[i] = item
@@ -224,9 +235,17 @@ func (h *ProjectHandler) CreateProject(w http.ResponseWriter, r *http.Request) {
 		RespondError(w, 422, "group_id must be a positive integer or null")
 		return
 	}
+	defaultRepositoryURL, ok := h.validateProjectRepositoryURL(
+		w,
+		req.DefaultRepositoryURL,
+	)
+	if !ok {
+		return
+	}
 
 	params := db.CreateProjectParams{
-		Name: name,
+		Name:                 name,
+		DefaultRepositoryUrl: defaultRepositoryURL.String,
 		Description: sql.NullString{
 			String: req.Description,
 			Valid:  req.Description != "",
@@ -273,7 +292,11 @@ func (h *ProjectHandler) CreateProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	RespondJSON(w, http.StatusCreated, toProjectResponse(created))
+	RespondJSON(
+		w,
+		http.StatusCreated,
+		toProjectResponse(created, h.repo.NewScrubber(nil)),
+	)
 }
 
 // swagger:route GET /projects/{id} projects getProject
@@ -321,7 +344,7 @@ func (h *ProjectHandler) GetProject(w http.ResponseWriter, r *http.Request) {
 		RespondError(w, 500, "could not load release availability")
 		return
 	}
-	item := toProjectResponse(project)
+	item := toProjectResponse(project, h.repo.NewScrubber(nil))
 	state := availability[project.ID]
 	item.ReleaseAvailability = &state
 	RespondJSON(w, http.StatusOK, item)
@@ -371,13 +394,21 @@ func (h *ProjectHandler) UpdateProject(w http.ResponseWriter, r *http.Request) {
 		RespondError(w, http.StatusBadRequest, "Name is required")
 		return
 	}
+	defaultRepositoryURL, ok := h.validateProjectRepositoryURL(
+		w,
+		req.DefaultRepositoryURL,
+	)
+	if !ok {
+		return
+	}
 
 	updated, err := handler.UpdateProjectWithLifecycle(
 		r.Context(),
 		h.repo,
 		db.UpdateProjectParams{
-			ID:   id,
-			Name: name,
+			ID:                   id,
+			Name:                 name,
+			DefaultRepositoryUrl: defaultRepositoryURL,
 			Description: sql.NullString{
 				String: req.Description,
 				Valid:  req.Description != "",
@@ -407,7 +438,26 @@ func (h *ProjectHandler) UpdateProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	RespondJSON(w, http.StatusOK, toProjectResponse(updated))
+	RespondJSON(
+		w,
+		http.StatusOK,
+		toProjectResponse(updated, h.repo.NewScrubber(nil)),
+	)
+}
+
+func (h *ProjectHandler) validateProjectRepositoryURL(
+	w http.ResponseWriter, value *string,
+) (sql.NullString, bool) {
+	if value == nil {
+		return sql.NullString{}, true
+	}
+	source := provenance.Source{RepositoryURL: *value}
+	if err := source.ValidateWithScrubber(h.repo.NewScrubber(nil)); err != nil {
+		RespondError(w, http.StatusUnprocessableEntity,
+			"default_repository_url: "+err.Error())
+		return sql.NullString{}, false
+	}
+	return sql.NullString{String: *value, Valid: true}, true
 }
 
 // swagger:route DELETE /projects/{id} projects deleteProject

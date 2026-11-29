@@ -898,7 +898,11 @@ func TestReleaseAndDeploymentPages_RenderBackControls(t *testing.T) {
 			backHref:  fmt.Sprintf("/projects/%d", hc.project.ID),
 			backClass: "btn btn-ghost btn-sm",
 			headerPattern: fmt.Sprintf(
-				`(?s)<div class="page-header">\s*<h1 class="text-3xl font-bold">Releases.*?</h1>\s*<div class="flex gap-2">\s*<a href="/projects/%d" class="btn btn-ghost btn-sm" x-data="backNavigation" @click="back">Back</a>`,
+				`(?s)<div class="page-header">\s*<h1 class="text-3xl font-bold">Releases.*?</h1>\s*<div class="flex gap-2">\s*`+
+					`<a href="/projects/%d/releases/new" hx-get="/projects/%d/releases/new"[^>]*>New Release</a>\s*`+
+					`<a href="/projects/%d" class="btn btn-ghost btn-sm" x-data="backNavigation" @click="back">Back</a>`,
+				hc.project.ID,
+				hc.project.ID,
 				hc.project.ID,
 			),
 		},

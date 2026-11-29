@@ -44,6 +44,7 @@ templ ProjectForm(project db.Project, isEdit bool, errorMsg string, lifecycles [
 		<form
 			x-data="projectSaveFeedback"
 			x-on:make-toast.camel="notify"
+			method="post"
 			if isEdit {
 				id={ projectFormID(project, isEdit) }
 				hx-put={ fmt.Sprintf("/projects/%d", project.ID) }
@@ -53,7 +54,6 @@ templ ProjectForm(project db.Project, isEdit bool, errorMsg string, lifecycles [
 				data-toast-error="Failed to update project"
 			} else {
 				id={ projectFormID(project, isEdit) }
-				method="post"
 				action="/projects"
 				hx-post="/projects"
 				hx-target="#project-settings-panel"
@@ -84,6 +84,13 @@ templ ProjectForm(project db.Project, isEdit bool, errorMsg string, lifecycles [
 					<span class="label-text">Description</span>
 				</label>
 				<textarea id="project-description" name="description" class="textarea textarea-bordered" rows="4">{ project.Description.String }</textarea>
+			</div>
+			<div class="form-control">
+				<label class="label" for="project-default-repository-url">
+					<span class="label-text">Default repository URL</span>
+				</label>
+				<input id="project-default-repository-url" type="text" inputmode="url" name="default_repository_url" value={ project.DefaultRepositoryUrl } maxlength="2048" autocomplete="off" spellcheck="false" class="input input-bordered w-full" aria-describedby="project-repository-help"/>
+				<p id="project-repository-help" class="text-sm opacity-70 mt-1">Optional. New releases use this HTTPS URL unless you provide another repository URL. Use a URL without credentials.</p>
 			</div>
 			if !isEdit {
 				<div class="form-control">
@@ -170,8 +177,12 @@ templ ProjectForm(project db.Project, isEdit bool, errorMsg string, lifecycles [
 }
 
 templ ResourceFormDialog(title string, selector string) {
+	@resourceFormDialog(title, selector, "max-w-4xl")
+}
+
+templ resourceFormDialog(title string, selector string, width string) {
 	<dialog x-ref="dialog" id="project-edit-dialog" class="modal" aria-label={ title } x-on:close="closed" x-on:click.capture="backClicked" hx-headers={ `{"X-Form-Dialog":"true"}` } hx-target="#project-edit-content" hx-select={ selector } hx-swap="innerHTML" hx-boost="false">
-		<div class="modal-box w-full max-w-4xl">
+		<div class={ "modal-box w-full", width }>
 			<div id="project-edit-content" x-ref="content" class="[&_.page-header]:sticky [&_.page-header]:-top-6 [&_.page-header]:z-10 [&_.page-header]:bg-base-100 [&_.page-header]:py-2 [&_.page-header]:-mx-6 [&_.page-header]:px-6"></div>
 		</div>
 		<form method="dialog" class="modal-backdrop"><button type="submit" aria-label={ "Close " + title }></button></form>

@@ -21,7 +21,7 @@ templ ViewerForbiddenMessage(title string, action string, what string, backHref 
 
 templ RoleForbiddenMessage(title string, action string, what string, backHref string, currentPath string, requiredRole string) {
 	@layouts.Base(title, currentPath) {
-		<div class="max-w-xl">
+		<div class="max-w-xl" data-permission-denial>
 			<div class="card bg-base-200 shadow">
 				<div class="card-body">
 					<h1 class="card-title text-2xl">{ title }</h1>

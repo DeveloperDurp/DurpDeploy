@@ -2,10 +2,11 @@
 # Sourced by the running-server suite. Retain every created example.
 
 check_release_provenance() {
-    local project release deployment body deploy_body code original replay headers status
+    local project release inherited deployment body deploy_body code original replay headers status
     local json_id='import json,sys; print(json.load(sys.stdin)["id"])'
     local -r json_content_type='Content-Type: application/json' http_code_format='%{http_code}'
-    project=$(api_post "{\"name\":\"CI provenance $E2E_RUN_ID\"}" "$BASE/api/v1/projects" | python3 -c "$json_id")
+    project=$(api_post "{\"name\":\"CI provenance $E2E_RUN_ID\",\"default_repository_url\":\"https://git.example.test/team/default.git\"}" \
+        "$BASE/api/v1/projects" | python3 -c "$json_id")
     api_post "{\"name\":\"CI handoff\",\"script_body\":\"printf provenance-once\",\"container_image\":\"$BASH_IMAGE\"}" \
         "$BASE/api/v1/projects/$project/steps" >/dev/null
     body=$(python3 - <<'PY'
@@ -23,6 +24,7 @@ PY
         -o "$original" -w "$http_code_format" "$BASE/api/v1/projects/$project/releases")
     [[ "$code" == 201 ]] || { echo "FAIL: provenance release=$code"; return 1; }
     release=$(python3 -c "$json_id" < "$original")
+    python3 -c 'import json,sys; assert json.load(sys.stdin)["repository_url"]=="https://git.example.test/team/app.git"' < "$original"
     code=$(curl -sS -H "Authorization: Bearer $API_TOKEN" -H "$json_content_type" \
         -H "Idempotency-Key: release-$E2E_RUN_ID" --data-binary "$body" \
         -D "$headers" -o "$replay" -w "$http_code_format" "$BASE/api/v1/projects/$project/releases")
@@ -33,6 +35,12 @@ assert "idempotency-replayed: true" in pathlib.Path(sys.argv[1]).read_text().low
 PY
     api_post '{}' "$BASE/api/v1/projects/$project/releases/$release/refresh" \
         | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["commit_sha"]=="a"*40'
+    inherited=$(api_post '{"version":"version-only"}' "$BASE/api/v1/projects/$project/releases" \
+        | python3 -c "$json_id")
+    api_put "{\"name\":\"CI provenance $E2E_RUN_ID\",\"default_repository_url\":\"https://git.example.test/team/updated.git\"}" \
+        "$BASE/api/v1/projects/$project" >/dev/null
+    api_post '{}' "$BASE/api/v1/projects/$project/releases/$inherited/refresh" \
+        | python3 -c 'import json,sys; assert json.load(sys.stdin)["repository_url"]=="https://git.example.test/team/default.git"'
     code=$(curl -sS -H "Authorization: Bearer $API_TOKEN" -H "$json_content_type" \
         -H "Idempotency-Key: release-$E2E_RUN_ID" -d '{"version":"changed"}' \
         -o /dev/null -w "$http_code_format" "$BASE/api/v1/projects/$project/releases")
@@ -64,6 +72,8 @@ PY
     curl_body "$BASE/deployments/$deployment" \
         | python3 -c 'import sys; assert "a"*40 in sys.stdin.read()'
     echo "  CI provenance release: $BASE/projects/$project/releases/$release"
+    echo "  New Release form: $BASE/projects/$project/releases/new"
+    echo "  Release with inherited provenance: $BASE/projects/$project/releases/$inherited"
     echo "  Idempotent deployment: $BASE/deployments/$deployment"
 }
 

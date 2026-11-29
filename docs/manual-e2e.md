@@ -752,27 +752,39 @@ Keep the state directories when you need diagnostic logs.
 These retained fixtures are not registered with the thread wrapper.
 Settling the coding thread does not remove them.
 
-## Release provenance and CI retries (#18)
+## New releases, source defaults, and CI retries (#18, #179)
 
-1. Open a disposable project's **Releases** page as a Maintainer or administrator.
-2. Enter a unique version and optional public source identifiers.
-3. Use HTTPS URLs without credentials, query parameters, or fragments.
-4. Select **Create Release**.
-5. Open the release and confirm all source identifiers.
-6. Refresh the release and confirm that provenance stays unchanged.
-7. Deploy the release and confirm its provenance on the deployment page.
-8. Check the deployment notification and creation audit details.
-9. Repeat creation through the API with an `Idempotency-Key` header.
-10. Retry the same request and confirm the original `201` response and resource ID.
-11. Confirm the `Idempotency-Replayed: true` response header.
-12. Restart the server and repeat the same request.
-13. Change one request field and confirm a `409` response.
-14. Submit a credential-bearing URL and confirm rejection without echoing credentials.
-15. Confirm that a Viewer can read provenance but cannot create releases.
-16. Check the form and detail pages at phone and desktop widths.
+1. Set **Default repository URL** on a disposable project as a Maintainer or administrator.
+2. Open **Releases** and confirm that the page shows release history and **New Release**.
+3. Select **New Release** and confirm that the dialog opens over release history.
+4. Confirm that **Source details (optional)** starts collapsed.
+5. Press Tab from **Version**, then press Enter to open source details.
+6. Press Escape and confirm that focus returns to **New Release**.
+7. Open the dialog again and select **Cancel**.
+8. Open the direct form URL and confirm that it shows the project and releases breadcrumbs.
+9. Create a release with a unique version and no source values.
+10. Open the release and confirm the repository URL matches the project default.
+11. Create another release with an explicit HTTPS repository URL and the remaining source identifiers.
+12. Open that release and confirm all four source identifiers.
+13. Change the project default and refresh both releases.
+14. Confirm that both releases still show their original provenance.
+15. Deploy the explicit release and compare provenance on its deployment page, notification, and creation audit entry.
+16. Create a release through the API without `repository_url` and with an `Idempotency-Key` header.
+17. Change the project default and restart the server.
+18. Repeat the request and confirm the original `201` response, release ID, and repository URL.
+19. Confirm the `Idempotency-Replayed: true` response header.
+20. Change one request field and confirm a `409` response.
+21. Submit a credential-bearing repository URL with a valid artifact reference in the dialog.
+22. Confirm that validation opens source details, clears the rejected URL, and keeps the artifact reference.
+23. Check that the response excludes the rejected credentials.
+24. Sign in as a Viewer and confirm release history shows no **New Release** button.
+25. Open `/projects/{id}/releases/new` directly and confirm that the forbidden message appears.
+26. Check the dialog and release detail at phone and desktop widths.
 
 These checks create no schedules.
 Keep the project, releases, and deployment history for repeat checks.
+Use the release and form links printed by the running-server suite.
+Use the [GitLab CI example](deploy.md#record-release-provenance-from-gitlab-ci) to supply all source fields.
 
 Run the backend, API, web, and browser checks:
 
@@ -1215,6 +1227,7 @@ bash scripts/go_test.sh -tags=e2e,packagebrowser -race -count=1 -run '^TestVaria
 
 Create a disposable project and a release named `edge-v1`.
 Open the releases page at phone and desktop widths.
+Select **New Release**.
 Submit `edge-v1` again.
 Confirm that the error retains `edge-v1` and instructs you to enter a different version.
 Confirm that the page shows error feedback and creates no duplicate release.
@@ -1896,23 +1909,24 @@ Deployment `/deployments/52` verifies a new execution from the retained release 
 
 1. Attach a package repository to a disposable project. Use a missing version
    or an unreachable repository such as `https://asdf/{version}`.
-2. Enter a version and click **Create Release**. Creation succeeds without a
+2. Select **New Release** from the releases list.
+3. Enter a version and click **Create Release**. Creation succeeds without a
    network request. Release detail shows **Package awaiting first pull**.
-3. Deploy the release. A missing package, DNS/TLS/authentication failure or
+4. Deploy the release. A missing package, DNS/TLS/authentication failure or
    invalid ZIP fails the deployment before any steps execute. Inspect its logs.
-4. Repeat via `POST /api/v1/projects/{id}/releases` with
+5. Repeat via `POST /api/v1/projects/{id}/releases` with
    `{"version":"missing"}`: expect `201`, with the package still attached.
    `GET /api/v1/projects/{id}/releases/{releaseId}/artifact` returns
    `pending: true`, empty `sha256`, and `size: 0`.
-5. Publish the package and deploy again. The first valid pull locks its
+6. Publish the package and deploy again. The first valid pull locks its
    checksum and size before steps start; the artifact API reports
    `pending: false`. Repeated pulls reject different bytes at that URL.
-6. Replace the package bytes and click **Refresh** (or
+7. Replace the package bytes and click **Refresh** (or
    `POST /api/v1/projects/{id}/releases/{releaseId}/refresh`).
    Refresh validates and replaces the release checksum, updates steps/variables,
    and refuses active/unconfirmed deployments. New deployments use the refreshed
    pin; re-runs and rollback retain the original deployment pin.
-7. Save a runbook from a pending release to check shared first-pull pinning.
+8. Save a runbook from a pending release to check shared first-pull pinning.
    Refreshing or deleting the source release preserves the copied generation.
 
 Retain the project, releases, runbooks and deployment history for repeat checks.

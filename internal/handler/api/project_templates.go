@@ -260,7 +260,11 @@ func (h *ProjectTemplateHandler) Apply(w http.ResponseWriter, r *http.Request) {
 		"project",
 		created.ID,
 	)
-	RespondJSON(w, http.StatusCreated, toProjectResponse(created))
+	RespondJSON(
+		w,
+		http.StatusCreated,
+		toProjectResponse(created, h.repo.NewScrubber(nil)),
+	)
 }
 
 // swagger:route GET /projects/{id}/project-templates project-templates listSourceProjectTemplates

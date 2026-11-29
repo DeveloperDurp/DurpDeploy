@@ -285,8 +285,9 @@ agent-container-podman:
     podman cp "$identity_fixture:/opt/microsoft/powershell/7" "$identity_pwsh/"
     export PATH="$identity_pwsh/7:$PATH"
     pwsh -NoLogo -NoProfile -NonInteractive -Command '$PSVersionTable.PSVersion'
+    # Keep enough suite time for the capacity test's own deadline.
     DURPDEPLOY_AGENT_E2E_BINARY="$CI_PROJECT_DIR/artifacts/agent-build/agent" \
-      bash scripts/go_test.sh -tags 'e2e agentstaging' -count=1 -timeout=20m -v \
+      bash scripts/go_test.sh -tags 'e2e agentstaging' -count=1 -timeout=30m -v \
       -run '^(TestDeploymentPackageAdmissionAPIE2E|TestDeploymentStaging(Admission|MergeBudget|EncryptionCancellation|Transfer|ImportFailure|TransferPausesStepTimeout|Audit|ArtifactGate|Package|PackageAgentOnly|PackageLegacyAgent)APIE2E|TestConfiguredStagingMergeAPIE2E|TestConfiguredLogsRemoteAPIE2E|TestConfiguredSharedPolicyRemoteAPIE2E|TestIndependentAgentLimitsAPIE2E|TestLegacyAgentWithoutResourcePolicyAPIE2E|TestDeploymentEnvironment(Preflight|Identity)APIE2E|TestExecutionLocationAPIWebE2E|TestLegacyExecutionLocationAPIWebE2E)$' ./internal/agentserver
     ROOTLESS
 e2e:

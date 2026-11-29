@@ -320,6 +320,43 @@ hostname change still requires passkey re-enrollment.
 
 ---
 
+## Record release provenance from GitLab CI
+
+Use the project setting **Default repository URL** for releases from one repository.
+Supply `repository_url` in a release request to override the project setting.
+Use credential-free HTTPS URLs without query parameters or fragments.
+
+Run this job after the build publishes an artifact.
+Set `BUILD_ARTIFACT_REF` from that build to its public artifact identifier or HTTPS URL.
+Set `DURPDEPLOY_URL` and `DURPDEPLOY_PROJECT_ID` for the target instance and project.
+Store `DURPDEPLOY_API_TOKEN` as a masked CI variable with permission to create releases.
+Use a job image with `curl` and `jq`.
+
+```yaml
+record_release:
+  stage: deploy
+  script:
+    - |
+      payload=$(jq -n \
+        --arg version "$CI_COMMIT_SHA" \
+        --arg repository_url "$CI_PROJECT_URL" \
+        --arg commit_sha "$CI_COMMIT_SHA" \
+        --arg ci_run_url "$CI_PIPELINE_URL" \
+        --arg artifact_ref "${BUILD_ARTIFACT_REF:?Set the published artifact reference}" \
+        '{version: $version, repository_url: $repository_url, commit_sha: $commit_sha,
+          ci_run_url: $ci_run_url, artifact_ref: $artifact_ref}')
+      curl --fail-with-body --silent --show-error \
+        --header "Authorization: Bearer $DURPDEPLOY_API_TOKEN" \
+        --header "Content-Type: application/json" \
+        --header "Idempotency-Key: gitlab-release-$CI_PIPELINE_ID" \
+        --data-binary "$payload" \
+        "$DURPDEPLOY_URL/api/v1/projects/$DURPDEPLOY_PROJECT_ID/releases"
+```
+
+Use the same key and payload when retrying this job.
+Project edits and release refresh preserve the source identifiers stored at creation.
+Provenance is independent of checkout, package downloads, and deployment execution.
+
 ## Server-side container execution
 
 Every new server-side step (`execution_target: "local"`) requires a
