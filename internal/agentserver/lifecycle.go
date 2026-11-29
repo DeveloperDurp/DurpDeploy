@@ -105,29 +105,12 @@ func (s *Server) Result(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	agentID, _ := AgentIDFromContext(r.Context())
-	claim := repository.RemoteLifecycleClaim{
-		DeploymentID:   deploymentID,
-		AgentID:        string(agentID),
-		ClaimTokenHash: claimTokenHash(request.ClaimToken),
-	}
-	scrubber, err := s.remoteLogScrubber(r.Context(), deploymentID)
-	if !writeLifecycleStatus(w, err) {
-		return
-	}
-	inserted, handled, err := s.repository.FinishRemoteStepWithLogs(
-		r.Context(), claim, string(request.State), scrubber,
+	result, ok := s.finishTerminalRequest(
+		w, r, deploymentID, request.ClaimToken, string(request.State),
 	)
-	result := repository.RemoteTerminalResult{}
-	if err == nil && !handled {
-		inserted, result, err = s.repository.FinishRemoteDeploymentWithLogs(
-			r.Context(), claim, string(request.State), scrubber,
-		)
-	}
-	if !writeLifecycleStatus(w, err) {
+	if !ok {
 		return
 	}
-	s.broadcastLogs(deploymentID, inserted)
 	if result.Changed {
 		s.publishRemoteResult(r, result)
 	}
@@ -143,29 +126,45 @@ func (s *Server) Cancelled(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if _, ok := s.finishTerminalRequest(
+		w, r, deploymentID, request.ClaimToken, "cancelled",
+	); !ok {
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) finishTerminalRequest(
+	w http.ResponseWriter,
+	r *http.Request,
+	deploymentID int64,
+	token agentproto.ClaimToken,
+	state string,
+) (repository.RemoteTerminalResult, bool) {
 	agentID, _ := AgentIDFromContext(r.Context())
 	claim := repository.RemoteLifecycleClaim{
 		DeploymentID:   deploymentID,
 		AgentID:        string(agentID),
-		ClaimTokenHash: claimTokenHash(request.ClaimToken),
+		ClaimTokenHash: claimTokenHash(token),
 	}
 	scrubber, err := s.remoteLogScrubber(r.Context(), deploymentID)
 	if !writeLifecycleStatus(w, err) {
-		return
+		return repository.RemoteTerminalResult{}, false
 	}
 	inserted, handled, err := s.repository.FinishRemoteStepWithLogs(
-		r.Context(), claim, "cancelled", scrubber,
+		r.Context(), claim, state, scrubber,
 	)
+	result := repository.RemoteTerminalResult{}
 	if err == nil && !handled {
-		inserted, _, err = s.repository.FinishRemoteDeploymentWithLogs(
-			r.Context(), claim, "cancelled", scrubber,
+		inserted, result, err = s.repository.FinishRemoteDeploymentWithLogs(
+			r.Context(), claim, state, scrubber,
 		)
 	}
 	if !writeLifecycleStatus(w, err) {
-		return
+		return repository.RemoteTerminalResult{}, false
 	}
 	s.broadcastLogs(deploymentID, inserted)
-	w.WriteHeader(http.StatusNoContent)
+	return result, true
 }
 
 func (s *Server) remoteLogScrubber(

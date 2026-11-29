@@ -63,6 +63,8 @@ func testAgentTerminalBufferedTail(t *testing.T, step, cancelled bool) {
 	); err != nil {
 		t.Fatal(err)
 	}
+	stream := f.broker.Subscribe(id)
+	t.Cleanup(func() { f.broker.Unsubscribe(id, stream) })
 	if response := postAgent(
 		t,
 		f,
@@ -71,6 +73,8 @@ func testAgentTerminalBufferedTail(t *testing.T, step, cancelled bool) {
 	); response.StatusCode != 500 {
 		t.Fatalf("failed flush=%d", response.StatusCode)
 	}
+	assertNoTerminalBroadcast(t, stream)
+	assertNotificationCount(t, f, 0)
 	if !step {
 		owner, err := f.repo.Queries.GetDeploymentSlot(
 			t.Context(),
@@ -98,6 +102,13 @@ func testAgentTerminalBufferedTail(t *testing.T, step, cancelled bool) {
 	); response.StatusCode != 204 {
 		t.Fatalf("retry=%d", response.StatusCode)
 	}
+	assertTerminalBroadcast(t, stream)
+	assertAgentStatus(
+		t,
+		postAgent(t, f, path(terminalPath), terminalBody),
+		http.StatusNoContent,
+	)
+	assertNoTerminalBroadcast(t, stream)
 	if !step {
 		owner, err := f.repo.Queries.GetDeploymentSlot(
 			t.Context(),
@@ -122,6 +133,31 @@ func testAgentTerminalBufferedTail(t *testing.T, step, cancelled bool) {
 		}
 	}
 	assertAuthenticatedAgentTailStream(t, f, id, session)
+}
+
+func assertNoTerminalBroadcast(t *testing.T, stream <-chan string) {
+	t.Helper()
+	select {
+	case line := <-stream:
+		t.Fatalf("unexpected terminal broadcast: %q", line)
+	default:
+	}
+}
+
+func assertTerminalBroadcast(t *testing.T, stream <-chan string) {
+	t.Helper()
+	select {
+	case line := <-stream:
+		if !strings.Contains(line, "tail-") {
+			t.Fatalf("terminal tail broadcast=%q", line)
+		}
+	default:
+		t.Fatal("committed terminal tail was not broadcast")
+	}
+	// A step can also commit a terminal state log.
+	for len(stream) > 0 {
+		<-stream
+	}
 }
 
 func prepareBufferedAgentTail(
