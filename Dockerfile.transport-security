@@ -1,5 +1,5 @@
 # Run the open-source Chromium headless shell with system OpenSSL.
-FROM harbor.durp.info/dockerhub/library/ubuntu:26.04@sha256:6a06111c3b0a8600feadb270aec771dc239bf407b25625f93f44ab00e11f4d3c
+FROM harbor.durp.info/dockerhub/library/ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 # BusyBox supplies hexdump and nslookup under GPL-2.0. Keep package notices.
