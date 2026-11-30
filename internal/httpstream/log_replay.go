@@ -68,10 +68,9 @@ func (options *logStream) poll(
 	r *http.Request,
 	stream *Writer,
 ) (logPollState, error) {
-	if !auth.CanStreamDeployment(r, options.repo, options.deploymentID) {
+	if !options.canRead(r) {
 		return logPollComplete, errStreamAccessRevoked
 	}
-	options.authorizedAt = time.Now()
 	logs, err := options.readLogs(r.Context(), options.after)
 	if err != nil {
 		return logPollComplete, err

@@ -41,6 +41,11 @@ func streamLogs(w http.ResponseWriter, r *http.Request, options logStream) {
 		case <-r.Context().Done():
 			return
 		case <-ch:
+			// The durable cursor reads every line, including dropped wakeups.
+			// Bound draining so continuous output cannot starve reads.
+			for pending := len(ch); pending > 0; pending-- {
+				<-ch
+			}
 		case <-ticker.C:
 			if err := options.keepalive(stream, &heartbeat); err != nil {
 				return
