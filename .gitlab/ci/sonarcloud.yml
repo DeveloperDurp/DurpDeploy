@@ -38,7 +38,7 @@ sonarcloud:
     # Keep room for the JVM and native allocations outside the analysis heap.
     SONAR_SCANNER_JAVA_OPTS: "-Xmx2g"
   image:
-    name: harbor.durp.info/dockerhub/sonarsource/sonar-scanner-cli@sha256:38207bba3d98c8ce6f6c051ea2b9f05a24480da78c9ee5945ceafc3d9de02b88
+    name: harbor.durp.info/dockerhub/sonarsource/sonar-scanner-cli@sha256:8bb84373f00346f9a579adb7ccb2999f8cd050ab7167fa9ae08a16069de03c84
     entrypoint: [""]
   needs: [coverage]
   artifacts:
