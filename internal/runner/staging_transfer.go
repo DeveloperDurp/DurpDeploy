@@ -38,6 +38,25 @@ func (r *DeploymentRunner) replaceTransfer(id int64, next *os.File) error {
 	return nil
 }
 
+func (r *DeploymentRunner) startKeeperTarExport(
+	ctx context.Context, keeper string,
+) (io.Reader, func() error, error) {
+	command := r.engine.command(
+		ctx, "exec", keeper, "tar", "-cf", "-", "-C", deploymentStageMount, ".",
+	)
+	stdout, err := command.StdoutPipe()
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := command.Start(); err != nil {
+		return nil, nil, err
+	}
+	return stdout, func() error {
+		closeErr := stdout.Close()
+		return errors.Join(closeErr, command.Wait())
+	}, nil
+}
+
 func (r *DeploymentRunner) prepareRemoteStaging(
 	ctx context.Context,
 	input remoteStagingInput,
@@ -57,22 +76,16 @@ func (r *DeploymentRunner) prepareRemoteStaging(
 				return err
 			}
 		} else {
-			command := r.engine.command(ctx, "exec", input.volume.keeper, "tar", "-cf", "-", "-C", deploymentStageMount, ".")
-			stdout, err := command.StdoutPipe()
+			stdout, finish, err := r.startKeeperTarExport(ctx, input.volume.keeper)
 			if err != nil {
-				return err
-			}
-			if err := command.Start(); err != nil {
 				return err
 			}
 			limit := r.repo.ResourceLimits().Staging.ArchiveBytes
 			n, copyErr := io.Copy(file, io.LimitReader(stdout, limit+1))
-			closeErr := stdout.Close()
-			waitErr := command.Wait()
 			if n > limit {
 				copyErr = errors.Join(copyErr, staging.ErrInvalid)
 			}
-			if err := errors.Join(copyErr, closeErr, waitErr); err != nil {
+			if err := errors.Join(copyErr, finish()); err != nil {
 				return err
 			}
 		}

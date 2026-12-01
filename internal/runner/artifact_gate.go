@@ -52,22 +52,8 @@ func (r *DeploymentRunner) captureArtifactGate(
 	defer func() {
 		result = artifact.SpoolCleanupError(ctx, result, file.Close())
 	}()
-	command := r.engine.command(
-		ctx,
-		"exec",
-		stage.keeper,
-		"tar",
-		"-cf",
-		"-",
-		"-C",
-		deploymentStageMount,
-		".",
-	)
-	stdout, err := command.StdoutPipe()
+	stdout, finish, err := r.startKeeperTarExport(ctx, stage.keeper)
 	if err != nil {
-		return err
-	}
-	if err := command.Start(); err != nil {
 		return err
 	}
 	hash := sha256.New()
@@ -86,9 +72,7 @@ func (r *DeploymentRunner) captureArtifactGate(
 		step.ApprovalReviewFormat,
 		r.repo.ResourceLimits().Artifact,
 	)
-	closeErr := stdout.Close()
-	waitErr := command.Wait()
-	if err := errors.Join(copyErr, closeErr, waitErr); err != nil {
+	if err := errors.Join(copyErr, finish()); err != nil {
 		return errors.Join(repository.ErrArtifactGate, err)
 	}
 	if _, err := staging.ReadWithLimits(ctx, file, r.repo.ResourceLimits().Staging); err != nil {
