@@ -39,6 +39,10 @@ VALUES (sqlc.arg(deployment_id), sqlc.narg(step_name), sqlc.arg(line),
     ) THEN 1 ELSE 0 END
 ) RETURNING *;
 
+-- name: AppendStepDeploymentOutput :exec
+INSERT INTO deployment_logs (deployment_id, step_name, line, step_index)
+VALUES (?, ?, ?, ?);
+
 -- name: LockDeploymentLogStream :execrows
 UPDATE deployment_step_sources SET steps_json = steps_json -- NOSONAR: intentional write lock
 WHERE deployment_id = ?;

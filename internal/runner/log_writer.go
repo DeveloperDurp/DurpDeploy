@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 
 	"durpdeploy/internal/db"
@@ -71,10 +72,8 @@ func (w *broadcastWriter) Write(p []byte) (n int, err error) {
 
 	lines := strings.Split(strings.TrimSuffix(scrubbed, "\n"), "\n")
 	w.buf.Next(lastNL + 1)
-	for _, line := range lines {
-		if err := w.writeLine(line, ""); err != nil {
-			return len(p), err
-		}
+	if err := w.writeLines(lines, ""); err != nil {
+		return len(p), err
 	}
 
 	return len(p), nil
@@ -121,18 +120,33 @@ func (w *broadcastWriter) failStaging(result error, cancelled bool) error {
 }
 
 func (w *broadcastWriter) writeLine(line, state string) error {
-	_, err := w.repo.CreateStepDeploymentLog(
-		w.ctx,
-		db.CreateStepDeploymentLogParams{
-			DeploymentID: w.deploymentID,
-			StepName:     sql.NullString{String: w.stepName, Valid: true},
-			Line:         line,
-			StepIndex:    w.stepIndex,
-			StepState:    sql.NullString{String: state, Valid: state != ""},
-		},
-	)
-	if err == nil {
-		w.broker.Broadcast(w.deploymentID, line)
+	return w.writeLines([]string{line}, state)
+}
+
+func (w *broadcastWriter) writeLines(lines []string, state string) error {
+	// ponytail: batch only available lines; add timed coalescing if small
+	// writes dominate. Single-line output still commits immediately.
+	for batch := range slices.Chunk(lines, 100) {
+		err := w.repo.CreateStepDeploymentLogs(
+			w.ctx,
+			db.CreateStepDeploymentLogParams{
+				DeploymentID: w.deploymentID,
+				StepName: sql.NullString{
+					String: w.stepName, Valid: true,
+				},
+				StepIndex: w.stepIndex,
+				StepState: sql.NullString{
+					String: state, Valid: state != "",
+				},
+			},
+			batch,
+		)
+		if err != nil {
+			return err
+		}
+		for _, line := range batch {
+			w.broker.Broadcast(w.deploymentID, line)
+		}
 	}
-	return err
+	return nil
 }

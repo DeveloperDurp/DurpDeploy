@@ -10,6 +10,28 @@ import (
 	"database/sql"
 )
 
+const appendStepDeploymentOutput = `-- name: AppendStepDeploymentOutput :exec
+INSERT INTO deployment_logs (deployment_id, step_name, line, step_index)
+VALUES (?, ?, ?, ?)
+`
+
+type AppendStepDeploymentOutputParams struct {
+	DeploymentID int64          `json:"deployment_id"`
+	StepName     sql.NullString `json:"step_name"`
+	Line         string         `json:"line"`
+	StepIndex    sql.NullInt64  `json:"step_index"`
+}
+
+func (q *Queries) AppendStepDeploymentOutput(ctx context.Context, arg AppendStepDeploymentOutputParams) error {
+	_, err := q.db.ExecContext(ctx, appendStepDeploymentOutput,
+		arg.DeploymentID,
+		arg.StepName,
+		arg.Line,
+		arg.StepIndex,
+	)
+	return err
+}
+
 const createDeploymentLog = `-- name: CreateDeploymentLog :one
 INSERT INTO deployment_logs (deployment_id, step_name, line, is_step_metadata)
 VALUES (?1, ?2, ?3,

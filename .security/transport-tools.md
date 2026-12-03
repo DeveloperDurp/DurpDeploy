@@ -1,7 +1,10 @@
 # Transport verification tools
 
 The scanner image uses Ubuntu 26.04.
-Its manifest digest is `sha256:6a06111c3b0a8600feadb270aec771dc239bf407b25625f93f44ab00e11f4d3c`.
+Its manifest digest is `sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db`.
+The build copies the pinned Alpine CA bundle to start HTTPS package downloads.
+APT uses the MIT Ubuntu mirror and verifies the indexes with Ubuntu's archive keyring.
+The build installs Ubuntu's `ca-certificates` package.
 It installs Debian's `chromium-headless-shell` and `chromium-common` at version `156.0.8078.114-1~deb13u1`.
 The packages come from the Debian Security repository.
 Renovate updates both package pins in the same merge request.

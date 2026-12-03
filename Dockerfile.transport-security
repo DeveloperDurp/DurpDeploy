@@ -2,10 +2,15 @@
 FROM harbor.durp.info/dockerhub/library/ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
+# Bootstrap HTTPS trust before apt installs Ubuntu's ca-certificates package.
+COPY --from=harbor.durp.info/dockerhub/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+
 # BusyBox supplies hexdump and nslookup under GPL-2.0. Keep package notices.
 # testssl.sh v3.2.4, GPL-2.0. Keep the complete source and license notices.
 # Run with system OpenSSL, without the bundled third-party executable files.
-RUN apt-get update && \
+RUN export SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt && \
+    sed -i 's|^URIs: .*|URIs: https://mirrors.mit.edu/ubuntu/|' /etc/apt/sources.list.d/ubuntu.sources && \
+    apt-get update --error-on=any && \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends --no-upgrade \
       busybox-static=1:1.37.0-7ubuntu1 ca-certificates curl debian-archive-keyring && \
     printf 'deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] %s %s main\n' \
@@ -16,7 +21,7 @@ RUN apt-get update && \
       'Package: *' 'Pin: origin deb.debian.org' 'Pin-Priority: 100' '' \
       'Package: *' 'Pin: origin security.debian.org' 'Pin-Priority: 100' \
       > /etc/apt/preferences.d/debian && \
-    apt-get update && \
+    apt-get update --error-on=any && \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends --no-upgrade \
       chromium-common=156.0.8078.114-1~deb13u1 \
       chromium-headless-shell=156.0.8078.114-1~deb13u1 && \

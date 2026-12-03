@@ -142,3 +142,43 @@ func (r *Repository) CreateStepDeploymentLog(
 	)
 	return log, err
 }
+
+// CreateStepDeploymentLogs commits a batch under the same stream lock as
+// individual lines. Callers publish the lines only after this method succeeds.
+func (r *Repository) CreateStepDeploymentLogs(
+	ctx context.Context,
+	arg db.CreateStepDeploymentLogParams,
+	lines []string,
+) error {
+	if len(lines) == 0 {
+		return nil
+	}
+	return r.withDeploymentLogTx(
+		ctx,
+		arg.DeploymentID,
+		func(q *db.Queries) error {
+			for i, line := range lines {
+				// The first insert ensures this step has metadata.
+				if i > 0 && !arg.StepState.Valid {
+					err := q.AppendStepDeploymentOutput(
+						ctx, db.AppendStepDeploymentOutputParams{
+							DeploymentID: arg.DeploymentID,
+							StepName:     arg.StepName,
+							Line:         line,
+							StepIndex:    arg.StepIndex,
+						},
+					)
+					if err != nil {
+						return err
+					}
+					continue
+				}
+				arg.Line = line
+				if _, err := q.CreateStepDeploymentLog(ctx, arg); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+	)
+}
