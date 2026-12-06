@@ -14,6 +14,16 @@ import (
 
 type ArtifactHandler struct{ repo *repository.Repository }
 
+func fromArgoSetup(r *http.Request) pages.ArgoSetupReturn {
+	query := r.URL.Query()
+	environmentID, _ := ParseArgoEnvironmentID(query.Get("environment_id"))
+	return pages.ArgoSetupReturn{
+		Enabled:       query.Get("from") == "argocd",
+		NewTarget:     query.Get("new_target") == "1",
+		EnvironmentID: environmentID,
+	}
+}
+
 func NewArtifactHandler(
 	repo *repository.Repository,
 ) *ArtifactHandler {
@@ -51,7 +61,7 @@ func (h *ArtifactHandler) Get(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := pages.ArtifactRepositoryPage(project, source, artifact.Pin{}, "", r.URL.Path).
+	if err := pages.ArtifactRepositoryPage(project, source, artifact.Pin{}, "", r.URL.Path, fromArgoSetup(r)).
 		Render(r.Context(), w); err != nil {
 		http.Error(w, "Cannot render package repository", 500)
 	}
@@ -62,7 +72,7 @@ func (h *ArtifactHandler) Form(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := pages.ArtifactRepositoryForm(project, source, "", r.URL.Path).
+	if err := pages.ArtifactRepositoryForm(project, source, "", r.URL.Path, fromArgoSetup(r)).
 		Render(r.Context(), w); err != nil {
 		http.Error(w, "Cannot render repository", 500)
 	}
@@ -105,18 +115,22 @@ func (h *ArtifactHandler) Save(w http.ResponseWriter, r *http.Request) {
 			Username:    source.Username,
 		}
 		w.WriteHeader(422)
-		if err := pages.ArtifactRepositoryForm(project, row, "Cannot save repository. Check the HTTPS template and authentication. Enter new credentials when replacing the source.", r.URL.Path).
+		if err := pages.ArtifactRepositoryForm(project, row, "Cannot save repository. Check the HTTPS template and authentication. Enter new credentials when replacing the source.", r.URL.Path, fromArgoSetup(r)).
 			Render(r.Context(), w); err != nil {
 			http.Error(w, "Cannot render repository", 500)
 		}
 		return
 	}
-	http.Redirect(
-		w,
-		r,
-		fmt.Sprintf("/projects/%d/package-repository", project.ID),
-		http.StatusSeeOther,
-	)
+	href := fmt.Sprintf("/projects/%d/package-repository", project.ID)
+	if target := fromArgoSetup(r); target.Enabled {
+		if r.FormValue("next") == "argocd" {
+			href = fmt.Sprintf("/projects/%d/argocd/application", project.ID)
+		} else {
+			href += "?from=argocd"
+		}
+		href = target.WithTarget(href)
+	}
+	http.Redirect(w, r, href, http.StatusSeeOther)
 }
 
 func (h *ArtifactHandler) Delete(w http.ResponseWriter, r *http.Request) {
@@ -166,7 +180,7 @@ func (h *ArtifactHandler) Test(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if err := pages.ArtifactRepositoryPage(project, source, pin, message, fmt.Sprintf("/projects/%d/package-repository", project.ID)).
+	if err := pages.ArtifactRepositoryPage(project, source, pin, message, fmt.Sprintf("/projects/%d/package-repository", project.ID), fromArgoSetup(r)).
 		Render(r.Context(), w); err != nil {
 		http.Error(w, "Cannot render package test", 500)
 	}

@@ -48,6 +48,16 @@ func (r *Repository) DeleteEnvironment(ctx context.Context, id int64) error {
 					"%w by %d lifecycle stages; remove these references first",
 					ErrEnvironmentReferenced, refs)
 			}
+			targets, err := q.CountArgoEnvironmentConnections(ctx, id)
+			if err != nil {
+				return err
+			}
+			if targets != 0 {
+				return fmt.Errorf(
+					"%w by ArgoCD targets; unlink them first",
+					ErrEnvironmentReferenced,
+				)
+			}
 			deployments, err := q.ListEnvironmentDeploymentIDs(ctx, id)
 			if err != nil {
 				return err
@@ -60,6 +70,12 @@ func (r *Repository) DeleteEnvironment(ctx context.Context, id int64) error {
 				); err != nil {
 					return err
 				}
+			}
+			if err := q.DeleteArgoEnvironmentBindings(ctx, id); err != nil {
+				return err
+			}
+			if err := q.DeleteArgoEnvironmentGrants(ctx, id); err != nil {
+				return err
 			}
 			return q.DeleteEnvironment(ctx, id)
 		})
@@ -75,6 +91,9 @@ func (r *Repository) DeleteProject(ctx context.Context, projectID int64) error {
 	return withSQLiteBusyRetry(ctx, func() error {
 		return r.WithTx(ctx, func(q *db.Queries) error {
 			if _, err := q.LockProject(ctx, projectID); err != nil {
+				return err
+			}
+			if err := deleteProjectArgoState(ctx, q, projectID); err != nil {
 				return err
 			}
 			active, err := q.HasActiveProjectDeployment(
@@ -135,6 +154,27 @@ func (r *Repository) DeleteProject(ctx context.Context, projectID int64) error {
 			return q.DeleteProject(ctx, projectID)
 		})
 	})
+}
+
+func deleteProjectArgoState(
+	ctx context.Context,
+	q *db.Queries,
+	projectID int64,
+) error {
+	if count, err := q.HasProjectArgoSyncHistory(ctx, projectID); err != nil {
+		return err
+	} else if count != 0 {
+		return ErrArgoHistory
+	}
+	if count, err := q.HasPublishedArgoPackageSource(ctx, projectID); err != nil {
+		return err
+	} else if count != 0 {
+		return ErrArgoHistory
+	}
+	if err := q.DeleteUnpublishedArgoPackageProjectBundles(ctx, projectID); err != nil {
+		return err
+	}
+	return q.DeleteUnusedArgoPackageSource(ctx, projectID)
 }
 
 func deleteDeploymentHistory(

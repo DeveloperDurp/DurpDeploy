@@ -1,0 +1,104 @@
+package pages
+
+import (
+	"strings"
+
+	"durpdeploy/internal/argocd"
+	"durpdeploy/internal/auth"
+	"durpdeploy/internal/db"
+	"durpdeploy/internal/repository"
+	"durpdeploy/views/layouts"
+)
+
+templ argoManifestSection(projectID, environmentID int64, resource argocd.Resource) {
+	if resource.Name != "" && auth.CanAuthor(ctx) {
+		{{ key := argocd.ComponentKey{Group: resource.Group, Kind: resource.Kind, Name: resource.Name} }}
+		<section class="space-y-2" aria-labelledby="argo-component-yaml">
+			<h2 id="argo-component-yaml" class="text-xl font-bold">YAML</h2>
+			<a class="btn btn-outline btn-sm" href={ argoManifestPath(projectID, environmentID, key, "diff") } hx-boost="false" data-argo-manifest-link>Compare YAML</a>
+		</section>
+	}
+}
+
+templ ArgoManifestPage(project db.Project, data repository.ArgoComponentManifest, key argocd.ComponentKey, mode, message, currentPath string) {
+	{{
+		back := argoComponentPath(project.ID, data.EnvironmentID, key)
+		if key.Group == "apps" && key.Kind == "Deployment" {
+			back = argoWorkloadPath(project.ID, data.EnvironmentID, key.Name)
+		}
+	}}
+	@layouts.Base("Compare YAML", currentPath, true) {
+		<div class="min-w-0 space-y-4" data-argo-manifest>
+			<a class="btn btn-ghost btn-sm" href={ back } hx-boost="false">Back to component</a>
+			<header class="space-y-2">
+				<h1 class="text-3xl font-bold">Compare YAML</h1>
+				if message == "" {
+					<p class="font-semibold wrap-anywhere">{ data.Resource.Kind } { data.Resource.Name }</p>
+					@ArgoObservationTime(data.ReconciledAt)
+					<dl class="grid grid-cols-2 gap-3 rounded-box bg-base-200 p-4 sm:grid-cols-3">
+						@argoWorkloadField("Environment", argoEnvironmentLabel(data.EnvironmentName))
+						@argoWorkloadField("Application", data.Application)
+						@argoWorkloadField("Namespace", data.Resource.Namespace)
+					</dl>
+					<nav class="flex flex-wrap gap-2" aria-label="YAML views">
+						@argoManifestViewLink(argoManifestPath(project.ID, data.EnvironmentID, key, "diff"), "Diff", mode == "diff")
+						@argoManifestViewLink(argoManifestPath(project.ID, data.EnvironmentID, key, "live"), "Live YAML", mode == "live")
+						@argoManifestViewLink(argoManifestPath(project.ID, data.EnvironmentID, key, "desired"), "Desired YAML", mode == "desired")
+					</nav>
+				}
+			</header>
+			if message != "" {
+				<div class="alert alert-warning" role="alert">{ message }</div>
+				<a class="btn btn-outline btn-sm" href={ argoManifestPath(project.ID, data.EnvironmentID, key, mode) } hx-boost="false">Retry</a>
+			} else {
+				<p class="text-sm opacity-70">Secret and ConfigMap values are masked.</p>
+				@argoManifestContent(data.Comparison, data.Resource.Sync, mode)
+			}
+		</div>
+	}
+}
+
+templ argoManifestViewLink(path, label string, current bool) {
+	<a
+		class={ "btn btn-sm", templ.KV("btn-primary", current), templ.KV("btn-outline", !current) }
+		href={ path }
+		hx-boost="false"
+		if current {
+			aria-current="page"
+		}
+	>{ label }</a>
+}
+
+templ argoManifestContent(comparison argocd.ComponentManifest, syncStatus, mode string) {
+	{{
+		content, empty := comparison.Diff, "No visible drift details."
+		switch syncStatus {
+		case "Synced":
+			empty = "No drift reported by ArgoCD."
+		case "OutOfSync":
+			empty = "ArgoCD reports drift outside the visible YAML."
+		}
+		if comparison.DiffUnavailable {
+			empty = "Diff unavailable. Inspect Live YAML and Desired YAML."
+		}
+		switch mode {
+		case "live":
+			content, empty = comparison.LiveYAML, "This resource does not exist in the cluster."
+		case "desired":
+			content, empty = comparison.DesiredYAML, "This resource does not exist in the source."
+		}
+	}}
+	if content == "" {
+		<p class="rounded-box bg-base-200 p-4 text-sm">{ empty }</p>
+	} else {
+		<pre class="min-w-0 whitespace-pre-wrap wrap-anywhere rounded-box bg-base-200 p-4 font-mono text-sm"><code>
+			if mode == "diff" {
+				for line := range strings.Lines(content) {
+					<span class={ templ.KV("bg-success text-success-content", strings.HasPrefix(line, "+")), templ.KV("bg-error text-error-content", strings.HasPrefix(line, "-")) }>{ line }</span>
+				}
+			} else {
+				{ content }
+			}
+		</code></pre>
+	}
+}

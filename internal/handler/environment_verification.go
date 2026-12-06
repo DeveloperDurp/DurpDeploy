@@ -60,7 +60,12 @@ func environmentVerificationError(
 	}
 	WriteFormError(w, r,
 		pages.EnvironmentFormFragment(env, isNew,
-			verification.ErrInvalid.Error()),
-		pages.EnvironmentForm(env, isNew,
-			verification.ErrInvalid.Error(), r.URL.Path))
+			verification.ErrInvalid.Error(), argoEnvironmentProjectID(r)),
+		pages.EnvironmentForm(
+			env,
+			isNew,
+			verification.ErrInvalid.Error(),
+			r.URL.Path,
+			argoEnvironmentProjectID(r),
+		))
 }

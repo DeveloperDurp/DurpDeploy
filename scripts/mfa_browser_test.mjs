@@ -88,7 +88,7 @@ async function accountContract(page, url, role, tokensVisible, artifactDir) {
 		await check((await menu.locator('a[href="/settings/tokens"]').count()) === (tokensVisible ? 1 : 0), `${role} token visibility is wrong`);
 		await check(await menu.locator('button[type="submit"]', { hasText: "Logout" }).isVisible(), `${role} lacks Logout`);
 		const labels = await menu.locator("a, button").allTextContents();
-		const expected = ["API documentation", "Security", "Version"];
+		const expected = ["Documentation", "API documentation", "Security", "Version"];
 		if (tokensVisible) expected.push("Tokens");
 		expected.push("Logout");
 		check(labels.join("|") === expected.join("|"), `${role} account order is wrong`);

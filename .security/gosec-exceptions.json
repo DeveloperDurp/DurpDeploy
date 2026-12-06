@@ -92,11 +92,29 @@
   {
     "rule": "G101",
     "file": "internal/audit/routes.go",
-    "line": "6-235",
-    "source_sha256": "4446710145407d59be7adddeaac8eed5059a4cc4b035a876477ca42bce73a40b",
+    "line": "6-256",
+    "source_sha256": "9643cf6083b7ed34756d8109fdeeff22546d817a6984efd31e67a1b47e767e88",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "Cookie name or audit action/route metadata, not a credential value. Evidence: passkey binding readers/setters or internal/audit/audit.go consumers."
+  },
+  {
+    "rule": "G101",
+    "file": "internal/argocd/argocdtest/fixture.go",
+    "line": "29",
+    "source_sha256": "a0a4d82a2d9215a60c6ac96a73ac4f146fc13eec3f680ea016cd0fc0e77b44c5",
+    "owner": "DeveloperDurp",
+    "expires": "2027-01-01",
+    "reason": "Synthetic bearer value authenticates only the isolated argocdtest HTTPS fixture. All importers are *_test.go files. It is not a running ArgoCD credential. Evidence: Fixture.New/serve and the ArgoCD repository, API, and browser tests."
+  },
+  {
+    "rule": "G101",
+    "file": "internal/argocd/argocdtest/components.go",
+    "line": "9",
+    "source_sha256": "669d861c770e0c7b1d7fff82b50bf74c4ab5dc76bd5c45f700981696f00e3d47",
+    "owner": "DeveloperDurp",
+    "expires": "2027-01-01",
+    "reason": "Synthetic bytes populate Secret and ConfigMap data in componentResources. The component API test in argocd_component_e2e_test.go checks that these bytes stay out of responses."
   },
   {
     "rule": "G703",
@@ -182,20 +200,11 @@
   {
     "rule": "G118",
     "file": "cmd/server/main.go",
-    "line": "474",
-    "source_sha256": "f546743fe55fa4dadcf1e2107b34d3bb87abbeffce725da32908fcaf6a82fd9f",
+    "line": "477",
+    "source_sha256": "4098fb3a18d60f83ff8c20dd93e3ba5baf94b038ad41de1a34c3a6f93aecf8c3",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "Detached persisted deployment must outlive its HTTP/scheduler/startup request. DeploymentRunner.Run owns cancel registration; Cancel and KillAll cancel/drain work. Evidence: runner_control.go, shutdown_test.go, runbook_cancel_test.go."
-  },
-  {
-    "rule": "G122",
-    "file": "internal/artifact/tar.go",
-    "line": "63",
-    "source_sha256": "72c3e9f101111634d30f6a210fb1b993d874fa83c3d6539bdc7e3205381a1bd2",
-    "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
-    "reason": "Only production caller tars a newly-created private directory written through os.Root; extraction rejects archive links/special entries. Not an API for concurrently mutable caller directories. Evidence: runner/artifact_staging.go, artifact/zip.go and artifact_test.go."
   },
   {
     "rule": "G124",
@@ -324,22 +333,13 @@
     "reason": "Startup-resolved docker/podman binary with separate argv; validated image and sandbox flags; script passed via stdin, no host shell. Operator PATH is trusted. Evidence: local_step.go, podman.go, podman_test.go."
   },
   {
-    "rule": "G304",
-    "file": "internal/artifact/zip_reader.go",
-    "line": "43",
-    "source_sha256": "a66059257f12cba57e21b653b6ae912c0df18686dd6d25bb52d6f231760e47a4",
+    "rule": "G204",
+    "file": "internal/argocd/helm_package.go",
+    "line": "167-182",
+    "source_sha256": "31b88a07f5b7df6bcb9c5ee8c68238172e356da383525cb95557fc03838f529a",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
-    "reason": "Source comes from private os.CreateTemp ZIP download or private os.Root extraction, never request filesystem paths. Evidence: artifact/fetch.go, zip.go, metadata_test.go and artifact_test.go."
-  },
-  {
-    "rule": "G304",
-    "file": "internal/artifact/tar.go",
-    "line": "63",
-    "source_sha256": "72c3e9f101111634d30f6a210fb1b993d874fa83c3d6539bdc7e3205381a1bd2",
-    "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
-    "reason": "Source comes from private os.CreateTemp ZIP download or private os.Root extraction, never request filesystem paths. Evidence: artifact/fetch.go, zip.go, metadata_test.go and artifact_test.go."
+    "reason": "The renderer resolves Bash and Helm from the operator's PATH. Fixed shell code invokes Helm with quoted positional arguments. It validates the namespace and release name and keeps chart data in a private directory. See helmTemplate, ReadManifestZIP, and TestArgoHelmPackageAPIE2E."
   },
   {
     "rule": "G110",
@@ -362,8 +362,8 @@
   {
     "rule": "G710",
     "file": "internal/handler/variable.go",
-    "line": "390",
-    "source_sha256": "bb70dc8dbc5f84f03e590c449fc4a0ad15c93c742a72df8835346b9afbfb416f",
+    "line": "394",
+    "source_sha256": "bfb591c94e869779b67b58c42d97d96ed3b01634d0c5af64a0d963d6fd882132",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "The redirect uses a fixed /projects/ path prefix and an ID parsed as int64 by parseProjectID. The destination remains on the same origin. Evidence: VariableHandler.UpdateVariable and parseProjectID."
@@ -372,7 +372,7 @@
     "rule": "G710",
     "file": "internal/handler/variable.go",
     "line": "189",
-    "source_sha256": "bb70dc8dbc5f84f03e590c449fc4a0ad15c93c742a72df8835346b9afbfb416f",
+    "source_sha256": "bfb591c94e869779b67b58c42d97d96ed3b01634d0c5af64a0d963d6fd882132",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "The redirect uses a fixed /projects/ path prefix and an ID parsed as int64 by parseProjectID. The destination remains on the same origin. Evidence: VariableHandler.CreateVariable and parseProjectID."
@@ -434,8 +434,8 @@
   {
     "rule": "G710",
     "file": "internal/handler/release.go",
-    "line": "190",
-    "source_sha256": "caff2650bb96c0d62fcb54a7803a19bce60e0bfa3b49f88a0a6bb7465163a851",
+    "line": "199",
+    "source_sha256": "cc62338c364f0e940473362a2cc74c76fd018ee4c8e40b85beba798c4002d624",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "Existing delete redirect retains a fixed /projects/ path prefix and an ID validated as int64 by parseProjectID. Extracting release creation moved this redirect without changing its destination. Evidence: release.go DeleteRelease, project.go parseProjectID, release deletion/E2E tests."
@@ -443,11 +443,29 @@
   {
     "rule": "G710",
     "file": "internal/handler/release_create.go",
-    "line": "85",
-    "source_sha256": "878d905a1b66b9a4d27b55e887bc83cf341991fdd61393e58ca4bb160f3bd6bd",
+    "line": "138",
+    "source_sha256": "8107b2a6329db7602cbc729ddf34a8e5f761be1934c4e8dee2852b9c819ea20f",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
-    "reason": "Release creation uses a fixed /projects/ path prefix, an ID parsed as int64 by parseProjectID, and a fixed /releases suffix. Evidence: release_create.go CreateRelease, project.go parseProjectID, TestReleaseDeferredPackageAPIWebE2E."
+    "reason": "Release creation uses fixed same-origin release list and ArgoCD sync paths. The URLs contain only numeric project, release, and optional environment IDs. An arbitrary return_to value leaves the release list path in effect. See TestReleaseDeferredPackageAPIWebE2E, TestArgoReleaseReturnTargetIsFixedAPIWebE2E, and TestArgoOnboardingDeploymentAPIWebE2E."
+  },
+  {
+    "rule": "G710",
+    "file": "internal/handler/deployment.go",
+    "line": "100",
+    "source_sha256": "a55bf101a1ea3b04ca90bd4e4c2bc1a84a8625006a0473637dac483f6e213a33",
+    "owner": "DeveloperDurp",
+    "expires": "2027-01-01",
+    "reason": "The redirect uses the fixed project Deploy path with numeric project, release, and environment IDs. It query-escapes the optional plan ID. The only other query value is a fixed review flag. TestArgoOnboardingDeploymentAPIWebE2E checks the shared flow."
+  },
+  {
+    "rule": "G710",
+    "file": "internal/handler/deployment_argo.go",
+    "line": "274",
+    "source_sha256": "e85771272b1149139fa07f819e87b7a8d7e1462808d360919e7aabd3dd16a6f2",
+    "owner": "DeveloperDurp",
+    "expires": "2027-01-01",
+    "reason": "The redirect uses the fixed project Deploy path with validated numeric project, release, and environment IDs. It adds a fixed review flag or a query-escaped server-generated package plan ID. TestArgoEnvironmentPromotionBrowserE2E checks the package review redirect."
   },
   {
     "rule": "G710",
@@ -480,7 +498,7 @@
     "rule": "G710",
     "file": "internal/handler/project.go",
     "line": "443",
-    "source_sha256": "3f93de835c67faf2822b6123fd1589a01bb984024d2601399b9b64b75311ec49",
+    "source_sha256": "e51481ed4bb684d4a0922b9591b9f56c5a43823857c0161c7c698afbac14e4ce",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "The redirect uses a fixed /projects/ path prefix and an ID parsed as int64 by parseProjectID. The destination remains on the same origin. Evidence: ProjectHandler.UpdateProject and parseProjectID."
@@ -489,7 +507,7 @@
     "rule": "G710",
     "file": "internal/handler/project.go",
     "line": "279",
-    "source_sha256": "3f93de835c67faf2822b6123fd1589a01bb984024d2601399b9b64b75311ec49",
+    "source_sha256": "e51481ed4bb684d4a0922b9591b9f56c5a43823857c0161c7c698afbac14e4ce",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "The redirect uses a fixed /projects/ path prefix and an ID parsed as int64 by parseProjectID. The destination remains on the same origin. Evidence: ProjectHandler.UpdateProjectNotifications and parseProjectID."
@@ -637,5 +655,59 @@
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "The redirect uses a fixed lifecycle credential path with int64 identifiers from validated parameters and the loaded lifecycle. The destination remains on the same origin. Evidence: LifecycleVariableHandler.Edit, lifecycleVariableFormID, and workspace."
+  },
+  {
+    "rule": "G710",
+    "file": "internal/handler/argocd_onboarding.go",
+    "line": "179",
+    "source_sha256": "ea5eb86a8aba1a424bd19f064f4ea3759ac3863b1ff6c7eb22d5f2932f12312d",
+    "owner": "DeveloperDurp",
+    "expires": "2027-01-01",
+    "reason": "The redirect uses a fixed same-origin Application connection path. The project ID must parse as a positive int64, and the environment ID comes from the created database row. The target route still enforces project access and does not save a connection. Evidence: TestArgoEnvironmentReturnAPIWebE2E and TestArgoEnvironmentReturnBrowserE2E."
+  },
+  {
+    "rule": "G710",
+    "file": "internal/handler/argocd_package.go",
+    "line": "458",
+    "source_sha256": "6c11745a09c8798a01b8c787db9bd7e5923a7b4211899cfecf3163c5a1eaedce",
+    "owner": "DeveloperDurp",
+    "expires": "2027-01-01",
+    "reason": "The redirect uses a fixed same-origin path with parsed project, environment, and release IDs and a server-generated plan UUID. ArgoPackageReview binds the plan to the exact target. TestArgoPackageOnboardingBrowserE2E checks reload."
+  },
+  {
+    "rule": "G710",
+    "file": "internal/handler/artifacts.go",
+    "line": "133",
+    "source_sha256": "43600542887dea6418946c781e4d50b6b66c5e5f42d18682ed607e385ac3ae1c",
+    "owner": "DeveloperDurp",
+    "expires": "2027-01-01",
+    "reason": "Package repository save redirects to a fixed project repository or Application path. The continuation serializes only a parsed positive environment ID and a constant new-target flag. TestArgoPackageOnboardingBrowserE2E checks the setup continuation."
+  },
+  {
+    "rule": "G710",
+    "file": "internal/handler/argocd.go",
+    "line": "637",
+    "source_sha256": "ead1524ff6a7093fae76142c3318856fd8c14ead98ec144d5c33e85fd158d1e9",
+    "owner": "DeveloperDurp",
+    "expires": "2027-01-01",
+    "reason": "Connection updates redirect to a fixed same-origin project path. The selected environment query uses a positive numeric target ID or is omitted. The destination is never supplied as a URL."
+  },
+  {
+    "rule": "G710",
+    "file": "internal/handler/argocd_instances.go",
+    "line": "168",
+    "source_sha256": "a28437aa5421413a3f418d6a8dfccc8d5c55548e8d19987d93324600dd4d7e26",
+    "owner": "DeveloperDurp",
+    "expires": "2027-01-01",
+    "reason": "All callers supply the fixed same-origin catalog path or that path with an escaped instance ID, plus a constant success flag. A failed repository mutation does not redirect."
+  },
+  {
+    "rule": "G402",
+    "file": "internal/argocd/certificate_pin.go",
+    "line": "10",
+    "source_sha256": "0f12426cc81bab1118fd8774ade3e6a6714ebd6c7a26a4d7f1c54ccc6496ef61",
+    "owner": "DeveloperDurp",
+    "expires": "2027-01-01",
+    "reason": "VerifyConnection requires the enrolled SHA-256 leaf fingerprint before each TLS handshake completes. Enrollment attempts standard verification first and requires this same check on retry. Enrollment sends no HTTP. TestCertificateProbeVerification checks both trust paths. TestPinnedCertificateRestrictsCredentialDelivery checks rejection before authenticated HTTP."
   }
 ]

@@ -1,0 +1,400 @@
+//go:build e2e
+
+package api_test
+
+import (
+	"bytes"
+	"fmt"
+	"slices"
+	"testing"
+	"time"
+
+	"durpdeploy/internal/argocd"
+	"durpdeploy/internal/argocd/argocdtest"
+	"durpdeploy/internal/db"
+	"durpdeploy/internal/repository"
+)
+
+type argoOwnedProjectFixture struct {
+	f       *artifactE2E
+	argo    *argocdtest.Fixture
+	first   repository.ArgoPackageSettings
+	second  repository.ArgoPackageSettings
+	before  []byte
+	release db.Release
+}
+
+func newArgoOwnedProjectFixture(t *testing.T) argoOwnedProjectFixture {
+	t.Helper()
+	return newArgoOwnedProjectFixtureWithExistingNamespaces(t, false)
+}
+
+func newArgoOwnedProjectFixtureWithExistingNamespaces(
+	t *testing.T, existingNamespaces bool,
+) argoOwnedProjectFixture {
+	t.Helper()
+	t.Setenv("DURPDEPLOY_URL", "https://durpdeploy.example")
+	f := newArtifactE2E(t)
+	argo := argocdtest.NewManaged(t)
+	argo.RemoveAppProject()
+	if existingNamespaces {
+		argo.SetClusterNamespaces("application-dev", "application-tst")
+	}
+	first := setupArgoPackage(t, f, argo)
+	release := verificationRelease(t, f, "1.0.0")
+	initial := prepareArgoPackage(t, f, release.ID)
+	if initial.CreateNamespace == existingNamespaces {
+		t.Fatal(
+			"bootstrap Namespace creation must match the cluster registration",
+		)
+	}
+	var deployment db.Deployment
+	decodeLifecycleTest(
+		t, f.api(t, "POST", f.base()+"/argocd/sync",
+			argoPackageInput(initial), 201), &deployment,
+	)
+	approveArgoPackageBootstrap(t, f, argo, deployment)
+	settleArgoPackage(t, f, deployment, "succeeded")
+
+	var stage db.Environment
+	decodeLifecycleTest(
+		t, f.api(t, "POST", "/api/v1/environments",
+			map[string]string{"name": "tst"}, 201), &stage,
+	)
+	config := argo.Config
+	config.Application = "application-tst"
+	var second repository.ArgoPackageSettings
+	decodeLifecycleTest(t, f.api(t, "PUT", f.base()+"/argocd/application",
+		repository.ArgoPackageInput{
+			Config:        config,
+			EnvironmentID: stage.ID,
+			ManifestPath:  "manifests",
+			Destination: argocd.Destination{
+				Server:    "https://kubernetes.default.svc",
+				Namespace: "application-tst",
+			},
+		}, 200), &second)
+	if !existingNamespaces {
+		argo.RemoveWorkloadNamespace()
+	}
+	return argoOwnedProjectFixture{
+		f: f, argo: argo, first: first, second: second,
+		before: argo.AppProject(), release: release,
+	}
+}
+
+func (fixture argoOwnedProjectFixture) requireNoExtensionWrites(t *testing.T) {
+	t.Helper()
+	repositories, applications := fixture.argo.ManagedWrites()
+	if fixture.argo.AppProjectWrites() != 1 ||
+		!bytes.Equal(fixture.argo.AppProject(), fixture.before) ||
+		repositories != 1 || applications != 1 ||
+		fixture.argo.Posts() != 1 || fixture.argo.WorkloadNamespaceExists() {
+		t.Fatal("AppProject, namespace, or deployment changed before approval")
+	}
+}
+
+func (fixture argoOwnedProjectFixture) submit(t *testing.T) db.Deployment {
+	t.Helper()
+	plan := prepareArgoPromotion(t, fixture.f, fixture.release.ID,
+		fixture.second.Connection.EnvironmentID)
+	if plan.AppProjectToUpdate != fixture.argo.Config.Project ||
+		plan.AppProjectToCreate != "" || !plan.CreateNamespace {
+		t.Fatal(
+			"prepared plan should update the AppProject and allow the namespace",
+		)
+	}
+	fixture.requireNoExtensionWrites(t)
+	var deployment db.Deployment
+	decodeLifecycleTest(t, fixture.f.api(
+		t, "POST", fixture.f.base()+"/argocd/sync",
+		argoPackageInput(plan), 201,
+	), &deployment)
+	if deployment.Status != "pending_approval" {
+		t.Fatalf(
+			"AppProject policy update skipped approval: %s",
+			deployment.Status,
+		)
+	}
+	fixture.requireNoExtensionWrites(t)
+	return deployment
+}
+
+func TestArgoPackageOwnedAppProjectUpdateAPIE2E(t *testing.T) {
+	fixture := newArgoOwnedProjectFixture(t)
+	deployment := fixture.submit(t)
+	approvePath := fmt.Sprintf("/deployments/%d/approve", deployment.ID)
+
+	f := fixture.f
+	maintainer := seedAPIUser(
+		t,
+		f.h.repo,
+		"project-update@argo.test",
+		"maintainer",
+	)
+	if err := f.h.repo.Queries.AddProjectMember(
+		t.Context(),
+		db.AddProjectMemberParams{
+			ProjectID: f.project.ID, UserID: maintainer.ID, Role: "maintainer",
+		},
+	); err != nil {
+		t.Fatal(err)
+	}
+	limited := *f
+	_, limited.token = seedAPIToken(t, f.h.repo, maintainer.ID)
+	limited.session = memberRoleSession(t, f.h, maintainer.ID)
+	limited.csrf = "member-role-csrf"
+	limited.api(t, "POST", "/api/v1"+approvePath, nil, 403)
+	limited.web(t, "POST", approvePath, nil, 403)
+	admin := seedAPIUser(t, f.h.repo, "scoped-admin@argo.test", "admin")
+	scopedToken, token := seedAPIToken(t, f.h.repo, admin.ID)
+	if _, err := f.h.repo.ReplaceTokenScope(
+		t.Context(), scopedToken,
+		repository.TokenScope{
+			Scope: "scoped", Role: "admin", ProjectIDs: []int64{f.project.ID},
+		},
+	); err != nil {
+		t.Fatal(err)
+	}
+	limited.token = token
+	limited.api(t, "POST", "/api/v1"+approvePath, nil, 403)
+	fixture.requireNoExtensionWrites(t)
+
+	f.api(t, "POST", "/api/v1"+approvePath, nil, 200)
+	settleArgoPackage(t, f, deployment, "succeeded")
+	fixture.requireSharedPolicy(t)
+}
+
+func (fixture argoOwnedProjectFixture) requireSharedPolicy(t *testing.T) {
+	t.Helper()
+	var policy struct {
+		Metadata struct {
+			UID         string
+			Annotations map[string]string
+		}
+		Spec struct {
+			Destinations             []argocd.Destination
+			SourceRepos              []string
+			ClusterResourceWhitelist []struct {
+				Group, Kind, Name string
+			}
+		}
+	}
+	before := policy
+	decodeLifecycleTest(t, fixture.before, &before)
+	decodeLifecycleTest(t, fixture.argo.AppProject(), &policy)
+	original := fixture.first.Connection.Application.Destination
+	addition := fixture.second.Connection.Application.Destination
+	if policy.Metadata.UID != before.Metadata.UID ||
+		policy.Metadata.Annotations["durpdeploy.io/owner"] !=
+			before.Metadata.Annotations["durpdeploy.io/owner"] ||
+		policy.Metadata.Annotations["durpdeploy.io/configuration"] !=
+			before.Metadata.Annotations["durpdeploy.io/configuration"] ||
+		policy.Metadata.Annotations["durpdeploy.io/create-workload-namespace"] != "shared" ||
+		!slices.Equal(
+			policy.Spec.Destinations,
+			[]argocd.Destination{original, addition},
+		) ||
+		!slices.Equal(policy.Spec.SourceRepos,
+			[]string{fixture.first.SourceURL, fixture.second.SourceURL}) ||
+		len(policy.Spec.ClusterResourceWhitelist) != 2 {
+		t.Fatalf(
+			"expected an additive, exact AppProject update: %+v",
+			policy.Spec,
+		)
+	}
+	for _, namespace := range []string{original.Namespace, addition.Namespace} {
+		resource := struct{ Group, Kind, Name string }{
+			Kind: "Namespace",
+			Name: namespace,
+		}
+		if !slices.Contains(policy.Spec.ClusterResourceWhitelist, resource) {
+			t.Fatalf(
+				"AppProject does not allow the exact namespace %q",
+				namespace,
+			)
+		}
+	}
+	if fixture.argo.AppProjectWrites() != 2 ||
+		fixture.argo.Posts() != 2 || !fixture.argo.WorkloadNamespaceExists() {
+		t.Fatal(
+			"approved deployment did not update the AppProject once and sync",
+		)
+	}
+}
+
+func TestArgoPackageOwnedAppProjectUpdateRejectsConflictAPIE2E(t *testing.T) {
+	fixture := newArgoOwnedProjectFixture(t)
+	deployment := fixture.submit(t)
+	fixture.argo.SetMode("conflict-project-update")
+	fixture.f.api(t, "POST", fmt.Sprintf("/api/v1/deployments/%d/approve",
+		deployment.ID), nil, 200)
+	settleArgoPackage(t, fixture.f, deployment, "failed")
+	repositories, applications := fixture.argo.ManagedWrites()
+	if fixture.argo.AppProjectWrites() != 2 ||
+		!bytes.Equal(fixture.argo.AppProject(), fixture.before) ||
+		repositories != 1 || applications != 1 || fixture.argo.Posts() != 1 {
+		t.Fatal(
+			"AppProject conflict allowed another write or retried the update",
+		)
+	}
+}
+
+func TestArgoPackageOwnedAppProjectUpdateRecoversReadBackAPIE2E(t *testing.T) {
+	fixture := newArgoOwnedProjectFixture(t)
+	deployment := fixture.submit(t)
+	fixture.argo.SetMode("drop-project-update")
+	fixture.f.api(t, "POST", fmt.Sprintf("/api/v1/deployments/%d/approve",
+		deployment.ID), nil, 200)
+	settleArgoPackage(t, fixture.f, deployment, "succeeded")
+	fixture.requireSharedPolicy(t)
+}
+
+func TestArgoPackageOwnedAppProjectUpdateWaitsForEffectivePolicyAPIE2E(
+	t *testing.T,
+) {
+	fixture := newArgoOwnedProjectFixture(t)
+	deployment := fixture.submit(t)
+	fixture.argo.SetMode("stale-project-update-details")
+	fixture.f.api(t, "POST", fmt.Sprintf("/api/v1/deployments/%d/approve",
+		deployment.ID), nil, 200)
+	settleArgoPackage(t, fixture.f, deployment, "succeeded")
+	fixture.requireSharedPolicy(t)
+}
+
+func TestArgoPackageOwnedAppProjectUpdateWaitsForWriteOnCancelAPIE2E(
+	t *testing.T,
+) {
+	fixture := newArgoOwnedProjectFixture(t)
+	deployment := fixture.submit(t)
+	started, resume := fixture.argo.PauseNextAppProjectUpdate(t)
+	go fixture.f.h.runner.ServeQueue(t.Context())
+	path := fmt.Sprintf("/api/v1/deployments/%d", deployment.ID)
+	fixture.f.api(t, "POST", path+"/approve", nil, 200)
+	select {
+	case <-started:
+	case <-time.After(12 * time.Second):
+		t.Fatal("AppProject update was not dispatched")
+	}
+	fixture.f.api(t, "POST", path+"/cancel", nil, 200)
+	var running db.Deployment
+	decodeLifecycleTest(t, fixture.f.api(t, "GET", path, nil, 200), &running)
+	if running.Status != "running" {
+		t.Fatalf(
+			"cancellation released the queue during the write: %s",
+			running.Status,
+		)
+	}
+	resume()
+	settleArgoPackage(t, fixture.f, deployment, "cancelled")
+	repositories, applications := fixture.argo.ManagedWrites()
+	if fixture.argo.AppProjectWrites() != 2 || repositories != 1 ||
+		applications != 1 || fixture.argo.Posts() != 1 {
+		t.Fatal(
+			"cancel must settle the approved AppProject update before stopping setup",
+		)
+	}
+}
+
+func TestArgoPackageOwnedAppProjectUpdateRejectsStalePlanAPIE2E(t *testing.T) {
+	fixture := newArgoOwnedProjectFixture(t)
+	deployment := fixture.submit(t)
+	var modified map[string]any
+	decodeLifecycleTest(t, fixture.argo.AppProject(), &modified)
+	modified["metadata"].(map[string]any)["resourceVersion"] = "changed"
+	fixture.argo.SetAppProject(modified)
+	fixture.before = fixture.argo.AppProject()
+	fixture.f.api(t, "POST", fmt.Sprintf("/api/v1/deployments/%d/approve",
+		deployment.ID), nil, 200)
+	settleArgoPackage(t, fixture.f, deployment, "failed")
+	fixture.requireNoExtensionWrites(t)
+}
+
+func TestArgoPackageOwnedAppProjectUpdateRejectsCopiedOwnershipAPIE2E(
+	t *testing.T,
+) {
+	fixture := newArgoOwnedProjectFixture(t)
+	var replacement map[string]any
+	decodeLifecycleTest(t, fixture.before, &replacement)
+	replacement["metadata"].(map[string]any)["uid"] = "replacement-project-uid"
+	fixture.argo.SetAppProject(replacement)
+	fixture.before = fixture.argo.AppProject()
+	fixture.f.api(t, "POST", fixture.f.base()+"/argocd/application-plan",
+		map[string]int64{
+			"release_id":     fixture.release.ID,
+			"environment_id": fixture.second.Connection.EnvironmentID,
+		}, 422)
+	fixture.requireNoExtensionWrites(t)
+}
+
+func TestArgoPackageOwnedAppProjectUpdateSerializesAdmissionsAPIE2E(
+	t *testing.T,
+) {
+	fixture := newArgoOwnedProjectFixture(t)
+	deployment := fixture.submit(t)
+	plan := prepareArgoPromotion(t, fixture.f, fixture.release.ID,
+		fixture.second.Connection.EnvironmentID)
+	fixture.f.api(t, "POST", fixture.f.base()+"/argocd/sync",
+		argoPackageInput(plan), 409)
+	fixture.requireNoExtensionWrites(t)
+	fixture.f.api(t, "POST", fmt.Sprintf("/api/v1/deployments/%d/cancel",
+		deployment.ID), nil, 200)
+	deployment = fixture.submit(t)
+	fixture.f.api(t, "POST", fmt.Sprintf("/api/v1/deployments/%d/approve",
+		deployment.ID), nil, 200)
+	settleArgoPackage(t, fixture.f, deployment, "succeeded")
+	fixture.requireSharedPolicy(t)
+}
+
+func TestArgoPackageOwnedAppProjectUpdateRejectsLegacyApprovalAPIE2E(
+	t *testing.T,
+) {
+	fixture := newArgoOwnedProjectFixture(t)
+	deployment := fixture.submit(t)
+	q := fixture.f.h.repo.Queries
+	// A pre-upgrade API can record a generic approval for this deployment.
+	_, err := q.CreateApproval(t.Context(), db.CreateApprovalParams{
+		DeploymentID: deployment.ID, ApprovedBy: "admin", RequiredApproverRole: "admin",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := q.ApproveDeploymentStatus(t.Context(), deployment.ID); err != nil ||
+		n != 1 {
+		t.Fatalf("record pre-upgrade approval status: %d, %v", n, err)
+	}
+	settleArgoPackage(t, fixture.f, deployment, "failed")
+	fixture.requireNoExtensionWrites(t)
+}
+
+func TestArgoPackageOwnedAppProjectUpdateRejectsForeignProjectAPIE2E(
+	t *testing.T,
+) {
+	fixture := newArgoOwnedProjectFixture(t)
+	other := *fixture.f
+	other.project = seedProject(t, other.h.repo)
+	other.api(t, "PUT", other.base()+"/package-repository", map[string]string{
+		"url_template": other.upstream + "/{version}.zip",
+		"auth_type":    "bearer",
+		"credential":   "artifact-secret",
+	}, 200)
+	cfg := fixture.argo.Config
+	cfg.Application = "foreign"
+	other.api(t, "PUT", other.base()+"/argocd/application",
+		repository.ArgoPackageInput{
+			Config:        cfg,
+			EnvironmentID: other.environment.ID,
+			ManifestPath:  "manifests",
+			Destination: argocd.Destination{
+				Server:    "https://kubernetes.default.svc",
+				Namespace: "foreign",
+			},
+		}, 200)
+	release := verificationRelease(t, &other, "1.0.0")
+	body := other.api(t, "POST", other.base()+"/argocd/application-plan",
+		map[string]int64{"release_id": release.ID}, 422)
+	if !bytes.Contains(body, []byte(argoSharedProjectDestinationMessage)) {
+		t.Fatal("another DurpDeploy project's AppProject was not rejected")
+	}
+	fixture.requireNoExtensionWrites(t)
+}

@@ -6,6 +6,8 @@ import (
 	"errors"
 	"os"
 
+	"github.com/google/uuid"
+
 	"durpdeploy/internal/artifact"
 	"durpdeploy/internal/db"
 )
@@ -76,11 +78,12 @@ func (r *Repository) ResolveProjectArtifact(
 	return &ArtifactSnapshot{
 		Source: prepared.selected,
 		Row: db.CreateReleaseArtifactParams{
-			RepositoryID: prepared.selected.ID,
-			Url:          prepared.url,
-			Version:      version,
-			Sha256:       download.SHA256,
-			Size:         download.Size,
+			RepositoryID:  prepared.selected.ID,
+			Url:           prepared.url,
+			Version:       version,
+			Sha256:        download.SHA256,
+			Size:          download.Size,
+			ResolutionKey: uuid.NewString(),
 		},
 	}, nil
 }

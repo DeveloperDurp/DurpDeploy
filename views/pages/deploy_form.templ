@@ -13,7 +13,30 @@ import (
 // environment to deploy. Reached from the "Deploy" button on the
 // projects list. The inline deploy form on the releases page is still
 // available as a quick alternative.
-templ DeployFormPage(project db.Project, releases []db.Release, selectedRelease *db.Release, envs []AvailableEnv, currentPath string) {
+templ DeployFormPage(project db.Project, releases []db.Release, selectedRelease *db.Release, envs []AvailableEnv, currentPath string, scriptMode bool) {
+	@DeployPage(project, currentPath, "") {
+		@DeployFormContent(project, releases, selectedRelease, envs, scriptMode, false, 0, "")
+	}
+}
+
+templ ArgoDeployFormPage(project db.Project, releases []db.Release, selectedRelease *db.Release, envs []AvailableEnv, currentPath string, environmentID int64, message string, showScriptAction bool) {
+	@DeployPage(project, currentPath, "", "") {
+		@DeployFormContent(project, releases, selectedRelease, envs, false, true, environmentID, message)
+		if showScriptAction && len(releases) > 0 {
+			{{ scriptPath := fmt.Sprintf("/projects/%d/deploy?operation=script", project.ID)
+			   if selectedRelease != nil { scriptPath += "&release_id=" + strconv.FormatInt(selectedRelease.ID, 10) } }}
+			<a class="link text-sm" href={ scriptPath }>Run release scripts</a>
+		}
+	}
+}
+
+templ DeployErrorPage(project db.Project, currentPath, backPath, message string) {
+	@DeployPage(project, currentPath, backPath) {
+		<div class="alert alert-error" role="alert">{ message }</div>
+	}
+}
+
+templ DeployPage(project db.Project, currentPath, backPath string, argoHeading ...string) {
 	if !CanDeploy(ctx) {
 		@RoleForbiddenMessage(
 			"Deploy "+project.Name,
@@ -24,26 +47,44 @@ templ DeployFormPage(project db.Project, releases []db.Release, selectedRelease 
 			"deployer",
 		)
 	} else {
-		@layouts.Base("Deploy - "+project.Name, currentPath) {
+		{{ argoMode := len(argoHeading) > 0
+		   heading := "Deploy " + project.Name
+		   title := "Deploy - " + project.Name
+		   if argoMode && argoHeading[0] != "" { heading, title = argoHeading[0], argoHeading[0] } }}
+		@layouts.Base(title, currentPath, argoMode) {
 			@components.Breadcrumbs([]components.Crumb{
 				{Label: "Home", Href: "/"},
 				{Label: "Projects", Href: "/projects"},
 				{Label: project.Name, Href: fmt.Sprintf("/projects/%d", project.ID)},
 				{Label: "Deploy"},
 			})
-			@DeployFormContent(project, releases, selectedRelease, envs)
+			<div class="space-y-6">
+				<div class="page-header">
+					<h1 class="text-3xl font-bold scroll-mt-24 focus:outline-none" if argoMode { id="deployment-flow" tabindex="-1" }>{ heading }</h1>
+					if !argoMode || backPath != "" {
+						<div class="flex gap-2">
+							if backPath != "" {
+								<a href={ backPath } class="btn btn-ghost btn-sm">Back</a>
+							} else {
+								<a href={ fmt.Sprintf("/projects/%d", project.ID) } class="btn btn-ghost btn-sm" x-data="backNavigation" @click="back">Back</a>
+							}
+						</div>
+					}
+				</div>
+				{ children... }
+			</div>
 		}
 	}
 }
 
-	templ DeployFormContent(project db.Project, releases []db.Release, selectedRelease *db.Release, envs []AvailableEnv) {
+templ DeployFormContent(project db.Project, releases []db.Release, selectedRelease *db.Release, envs []AvailableEnv, scriptMode, argoMode bool, environmentID int64, message string) {
 	<div class="space-y-6">
-		<div class="page-header">
-			<h1 class="text-3xl font-bold">Deploy { project.Name }</h1>
-			<div class="flex gap-2">
-				<a href={ fmt.Sprintf("/projects/%d", project.ID) } class="btn btn-ghost btn-sm" x-data="backNavigation" @click="back">Back</a>
-			</div>
-		</div>
+		if message != "" {
+			<div class="alert alert-error" role="alert">{ message }</div>
+		}
+		if scriptMode {
+			<div class="alert" role="note">This action runs release scripts. It does not synchronize an ArgoCD Application. <a class="link" href={ fmt.Sprintf("/projects/%d/argocd", project.ID) }>View ArgoCD Application</a></div>
+		}
 		if len(releases) == 0 {
 			<div class="card bg-base-200 p-6 text-center">
 				<p class="text-gray-400 mb-4">No releases yet for this project. Create a release to enable deployments.</p>
@@ -54,15 +95,26 @@ templ DeployFormPage(project db.Project, releases []db.Release, selectedRelease 
 				<form
 					method="post"
 					action={ fmt.Sprintf("/projects/%d/deploy", project.ID) }
-					hx-boost="true"
-					hx-push-url="true"
-					class="space-y-4"
-					if selectedRelease != nil {
-						x-data={ fmt.Sprintf("deploymentForm({releaseID: '%d', environmentID: ''})", selectedRelease.ID) }
+					if argoMode {
+						hx-boost="false"
 					} else {
-						x-data="deploymentForm({releaseID: '', environmentID: ''})"
+						hx-boost="true"
+						hx-push-url="true"
+					}
+					class="space-y-4"
+					x-data="deploymentForm"
+					if selectedRelease != nil {
+						data-release-id={ strconv.FormatInt(selectedRelease.ID, 10) }
+					}
+					if environmentID > 0 {
+						data-environment-id={ strconv.FormatInt(environmentID, 10) }
 					}
 				>
+				if scriptMode {
+					<input type="hidden" name="operation" value="script"/>
+				} else if argoMode {
+					<input type="hidden" name="operation" value="argocd"/>
+				}
 				<div class="form-control">
 					<label class="label" for="deploy-release">
 						<span class="label-text">Release</span>
@@ -75,7 +127,9 @@ templ DeployFormPage(project db.Project, releases []db.Release, selectedRelease 
 						x-model="releaseID"
 						x-on:change="releaseChanged"
 					>
-						<option value="">Select release</option>
+						if !argoMode || len(releases) != 1 || selectedRelease == nil {
+							<option value="">Select release</option>
+						}
 						for _, rel := range releases {
 							<option
 								value={ strconv.FormatInt(rel.ID, 10) }
@@ -101,7 +155,7 @@ templ DeployFormPage(project db.Project, releases []db.Release, selectedRelease 
 								<span class="text-xs shrink-0" role="status" x-show="environmentSearch.trim()" x-text="environmentSearchSummary()" x-cloak></span>
 							</div>
 						}
-						if hasAlreadyDeployedEnvs(envs) {
+						if !argoMode && hasAlreadyDeployedEnvs(envs) {
 							<div
 								class="alert alert-warning text-sm mb-2"
 								x-cloak
@@ -115,23 +169,30 @@ templ DeployFormPage(project db.Project, releases []db.Release, selectedRelease 
 						name="environment_id"
 						disabled?={ selectedRelease == nil }
 						x-bind:disabled="!releaseID || loadingRelease"
-						if hasForceableEnvs(envs) {
+						if hasDeploymentGuidance(envs, argoMode) {
 							aria-describedby="promotion-guidance"
 						}
-						class="select select-bordered"
+						class="select select-bordered [contain:paint]"
 						required
 						x-model="environmentID"
 						x-on:change="environmentChanged"
 					>
-							<option value="">Select env</option>
+							<option value="">
+								if argoMode && selectedRelease == nil {
+									Choose a release first
+								} else {
+									Select environment
+								}
+							</option>
 							for _, e := range envs {
-								if e.State.Deployable {
+								if e.State.Deployable && !e.State.AlreadyDeployed {
 									<option
 										value={ strconv.FormatInt(e.Environment.ID, 10) }
+										selected?={ e.Environment.ID == environmentID }
 										data-gate="ok"
 										x-bind:hidden="!environmentMatches($el)"
 										data-requires-approval={ strconv.FormatBool(e.State.RequiresApproval) }
-									>{ e.Environment.Name }</option>
+									>{ deployEnvironmentLabel(e.Environment.Name, argoMode) }</option>
 								}
 							}
 							if hasForceableEnvs(envs) {
@@ -155,27 +216,34 @@ templ DeployFormPage(project db.Project, releases []db.Release, selectedRelease 
 								</optgroup>
 							}
 							if hasAlreadyDeployedEnvs(envs) {
-								<optgroup label="Already deployed at this version" data-gate-group="already-deployed">
+								<optgroup label={ deployHistoryGroupLabel(argoMode) } data-gate-group="already-deployed">
 									for _, e := range envs {
 										if e.State.AlreadyDeployed {
 											<option
 												value={ strconv.FormatInt(e.Environment.ID, 10) }
+												selected?={ e.Environment.ID == environmentID }
 												data-gate="already-deployed"
 											x-bind:hidden="!environmentMatches($el)"
 												data-requires-approval={ strconv.FormatBool(e.State.RequiresApproval) }
-											>{ e.Environment.Name }</option>
+											>{ deployEnvironmentLabel(e.Environment.Name, argoMode) }</option>
 										}
 									}
 								</optgroup>
 							}
 						</select>
-						if hasForceableEnvs(envs) {
+						if argoMode {
+							<div class="flex flex-wrap gap-2" aria-live="polite">
+								<span class="badge badge-info mt-2" x-show="environmentRequiresApproval" x-cloak>Approval required</span>
+								<span class="badge badge-ghost mt-2" x-show="environmentAlreadyDeployed" x-cloak>Previously deployed here</span>
+							</div>
+						}
+						if hasDeploymentGuidance(envs, argoMode) {
 							<div id="promotion-guidance" class="mt-2 text-sm space-y-2">
 								<p class="font-semibold">Unavailable environments</p>
 								<ul class="space-y-1">
 									for _, e := range envs {
-										if !e.State.Deployable && e.State.Bypassable {
-											<li class="break-all" data-promotion-environment-id={ strconv.FormatInt(e.Environment.ID, 10) }><span class="font-semibold">{ e.Environment.Name }: </span>{ e.State.Reason }</li>
+										if !e.State.Deployable && (e.State.Bypassable || argoMode) && e.State.Reason != "" {
+											<li class="break-words" data-promotion-environment-id={ strconv.FormatInt(e.Environment.ID, 10) }><span class="font-semibold">{ deployEnvironmentLabel(e.Environment.Name, argoMode) }: </span>{ e.State.Reason }</li>
 										}
 									}
 								</ul>
@@ -183,7 +251,7 @@ templ DeployFormPage(project db.Project, releases []db.Release, selectedRelease 
 						}
 					}
 				</div>
-				if releaseHasAnsible(selectedRelease) {
+				if !argoMode && releaseHasAnsible(selectedRelease) {
 					@components.AnsibleCheckOption()
 				}
 				if hasForceableEnvs(envs) {
@@ -200,20 +268,58 @@ templ DeployFormPage(project db.Project, releases []db.Release, selectedRelease 
 					</label>
 					<input type="hidden" name="force" value="true" :disabled="!forceVisible"/>
 				}
-				<div class="form-control">
-					<label class="label" for="deploy-note">
-						<span class="label-text">Note (optional — why this deploy, ticket #, etc.)</span>
-					</label>
-					<textarea id="deploy-note" name="note" class="textarea textarea-bordered" rows="2" placeholder=""></textarea>
-				</div>
-			<div class="flex gap-2 justify-end">
-				<a href={ fmt.Sprintf("/projects/%d", project.ID) } class="btn btn-ghost">Cancel</a>
-				<button type="submit" class="btn btn-primary" data-submit-label="deploy-form" x-text="submitLabel">Deploy</button>
+				if !argoMode {
+					<div class="form-control">
+						<label class="label" for="deploy-note">
+							<span class="label-text">Note (optional — why this deploy, ticket #, etc.)</span>
+						</label>
+						<textarea id="deploy-note" name="note" class="textarea textarea-bordered" rows="2" placeholder=""></textarea>
+					</div>
+				}
+			<div class={ "flex gap-2 justify-end", templ.KV("sm:justify-start", argoMode) }>
+				{{ cancelPath := fmt.Sprintf("/projects/%d", project.ID)
+				   if argoMode && environmentID > 0 { cancelPath = ArgoEnvironmentPath(cancelPath + "/argocd", environmentID) + argoTargetFocus } }}
+				<a href={ cancelPath } class="btn btn-ghost">Cancel</a>
+				if argoMode {
+					<button type="submit" class="btn btn-primary" x-bind:disabled="!releaseID || !environmentID || loadingRelease" x-text="reviewLabel">Review deployment</button>
+				} else {
+					<button type="submit" class="btn btn-primary" data-submit-label="deploy-form" x-text="submitLabel">Deploy</button>
+				}
 			</div>
 				</form>
 			</div>
 		}
 	</div>
+}
+
+func deployEnvironmentLabel(name string, argoMode bool) string {
+	if argoMode {
+		return argoEnvironmentLabel(name)
+	}
+	return name
+}
+
+func deployHistoryGroupLabel(argoMode bool) string {
+	if argoMode {
+		return "Previously deployed"
+	}
+	return "Already deployed at this version"
+}
+
+func hasDeploymentGuidance(envs []AvailableEnv, argoMode bool) bool {
+	for _, env := range envs {
+		if !env.State.Deployable && (env.State.Bypassable || argoMode) && env.State.Reason != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func deploymentSubmitLabel(requiresApproval bool) string {
+	if requiresApproval {
+		return "Request Approval"
+	}
+	return "Deploy"
 }
 
 func releaseHasAnsible(release *db.Release) bool {

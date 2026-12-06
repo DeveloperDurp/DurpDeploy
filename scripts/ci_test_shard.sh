@@ -88,6 +88,11 @@ case ${1:?usage: ci_test_shard.sh SUITE} in
       '^Test(LifecycleVariables|LifecycleLiveScope|LifecyclePageNavigation|LifecycleStageOrder|VariableScopesBeforeDeployment|NotificationCredentialForms|NotificationCardsViewer|NotificationValidationPreservesForm|NotificationRecipientValidation|SMTPPlaintextWarning)BrowserE2E$'
     )
     ;;
+  browser-argocd)
+    tests=(
+      '^TestArgo.*E2E$'
+    )
+    ;;
   browser-resources)
     tests=(
       '^TestAnsible.*E2E$'

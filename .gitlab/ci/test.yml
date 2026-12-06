@@ -61,6 +61,13 @@ pre-commit:
   - python3 -m unittest discover -s scripts -p ci_rootless_cgroup_test.py
   - make backup-restore-script-test
   - bash scripts/check-dev-database-contract.sh
+  - |-
+    for script in scripts/ci_build_diagnostics.sh scripts/ci_build_diagnostics_test.sh scripts/ci_prepare.sh scripts/ci_prepare_test.sh; do
+      bash -n "$script"
+    done
+  - shellcheck -S error scripts/ci_build_diagnostics.sh scripts/ci_build_diagnostics_test.sh scripts/ci_prepare.sh scripts/ci_prepare_test.sh
+  - bash scripts/ci_build_diagnostics_test.sh
+  - bash scripts/ci_prepare_test.sh
   - shellcheck -S error scripts/release_images_test.sh scripts/ci_publish.sh scripts/publish_release_images.sh scripts/publish_release_chart.sh scripts/release_publish_test.sh
   - bash scripts/release_images_test.sh
   - bash scripts/e2e_build_server_test.sh
@@ -159,7 +166,7 @@ package-browser:
   timeout: 45 minutes
   parallel:
     matrix:
-      - BROWSER_SHARD: [navigation, resources, permissions, execution, agents]
+      - BROWSER_SHARD: [navigation, resources, argocd, permissions, execution, agents]
   variables:
     CI_JOB_TEMP: /tmp/durpdeploy-ci
     DURPDEPLOY_CONTAINER_RUNTIME: docker
@@ -168,6 +175,17 @@ package-browser:
     - go tool templ generate
     - make swagger-ui-copy
     - bash scripts/ci_browser_shard.sh "browser-$BROWSER_SHARD"
+argocd-stock:
+  extends: .mr-built-app
+  timeout: 35 minutes
+  variables:
+    DURPDEPLOY_CONTAINER_RUNTIME: docker
+  script:
+    - bash scripts/argocd_stock_e2e.sh
+  artifacts:
+    when: always
+    expire_in: 7 days
+    paths: [artifacts/argocd-stock/]
 artifact-stress:
   extends: .mr-test
   timeout: 20 minutes

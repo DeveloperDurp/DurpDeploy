@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sort"
 
+	"durpdeploy/internal/argocd"
 	"durpdeploy/internal/containerenv"
 	"durpdeploy/internal/db"
 )
@@ -110,6 +111,9 @@ func (r *Repository) AvailableVariables(
 		))
 	}
 	for _, variable := range local {
+		if argocd.HelmValueVariablePath(variable.Name) != "" {
+			continue
+		}
 		result.Configured = append(result.Configured, variableDefinition(
 			VariableDefinition{
 				Key: fmt.Sprintf(

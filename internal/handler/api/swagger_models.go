@@ -144,6 +144,9 @@ type swaggerRelease struct {
 //
 //nolint:unused // Used by Swagger specification generation.
 type swaggerDeployment struct {
+	// Distinguishes script execution from an approved ArgoCD sync request.
+	// enum: script,argocd_sync
+	Operation string `json:"operation"`
 	// Int64 is 1 for check, 0 for apply. Invalid means legacy step options.
 	AnsibleCheckMode swaggerSQLNullInteger `json:"ansible_check_mode"`
 	// Present on the deployment detail response.
@@ -634,6 +637,7 @@ type swaggerStepTemplateRequest struct {
 //
 //nolint:unused // Used by Swagger specification generation.
 type swaggerVariableRequest struct {
+	// Use an identifier or a Helm values path such as image.tag.
 	Name          string `json:"name"`
 	Value         string `json:"value"`
 	EnvironmentID *int64 `json:"environment_id"`

@@ -143,6 +143,7 @@ func buildReleaseSnapshot(
 		params[index] = db.CreateReleaseVariableParams{
 			Name: variable.Name, Value: value,
 			EnvironmentID: variable.EnvironmentID, Secret: variable.Secret,
+			HelmPath: variable.HelmPath,
 		}
 	}
 	return releaseSnapshotData{

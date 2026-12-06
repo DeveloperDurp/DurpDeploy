@@ -423,6 +423,7 @@ func TestArtifactDownloadsOnlyReachConsumers(t *testing.T) {
 		"e2e":                    {"version", "images"},
 		"auth-mfa-sqlite":        {"version", "images"},
 		"dev-stacks":             {"version", "images"},
+		"argocd-stock":           {"version", "images"},
 		"agent-container-docker": {"agent-image"},
 		"agent-container-podman": {"agent-image"},
 		"images":                 {"version"},

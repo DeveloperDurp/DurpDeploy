@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"durpdeploy/internal/config"
+	"durpdeploy/internal/db"
 )
 
 type variableGroupFixture struct {
@@ -96,6 +97,21 @@ func TestVariableGroupEditAPIWebE2E(t *testing.T) {
 	client := *f.artifactE2E
 	client.token = token
 	client.api(t, "PUT", apiPath, update(f.prd, "wrong-role"), 403)
+	for _, role := range []string{"viewer", "deployer"} {
+		user := seedAPIUser(t, f.h.repo, "variable-"+role+"@example.test", role)
+		err := f.h.repo.Queries.AddProjectMember(
+			t.Context(),
+			db.AddProjectMemberParams{
+				ProjectID: f.project.ID, UserID: user.ID, Role: role,
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		client.session = memberRoleSession(t, f.h, user.ID)
+		edit := strings.TrimSuffix(webPath, "/group") + "/edit"
+		client.web(t, "GET", edit, nil, 403)
+	}
 	f.assertValues(t, "dev-before", "prd-secret-before")
 	f.api(t, "PUT", apiPath, update(f.prd, "dev-api"), 204)
 	f.assertValues(t, "dev-api", "prd-secret-before")

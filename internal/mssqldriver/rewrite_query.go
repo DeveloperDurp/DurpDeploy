@@ -4,7 +4,9 @@ import "strings"
 
 // RewriteSQL converts application queries to the supported T-SQL shapes.
 func RewriteSQL(query string) (string, error) {
-	if strings.HasPrefix(query, "-- name: ListVariablesByProjectPaginated") {
+	if strings.HasPrefix(query, "-- name: ListVariablesByProjectPaginated") ||
+		strings.HasPrefix(query, "-- name: UpdateVariable :") ||
+		strings.HasPrefix(query, "-- name: UpdateVariableKeepValue :") {
 		query = strings.ReplaceAll(
 			query, "COLLATE BINARY", "COLLATE Latin1_General_100_BIN2",
 		)

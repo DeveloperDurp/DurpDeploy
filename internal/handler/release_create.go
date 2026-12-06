@@ -8,6 +8,7 @@ import (
 
 	"durpdeploy/internal/artifact"
 	"durpdeploy/internal/audit"
+	"durpdeploy/internal/db"
 	"durpdeploy/internal/logscrub"
 	"durpdeploy/internal/provenance"
 	"durpdeploy/internal/repository"
@@ -28,6 +29,24 @@ func (h *ReleaseHandler) CreateRelease(w http.ResponseWriter, r *http.Request) {
 
 	state := pages.ReleaseFormState{
 		Version: strings.TrimSpace(r.FormValue("version")),
+	}
+	var returnEnvironmentID int64
+	if r.FormValue("return_to") == repository.ArgoSyncOperation {
+		environmentID, ok := argoFormEnvironment(w, r)
+		if !ok {
+			return
+		}
+		connection, err := h.repo.ArgoConnection(
+			r.Context(), projectID, environmentID,
+		)
+		if err != nil {
+			code, message := ArgoError(err)
+			http.Error(w, message, code)
+			return
+		}
+		state.ArgoMode = connection.SourceMode
+		state.ArgoEnvironmentID = connection.EnvironmentID
+		returnEnvironmentID = environmentID
 	}
 	state.Source, state.SourceErrors = validateReleaseSourceFields(
 		provenance.Source{
@@ -76,7 +95,41 @@ func (h *ReleaseHandler) CreateRelease(w http.ResponseWriter, r *http.Request) {
 	}
 
 	audit.SetReleaseProvenance(r, release)
-	location := fmt.Sprintf("/projects/%d/releases", projectID)
+	h.renderCreatedRelease(w, r, release, state, returnEnvironmentID)
+}
+
+func (h *ReleaseHandler) renderCreatedRelease(
+	w http.ResponseWriter,
+	r *http.Request,
+	release db.Release,
+	state pages.ReleaseFormState,
+	returnEnvironmentID int64,
+) {
+	location := fmt.Sprintf("/projects/%d/releases", release.ProjectID)
+	if state.ArgoEnvironmentID != 0 {
+		if state.ArgoMode == "package" {
+			settings, err := h.repo.ArgoPackageSettings(
+				r.Context(), release.ProjectID, state.ArgoEnvironmentID,
+			)
+			if err == nil {
+				renderArgoPackageReview(
+					w,
+					r,
+					h.repo,
+					settings,
+					release.ID,
+					false,
+				)
+				return
+			}
+			returnEnvironmentID = state.ArgoEnvironmentID
+		}
+		location = pages.ArgoEnvironmentPath(fmt.Sprintf(
+			"/projects/%d/argocd/sync?release_id=%d",
+			release.ProjectID,
+			release.ID,
+		), returnEnvironmentID)
+	}
 	if r.Header.Get(hxRequestHeader) == "true" {
 		w.Header().Set(hxRedirectHeader, location)
 		w.WriteHeader(http.StatusOK)

@@ -38,6 +38,9 @@ SELECT d.id FROM deployments d JOIN releases r ON r.id=d.release_id
 JOIN deployments scope ON scope.environment_id=d.environment_id
 JOIN releases scope_release ON scope_release.id=scope.release_id AND scope_release.project_id=r.project_id
 WHERE scope.id = ? AND (
+    EXISTS (SELECT 1 FROM argocd_sync_requests a WHERE a.deployment_id = d.id
+        AND a.state IN ('submitting', 'observing', 'uncertain'))
+    OR
     d.status IN ('pending', 'running', 'publishing_artifact', 'awaiting_artifact_approval')
     OR (d.status = 'cleanup_unconfirmed'
         AND (d.container_namespace IS NOT NULL OR (

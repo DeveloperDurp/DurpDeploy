@@ -536,7 +536,8 @@ func (h *ProjectHandler) DeleteProject(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err = h.repo.DeleteProject(r.Context(), id); err != nil {
-		if errors.Is(err, repository.ErrProjectHasActiveRunbook) {
+		if errors.Is(err, repository.ErrProjectHasActiveRunbook) ||
+			errors.Is(err, repository.ErrArgoHistory) {
 			http.Error(w, err.Error(), http.StatusConflict)
 			return
 		}

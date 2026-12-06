@@ -2,6 +2,7 @@ package pages
 
 import (
 	"durpdeploy/internal/db"
+	"durpdeploy/internal/repository"
 	"durpdeploy/views/components"
 	"durpdeploy/views/layouts"
 	"fmt"
@@ -31,6 +32,7 @@ templ ProjectMenuDialog(project db.Project) {
 					<li><a href={ fmt.Sprintf("/projects/%d/variables", project.ID) }>Variables</a></li>
 					<li><a href={ fmt.Sprintf("/projects/%d/credentials", project.ID) }>Credentials</a></li>
 					<li><a href={ fmt.Sprintf("/projects/%d/package-repository", project.ID) }>Packages</a></li>
+					<li><a href={ fmt.Sprintf("/projects/%d/argocd", project.ID) }>ArgoCD</a></li>
 				</ul>
 				<ul class="menu w-full">
 					<li class="menu-title">Operations</li>
@@ -184,38 +186,40 @@ templ DiscordNotificationCard(configured bool) {
 }
 
 templ LifecyclePanelSection(project db.Project, panel LifecyclePanel) {
-	<div class="mt-8" x-data="environmentFilter">
+	<div id="project-environments" class="mt-8" x-data="environmentFilter">
 		<div class="flex items-center mb-2">
 			<h2 class="text-xl font-bold">
-				if panel.Lifecycle.ID == 0 {
+				if panel.Lifecycle.ID == 0 || len(panel.ArgoTargets) > 0 {
 					Environments
 				} else {
 					Lifecycle
 				}
 			</h2>
 		</div>
-		if panel.Lifecycle.ID == 0 {
+		if panel.Lifecycle.ID == 0 && len(panel.ArgoTargets)==0 {
 			<div class="text-sm text-gray-400 mb-2">No lifecycle — this project can deploy to any environment without promotion gates.</div>
-		} else {
+		} else if panel.Lifecycle.ID != 0 {
 			<div class="text-sm text-gray-400 mb-2">{ panel.Lifecycle.Name }</div>
 		}
 		<div class="card bg-base-200 p-4">
 			if len(panel.Stages) > 8 {
 				<input type="search" class="input input-bordered input-sm mb-3 w-full sm:max-w-sm" placeholder="Search environments" aria-label="Search project environments" x-model="environmentSearch"/>
 			}
+			if len(panel.ArgoTargets) > 0 {
+				@ArgoEnvironmentOverview(project.ID, panel)
+			} else {
 			<table class="table table-zebra table-fixed w-full">
 				<thead>
 					<tr>
 						if panel.Lifecycle.ID == 0 {
 							<th class="w-2/5 md:w-1/3">Environment</th>
 							<th class="hidden md:table-cell w-1/3">Deployed release</th>
-							<th class="w-3/5 md:w-1/3">Status</th>
 						} else {
 							<th class="hidden md:table-cell w-16">Order</th>
 							<th class="w-2/5 md:w-auto">Environment</th>
 							<th class="hidden md:table-cell w-1/3">Deployed release</th>
-							<th class="w-3/5 md:w-1/3">Status</th>
 						}
+						<th class="w-3/5 md:w-1/3">Status</th>
 					</tr>
 				</thead>
 				<tbody>
@@ -233,6 +237,7 @@ templ LifecyclePanelSection(project db.Project, panel LifecyclePanel) {
 					}
 				</tbody>
 			</table>
+			}
 		</div>
 	</div>
 }
@@ -263,20 +268,77 @@ templ LifecyclePanelRowImpl(index int, s LifecyclePanelStage, hasLifecycle bool)
 			}
 		</td>
 		<td>
-			if s.LatestAttempt == nil {
-				<span class="badge badge-ghost">Not deployed</span>
-			} else {
-				@StatusBadge(*s.LatestAttempt)
-				if s.AttemptVersion != s.LatestVersion {
-					<span class="text-xs text-gray-500 ml-1">({ s.AttemptVersion })</span>
-				}
-			}
+			@LifecycleAttempt(s)
 			if s.LatestDeployment != nil {
 				<div class="md:hidden text-xs mt-1 break-all">Deployed release: { s.LatestVersion }</div>
 			}
-			@EnvironmentReleaseUpdate(s.ReleaseUpdate, s.AvailableVersion)
+			@EnvironmentReleaseUpdate(s.ReleaseUpdate, s.AvailableVersion, false)
 		</td>
 	</tr>
+}
+
+templ LifecycleAttempt(stage LifecyclePanelStage, prefix ...string) {
+	if stage.LatestAttempt == nil {
+		<span class="badge badge-ghost">Not deployed</span>
+	} else {
+		@StatusBadge(*stage.LatestAttempt, prefix...)
+		if stage.AttemptVersion != stage.LatestVersion {
+			<span class="text-xs text-gray-500 ml-1">({ stage.AttemptVersion })</span>
+		}
+	}
+}
+
+templ ArgoEnvironmentOverview(projectID int64, panel LifecyclePanel) {
+	{{ trigger := "intersect once"; if len(panel.ArgoTargets) <= 3 { trigger = "load" } }}
+	if len(panel.Stages) > 8 {
+		<p x-show="!hasEnvironmentMatches()" x-cloak class="py-2 text-sm opacity-70">No matching environments.</p>
+	}
+	<ol class="divide-y divide-base-300" role="list">
+		for _, stage := range panel.Stages {
+			if target := argoTargetForEnvironment(panel.ArgoTargets, stage.Environment.ID); panel.Lifecycle.ID != 0 || target != nil {
+				@ArgoEnvironmentOverviewRow(projectID, stage, target, panel.Lifecycle.ID != 0, trigger)
+			}
+		}
+	</ol>
+}
+
+templ ArgoEnvironmentOverviewRow(projectID int64, stage LifecyclePanelStage, target *repository.ArgoTarget, hasLifecycle bool, trigger string) {
+	<li class="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1 py-3 first:pt-0 last:pb-0 md:grid-cols-[minmax(0,16rem)_minmax(0,9rem)_minmax(0,1fr)]" data-environment-name={ stage.Environment.Name } x-show="environmentMatches($el)">
+		if target != nil {
+			<a class="block min-h-11 min-w-0 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary" href={ ArgoEnvironmentPath(fmt.Sprintf("/projects/%d/argocd", projectID), target.EnvironmentID) + argoTargetFocus }>
+				<span class="link font-semibold"><span data-project-environment-name>{ stage.Environment.Name }</span>
+					if description := argoEnvironmentDescription(stage.Environment.Name); description != "" {
+						{ " · " + description }
+					}
+				</span>
+				<span class="block text-xs text-base-content/75 wrap-anywhere">
+					if hasLifecycle && stage.Stage.ID == 0 {
+						<span class="block">Outside lifecycle</span>
+					}
+					if target.Application.Name != target.Application.Destination.Namespace {
+						<span class="block">App <span class="font-mono">{ target.Application.Name }</span></span>
+					}
+					<span class="sr-only">Namespace </span><code data-project-argocd-namespace title={ "Namespace " + target.Application.Destination.Namespace }>{ target.Application.Destination.Namespace }</code>
+				</span>
+			</a>
+		} else {
+			<div><span class="font-semibold" data-project-environment-name>{ stage.Environment.Name }</span></div>
+		}
+		<div class="min-w-0 text-right md:text-left">
+			<div data-project-deployment-status>
+				@LifecycleAttempt(stage, "Deploy ")
+			</div>
+			if stage.LatestDeployment != nil {
+				<div class="text-xs mt-1 wrap-anywhere" data-project-deployed-version>Deployed { stage.LatestVersion }</div>
+			}
+			@EnvironmentReleaseUpdate(stage.ReleaseUpdate, stage.AvailableVersion, target != nil)
+		</div>
+		if target != nil {
+			<div class="col-span-2 min-h-8 md:col-span-1" hx-get={ ArgoEnvironmentPath(fmt.Sprintf("/projects/%d/argocd?summary=1", projectID), target.EnvironmentID) } hx-trigger={ trigger } hx-swap="innerHTML" data-project-argo-status>
+				<span class="text-xs opacity-70">Loading ArgoCD status…</span>
+			</div>
+		}
+	</li>
 }
 
 // VariablesPreviewSection renders a read-only summary of the project's
@@ -368,7 +430,7 @@ templ VariablePreviewRow(v db.Variable, envs []db.Environment) {
 }
 
 templ ProjectDetailPage(project db.Project, panel LifecyclePanel, vars []db.Variable, envs []db.Environment, currentPath string) {
-	@layouts.Base(project.Name, currentPath) {
+	@layouts.Base(project.Name, currentPath, len(panel.ArgoTargets) > 0) {
 		@components.Breadcrumbs([]components.Crumb{
 			{Label: "Home", Href: "/"},
 			{Label: "Projects", Href: "/projects"},

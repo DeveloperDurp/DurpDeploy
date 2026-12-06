@@ -10,7 +10,7 @@ import (
 	"durpdeploy/views/pages"
 )
 
-func (h *VariableHandler) variableEnvironments(
+func (h *VariableHandler) variableEnvironmentOptions(
 	ctx context.Context,
 	project db.Project,
 ) (pages.VariableEnvironments, error) {
@@ -18,16 +18,32 @@ func (h *VariableHandler) variableEnvironments(
 	if err != nil {
 		return pages.VariableEnvironments{}, err
 	}
+	packages, err := h.repo.Queries.CountArgoPackageTargets(ctx, project.ID)
+	return pages.VariableEnvironments{
+		All:            all,
+		Options:        options,
+		HasArgoPackage: packages > 0,
+	}, err
+}
+
+func (h *VariableHandler) variableEnvironments(
+	ctx context.Context,
+	project db.Project,
+) (pages.VariableEnvironments, error) {
+	environments, err := h.variableEnvironmentOptions(ctx, project)
+	if err != nil {
+		return pages.VariableEnvironments{}, err
+	}
 	local, err := h.repo.ListVariablesByProject(ctx, project.ID)
 	if err != nil {
 		return pages.VariableEnvironments{}, err
 	}
-	inherited, err := h.repo.InheritedVariables(ctx, project, local)
-	return pages.VariableEnvironments{
-		All:         all,
-		Options:     options,
-		Inheritance: inherited,
-	}, err
+	environments.Inheritance, err = h.repo.InheritedVariables(
+		ctx,
+		project,
+		local,
+	)
+	return environments, err
 }
 
 func (h *VariableHandler) variableEnvironmentScope(

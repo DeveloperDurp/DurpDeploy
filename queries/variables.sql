@@ -28,10 +28,14 @@ SELECT * FROM variables WHERE id = ?;
 INSERT INTO variables (project_id, name, value, environment_id, secret, is_credential, expires_at, rotation_due_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING *;
 
 -- name: UpdateVariable :one
-UPDATE variables SET name = ?, value = ?, environment_id = ?, secret = ?, rotation_revision = rotation_revision + 1 WHERE id = ? AND is_credential = 0 RETURNING *;
+UPDATE variables SET name = sqlc.arg(name), value = sqlc.arg(value), environment_id = sqlc.arg(environment_id),
+    secret = sqlc.arg(secret), helm_path = CASE WHEN CAST(sqlc.arg(secret) AS BIGINT) <> 0 OR name COLLATE BINARY <> sqlc.arg(name) THEN '' ELSE helm_path END,
+    rotation_revision = rotation_revision + 1 WHERE id = sqlc.arg(id) AND is_credential = 0 RETURNING *;
 
 -- name: UpdateVariableKeepValue :one
-UPDATE variables SET name = ?, environment_id = ?, secret = ?, rotation_revision = rotation_revision + 1 WHERE id = ? AND is_credential = 0 RETURNING *;
+UPDATE variables SET name = sqlc.arg(name), environment_id = sqlc.arg(environment_id), secret = sqlc.arg(secret),
+    helm_path = CASE WHEN CAST(sqlc.arg(secret) AS BIGINT) <> 0 OR name COLLATE BINARY <> sqlc.arg(name) THEN '' ELSE helm_path END,
+    rotation_revision = rotation_revision + 1 WHERE id = sqlc.arg(id) AND is_credential = 0 RETURNING *;
 
 -- name: DeleteVariable :exec
 DELETE FROM variables WHERE id = ? AND is_credential = 0;
@@ -43,7 +47,7 @@ WHERE project_id = sqlc.arg(project_id) AND name = sqlc.arg(name) AND is_credent
        OR (environment_id IS NULL AND sqlc.narg(environment_id) IS NULL));
 
 -- name: ListAllVariables :many
-SELECT id, project_id, name, value, environment_id, created_at, secret, expires_at, rotation_due_at, rotated_at, rotation_revision, is_credential FROM variables ORDER BY id ASC;
+SELECT * FROM variables ORDER BY id ASC;
 
 -- name: UpdateVariableValue :exec
 UPDATE variables SET value = ? WHERE id = ?;

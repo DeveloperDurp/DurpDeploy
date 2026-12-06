@@ -18,7 +18,7 @@ func activeClass(currentPath, prefix string) string {
 	return ""
 }
 
-templ Base(title string, currentPath string) {
+templ Base(title string, currentPath string, skipContent ...bool) {
 	<!DOCTYPE html>
 	<html lang="en">
 		<head>
@@ -60,6 +60,9 @@ templ Base(title string, currentPath string) {
 		</head>
 		<body class="bg-base-100 text-base-content min-h-screen">
 			<div id="app-navbar" class="navbar bg-base-200 border-b border-base-300" x-data="navbar" @keydown.escape.window="closeFocusedMenu($event)" @click.window="closeOutsideMenu($event)">
+				if len(skipContent) > 0 && skipContent[0] {
+					<a class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 btn btn-primary" href="#page-content">Skip to content</a>
+				}
 				<div class="w-full px-4 sm:px-6 lg:px-8 flex flex-nowrap items-center gap-2">
 					<div class="min-w-0 shrink-0">
 						<a href="/" class="btn btn-ghost text-xl whitespace-nowrap">
@@ -199,12 +202,14 @@ templ PrimaryNavLinks(currentPath string) {
 templ AdminNavLinks() {
 	<li><a href="/admin/audit">Audit log</a></li>
 	<li><a href="/admin/agents">Agents</a></li>
+	<li><a href="/admin/argocd/instances">ArgoCD instances</a></li>
 	<li><a href="/admin/notifications">Notifications</a></li>
 	<li><a href="/admin/tokens">API tokens</a></li>
 	<li><a href="/admin/users">Users</a></li>
 }
 
 templ AccountMenuItems(currentPath string, role string) {
+	<li><a href="/docs" class={ activeClass(currentPath, "/docs") }>Documentation</a></li>
 	<li><a href="/api/swagger/index.html">API documentation</a></li>
 	<li><a href="/settings/security" class={ activeClass(currentPath, "/settings/security") }>Security</a></li>
 	<li><a href="/settings/version" class={ activeClass(currentPath, "/settings/version") }>Version</a></li>

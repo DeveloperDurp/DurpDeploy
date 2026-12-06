@@ -1,0 +1,70 @@
+package pages
+
+import "durpdeploy/views/layouts"
+
+const ArgoAPITokenGuidePath = "/docs/argocd/api-token"
+
+templ Documentation() {
+	@layouts.Base("Documentation", "/docs", true) {
+		<article class="mx-auto max-w-3xl space-y-6">
+			<h1 class="text-3xl font-bold">Documentation</h1>
+			<ul class="list-disc pl-5">
+				<li><a id="argocd-api-token" class="link link-primary" href={ ArgoAPITokenGuidePath }>Set up an ArgoCD API token</a></li>
+			</ul>
+		</article>
+	}
+}
+
+templ ArgoAPITokenGuide() {
+	@layouts.Base("Set up an ArgoCD API token", ArgoAPITokenGuidePath, true) {
+		<article class="mx-auto max-w-3xl space-y-6">
+			<a class="link link-primary text-sm" href="/docs">Documentation</a>
+			<section aria-labelledby="argocd-api-token-title" class="space-y-4">
+				<h1 id="argocd-api-token-title" class="text-3xl font-bold">Set up an ArgoCD API token</h1>
+				<ol class="list-decimal space-y-4 pl-5">
+					<li class="space-y-2">
+						<h2 class="font-semibold">Create an API account</h2>
+						<p>Edit <code>argocd-cm</code> in the ArgoCD installation namespace.</p>
+						<pre class="whitespace-pre-wrap wrap-anywhere rounded-box bg-base-200 p-4 text-sm"><code>kubectl -n argocd edit configmap argocd-cm</code></pre>
+						<p>Add the account below to the existing <code>data</code> section.</p>
+						<pre class="whitespace-pre-wrap wrap-anywhere rounded-box bg-base-200 p-4 text-sm"><code>{ "data:\n  accounts.durpdeploy: apiKey" }</code></pre>
+					</li>
+					<li class="space-y-2">
+						<h2 class="font-semibold">Grant access in ArgoCD</h2>
+						<p>For each destination cluster, grant <code>clusters, get</code> in <code>argocd-rbac-cm</code>.</p>
+						<p>Grant <code>applications, get</code> and <code>applications, sync</code> on each intended Application.</p>
+						<p>Use <code>PROJECT/APP</code> in the ArgoCD installation namespace, or <code>PROJECT/NAMESPACE/APP</code> in another namespace.</p>
+						<details class="space-y-2">
+							<summary class="cursor-pointer font-medium">Additional permissions for package deployments</summary>
+							<ul class="list-disc space-y-1 pl-5">
+								<li>For the intended Applications, grant <code>applications, create</code> and <code>applications, update</code>.</li>
+								<li>Grant <code>repositories, get</code> and <code>repositories, create</code> on <code>PROJECT/HELM_URL</code>.</li>
+								<li>For the new AppProject name, grant <code>projects, get</code> and <code>projects, create</code>.</li>
+								<li>For approved policy updates, grant <code>projects, get</code> and <code>projects, update</code> on the AppProject.</li>
+								<li>Grant <code>repositories, update</code> on each new raw <code>HELM_URL</code> that the policy must allow.</li>
+								<li>Grant <code>clusters, update</code> on each added server or each resulting server when Namespace rules change.</li>
+							</ul>
+							<p>DurpDeploy can update the policy of an AppProject it created for the DurpDeploy project.</p>
+							<p>For a preconfigured external AppProject, <code>projects, get</code> is optional. ArgoCD enforces the policy during deployment.</p>
+							<p>Check that ArgoCD repo-server can reach the Helm URL and trust its TLS certificate.</p>
+						</details>
+						<p>For an existing Application, grant <code>applications, override</code> only if ArgoCD requires it to pin a different revision.</p>
+					</li>
+					<li class="space-y-2">
+						<h2 class="font-semibold">Generate the token</h2>
+						<p>Replace <code>argocd.example.com</code> with your ArgoCD host and sign in as an ArgoCD administrator.</p>
+						<pre class="whitespace-pre-wrap wrap-anywhere rounded-box bg-base-200 p-4 text-sm"><code>{ "argocd login argocd.example.com --grpc-web\nargocd account generate-token --account durpdeploy --expires-in 720h" }</code></pre>
+						<p>The example token expires after 30 days. Without <code>--expires-in</code>, the token has no expiration.</p>
+					</li>
+					<li class="space-y-2">
+						<h2 class="font-semibold">Register the instance</h2>
+						<p>Open <a class="link link-primary" href="/admin/argocd/instances">ArgoCD instances</a> in DurpDeploy as a global administrator.</p>
+						<p>Under <strong>Register an instance</strong>, enter the name, HTTPS endpoint, and generated token.</p>
+						<p>Select <strong>Register instance</strong>.</p>
+						<p>DurpDeploy verifies authentication during registration and rotation. Deployment review checks the permissions for each planned operation.</p>
+					</li>
+				</ol>
+			</section>
+		</article>
+	}
+}

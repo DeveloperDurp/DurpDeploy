@@ -7,6 +7,7 @@ import (
 )
 
 type LifecyclePanel struct {
+	ArgoTargets []repository.ArgoTarget
 	Releases        repository.ProjectReleaseAvailability
 	CredentialStatus repository.CredentialStatusSummary
 	Lifecycle       db.Lifecycle
@@ -36,31 +37,42 @@ templ ProjectDetail(project db.Project, panel LifecyclePanel, vars []db.Variable
 		<div x-data="formDialogHost" x-on:htmx:after-settle.camel="afterSettle" x-on:htmx:before-swap.camel="beforeSwap" x-on:form-saved="saved">
 			<div class="page-header">
 				<h1 class="text-3xl font-bold">{ project.Name }</h1>
-				<div class="flex gap-2 ml-auto">
+				<div class="flex flex-wrap gap-2 ml-auto">
 					<button type="button" class="btn btn-outline btn-sm" @click="open" aria-haspopup="dialog" aria-controls="project-menu-dialog">Project menu</button>
 					if CanDeploy(ctx) {
-						<a href={ fmt.Sprintf("/projects/%d/deploy", project.ID) } class="btn btn-primary btn-sm">Deploy</a>
+						{{ deployPath := fmt.Sprintf("/projects/%d/deploy", project.ID)
+						   if len(panel.ArgoTargets) > 0 { deployPath = ArgoDeployPath(project.ID, 0, 0) + ArgoDeployFocus } }}
+						<a href={ deployPath } class="btn btn-primary btn-sm">Deploy</a>
 					}
 					if CanWrite(ctx) {
+
 						<a href={ fmt.Sprintf("/projects/%d/edit", project.ID) } hx-get={ fmt.Sprintf("/projects/%d/edit", project.ID) } hx-target="#project-edit-content" hx-select="[data-project-form]" hx-swap="innerHTML" hx-push-url="false" hx-boost="false" x-ref="editButton" class="btn btn-secondary btn-sm">Edit</a>
 					}
-					<a href="/projects" class="btn btn-ghost btn-sm" x-data="backNavigation" @click="back">Back</a>
+					if len(panel.ArgoTargets) == 0 {
+						<a href="/projects" class="btn btn-ghost btn-sm" x-data="backNavigation" @click="back">Back</a>
+					}
 				</div>
 			</div>
 			<p class="mb-6 text-gray-400">
 				if project.Description.Valid {
+
 					{ project.Description.String }
 				} else {
+
 					<span>No description</span>
 				}
 			</p>
-			@ProjectReleaseBadge(panel.Releases)
+			if len(panel.ArgoTargets)==0 {
+
+				@ProjectReleaseBadge(panel.Releases)
+			}
 			@ProjectCredentialBanner(project.ID, panel.CredentialStatus)
 			@LifecyclePanelSection(project, panel)
 			@VariablesPreviewSection(project, vars, envs) {
 				@InheritedVariablesSection(project.ID, panel.Inheritance, envs, false)
 			}
 			if CanWrite(ctx) {
+
 				@ResourceFormDialog("Edit Project", "[data-project-form]")
 			}
 		</div>
@@ -70,15 +82,24 @@ templ ProjectDetail(project db.Project, panel LifecyclePanel, vars []db.Variable
 
 templ ProjectReleaseBadge(state repository.ProjectReleaseAvailability) {
 	if state.UpdatesAvailable && state.LatestRelease != nil {
+
 		<span class="badge badge-info badge-sm mb-3" title={ "Latest release: " + state.LatestRelease.Version } data-release-update>New release</span>
 	}
 }
 
-templ EnvironmentReleaseUpdate(state *repository.EnvironmentReleaseAvailability, version string) {
+templ EnvironmentReleaseUpdate(state *repository.EnvironmentReleaseAvailability, version string, argoLinked bool) {
 	if state != nil && state.UpdateAvailable {
+
 		<div class="text-xs mt-1 break-words" data-environment-release-update>
+			if argoLinked {
+
+				<p class="break-all">Available release label: { version }</p>
+				<p>A new label does not change Application source.</p>
+			} else {
+
 			<div class="font-mono break-all">
 				if state.CurrentRelease != nil {
+
 					{ state.CurrentRelease.Version }
 					<span> → </span>
 				} else {
@@ -86,12 +107,25 @@ templ EnvironmentReleaseUpdate(state *repository.EnvironmentReleaseAvailability,
 				}
 				{ version }
 			</div>
+			}
 			if state.ReadyToDeploy {
-				<span class="text-info">Ready to deploy</span>
+
+				if !argoLinked {
+
+					<span class="text-info">Ready to deploy</span>
+				}
 				if state.RequiresApproval {
-					<span> · Approval required</span>
+
+					<span>
+						if !argoLinked {
+
+							·
+							}
+						Approval required
+					</span>
 				}
 			} else {
+
 				<span title={ state.Reason }>Waiting for preceding stage</span>
 			}
 		</div>
@@ -101,6 +135,7 @@ templ EnvironmentReleaseUpdate(state *repository.EnvironmentReleaseAvailability,
 // Keep the drawer inside the detail fragment so navigation removes it too.
 templ ProjectCredentialBanner(projectID int64, status repository.CredentialStatusSummary) {
 	if status.Expired + status.Due + status.DueSoon > 0 {
+
 		<div class={ "alert mb-6", templ.KV("alert-error", status.Expired + status.Due > 0), templ.KV("alert-warning", status.Expired + status.Due == 0) } role="status" data-credential-banner>
 			<div><p class="font-bold">Credentials need attention</p><p>{ fmt.Sprintf("%d expired, %d due for rotation, %d due within 30 days.", status.Expired, status.Due, status.DueSoon) }</p><a class="link" href={ fmt.Sprintf("/projects/%d/credentials", projectID) }>View credentials</a></div>
 		</div>

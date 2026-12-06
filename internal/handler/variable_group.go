@@ -157,7 +157,7 @@ func (h *VariableHandler) renderVariableGroup(
 		)
 		return
 	}
-	all, options, err := h.repo.VariableEnvironments(ctx, project)
+	environments, err := h.variableEnvironmentOptions(ctx, project)
 	if err != nil {
 		http.Error(
 			w,
@@ -166,7 +166,6 @@ func (h *VariableHandler) renderVariableGroup(
 		)
 		return
 	}
-	environments := pages.VariableEnvironments{All: all, Options: options}
 	query := r.URL.Query()
 	layout := "desktop"
 	if query.Get("layout") == "mobile" {

@@ -133,9 +133,28 @@ func (r *DeploymentRunner) UnregisterCancel(deploymentID int64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	delete(r.cancels, deploymentID)
+	delete(r.argoRuns, deploymentID)
 }
 
 func (r *DeploymentRunner) Cancel(deploymentID int64) error {
+	// Preserve immediate cancellation of finite scripts during a database outage.
+	r.mu.Lock()
+	if cancel, ok := r.cancels[deploymentID]; ok && !r.argoRuns[deploymentID] {
+		cancel()
+		r.mu.Unlock()
+		return nil
+	}
+	r.mu.Unlock()
+	argo := false
+	if r.repo != nil {
+		ctx, finish := context.WithTimeout(context.Background(), 5*time.Second)
+		var err error
+		argo, err = r.repo.RequestArgoCancellation(ctx, deploymentID)
+		finish()
+		if err != nil {
+			return err
+		}
+	}
 	r.mu.Lock()
 	cancel, ok := r.cancels[deploymentID]
 	if ok {
@@ -144,6 +163,9 @@ func (r *DeploymentRunner) Cancel(deploymentID int64) error {
 		return nil
 	}
 	r.mu.Unlock()
+	if argo {
+		return nil
+	}
 	// Publication can finish between the HTTP status read and this lookup.
 	if r.repo != nil {
 		ctx, finish := context.WithTimeout(context.Background(), 5*time.Second)

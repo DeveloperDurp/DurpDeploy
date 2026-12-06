@@ -148,7 +148,8 @@ func webauthnOfficialLongCredentialID(t *testing.T) []byte {
 		fieldMarker = "credentialID:                \""
 	)
 
-	source, err := os.ReadFile(webauthnOfficialVectorSourcePath(t))
+	version := webauthnModuleVersion(t)
+	source, err := os.ReadFile(webauthnOfficialVectorSourcePath(t, version))
 	if err != nil {
 		t.Fatalf("read official WebAuthn vector: %v", err)
 	}
@@ -168,7 +169,7 @@ func webauthnOfficialLongCredentialID(t *testing.T) []byte {
 	return webauthnDecodeHex(t, string(source[valueStart:valueStart+valueEnd]))
 }
 
-func webauthnOfficialVectorSourcePath(t *testing.T) string {
+func webauthnModuleVersion(t *testing.T) string {
 	t.Helper()
 
 	output, err := exec.Command(
@@ -181,9 +182,14 @@ func webauthnOfficialVectorSourcePath(t *testing.T) string {
 		}
 		t.Fatalf("resolve WebAuthn module: %v", err)
 	}
+	return strings.TrimSpace(string(output))
+}
+
+func webauthnOfficialVectorSourcePath(t *testing.T, version string) string {
+	t.Helper()
 	return filepath.Join(
 		webauthnModuleCache(t),
-		"github.com/go-webauthn/webauthn@"+strings.TrimSpace(string(output)),
+		"github.com/go-webauthn/webauthn@"+version,
 		"protocol/specification_vectors_e2e_test.go",
 	)
 }

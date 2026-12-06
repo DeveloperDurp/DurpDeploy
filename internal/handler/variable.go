@@ -196,6 +196,10 @@ func (h *VariableHandler) CreateVariable(
 }
 
 func (h *VariableHandler) EditVariable(w http.ResponseWriter, r *http.Request) {
+	if !pages.CanWrite(r.Context()) {
+		http.Error(w, "You cannot edit variables", http.StatusForbidden)
+		return
+	}
 	projectID, err := parseProjectID(r)
 	if err != nil {
 		http.Error(w, invalidProjectIDMessage, http.StatusBadRequest)

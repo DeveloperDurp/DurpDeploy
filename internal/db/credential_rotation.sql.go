@@ -85,7 +85,7 @@ const enrollProjectCredential = `-- name: EnrollProjectCredential :one
 UPDATE variables SET is_credential = 1, rotation_revision = rotation_revision + 1
 WHERE id = ?1 AND project_id = ?2
   AND secret <> 0 AND is_credential = 0 AND rotation_revision = ?3
-RETURNING id, project_id, name, value, environment_id, created_at, secret, expires_at, rotation_due_at, rotated_at, rotation_revision, is_credential
+RETURNING id, project_id, name, value, environment_id, created_at, secret, expires_at, rotation_due_at, rotated_at, rotation_revision, is_credential, helm_path
 `
 
 type EnrollProjectCredentialParams struct {
@@ -110,12 +110,13 @@ func (q *Queries) EnrollProjectCredential(ctx context.Context, arg EnrollProject
 		&i.RotatedAt,
 		&i.RotationRevision,
 		&i.IsCredential,
+		&i.HelmPath,
 	)
 	return i, err
 }
 
 const listCredentialReleaseVariables = `-- name: ListCredentialReleaseVariables :many
-SELECT v.id, v.release_id, v.name, v.value, v.environment_id, v.created_at, v.secret FROM release_variables v JOIN releases r ON r.id = v.release_id
+SELECT v.id, v.release_id, v.name, v.value, v.environment_id, v.created_at, v.secret, v.helm_path FROM release_variables v JOIN releases r ON r.id = v.release_id
 WHERE r.project_id = ?1 AND v.secret <> 0
   AND v.name = ?2
   AND (v.environment_id = ?3
@@ -145,6 +146,7 @@ func (q *Queries) ListCredentialReleaseVariables(ctx context.Context, arg ListCr
 			&i.EnvironmentID,
 			&i.CreatedAt,
 			&i.Secret,
+			&i.HelmPath,
 		); err != nil {
 			return nil, err
 		}
@@ -297,7 +299,7 @@ UPDATE variables SET
     rotation_revision = rotation_revision + 1
 WHERE id = ?6 AND project_id = ?7
     AND rotation_revision = ?8 AND secret <> 0 AND is_credential = 1
-RETURNING id, project_id, name, value, environment_id, created_at, secret, expires_at, rotation_due_at, rotated_at, rotation_revision, is_credential
+RETURNING id, project_id, name, value, environment_id, created_at, secret, expires_at, rotation_due_at, rotated_at, rotation_revision, is_credential, helm_path
 `
 
 type UpdateProjectCredentialRotationParams struct {
@@ -336,6 +338,7 @@ func (q *Queries) UpdateProjectCredentialRotation(ctx context.Context, arg Updat
 		&i.RotatedAt,
 		&i.RotationRevision,
 		&i.IsCredential,
+		&i.HelmPath,
 	)
 	return i, err
 }

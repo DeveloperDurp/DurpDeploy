@@ -78,12 +78,12 @@ func (h *EnvironmentHandler) NewEnvironment(
 	r *http.Request,
 ) {
 	if isFragmentRequest(r) {
-		if err := pages.EnvironmentFormFragment(&db.Environment{}, true, "").
+		if err := pages.EnvironmentFormFragment(&db.Environment{}, true, "", argoEnvironmentProjectID(r)).
 			Render(r.Context(), w); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 		}
 	} else {
-		if err := pages.EnvironmentForm(&db.Environment{}, true, "", r.URL.Path).
+		if err := pages.EnvironmentForm(&db.Environment{}, true, "", r.URL.Path, argoEnvironmentProjectID(r)).
 			Render(r.Context(), w); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 		}
@@ -108,12 +108,14 @@ func (h *EnvironmentHandler) CreateEnvironment(
 				&db.Environment{},
 				true,
 				environmentNameRequiredMessage,
+				argoEnvironmentProjectID(r),
 			),
 			pages.EnvironmentForm(
 				&db.Environment{},
 				true,
 				environmentNameRequiredMessage,
 				r.URL.Path,
+				argoEnvironmentProjectID(r),
 			),
 		)
 		return
@@ -142,7 +144,7 @@ func (h *EnvironmentHandler) CreateEnvironment(
 		},
 	}
 
-	_, err = h.Repo.CreateEnvironment(r.Context(), params)
+	created, err := h.Repo.CreateEnvironment(r.Context(), params)
 	if err != nil {
 		if IsUniqueViolation(err) {
 			env := &db.Environment{
@@ -160,12 +162,14 @@ func (h *EnvironmentHandler) CreateEnvironment(
 					env,
 					true,
 					environmentNameTakenMessage,
+					argoEnvironmentProjectID(r),
 				),
 				pages.EnvironmentForm(
 					env,
 					true,
 					environmentNameTakenMessage,
 					r.URL.Path,
+					argoEnvironmentProjectID(r),
 				),
 			)
 			return
@@ -174,6 +178,9 @@ func (h *EnvironmentHandler) CreateEnvironment(
 		return
 	}
 
+	if redirectArgoEnvironment(w, r, created.ID) {
+		return
+	}
 	if retargetFormDialog(w, r, environmentsContentTarget) {
 		h.renderEnvironmentList(w, r, environmentListQuery(r), true)
 		return

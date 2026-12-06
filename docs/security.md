@@ -534,10 +534,10 @@ This one-shot command (`cmd/server/main.go: runSecretKey`):
 
 1. Loads the current key through the same resolved startup configuration as the server.
 2. Generates a fresh random 32-byte key.
-3. In one transaction, re-encrypts project variables, release variables,
-   lifecycle variables, deployment variable captures, package-repository credentials,
-   verification targets, retained artifact-gate chunks, TOTP seeds, pending TOTP enrollment seeds,
-   stored agent identities, pairing identities, and remote log scrub buffers.
+3. Re-encrypts stored server secrets in one transaction.
+   This includes project, release, lifecycle, and deployment variables, package credentials, verification targets, and retained artifact-gate chunks.
+   This includes TOTP seeds, pending enrollment seeds, project templates, stored agent identities, pairing identities, and remote log scrub buffers.
+   This includes ArgoCD connection credentials and accepted synchronization credentials.
    A failure rolls back the transaction.
 4. Prints the new key (base64) to stdout.
 

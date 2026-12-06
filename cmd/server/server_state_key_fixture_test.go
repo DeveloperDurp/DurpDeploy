@@ -83,6 +83,8 @@ func (f serverStateKeyFixture) rotate(t *testing.T, plaintext bool) error {
 type serverStateStore struct {
 	name, insert, read, metadata string
 	enrollment                   bool
+	notNull                      bool
+	setup                        []string
 }
 
 var serverStateStores = []serverStateStore{
@@ -129,6 +131,55 @@ var serverStateStores = []serverStateStore{
 		read:     "SELECT log_buffer_ciphertext FROM remote_step_runs",
 		metadata: "SELECT deployment_id,step_index,agent_id,state,claim_token_hash,ciphertext,claim_expires_at,last_heartbeat_at,started_at,finished_at,cancel_requested_at,cleanup_confirmed_at,recovery_cancelled,created_at,updated_at FROM remote_step_runs",
 	},
+	{
+		name: "argocd-connection", notNull: true,
+		insert:   "INSERT INTO argocd_connections(project_id,environment_id,config_ciphertext,identity_json,revision,updated_at) VALUES(1,1,?,'{}',2,100)",
+		read:     "SELECT config_ciphertext FROM argocd_connections",
+		metadata: "SELECT project_id,environment_id,identity_json,revision,updated_at FROM argocd_connections",
+	},
+	{
+		name: "argocd-sync", notNull: true,
+		insert:   "INSERT INTO argocd_sync_requests(deployment_id,config_ciphertext,config_key,snapshot_json,operation_key,actor_id,created_at) VALUES(1,?,'key','{}','operation',1,100)",
+		read:     "SELECT config_ciphertext FROM argocd_sync_requests",
+		metadata: "SELECT deployment_id,config_key,snapshot_json,operation_key,actor_id,state,phase,cancel_requested,last_checked_at,created_at FROM argocd_sync_requests",
+	},
+	{
+		name: "argocd-package-source", notNull: true,
+		insert:   "INSERT INTO argocd_package_sources(project_id,environment_id,source_key,source_url,credential_ciphertext,credential_hash) VALUES(1,1,'source','https://deploy.example/source',?,'hash')",
+		read:     "SELECT credential_ciphertext FROM argocd_package_sources",
+		metadata: "SELECT project_id,source_key,source_url,credential_hash FROM argocd_package_sources",
+	},
+	{
+		name: "argocd-instance-credential", notNull: true,
+		setup: []string{
+			"INSERT INTO argocd_instances(id,name,endpoint,ca) VALUES('instance','rotation','https://argocd.example','')",
+		},
+		insert:   "INSERT INTO argocd_instance_credentials(id,instance_id,name,token_ciphertext) VALUES('credential','instance','rotation',?)",
+		read:     "SELECT token_ciphertext FROM argocd_instance_credentials",
+		metadata: "SELECT id,instance_id,name FROM argocd_instance_credentials",
+	},
+	{
+		name: "argocd-package-bundle", notNull: true,
+		setup: []string{
+			"INSERT INTO argocd_package_sources(project_id,environment_id,source_key,source_url,credential_ciphertext,credential_hash) SELECT 1,1,'source','https://deploy.example/source','','hash' WHERE NOT EXISTS (SELECT 1 FROM argocd_package_sources WHERE project_id=1)",
+			"INSERT INTO package_repositories(project_id,name,url_template,auth_type,username,credential) SELECT 1,'rotation-package','https://packages.example/{version}.zip','noauth','','' WHERE NOT EXISTS (SELECT 1 FROM package_repositories WHERE project_id=1)",
+		},
+		insert:   "INSERT INTO argocd_package_bundles(id,project_id,release_id,connection_revision,environment_id,environment_name,config_key,settings_key,owner_key,source_key,artifact_repository_id,artifact_key,artifact_url,artifact_version,artifact_sha256,artifact_size,chart_name,chart_version,chart_sha256,chart_ciphertext,inventory_json,before_json,definition_json,fingerprint,created_at) VALUES('bundle',1,1,1,1,'dev','key','settings','owner','source',1,'generation','https://packages.example/1.zip','1','sha',1,'chart','1','chart-sha',?,'[]','{}','{}','fingerprint',100)",
+		read:     "SELECT chart_ciphertext FROM argocd_package_bundles",
+		metadata: "SELECT id,project_id,release_id,source_key,chart_sha256,inventory_json,published FROM argocd_package_bundles",
+	},
+}
+
+func (s serverStateStore) prepare(
+	t *testing.T,
+	f serverStateKeyFixture,
+) {
+	t.Helper()
+	for _, statement := range s.setup {
+		if _, err := f.repo.DB.ExecContext(t.Context(), statement); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func (s serverStateStore) seed(
@@ -137,6 +188,7 @@ func (s serverStateStore) seed(
 	value string,
 ) {
 	t.Helper()
+	s.prepare(t, f)
 	if s.enrollment {
 		encoded, err := json.Marshal(
 			map[string]string{"encrypted_seed": value, "extra": "retained"},

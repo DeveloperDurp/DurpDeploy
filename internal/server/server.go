@@ -99,6 +99,12 @@ func newRouter(
 	r.Use(handler.WithRequestBodyLimits(repo.ResourceLimits().HTTP))
 	r.Use(agentexecution.WithRequestLimits(repo.ResourceLimits().Execution))
 	r.Use(passwordFormBodyLimit)
+	argoSourceH := handler.NewArgoSourceHandler(repo)
+	r.Get("/argocd/sources/{sourceKey}/index.yaml", argoSourceH.Index)
+	r.Get(
+		"/argocd/sources/{sourceKey}/charts/{chartName}/{version}",
+		argoSourceH.Chart,
+	)
 
 	// Serve static files from embedded assets (public).
 	r.Handle(
@@ -122,6 +128,10 @@ func newRouter(
 	healthH := handler.NewHealthHandler(repo)
 	r.Get("/healthz", healthH.Healthz)
 	r.Get("/api/v1/healthz", api.EmptyBody(healthH.HealthzAPI))
+	r.With(auth.OptionalAuthMiddleware(repo)).
+		Get("/docs", handler.Documentation)
+	r.With(auth.OptionalAuthMiddleware(repo)).
+		Get("/docs/argocd/api-token", handler.ArgoAPITokenGuide)
 
 	// Agent skills discovery (public).
 	skillsH := handler.NewSkillsHandler()
@@ -456,6 +466,36 @@ func newRouter(
 				projectTemplatesH.Apply,
 			)
 			artifactH := handler.NewArtifactHandler(repo)
+			argoH := handler.NewArgoHandler(repo, rnr)
+			ppr.Get("/projects/{id}/argocd/application", argoH.PackageForm)
+			ppr.Post("/projects/{id}/argocd/application", argoH.SavePackage)
+			ppr.Post(
+				"/projects/{id}/argocd/application-plan",
+				argoH.PreparePackage,
+			)
+			ppr.Get("/projects/{id}/argocd", argoH.Page)
+			ppr.Get("/projects/{id}/argocd/resources", argoH.Component)
+			ppr.Get(
+				"/projects/{id}/argocd/resources/manifest",
+				argoH.Manifest,
+			)
+			ppr.Get(
+				"/projects/{id}/argocd/deployments/{resourceName}",
+				argoH.Workload,
+			)
+			ppr.Get("/projects/{id}/argocd/edit", argoH.Form)
+			ppr.With(auth.RequireRole("admin")).Get(
+				"/projects/{id}/argocd/target-options", argoH.TargetOptions,
+			)
+			ppr.Get(
+				"/projects/{id}/argocd/release-context",
+				argoH.ReleaseContext,
+			)
+			ppr.Post("/projects/{id}/argocd/connection", argoH.Save)
+			ppr.Post("/projects/{id}/argocd/connection/delete", argoH.Delete)
+			ppr.Get("/projects/{id}/argocd/sync", argoH.SyncForm)
+			ppr.Post("/projects/{id}/argocd/sync", argoH.Sync)
+			ppr.Get("/projects/{id}/argocd/syncs/{syncId}", argoH.Record)
 			credentialsH := handler.NewCredentialHandler(repo, false)
 			ppr.Get("/projects/{id}/credentials/new", credentialsH.List)
 			ppr.Get(
@@ -610,6 +650,16 @@ func newRouter(
 		// non-admin roles get 403 without touching the handlers.
 		pr.Group(func(ar chi.Router) {
 			ar.Use(auth.RequireRole("admin"))
+			argoInstancesH := handler.NewArgoInstanceHandler(repo)
+			const argoInstancesPath = "/admin/argocd/instances"
+			const argoInstancePath = argoInstancesPath + "/{id}"
+			ar.Get(argoInstancesPath, argoInstancesH.List)
+			ar.Post(argoInstancesPath, argoInstancesH.Create)
+			ar.Get(argoInstancePath, argoInstancesH.Detail)
+			ar.Post(argoInstancePath+"/name", argoInstancesH.Rename)
+			ar.Post(argoInstancePath+"/delete", argoInstancesH.Delete)
+			ar.Post(argoInstancePath+"/credentials/{credentialID}/rotate",
+				argoInstancesH.RotateCredential)
 			agentsH := handler.NewAgentsHandler(repo, pairing)
 			ar.Get("/admin/agents", agentsH.List)
 			ar.Post("/admin/agents/pair", agentsH.Pair)
@@ -704,6 +754,20 @@ func newRouter(
 		// Admin-only sub-group.
 		ar.Group(func(aar chi.Router) {
 			aar.Use(auth.RequireRole("admin"))
+			argoInstancesH := api.NewArgoInstanceHandler(repo)
+			const argoInstancesPath = "/admin/argocd/instances"
+			const argoInstancePath = argoInstancesPath + "/{id}"
+			aar.Get(argoInstancesPath, argoInstancesH.List)
+			aar.Post(argoInstancesPath, argoInstancesH.Create)
+			aar.Get(argoInstancePath, argoInstancesH.Detail)
+			aar.Get(argoInstancePath+"/clusters", argoInstancesH.Clusters)
+			aar.Put(argoInstancePath, argoInstancesH.Rename)
+			aar.Delete(argoInstancePath, api.EmptyBody(argoInstancesH.Delete))
+			aar.Put(argoInstancePath+"/credentials/{credentialID}",
+				argoInstancesH.RotateCredential)
+			aar.Post(argoInstancePath+"/grants", argoInstancesH.CreateGrant)
+			aar.Delete(argoInstancePath+"/grants/{grantID}",
+				api.EmptyBody(argoInstancesH.RevokeGrant))
 			dsn, _ := repo.StartupLookup("DURPDEPLOY_DB")
 			databaseSecurityH := api.NewDatabaseSecurityHandler(dsn)
 			aar.Get("/admin/database-security", databaseSecurityH.Get)
@@ -985,6 +1049,40 @@ func newRouter(
 
 			apiVarH := api.NewVariableHandler(repo)
 			artifactH := api.NewArtifactHandler(repo)
+			argoH := api.NewArgoHandler(repo, rnr)
+			par.Get(
+				"/projects/{id}/argocd/application",
+				argoH.PackageApplication,
+			)
+			par.Put(
+				"/projects/{id}/argocd/application",
+				argoH.SavePackageApplication,
+			)
+			par.Post(
+				"/projects/{id}/argocd/application-plan",
+				argoH.PreparePackage,
+			)
+			par.Get("/projects/{id}/argocd", argoH.Dashboard)
+			par.Get("/projects/{id}/argocd/instances", argoH.InstanceTargets)
+			par.Get("/projects/{id}/argocd/resources", argoH.Component)
+			par.Get(
+				"/projects/{id}/argocd/resources/manifest",
+				argoH.Manifest,
+			)
+			par.Get(
+				"/projects/{id}/argocd/deployments/{resourceName}",
+				argoH.Workload,
+			)
+			par.Get("/projects/{id}/argocd/connection", argoH.Connection)
+			par.Put("/projects/{id}/argocd/connection", argoH.Save)
+			par.Delete(
+				"/projects/{id}/argocd/connection",
+				api.EmptyBody(argoH.Delete),
+			)
+			par.Post("/projects/{id}/argocd/applications", argoH.Discover)
+			par.Get("/projects/{id}/argocd/sync-plan", argoH.Plan)
+			par.Post("/projects/{id}/argocd/sync", argoH.Sync)
+			par.Get("/projects/{id}/argocd/syncs/{syncId}", argoH.Record)
 			apiCredentialsH := api.NewCredentialHandler(repo, false)
 			par.Get("/projects/{id}/credentials/status", apiCredentialsH.Status)
 			par.Get(

@@ -1,0 +1,187 @@
+package pages
+
+import (
+	"durpdeploy/internal/argocd"
+	"durpdeploy/internal/db"
+	"durpdeploy/internal/repository"
+	"durpdeploy/views/layouts"
+	"fmt"
+	"strconv"
+)
+
+templ argoComponentName(projectID, environmentID int64, resource argocd.Resource, includeKind bool) {
+	{{
+		label := resource.Name
+		if includeKind {
+			label = resource.Kind + ": " + label
+		}
+	}}
+	if resource.Group == "apps" && resource.Kind == "Deployment" {
+		<a class="link link-primary" href={ argoWorkloadPath(projectID, environmentID, resource.Name) } hx-boost="false" data-argo-workload-link>{ label }</a>
+	} else {
+		{{ key := argocd.ComponentKey{Group: resource.Group, Kind: resource.Kind, Name: resource.Name} }}
+		<a class="link link-primary" href={ argoComponentPath(projectID, environmentID, key) } hx-boost="false" data-argo-component-link>{ label }</a>
+	}
+}
+
+templ argoComponentNavigation(projectID, environmentID int64, refreshPath string) {
+	<div class="flex flex-wrap items-center justify-between gap-2">
+		<a class="btn btn-ghost btn-sm" href={ ArgoEnvironmentPath(fmt.Sprintf("/projects/%d/argocd", projectID), environmentID) + "#argo-resources" } hx-boost="false">Back to components</a>
+		<a class="btn btn-outline btn-sm" href={ refreshPath } hx-boost="false">Refresh</a>
+	</div>
+}
+
+templ ArgoComponentPage(project db.Project, data repository.ArgoComponentDetails, key argocd.ComponentKey, message, currentPath string) {
+	{{
+		component := data.Component
+		resource := component.Resource
+		title := "Component details"
+		if resource.Name != "" {
+			title = resource.Kind + " " + resource.Name
+		}
+	}}
+	@layouts.Base(title, currentPath, true) {
+		<div class="space-y-4" data-argo-component>
+			@argoComponentNavigation(project.ID, data.EnvironmentID, argoComponentPath(project.ID, data.EnvironmentID, key))
+			<header>
+				<h1 class="text-3xl font-bold wrap-anywhere">{ title }</h1>
+				@ArgoObservationTime(data.ReconciledAt)
+			</header>
+			if message != "" {
+				<div class="alert alert-warning" role="alert">{ message }</div>
+			} else {
+				<dl class="grid grid-cols-2 gap-3 rounded-box bg-base-200 p-4 sm:grid-cols-3 lg:grid-cols-4">
+					@argoWorkloadField("Environment", argoEnvironmentLabel(data.EnvironmentName))
+					@argoWorkloadField("Application", data.Application)
+					@argoWorkloadField("Namespace", resource.Namespace)
+					if component.APIVersion != "" {
+						@argoWorkloadField("API version", component.APIVersion)
+					}
+					<div><dt class="text-sm opacity-70">Sync</dt><dd>@argoStatusBadge(resource.Sync)</dd></div>
+					<div><dt class="text-sm opacity-70">Health</dt><dd>@argoStatusBadge(resource.Health)</dd></div>
+					if !component.CreatedAt.IsZero() {
+						<div><dt class="text-sm opacity-70">Created</dt><dd>@argoWorkloadTime(component.CreatedAt)</dd></div>
+					}
+				</dl>
+				if component.Truncated {
+					<p class="alert alert-warning" role="status">Some component details were omitted because the report reached its limit.</p>
+				}
+			}
+			@argoManifestSection(project.ID, data.EnvironmentID, resource)
+			if message == "" {
+				@argoComponentFields(component)
+				@argoComponentWorkload(component)
+				if len(component.Children) > 0 || component.ChildrenUnavailable {
+					@argoComponentChildren(component.Children, component.ChildrenUnavailable)
+				}
+			}
+		</div>
+	}
+}
+
+templ argoComponentFields(component argocd.ComponentDetails) {
+	if len(component.Fields) > 0 {
+		<section class="space-y-2" aria-labelledby="argo-component-details">
+			<h2 id="argo-component-details" class="text-xl font-bold">Details</h2>
+			<dl class="grid grid-cols-2 gap-3 rounded-box bg-base-200 p-4 sm:grid-cols-3">
+				for _, field := range component.Fields {
+					@argoWorkloadField(field.Name, field.Value)
+				}
+			</dl>
+		</section>
+	}
+	if len(component.Ports) > 0 {
+		<section class="space-y-2" aria-labelledby="argo-component-ports">
+			<h2 id="argo-component-ports" class="text-xl font-bold">Ports</h2>
+			<ul class="grid gap-2 lg:grid-cols-2">
+				for _, port := range component.Ports {
+					<li class="min-w-0 rounded-box bg-base-200 p-4">
+						<dl class="grid grid-cols-2 gap-3 sm:grid-cols-3">
+							if port.Name != "" {
+								@argoWorkloadField("Name", port.Name)
+							}
+							@argoWorkloadField("Port", strconv.Itoa(port.Port))
+							@argoWorkloadField("Protocol", port.Protocol)
+							if port.TargetPort != "" {
+								@argoWorkloadField("Target port", port.TargetPort)
+							}
+							if port.NodePort > 0 {
+								@argoWorkloadField("Node port", strconv.Itoa(port.NodePort))
+							}
+						</dl>
+					</li>
+				}
+			</ul>
+		</section>
+	}
+	if len(component.Keys) > 0 {
+		<section class="space-y-2" aria-labelledby="argo-component-keys">
+			<h2 id="argo-component-keys" class="text-xl font-bold">Keys</h2>
+			<ul class="grid gap-2 rounded-box bg-base-200 p-4 sm:grid-cols-2 lg:grid-cols-3">
+				for _, key := range component.Keys {
+					<li class="wrap-anywhere"><code>{ key }</code></li>
+				}
+			</ul>
+		</section>
+	}
+}
+
+templ argoComponentWorkload(component argocd.ComponentDetails) {
+	{{
+		containers, pods, conditions := component.Containers, component.Pods, component.Conditions
+		deployment := component.Deployment
+		if deployment != nil {
+			containers, pods, conditions = deployment.Containers, deployment.Pods, deployment.Conditions
+		}
+	}}
+	if deployment != nil {
+		@argoWorkloadRollout(*deployment)
+	}
+	if len(containers) > 0 {
+		<section class="space-y-2" aria-labelledby="argo-component-containers">
+			<h2 id="argo-component-containers" class="text-xl font-bold">Containers</h2>
+			@argoWorkloadContainerCards(containers)
+		</section>
+	}
+	if len(pods) > 0 || (deployment != nil && deployment.PodsUnavailable) {
+		<section class="space-y-2" aria-labelledby="argo-component-pods">
+			<h2 id="argo-component-pods" class="text-xl font-bold">Pods</h2>
+			if deployment != nil && deployment.PodsUnavailable {
+				<p class="alert alert-warning" role="status">Pod details are unavailable from ArgoCD.</p>
+			}
+			if len(pods) > 0 {
+				@argoWorkloadPodCards(pods, deployment != nil)
+			}
+			if deployment != nil && deployment.PodsTruncated {
+				<p class="text-sm">Showing the first 100 pods.</p>
+			}
+		</section>
+	}
+	if len(conditions) > 0 {
+		<section class="space-y-2" aria-labelledby="argo-component-conditions">
+			<h2 id="argo-component-conditions" class="text-xl font-bold">Conditions</h2>
+			@argoWorkloadConditionCards(conditions)
+		</section>
+	}
+}
+
+templ argoComponentChildren(children []argocd.Resource, unavailable bool) {
+	<section class="space-y-2" aria-labelledby="argo-component-children">
+		<h2 id="argo-component-children" class="text-xl font-bold">Owned resources</h2>
+		if unavailable {
+			<p class="alert alert-warning" role="status">Owned resource details are unavailable from ArgoCD.</p>
+		}
+		if len(children) > 0 {
+			<ul class="grid gap-2 lg:grid-cols-2">
+				for _, child := range children {
+					<li class="min-w-0 space-y-2 rounded-box bg-base-200 p-4">
+						<h3 class="font-semibold wrap-anywhere">{ child.Kind } { child.Name }</h3>
+						if child.Health != "" {
+							<dl><div><dt class="text-sm opacity-70">Health</dt><dd>@argoStatusBadge(child.Health)</dd></div></dl>
+						}
+					</li>
+				}
+			</ul>
+		}
+	</section>
+}

@@ -120,6 +120,8 @@ func TestResolveReleaseVariables_EnvironmentOverridesGlobal(t *testing.T) {
 			Name:  "OTHER",
 			Value: sql.NullString{String: "value", Valid: true},
 		},
+		{ID: 5, Name: "image.tag"},
+		{ID: 6, Name: ".replicaCount"},
 	}
 
 	resolved, err := ResolveReleaseVariables(variables, 7)

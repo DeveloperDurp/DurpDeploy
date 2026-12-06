@@ -5,7 +5,7 @@ Its manifest digest is `sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3
 The build copies the pinned Alpine CA bundle to start HTTPS package downloads.
 APT uses the MIT Ubuntu mirror and verifies the indexes with Ubuntu's archive keyring.
 The build installs Ubuntu's `ca-certificates` package.
-It installs Debian's `chromium-headless-shell` and `chromium-common` at version `156.0.8078.114-1~deb13u1`.
+It installs Debian's `chromium-headless-shell` and `chromium-common` at version `156.0.8078.129-1~deb13u1`.
 The packages come from the Debian Security repository.
 Renovate updates both package pins in the same merge request.
 The image retains package license notices under `/usr/share/doc`.

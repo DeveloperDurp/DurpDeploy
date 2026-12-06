@@ -8,6 +8,7 @@ import (
 
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/events"
+	"durpdeploy/internal/repository"
 )
 
 func (r *DeploymentRunner) failStep(
@@ -39,6 +40,10 @@ func (r *DeploymentRunner) completeDeployment(
 		deploymentID,
 		func(ctx context.Context, q *db.Queries) error {
 			deployment, err := q.GetDeployment(ctx, deploymentID)
+			if err != nil {
+				return err
+			}
+			status, err = argoCompletionStatus(ctx, q, deployment, status)
 			if err != nil {
 				return err
 			}
@@ -75,28 +80,66 @@ func (r *DeploymentRunner) completeDeployment(
 					},
 				)
 			}
-			if err == nil {
-				err = q.FinishArtifactGates(ctx, db.FinishArtifactGatesParams{
-					DeploymentID: deploymentID, Status: "cancelled",
-				})
+			if err != nil {
+				return err
 			}
-			if err == nil {
-				verificationStatus := "failed"
-				if status == "cancelled" {
-					verificationStatus = "cancelled"
-				}
-				err = q.FinishDeploymentVerification(ctx,
-					db.FinishDeploymentVerificationParams{
-						DeploymentID: deploymentID, Status: verificationStatus,
-					})
-			}
-			return err
+			return finishDeploymentGates(ctx, q, deploymentID, status)
 		},
 	)
 	if err == nil {
 		delete(r.cancels, deploymentID)
+		delete(r.argoRuns, deploymentID)
 	}
 	return status, err
+}
+
+func argoCompletionStatus(
+	ctx context.Context,
+	q *db.Queries,
+	deployment db.Deployment,
+	status string,
+) (string, error) {
+	if deployment.Operation != repository.ArgoSyncOperation {
+		return status, nil
+	}
+	unsettled, err := q.HasUnsettledArgoSync(ctx, deployment.ID)
+	if err != nil {
+		return status, err
+	}
+	if unsettled != 0 {
+		return status, repository.ErrArgoPending
+	}
+	request, err := q.GetArgoSyncRequest(ctx, deployment.ID)
+	if err != nil {
+		return status, err
+	}
+	if request.CancelRequested != 0 && status != "cleanup_unconfirmed" {
+		status = "cancelled"
+	}
+	return status, nil
+}
+
+func finishDeploymentGates(
+	ctx context.Context,
+	q *db.Queries,
+	deploymentID int64,
+	status string,
+) error {
+	if err := q.FinishArtifactGates(ctx, db.FinishArtifactGatesParams{
+		DeploymentID: deploymentID, Status: "cancelled",
+	}); err != nil {
+		return err
+	}
+	verificationStatus := "failed"
+	if status == "cancelled" {
+		verificationStatus = "cancelled"
+	}
+	return q.FinishDeploymentVerification(
+		ctx,
+		db.FinishDeploymentVerificationParams{
+			DeploymentID: deploymentID, Status: verificationStatus,
+		},
+	)
 }
 
 func (r *DeploymentRunner) finalizeCancellation(

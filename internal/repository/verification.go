@@ -26,14 +26,18 @@ func snapshotVerification(
 	}
 	index := int64(len(steps))
 	if environment.VerificationType == string(verification.Bash) {
-		if len(steps) == 0 {
+		if len(steps) == 0 && deployment.Operation != ArgoSyncOperation {
 			//nolint:staticcheck // Preserve the public validation message.
 			return nil, fmt.Errorf(
 				"Bash verification needs a deployment step: %w",
 				verification.ErrInvalid,
 			)
 		}
-		step := steps[len(steps)-1]
+		step := DeploymentStepSnapshot{}
+		step.VariableNames = "[]"
+		if len(steps) > 0 {
+			step = steps[len(steps)-1]
+		}
 		step.Name = verification.LogStepName
 		// The encrypted target is the source of truth, not a plaintext script copy.
 		step.ScriptBody = ""

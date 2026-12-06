@@ -107,17 +107,17 @@ func TestAgentFleetBrowserE2E(t *testing.T) {
 		`document.body.innerText.includes('Version: Not reported') && document.body.innerText.includes('Version: v0.0.0-20261002120000-123456789012')`,
 	)
 	browser.evaluate(t, `(() => {
- const input = document.querySelector('[x-data="agentInventory"] input[type=search]');
+ const input = document.querySelector('[x-data="inventorySearch"] input[type=search]');
  input.value = 'offline';
  input.dispatchEvent(new Event('input', {bubbles:true}));
  return true;
 })()`)
 	browser.wait(
 		t,
-		`[...document.querySelectorAll('[data-agent-search]')].filter(row => row.getClientRects().length).map(row=>row.querySelector('a').textContent).join() === 'Fleet offline' && !document.querySelector('form[action="/admin/agents/pair"]').closest('details').open`,
+		`[...document.querySelectorAll('[data-inventory-search]')].filter(row => row.getClientRects().length).map(row=>row.querySelector('a').textContent).join() === 'Fleet offline' && !document.querySelector('form[action="/admin/agents/pair"]').closest('details').open`,
 	)
 	browser.evaluate(t, `(() => {
- const input = document.querySelector('[x-data="agentInventory"] input[type=search]');
+ const input = document.querySelector('[x-data="inventorySearch"] input[type=search]');
  input.value = '';
  input.dispatchEvent(new Event('input', {bubbles:true}));
  return true;

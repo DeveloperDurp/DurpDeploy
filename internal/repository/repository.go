@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"os"
 
+	"durpdeploy/internal/argocd"
 	"durpdeploy/internal/artifact"
 	"durpdeploy/internal/config"
-	"durpdeploy/internal/containerenv"
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/secret"
 )
@@ -128,15 +128,8 @@ func (r *Repository) CreateVariable(
 	ctx context.Context,
 	arg db.CreateVariableParams,
 ) (db.Variable, error) {
-	if err := validateVariableName(arg.Name); err != nil {
+	if err := validateProjectVariableName(arg.Name, arg.Secret != 0 || arg.IsCredential != 0); err != nil {
 		return db.Variable{}, err
-	}
-	if arg.Name == artifact.PathVariable {
-		return db.Variable{}, ErrArtifactPathReserved
-	}
-	if arg.Name == containerenv.StageVariable ||
-		arg.Name == containerenv.ApprovedVariable {
-		return db.Variable{}, containerenv.ErrReserved
 	}
 	enc, err := r.encryptValue(arg.Value)
 	if err != nil {
@@ -153,21 +146,30 @@ func (r *Repository) CreateVariable(
 	return r.decryptVariable(v)
 }
 
+func validateProjectVariableName(name string, secret bool) error {
+	if argocd.HelmValueVariablePath(name) != "" {
+		if secret {
+			return fmt.Errorf(
+				"%w: Helm paths require non-secret variables",
+				argocd.ErrHelmValueMapping,
+			)
+		}
+		return nil
+	}
+	if err := validateVariableName(name); err != nil {
+		return err
+	}
+	return rejectReservedArtifactVariable(name)
+}
+
 // UpdateVariable encrypts arg.Value before update and decrypts the
 // returned row.
 func (r *Repository) UpdateVariable(
 	ctx context.Context,
 	arg db.UpdateVariableParams,
 ) (db.Variable, error) {
-	if err := validateVariableName(arg.Name); err != nil {
+	if err := validateProjectVariableName(arg.Name, arg.Secret != 0); err != nil {
 		return db.Variable{}, err
-	}
-	if arg.Name == artifact.PathVariable {
-		return db.Variable{}, ErrArtifactPathReserved
-	}
-	if arg.Name == containerenv.StageVariable ||
-		arg.Name == containerenv.ApprovedVariable {
-		return db.Variable{}, containerenv.ErrReserved
 	}
 	enc, err := r.encryptValue(arg.Value)
 	if err != nil {
@@ -193,15 +195,8 @@ func (r *Repository) UpdateVariableKeepValue(
 	ctx context.Context,
 	arg db.UpdateVariableKeepValueParams,
 ) (db.Variable, error) {
-	if err := validateVariableName(arg.Name); err != nil {
+	if err := validateProjectVariableName(arg.Name, arg.Secret != 0); err != nil {
 		return db.Variable{}, err
-	}
-	if arg.Name == artifact.PathVariable {
-		return db.Variable{}, ErrArtifactPathReserved
-	}
-	if arg.Name == containerenv.StageVariable ||
-		arg.Name == containerenv.ApprovedVariable {
-		return db.Variable{}, containerenv.ErrReserved
 	}
 	var v db.Variable
 	if err := r.WithTx(ctx, func(q *db.Queries) error {

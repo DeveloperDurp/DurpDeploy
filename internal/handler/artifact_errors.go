@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"durpdeploy/internal/agentexecution"
+	"durpdeploy/internal/argocd"
 	"durpdeploy/internal/artifact"
 	"durpdeploy/internal/containerenv"
 	"durpdeploy/internal/repository"
@@ -26,6 +27,7 @@ func ArtifactErrorStatus(err error) int {
 		errors.Is(err, verification.ErrInvalid),
 		errors.Is(err, containerenv.ErrReserved),
 		errors.Is(err, repository.ErrVariableName),
+		errors.Is(err, argocd.ErrHelmValueMapping),
 		errors.Is(err, artifact.ErrChecksum),
 		errors.Is(err, repository.ErrArtifactPathReserved):
 		return http.StatusUnprocessableEntity
@@ -48,6 +50,7 @@ func writeArtifactError(w http.ResponseWriter, err error) bool {
 		return false
 	}
 	if errors.Is(err, repository.ErrVariableName) ||
+		errors.Is(err, argocd.ErrHelmValueMapping) ||
 		errors.Is(err, repository.ErrVariableParent) ||
 		errors.Is(err, repository.ErrDeploymentParent) {
 		SetToastError(w, err.Error())

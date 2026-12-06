@@ -33,6 +33,9 @@ func (r *Repository) createDeploymentFromDeployment(
 	if err != nil {
 		return DeploymentResult{}, fmt.Errorf("get source deployment: %w", err)
 	}
+	if source.Operation == ArgoSyncOperation {
+		return DeploymentResult{}, ErrArgoOperation
+	}
 	unconfirmed, err := q.HasUnconfirmedContainerCleanup(ctx, source.ID)
 	if err != nil {
 		return DeploymentResult{}, err
@@ -72,6 +75,7 @@ func (r *Repository) createDeploymentFromDeployment(
 		arg,
 		steps,
 		stepSource.StepsJson,
+		"script",
 	)
 	if err != nil {
 		return DeploymentResult{}, err
@@ -114,7 +118,7 @@ func (r *Repository) createDeployment(
 	if err != nil {
 		return DeploymentResult{}, err
 	}
-	result, err := r.createDeploymentWithSteps(ctx, q, arg, steps, "")
+	result, err := r.createDeploymentWithSteps(ctx, q, arg, steps, "", "script")
 	if err != nil {
 		return result, err
 	}
@@ -135,8 +139,11 @@ func (r *Repository) createDeploymentWithSteps(
 	q *db.Queries,
 	arg db.CreateDeploymentParams,
 	steps []DeploymentStepSnapshot,
-	stepsJSON string,
+	stepsJSON, operation string,
 ) (DeploymentResult, error) {
+	if operation != "script" && operation != ArgoSyncOperation {
+		return DeploymentResult{}, ErrArgoOperation
+	}
 	if err := validateAnsibleCheckMode(
 		arg.AnsibleCheckMode.Int64,
 		steps,
@@ -157,15 +164,8 @@ func (r *Repository) createDeploymentWithSteps(
 	); err != nil {
 		return DeploymentResult{}, err
 	}
-	variables, err := q.ListReleaseVariablesByRelease(ctx, arg.ReleaseID)
-	if err != nil {
+	if err := validateReleaseDeploymentVariables(ctx, q, arg.ReleaseID); err != nil {
 		return DeploymentResult{}, err
-	}
-	for _, variable := range variables {
-		if variable.Name == containerenv.StageVariable ||
-			variable.Name == containerenv.ApprovedVariable {
-			return DeploymentResult{}, containerenv.ErrReserved
-		}
 	}
 	gated, err := validateDeploymentArtifactGate(releaseKind.Kind, steps)
 	if err != nil {
@@ -181,6 +181,12 @@ func (r *Repository) createDeploymentWithSteps(
 			return DeploymentResult{}, ErrDeploymentParent
 		}
 		return DeploymentResult{}, fmt.Errorf("insert deployment: %w", err)
+	}
+	if operation == ArgoSyncOperation {
+		if err := q.SetArgoDeploymentOperation(ctx, deployment.ID); err != nil {
+			return DeploymentResult{}, err
+		}
+		deployment.Operation = operation
 	}
 	if err := r.snapshotDeploymentVariables(ctx, q, deployment); err != nil {
 		return DeploymentResult{}, err
@@ -216,6 +222,24 @@ func (r *Repository) createDeploymentWithSteps(
 	}
 	deployment, err = q.GetDeployment(ctx, deployment.ID)
 	return DeploymentResult{Deployment: deployment, Mode: ExecutionLocal}, err
+}
+
+func validateReleaseDeploymentVariables(
+	ctx context.Context,
+	q *db.Queries,
+	releaseID int64,
+) error {
+	variables, err := q.ListReleaseVariablesByRelease(ctx, releaseID)
+	if err != nil {
+		return err
+	}
+	for _, variable := range variables {
+		if variable.Name == containerenv.StageVariable ||
+			variable.Name == containerenv.ApprovedVariable {
+			return containerenv.ErrReserved
+		}
+	}
+	return nil
 }
 
 func validateDeploymentArtifactGate(

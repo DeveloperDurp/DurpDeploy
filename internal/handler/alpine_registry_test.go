@@ -22,14 +22,15 @@ func TestAlpineRegistryDefinesComplianceComponents(t *testing.T) {
 	contracts := []alpineRegistryContract{
 		{
 			name:        "deploymentForm",
-			constructor: `\(\{ releaseID, environmentID \}\)`,
+			constructor: `\(\)`,
 			members: []string{
 				"releaseChanged", "environmentChanged", "forceChanged",
 				"submitLabel", "environmentAlreadyDeployed", "forceVisible",
 			},
 			methods: []string{
-				"environmentSearchSummary",
-				"releaseChanged", "environmentChanged", "forceChanged",
+				"init", "environmentSearchSummary",
+				"releaseChanged", "environmentChanged", "updateEnvironmentStatus",
+				"forceChanged",
 			},
 		},
 		{

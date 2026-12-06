@@ -76,6 +76,9 @@ func rotateStoredCredentials(
 	for _, rotate := range []func(context.Context, *db.Queries, secretKeyRotation) error{
 		rotateMFAState, rotateAgentIdentity, rotatePairingIdentity,
 		rotateRemoteClaimLogBuffer, rotateRemoteStepLogBuffer,
+		rotateArgoConnections, rotateArgoSyncCredentials,
+		rotateArgoInstanceCredentials,
+		rotateArgoPackageSources, rotateArgoPackageBundles,
 	} {
 		if err := rotate(ctx, q, rotation); err != nil {
 			return err

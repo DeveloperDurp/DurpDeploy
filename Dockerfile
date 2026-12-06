@@ -14,9 +14,12 @@ FROM harbor.durp.info/dockerhub/library/golang:1.26.11-alpine3.24@sha256:ae52b5b
 # and ca-certificates for Go module proxy / npm registry HTTPS fetches).
 # The Makefile runs templ from the version and checksums locked in go.mod/go.sum.
 # hadolint ignore=DL3018
-RUN apk add --no-cache bash ca-certificates git libatomic libstdc++ make
+RUN apk add --no-cache bash ca-certificates curl git libatomic libstdc++ make
 COPY --from=node /usr/local/ /usr/local/
 RUN node --version && npm --version
+
+COPY scripts/install_helm_renderer.sh /tmp/install_helm_renderer.sh
+RUN bash /tmp/install_helm_renderer.sh /out/helm
 
 WORKDIR /build
 
@@ -81,7 +84,12 @@ VOLUME ["/data"]
 # Copy the binary from the builder. Keep it owned by root so it cannot be
 # tampered with at runtime, and make it world-executable.
 COPY --from=builder /out/durpdeploy /usr/local/bin/durpdeploy
+COPY --from=builder /out/helm/helm /usr/local/bin/helm
+COPY --from=builder /out/helm/helm-LICENSE /usr/share/licenses/helm/LICENSE
+COPY .gitlab/licenses/helm-renderer-NOTICES /usr/share/licenses/helm/THIRD-PARTY-NOTICES
 COPY LICENSE.go-authors /usr/share/licenses/durpdeploy/LICENSE.go-authors
+COPY .gitlab/licenses/go-difflib-LICENSE /usr/share/licenses/durpdeploy/go-difflib-LICENSE
+COPY .gitlab/licenses/gobwas-glob-LICENSE /usr/share/licenses/durpdeploy/gobwas-glob-LICENSE
 COPY container-entrypoint.sh /usr/local/bin/container-entrypoint
 RUN chmod 0755 /usr/local/bin/durpdeploy /usr/local/bin/container-entrypoint
 

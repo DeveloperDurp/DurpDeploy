@@ -1,0 +1,408 @@
+package pages
+
+import (
+	"durpdeploy/internal/db"
+	"durpdeploy/internal/repository"
+	"durpdeploy/views/layouts"
+	"fmt"
+	"strconv"
+)
+
+templ ArgoPackageForm(project db.Project, settings repository.ArgoPackageSettings, environments []db.Environment, instances []repository.ArgoInstanceGrant, setup ProjectArgoTargetSetup, hasPackage bool, message string, currentPath string) {
+	if !CanWrite(ctx) {
+		@ViewerForbiddenMessage("Application configuration", "configure", "ArgoCD Applications", fmt.Sprintf("/projects/%d/argocd", project.ID), currentPath)
+	} else {
+		@layouts.Base("Configure Application", currentPath) {
+			{{ legacy := setup.Draft == nil && argoLegacyTargetForm(settings.Connection, instances) }}
+			<div class="space-y-6">
+				<h1 class="text-3xl font-bold">Configure Application — { project.Name }</h1>
+				if message != "" && (setup.Feedback.Message == "" || len(setup.Catalog) == 0) {
+					<div class="alert alert-error" role="alert">{ message }</div>
+				}
+				if !hasPackage {
+					<div class="alert" role="status"><a class="btn btn-outline" href={ fmt.Sprintf("/projects/%d/package-repository/edit?from=argocd", project.ID) }>Set up ZIP package repository</a></div>
+				}
+				if settings.Connection.SourceMode=="existing_source" {
+					<p role="status">This replaces the connection settings for this project. Use a new Application name. Existing Applications are not adopted or deleted.</p>
+				}
+				<details class="space-y-2">
+					<summary class="cursor-pointer py-3 font-semibold">Platform handoff and requirements</summary>
+					<p>ArgoCD must reach and trust DurpDeploy. Its project must allow this package source and destination.</p>
+					<p>Use a registered cluster. ArgoCD needs permission to create a missing workload namespace. The token needs Application and repository permissions.</p>
+					if settings.SourceURL!="" {
+						<p class="break-all">Package source: { settings.SourceURL }</p>
+					}
+				</details>
+				<form method="post" action={ argoPackageFormAction(project.ID, 0, argoSavedEnvironment(settings.Connection.Revision, settings.Connection.EnvironmentID)) } class="space-y-5" data-argocd-package-form x-data="{ env: '', target: '' }" data-env={ argoFormEnvironmentValue(settings.Connection.EnvironmentID) } x-init="env = $el.dataset.env">
+					<input type="hidden" name="revision" value={ strconv.FormatInt(settings.Connection.Revision, 10) }/>
+					<input type="hidden" name="connection_key" value={ settings.Connection.EditKey }/>
+					<input type="hidden" name="settings_key" value={ settings.SettingsKey }/>
+					if legacy {
+					<details class="rounded-box border border-base-300 p-4 space-y-3" open?={ !settings.Connection.TokenConfigured }>
+						<summary class="cursor-pointer font-semibold">Use a setup file</summary>
+						<label class="form-control"><span class="label-text">Platform setup file</span><input class="file-input file-input-bordered w-full" type="file" accept=".json,application/json" data-argo-setup-file/></label>
+						<p role="status" data-argo-setup-status></p>
+					</details>
+					}
+					<fieldset class="space-y-4">
+						<legend class="text-xl font-semibold">Package and destination</legend>
+						<label class="form-control"><span class="label-text">Package directory</span><input id="argo-yaml-folder" class="input input-bordered scroll-mt-24" name="manifest_path" value={ settings.ManifestPath } placeholder="manifests" required/><span class="text-sm mt-2">Use . for the ZIP root. For Helm, select the folder containing Chart.yaml.</span></label>
+						if settings.Connection.Revision>0 {
+							<p>Environment <strong class="block break-words">{ settings.Connection.EnvironmentName }</strong></p>
+							<input type="hidden" name="environment_id" value={ strconv.FormatInt(settings.Connection.EnvironmentID, 10) }/>
+						} else {
+						<label class="form-control" x-on:change="target = ''">
+							<span class="label-text">Environment</span>
+							<select class="select select-bordered" name="environment_id" x-model="env" required>
+								<option value="" disabled selected?={ settings.Connection.EnvironmentID==0 }>Choose an environment</option>
+								for _,environment:=range environments {
+									<option value={ strconv.FormatInt(environment.ID, 10) } selected?={ environment.ID==settings.Connection.EnvironmentID }>{ environment.Name }</option>
+								}
+							</select>
+						</label>
+						}
+						if legacy {
+						<div class="grid gap-4 sm:grid-cols-2">
+							<label class="form-control"><span class="label-text">Destination cluster URL</span><input class="input input-bordered" type="url" name="destination_server" value={ settings.Connection.Application.Destination.Server } placeholder="https://kubernetes.default.svc" required/></label>
+							<label class="form-control"><span class="label-text">Workload namespace</span><input class="input input-bordered" name="destination_namespace" value={ settings.Connection.Application.Destination.Namespace } placeholder="my-app-dev" maxlength="63" required/><span class="text-sm mt-2">Where the package runs, for example my-app-dev.</span></label>
+						</div>
+						} else {
+							@argoProjectTargetPicker(project.ID, settings.Connection, instances, setup)
+						}
+					</fieldset>
+					if legacy {
+					<fieldset class="space-y-4">
+						<legend class="text-xl font-semibold">ArgoCD connection</legend>
+						<label class="form-control"><span class="label-text">ArgoCD URL</span><input class="input input-bordered" name="url" type="url" value={ settings.Connection.URL } placeholder="https://argocd.example.com" maxlength="2048" required/></label>
+						<div class="grid gap-4 sm:grid-cols-3">
+							<label class="form-control"><span class="label-text">ArgoCD project</span><input class="input input-bordered" name="argo_project" value={ settings.Connection.Application.Project } required/></label>
+							<label class="form-control"><span class="label-text">ArgoCD Application namespace</span><input class="input input-bordered" name="app_namespace" value={ settings.Connection.Application.Namespace } placeholder="argocd" required/><span class="text-sm mt-2">Where ArgoCD stores the Application, for example argocd.</span></label>
+							<label class="form-control"><span class="label-text">Application name</span><input class="input input-bordered" name="application" value={ settings.Connection.Application.Name } placeholder="my-app" required/></label>
+						</div>
+						<label class="form-control"><span class="label-text">Scoped API token</span><input class="input input-bordered" name="token" type="password" autocomplete="new-password" required?={ !settings.Connection.TokenConfigured }/></label>
+						if settings.Connection.TokenConfigured {
+							<p>Leave the token blank to keep it. Enter it again after changing the ArgoCD URL, project, Application identity, or CA certificate.</p>
+						}
+						<details class="space-y-2">
+							<summary class="cursor-pointer font-semibold">Custom CA certificate</summary>
+							<label class="form-control"><span class="label-text">CA certificate (if supplied by your platform team)</span><textarea class="textarea textarea-bordered font-mono" name="ca" rows="4">{ settings.Connection.CA }</textarea></label>
+						</details>
+					</fieldset>
+					}
+					<div class="flex flex-wrap gap-2">
+						<button class="btn btn-primary" type="submit" data-argo-target-submit disabled?={ !legacy && len(instances) == 0 && len(setup.Catalog) == 0 }>Save Application</button>
+						<a class="btn btn-ghost" href={ fmt.Sprintf("/projects/%d/argocd", project.ID) }>Cancel</a>
+					</div>
+				</form>
+				if settings.Connection.Revision > 0 && settings.Connection.SourceMode == "package" {
+					@argoUnlinkTargetForm(project.ID, settings.Connection)
+				}
+			</div>
+		}
+	}
+}
+
+func argoPackageFormAction(projectID, releaseID, environmentID int64) string {
+	path := fmt.Sprintf("/projects/%d/argocd/application", projectID)
+	if releaseID > 0 {
+		path += "?release_id=" + strconv.FormatInt(releaseID, 10)
+	}
+	return ArgoEnvironmentPath(path, environmentID)
+}
+
+templ ArgoPackageFolderForm(project db.Project, settings repository.ArgoPackageSettings, releaseID int64, message string, currentPath string, shared bool) {
+	if !CanWrite(ctx) {
+		@ViewerForbiddenMessage("Edit YAML folder", "configure", "ArgoCD Applications", fmt.Sprintf("/projects/%d/argocd", project.ID), currentPath)
+	} else {
+		@layouts.Base("Edit YAML folder", currentPath) {
+			<h1 class="text-3xl font-bold mb-6">Edit YAML folder</h1>
+			<form method="post" action={ argoPackageFormAction(project.ID, releaseID, settings.Connection.EnvironmentID) } class="space-y-4" data-argocd-package-form
+				if shared {
+					hx-boost="false"
+				}
+			>
+				<input type="hidden" name="revision" value={ strconv.FormatInt(settings.Connection.Revision, 10) }/>
+				<input type="hidden" name="return_to_review" value="1"/>
+				if shared {
+					<input type="hidden" name="return_to_deploy" value="1"/>
+				}
+				<input type="hidden" name="settings_key" value={ settings.SettingsKey }/>
+				if message != "" {
+					<div class="alert alert-error" role="alert">{ message }</div>
+				}
+				<label class="form-control"><span class="label-text">Package directory</span><input id="argo-yaml-folder" class="input input-bordered scroll-mt-24" name="manifest_path" value={ settings.ManifestPath } placeholder="manifests" required/><span class="text-sm mt-2">Use . for the ZIP root. For Helm, select the folder containing Chart.yaml.</span></label>
+				<div class="flex flex-wrap gap-2">
+					<button class="btn btn-primary" type="submit">Save folder and prepare</button>
+					if shared {
+						<a class="btn btn-ghost" href={ ArgoDeployPath(project.ID, releaseID, settings.Connection.EnvironmentID) }>Cancel</a>
+					} else {
+						<a class="btn btn-ghost" href={ ArgoEnvironmentPath(fmt.Sprintf("/projects/%d/argocd/sync?release_id=%d", project.ID, releaseID), settings.Connection.EnvironmentID) }>Cancel</a>
+					}
+				</div>
+			</form>
+		}
+	}
+}
+
+templ ArgoPackageDeployForm(project db.Project, settings repository.ArgoPackageSettings, releases []db.Release, selectedID int64, plan *repository.ArgoPackagePlan, requestKey string, message string, currentPath string, draft *ReleaseFormState, yamlFolders []string, multipleTargets bool, state GateState, liveState string) {
+	if !CanDeploy(ctx) {
+		@ViewerForbiddenMessage("Application deployment", "deploy", "Applications", fmt.Sprintf("/projects/%d/argocd", project.ID), currentPath)
+	} else {
+		@layouts.Base("Deploy Application", currentPath) {
+			{{ canRecover := plan==nil && selectedID>0 && len(yamlFolders)>0 && CanWrite(ctx) }}
+			<div id="argo-package-deploy" class="space-y-6">
+				<div class="page-header flex-wrap">
+					<h1 class="text-3xl font-bold">Deploy Application — { project.Name }</h1>
+					<div class="ml-auto flex flex-wrap gap-2">
+						if multipleTargets {
+							<a class="btn btn-outline" href={ fmt.Sprintf("/projects/%d/argocd/sync?choose_environment=1&release_id=%d", project.ID, selectedID) }>Change environment</a>
+						}
+						<a class="btn btn-ghost" href={ ArgoEnvironmentPath(fmt.Sprintf("/projects/%d/argocd", project.ID), settings.Connection.EnvironmentID) }>Back to Application</a>
+					</div>
+				</div>
+				if !canRecover && message!="" {
+					<div class="alert alert-error" role="alert"><span class="break-words">{ message }</span></div>
+				}
+				if canRecover {
+					@ArgoPackageFolderOptions(project.ID, settings, selectedID, yamlFolders, message, false)
+				} else if plan==nil {
+					<section class="card bg-base-200">
+						<div class="card-body space-y-2">
+							<h2 class="card-title">Deployment target</h2>
+							<p class="break-all">Application: <strong>{ settings.Connection.Application.Name }</strong></p>
+							<p class="break-all">Destination namespace: <strong>{ settings.Connection.Application.Destination.Namespace }</strong></p>
+							<p class="break-all">Environment: <strong>{ settings.Connection.EnvironmentName }</strong></p>
+							<div class="flex flex-wrap items-center gap-2">
+								<span class="break-all">YAML folder: { settings.ManifestPath }</span>
+								if CanWrite(ctx) {
+									<a class="link" href={ argoPackageFormAction(project.ID, selectedID, settings.Connection.EnvironmentID) + "#argo-yaml-folder" } hx-boost="false">Edit YAML folder</a>
+								}
+							</div>
+						</div>
+					</section>
+					if len(releases)==0 {
+						if CanWrite(ctx) {
+							@ArgoPackageReleaseForm(project, settings.Connection.EnvironmentID, draft)
+						} else {
+							<p>Ask a Maintainer to create a release for the package version.</p>
+						}
+					} else {
+						<form method="post" action={ fmt.Sprintf("/projects/%d/argocd/application-plan", project.ID) } class="space-y-4">
+							<input type="hidden" name="environment_id" value={ strconv.FormatInt(settings.Connection.EnvironmentID, 10) }/>
+							<h2 class="text-xl font-semibold">Prepare a package</h2>
+							<p>DurpDeploy downloads the release package and freezes its YAML before deployment approval.</p>
+							<label class="form-control">
+								<span class="label-text">Package release</span>
+								<select class="select select-bordered" name="release_id" required>
+									for _,release:=range releases {
+										if release.Kind=="deployment" {
+											<option value={ strconv.FormatInt(release.ID, 10) } selected?={ release.ID==selectedID }>{ release.Version }</option>
+										}
+									}
+								</select>
+							</label><button class="btn btn-primary" type="submit">Prepare deployment</button>
+						</form>
+						if CanWrite(ctx) {
+							<details class="space-y-3" open?={ draft!=nil }><summary role="button" class="btn btn-outline btn-sm">New package version</summary>@ArgoPackageReleaseForm(project, settings.Connection.EnvironmentID, draft)</details>
+						}
+					}
+				} else {
+					@ArgoPackageReviewContent(project, settings, *plan, requestKey, ArgoEnvironmentPath(fmt.Sprintf("/projects/%d/argocd/sync?release_id=%d", project.ID, selectedID), settings.Connection.EnvironmentID), state, liveState, false)
+				}
+			</div>
+		}
+	}
+}
+
+templ ArgoSharedPackageReview(project db.Project, settings repository.ArgoPackageSettings, plan repository.ArgoPackagePlan, state GateState, liveState, currentPath string) {
+	{{ backPath := ArgoDeployPath(project.ID, plan.ReleaseID, plan.EnvironmentID) + ArgoDeployFocus
+	   heading := "Review deployment"
+	   if state.AlreadyDeployed && plan.Action == "update" { heading = "Review redeploy" } }}
+	@DeployPage(project, currentPath, "", heading) {
+		@ArgoPackageReviewContent(project, settings, plan, plan.ID, backPath, state, liveState, true)
+	}
+}
+
+templ ArgoSharedPackageError(project db.Project, settings repository.ArgoPackageSettings, releaseID int64, message string, folders []string, currentPath string, canRepairFolder bool) {
+	@DeployPage(project, currentPath, ArgoDeployPath(project.ID, releaseID, settings.Connection.EnvironmentID) + ArgoDeployFocus, "") {
+		if len(folders) > 0 && CanWrite(ctx) {
+			@ArgoPackageFolderOptions(project.ID, settings, releaseID, folders, message, true)
+		} else {
+			<div class="alert alert-error" role="alert">{ message }</div>
+			if canRepairFolder && CanWrite(ctx) {
+				<a class="link" href={ argoPackageFormAction(project.ID, releaseID, settings.Connection.EnvironmentID) + "&return_to_deploy=1#argo-yaml-folder" }>Edit YAML folder</a>
+			}
+		}
+	}
+}
+
+templ ArgoPackageReviewContent(project db.Project, settings repository.ArgoPackageSettings, plan repository.ArgoPackagePlan, requestKey, backPath string, state GateState, liveState string, shared bool) {
+	{{ redeploy := state.AlreadyDeployed && plan.Action == "update"
+	   requiresApproval := state.RequiresApproval || plan.AppProjectToCreate != "" || plan.AppProjectToUpdate != ""
+	   submitLabel := deploymentSubmitLabel(requiresApproval)
+	   if redeploy && !requiresApproval { submitLabel = "Redeploy" } }}
+	<section class="space-y-4" data-argocd-package-review>
+		if !shared {
+			<h2 class="text-xl font-semibold">Review package deployment</h2>
+		}
+		if redeploy && !shared {
+			<p>Apply package { plan.PackageVersion } again in <strong>{ plan.EnvironmentName }</strong>.</p>
+		} else if plan.Action=="create" {
+			<p>Create the ArgoCD Application and deploy this package.</p>
+		}
+		if state.Deployable && redeploy {
+			@ArgoPackageRedeployEffect(liveState)
+		}
+		<dl class="grid grid-cols-2 gap-x-3 gap-y-2 max-w-md">
+			<div><dt class="text-sm opacity-70">Environment</dt><dd class="font-semibold break-words">{ argoEnvironmentLabel(plan.EnvironmentName) }</dd></div>
+			<div><dt class="text-sm opacity-70">Package version</dt><dd class="font-semibold break-words">{ plan.PackageVersion }</dd></div>
+		<div class="col-span-2">
+			<dt class="text-sm opacity-70">Workload namespace</dt>
+			<dd class="font-semibold break-words">
+				{ plan.Destination.Namespace }
+				if plan.CreateNamespace {
+					<span class="text-sm font-normal opacity-70">(create if missing)</span>
+				}
+			</dd>
+		</div>
+			<div class="col-span-2"><dt class="text-sm opacity-70">Cluster</dt><dd class="wrap-anywhere">{ plan.Destination.Name } { plan.Destination.Server }</dd></div>
+			if settings.Connection.Application.Name != plan.Destination.Namespace {
+				<div><dt class="text-sm opacity-70">Application</dt><dd class="font-semibold break-words">{ settings.Connection.Application.Name }</dd></div>
+			}
+			if plan.AppProjectToCreate != "" {
+				<div class="col-span-2"><dt class="text-sm opacity-70">AppProject to create</dt><dd class="font-semibold break-words">{ plan.AppProjectToCreate }</dd></div>
+			}
+			if plan.AppProjectToUpdate != "" {
+				<div class="col-span-2"><dt class="text-sm opacity-70">AppProject to update</dt><dd class="font-semibold break-words">{ plan.AppProjectToUpdate }</dd></div>
+				<div class="col-span-2"><dt class="text-sm opacity-70">Helm source</dt><dd class="wrap-anywhere">{ settings.SourceURL }</dd></div>
+			}
+		</dl>
+		@ArgoPrerequisiteWarnings(plan.Warnings)
+		if plan.PreviousDestination!=nil && *plan.PreviousDestination!=plan.Destination {
+			<div class="alert alert-warning" role="status"><p>This changes the destination from { plan.PreviousDestination.Namespace } on { plan.PreviousDestination.Name } { plan.PreviousDestination.Server }. Resources in the previous namespace stay in place.</p></div>
+		}
+		<h3 class="font-semibold">Resources ({ strconv.Itoa(len(plan.Resources)) })</h3>
+		<ul class="divide-y divide-base-300 sm:hidden">
+			for _,resource:=range plan.Resources {
+				<li class="py-2 wrap-anywhere">{ resource.Kind } <span class="font-medium">{ resource.Name }</span></li>
+			}
+		</ul>
+		<div class="hidden sm:block">
+			<table class="table table-zebra table-fixed w-full" aria-label="Package resources">
+				<thead><tr><th class="w-1/3">Kind</th><th class="w-2/3">Name</th></tr></thead>
+				<tbody>
+					for _,resource:=range plan.Resources {
+						<tr><td class="truncate">{ resource.Kind }</td><td class="truncate" title={ resource.Name }>{ resource.Name }</td></tr>
+					}
+				</tbody>
+			</table>
+		</div>
+		<p class="text-sm opacity-70">Resources outside this package stay in place.</p>
+		if !state.Deployable {
+			<p class="alert alert-warning" role="status">{ state.Reason }</p>
+		}
+		<details class="space-y-2">
+			<summary class="cursor-pointer py-2 font-semibold">Package details</summary>
+			<p class="break-all">Project YAML folder: { settings.ManifestPath }</p>
+			<p class="break-all">Package SHA-256: { plan.PackageSHA256 }</p>
+			<p class="break-all">Manifest SHA-256: { plan.ManifestSHA256 }</p>
+			<p class="break-all">Chart SHA-256: { plan.ChartSHA256 }</p>
+			<p class="break-all">Immutable source version: { plan.SourceVersion }</p>
+		</details>
+		<form method="post" action={ fmt.Sprintf("/projects/%d/argocd/sync", project.ID) }
+			if shared {
+				hx-boost="false"
+			}
+		>
+			if shared {
+				<input type="hidden" name="return_to_deploy" value="1"/>
+			}
+			<input type="hidden" name="plan_id" value={ plan.ID }/><input type="hidden" name="release_id" value={ strconv.FormatInt(plan.ReleaseID, 10) }/><input type="hidden" name="environment_id" value={ strconv.FormatInt(plan.EnvironmentID, 10) }/><input type="hidden" name="connection_revision" value={ strconv.FormatInt(plan.ConnectionRevision, 10) }/><input type="hidden" name="fingerprint" value={ plan.Fingerprint }/><input type="hidden" name="revisions" value={ plan.SourceVersion }/><input type="hidden" name="request_key" value={ requestKey }/>
+			<div class="flex flex-wrap justify-end gap-2 sm:justify-start">
+				<a class="btn btn-ghost" href={ backPath }>Cancel</a>
+				if state.Deployable {
+					<button class="btn btn-primary" type="submit">{ submitLabel }</button>
+				}
+			</div>
+		</form>
+	</section>
+}
+
+templ ArgoPackageRedeployEffect(liveState string) {
+	<p class="text-sm" data-argo-redeploy-effect>
+		switch liveState {
+			case "Synced":
+				<strong>Live resources match this package.</strong> ArgoCD will sync it again. No rollout expected.
+			case "OutOfSync":
+				<strong>ArgoCD reports changes to apply.</strong> Applying them may trigger a rollout.
+			case "different":
+				<strong>The live package or destination differs.</strong> Applying this package may trigger a rollout.
+			default:
+				<strong>Live changes could not be verified.</strong> Applying this package may trigger a rollout.
+		}
+	</p>
+}
+
+templ ArgoPackageFolderOptions(projectID int64, settings repository.ArgoPackageSettings, releaseID int64, folders []string, message string, shared bool) {
+	{{ formPath := argoPackageFormAction(projectID, releaseID, settings.Connection.EnvironmentID)
+	   manualPath := formPath
+	   if shared { manualPath += "&return_to_deploy=1" } }}
+	<form method="post" action={ formPath } class="rounded-box border border-base-300 p-4 space-y-3" data-argocd-folder-options
+		if shared {
+			hx-boost="false"
+		}
+	>
+		<input type="hidden" name="revision" value={ strconv.FormatInt(settings.Connection.Revision, 10) }/>
+		<input type="hidden" name="settings_key" value={ settings.SettingsKey }/>
+		<input type="hidden" name="return_to_review" value="1"/>
+		if shared {
+			<input type="hidden" name="return_to_deploy" value="1"/>
+		}
+		<h2 class="text-xl font-semibold">Use a workload folder</h2>
+		if len(folders)==1 {
+			<input type="hidden" name="manifest_path" value={ folders[0] }/>
+			<p class="break-words">{ folders[0] }</p>
+		} else {
+			<label class="form-control">
+				<span class="label-text">Workload folder</span>
+				<select class="select select-bordered" name="manifest_path" required>
+					<option value="" disabled selected>Choose a folder</option>
+					for _,folder:=range folders {
+						<option value={ folder }>{ folder }</option>
+					}
+				</select>
+			</label>
+		}
+		<div class="flex flex-wrap items-center gap-2">
+			<button class="btn btn-primary" type="submit">Save folder and prepare</button>
+			<a class="link" href={ manualPath + "#argo-yaml-folder" } hx-boost="false">Enter folder manually</a>
+			if shared {
+				<a class="link" href={ ArgoDeployPath(projectID, releaseID, settings.Connection.EnvironmentID) }>Change release</a>
+			} else {
+				<a class="link" href={ ArgoEnvironmentPath(fmt.Sprintf("/projects/%d/argocd/sync", projectID), settings.Connection.EnvironmentID) }>Change package version</a>
+			}
+		</div>
+		<details><summary class="cursor-pointer">Validation details</summary><p class="break-words mt-2">{ message }</p></details>
+	</form>
+}
+
+templ ArgoPackageReleaseForm(project db.Project, environmentID int64, draft *ReleaseFormState) {
+	{{ version, message := "", ""
+if draft != nil {
+	version, message = draft.Version, draft.Error
+} }}
+	<form method="post" action={ fmt.Sprintf("/projects/%d/releases", project.ID) } hx-post={ fmt.Sprintf("/projects/%d/releases", project.ID) } hx-target="#argo-package-deploy" hx-select="#argo-package-deploy" hx-swap="outerHTML" class="space-y-4" data-argocd-package-release>
+		<h2 class="text-xl font-semibold">Choose a package version</h2>
+		<p>Enter a version available in your package repository. You will review its YAML before deploying.</p>
+		<input type="hidden" name="return_to" value={ repository.ArgoSyncOperation }/>
+		<input type="hidden" name="environment_id" value={ strconv.FormatInt(environmentID, 10) }/>
+		<label class="form-control"><span class="label-text">Package version</span><input class="input input-bordered" name="version" value={ version } placeholder="1.0.0" required/></label>
+		if message!="" {
+			<p class="text-error" role="alert" data-package-version-error>{ message }</p>
+		}
+		if draft != nil {
+			@ReleaseSourceFields(project.DefaultRepositoryUrl, *draft)
+		}
+		<button class="btn btn-primary" type="submit">Create release and prepare</button>
+	</form>
+}

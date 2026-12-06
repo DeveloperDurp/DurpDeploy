@@ -120,6 +120,115 @@ type ApiTokenProject struct {
 	ProjectID int64  `json:"project_id"`
 }
 
+type ArgocdConnection struct {
+	ProjectID        int64  `json:"project_id"`
+	EnvironmentID    int64  `json:"environment_id"`
+	ConfigCiphertext string `json:"-"`
+	IdentityJson     string `json:"identity_json"`
+	Revision         int64  `json:"revision"`
+	UpdatedAt        int64  `json:"updated_at"`
+}
+
+type ArgocdInstance struct {
+	ID             string `json:"id"`
+	Name           string `json:"name"`
+	Endpoint       string `json:"url"`
+	Ca             string `json:"ca"`
+	CertificatePin string `json:"certificate_pin"`
+}
+
+type ArgocdInstanceBinding struct {
+	ProjectID     int64  `json:"project_id"`
+	EnvironmentID int64  `json:"environment_id"`
+	GrantID       string `json:"grant_id"`
+}
+
+type ArgocdInstanceCredential struct {
+	ID              string `json:"id"`
+	InstanceID      string `json:"instance_id"`
+	Name            string `json:"name"`
+	TokenCiphertext string `json:"-"`
+}
+
+type ArgocdInstanceGrant struct {
+	ID            string `json:"id"`
+	ProjectID     int64  `json:"project_id"`
+	EnvironmentID int64  `json:"environment_id"`
+	CredentialID  string `json:"credential_id"`
+	IdentityJson  string `json:"identity_json"`
+}
+
+type ArgocdInstanceMigration struct {
+	Pending int64 `json:"pending"`
+}
+
+type ArgocdPackageBundle struct {
+	ID                   string `json:"id"`
+	ProjectID            int64  `json:"project_id"`
+	ReleaseID            int64  `json:"release_id"`
+	ConnectionRevision   int64  `json:"connection_revision"`
+	EnvironmentID        int64  `json:"environment_id"`
+	EnvironmentName      string `json:"environment_name"`
+	ConfigKey            string `json:"config_key"`
+	SettingsKey          string `json:"settings_key"`
+	OwnerKey             string `json:"owner_key"`
+	SourceKey            string `json:"source_key"`
+	ArtifactRepositoryID int64  `json:"artifact_repository_id"`
+	ArtifactKey          string `json:"artifact_key"`
+	ArtifactUrl          string `json:"artifact_url"`
+	ArtifactVersion      string `json:"artifact_version"`
+	ArtifactSha256       string `json:"artifact_sha256"`
+	ArtifactSize         int64  `json:"artifact_size"`
+	ChartName            string `json:"chart_name"`
+	ChartVersion         string `json:"chart_version"`
+	ChartSha256          string `json:"chart_sha256"`
+	ChartCiphertext      string `json:"-"`
+	InventoryJson        string `json:"inventory_json"`
+	BeforeJson           string `json:"before_json"`
+	DefinitionJson       string `json:"definition_json"`
+	Fingerprint          string `json:"fingerprint"`
+	Published            int64  `json:"published"`
+	CreatedAt            int64  `json:"created_at"`
+}
+
+type ArgocdPackageConfig struct {
+	ProjectID      int64  `json:"project_id"`
+	EnvironmentID  int64  `json:"environment_id"`
+	ManifestPath   string `json:"manifest_path"`
+	OwnerKey       string `json:"owner_key"`
+	ActiveBundleID string `json:"active_bundle_id"`
+}
+
+type ArgocdPackageOperation struct {
+	DeploymentID int64  `json:"deployment_id"`
+	BundleID     string `json:"bundle_id"`
+	WriteUid     string `json:"write_uid"`
+	Phase        string `json:"phase"`
+}
+
+type ArgocdPackageSource struct {
+	ProjectID            int64  `json:"project_id"`
+	EnvironmentID        int64  `json:"environment_id"`
+	SourceKey            string `json:"source_key"`
+	SourceUrl            string `json:"source_url"`
+	CredentialCiphertext string `json:"-"`
+	CredentialHash       string `json:"-"`
+}
+
+type ArgocdSyncRequest struct {
+	DeploymentID     int64  `json:"deployment_id"`
+	ConfigCiphertext string `json:"-"`
+	ConfigKey        string `json:"config_key"`
+	SnapshotJson     string `json:"snapshot_json"`
+	OperationKey     string `json:"operation_key"`
+	ActorID          int64  `json:"actor_id"`
+	State            string `json:"state"`
+	Phase            string `json:"phase"`
+	CancelRequested  int64  `json:"cancel_requested"`
+	LastCheckedAt    int64  `json:"last_checked_at"`
+	CreatedAt        int64  `json:"created_at"`
+}
+
 type ArtifactGate struct {
 	DeploymentID   int64         `json:"deployment_id"`
 	StepIndex      int64         `json:"step_index"`
@@ -181,6 +290,7 @@ type Deployment struct {
 	CleanupConfirmedAt      sql.NullInt64  `json:"cleanup_confirmed_at"`
 	EnvironmentNameSnapshot sql.NullString `json:"-"`
 	AnsibleCheckMode        sql.NullInt64  `json:"ansible_check_mode"`
+	Operation               string         `json:"operation"`
 }
 
 type DeploymentApproval struct {
@@ -539,6 +649,7 @@ type ReleaseVariable struct {
 	EnvironmentID sql.NullInt64  `json:"environment_id"`
 	CreatedAt     int64          `json:"created_at"`
 	Secret        int64          `json:"secret"`
+	HelmPath      string         `json:"helm_path"`
 }
 
 type RemoteDeploymentClaim struct {
@@ -776,6 +887,7 @@ type Variable struct {
 	RotatedAt        int64          `json:"rotated_at"`
 	RotationRevision int64          `json:"rotation_revision"`
 	IsCredential     int64          `json:"is_credential"`
+	HelmPath         string         `json:"helm_path"`
 }
 
 type WebauthnCredential struct {

@@ -5,6 +5,15 @@ title = "DurpDeploy secret scanning"
 [extend]
 useDefault = true
 
+# Match only the published revision that contained these inert fixture bytes.
+[[allowlists]]
+description = "Historical base64 fixture for ArgoCD component redaction tests"
+condition = "AND"
+targetRules = ["generic-api-key"]
+commits = ["d4f1ec84789458cfa2fee8f85165c7b0305711bd"]
+paths = ['''^internal/argocd/argocdtest/components\.go$''']
+regexes = ['''^c2VjcmV0LWZpeHR1cmUtYnl0ZXM=$''']
+
 # Exact inert canaries used to prove HTTP hostname/stream redaction.
 # AND is essential: other values in these test files still fail.
 [[allowlists]]

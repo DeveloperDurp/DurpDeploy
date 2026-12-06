@@ -8,6 +8,11 @@ import (
 	"durpdeploy/internal/db"
 )
 
+type promotionSource struct {
+	argo       bool
+	packagePin *db.ReleaseArtifact
+}
+
 // State describes, for a given (project, release, env) triple, whether a
 // deploy is allowed and, if not, why.
 type State struct {
@@ -37,7 +42,15 @@ func Evaluate(
 	if err != nil {
 		return State{}, err
 	}
-	return evaluateStages(ctx, q, release, environmentID, lc, stages)
+	return evaluateStages(
+		ctx,
+		q,
+		release,
+		environmentID,
+		lc,
+		stages,
+		promotionSource{},
+	)
 }
 
 // evaluateStages is the core of Evaluate, taking an already-loaded
@@ -51,6 +64,7 @@ func evaluateStages(
 	environmentID int64,
 	lc db.Lifecycle,
 	stages []db.LifecycleStage,
+	source promotionSource,
 ) (State, error) {
 	idx := -1
 	for i, s := range stages {
@@ -80,33 +94,63 @@ func evaluateStages(
 	}
 
 	prev := stages[idx-1]
-	dep, err := q.GetLatestSuccessfulDeploymentForReleaseEnv(
+	succeeded, err := predecessorSucceeded(
 		ctx,
-		db.GetLatestSuccessfulDeploymentForReleaseEnvParams{
-			ReleaseID:     release.ID,
-			EnvironmentID: prev.EnvironmentID,
-		},
+		q,
+		release.ID,
+		prev.EnvironmentID,
+		source,
 	)
-	if err != nil && err != sql.ErrNoRows {
+	if err != nil {
 		return State{}, err
 	}
-	if err == sql.ErrNoRows || dep.ReleaseID == 0 {
+	if !succeeded {
 		prevEnv, _ := q.GetEnvironment(ctx, prev.EnvironmentID)
 		prevName := "(unknown)"
 		if prevEnv.ID != 0 {
 			prevName = prevEnv.Name
 		}
-		return State{
-			Deployable: false,
-			Reason: fmt.Sprintf(
+		reason := fmt.Sprintf(
+			"Deploy %s successfully to %s first.",
+			release.Version,
+			prevName,
+		)
+		if !source.argo {
+			reason = fmt.Sprintf(
 				"%s has not been successfully deployed to %s yet. Tick Force to deploy anyway.",
 				release.Version,
 				prevName,
-			),
-			Bypassable: true,
-		}, nil
+			)
+		}
+		return State{Reason: reason, Bypassable: !source.argo}, nil
 	}
 	return State{Deployable: true}, nil
+}
+
+func predecessorSucceeded(
+	ctx context.Context, q *db.Queries, releaseID, environmentID int64,
+	source promotionSource,
+) (bool, error) {
+	if source.argo {
+		params := db.CountSuccessfulArgoPromotionsParams{
+			ReleaseID: releaseID, EnvironmentID: environmentID,
+		}
+		if source.packagePin != nil {
+			params.RequirePackage = 1
+			params.ArtifactKey = source.packagePin.ResolutionKey
+			params.ArtifactSha256 = source.packagePin.Sha256
+		}
+		count, err := q.CountSuccessfulArgoPromotions(ctx, params)
+		return count > 0, err
+	}
+	deployment, err := q.GetLatestSuccessfulDeploymentForReleaseEnv(ctx,
+		db.GetLatestSuccessfulDeploymentForReleaseEnvParams{
+			ReleaseID: releaseID, EnvironmentID: environmentID,
+		})
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	return deployment.ReleaseID == releaseID, err
 }
 
 // Check returns whether the deployment is blocked and the reason.
@@ -175,6 +219,30 @@ func CheckAndApproval(
 	release db.Release,
 	environmentID int64,
 ) (blocked bool, reason string, requiresApproval bool, err error) {
+	return checkAndApproval(
+		ctx,
+		q,
+		project,
+		release,
+		environmentID,
+		promotionSource{},
+	)
+}
+
+// CheckArgoAndApproval requires an ArgoCD success in the previous stage.
+// A package promotion also requires that stage to have deployed the same pin.
+func CheckArgoAndApproval(
+	ctx context.Context, q *db.Queries, project db.Project, release db.Release,
+	environmentID int64, packagePin *db.ReleaseArtifact,
+) (blocked bool, reason string, requiresApproval bool, err error) {
+	source := promotionSource{argo: true, packagePin: packagePin}
+	return checkAndApproval(ctx, q, project, release, environmentID, source)
+}
+
+func checkAndApproval(
+	ctx context.Context, q *db.Queries, project db.Project, release db.Release,
+	environmentID int64, source promotionSource,
+) (blocked bool, reason string, requiresApproval bool, err error) {
 	if !project.LifecycleID.Valid {
 		return false, "", false, nil
 	}
@@ -188,7 +256,15 @@ func CheckAndApproval(
 		return false, "", false, err
 	}
 
-	state, err := evaluateStages(ctx, q, release, environmentID, lc, stages)
+	state, err := evaluateStages(
+		ctx,
+		q,
+		release,
+		environmentID,
+		lc,
+		stages,
+		source,
+	)
 	if err != nil {
 		return false, "", false, err
 	}

@@ -1,0 +1,513 @@
+package argocd
+
+import (
+	"archive/tar"
+	"archive/zip"
+	"bytes"
+	"compress/gzip"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"path"
+	"sort"
+	"strings"
+
+	"go.yaml.in/yaml/v3"
+)
+
+const MaxManifestBytes = 2 << 20
+const MaxManifestResources = 500
+const maxYAMLFolderOptions = 20
+
+var ErrManifests = errors.New(
+	"invalid workload YAML; check the selected directory, supported kinds, names, namespace, and manifest limits",
+)
+
+var ErrNoWorkloadYAML = errors.New(
+	"no workload YAML found in the selected folder",
+)
+
+// ManifestFolderError includes alternate folders from the validated ZIP.
+type ManifestFolderError struct {
+	Folders []string
+	err     error
+}
+
+func (e *ManifestFolderError) Error() string { return e.err.Error() }
+
+func (e *ManifestFolderError) Unwrap() error { return e.err }
+
+func invalidManifest(
+	reason string,
+) error {
+	return fmt.Errorf("%w: %s", ErrManifests, reason)
+}
+
+// ManifestBundle contains private content. Only Inventory belongs in previews.
+type ManifestBundle struct {
+	Content   []byte
+	SHA256    string
+	Inventory []Resource
+}
+
+func ManifestDirectory(value string) (string, error) {
+	if value == "" {
+		value = "."
+	}
+	if len(value) > 4000 || strings.ContainsAny(value, "\\\x00\r\n") ||
+		strings.HasPrefix(value, "/") || path.Clean(value) != value ||
+		value == ".." || strings.HasPrefix(value, "../") {
+		return "", ErrManifests
+	}
+	return value, nil
+}
+
+// ReadManifestZIP runs after the existing package client validates ZIP safety.
+// Read workload YAML directly or render the selected Helm chart in isolation.
+func ReadManifestZIP(
+	ctx context.Context,
+	filename, directory, namespace string,
+	helm ...HelmPackage,
+) (ManifestBundle, error) {
+	var result ManifestBundle
+	directory, err := ManifestDirectory(directory)
+	if err != nil || !validNamespace(namespace) {
+		return result, ErrManifests
+	}
+	archive, err := zip.OpenReader(filename)
+	if err != nil {
+		return result, ErrManifests
+	}
+	defer func() { _ = archive.Close() }()
+	if len(helm) > 0 && hasChart(archive.File, directory) {
+		return renderHelmPackage(
+			ctx,
+			archive.File,
+			directory,
+			namespace,
+			helm[0],
+		)
+	}
+	remaining := int64(MaxManifestBytes)
+	result, err = readManifestMembers(
+		ctx,
+		archive.File,
+		directory,
+		namespace,
+		&remaining,
+	)
+	if errors.Is(err, ErrManifests) {
+		return result, manifestFolderError(
+			ctx,
+			err,
+			archive.File,
+			directory,
+			namespace,
+			len(helm) > 0,
+		)
+	}
+	return result, err
+}
+
+func readManifestMembers(
+	ctx context.Context,
+	members []*zip.File,
+	directory, namespace string,
+	remaining *int64,
+) (ManifestBundle, error) {
+	var result ManifestBundle
+	identities := map[string]bool{}
+	for _, file := range selectedManifestFiles(members, directory) {
+		if err := ctx.Err(); err != nil {
+			return result, err
+		}
+		data, err := readManifestMember(file, remaining)
+		if err != nil {
+			return result, err
+		}
+		if err := appendManifestDocuments(&result, data, namespace, identities); err != nil {
+			return result, err
+		}
+	}
+	if len(result.Inventory) == 0 {
+		return result, errors.Join(ErrNoWorkloadYAML, ErrManifests)
+	}
+	result.SHA256 = Digest(result.Content)
+	return result, nil
+}
+
+func manifestFolderError(
+	ctx context.Context,
+	err error,
+	members []*zip.File,
+	selected, namespace string,
+	allowHelm bool,
+) error {
+	folders := alternateManifestFolders(
+		members,
+		selected,
+		errors.Is(err, ErrNoWorkloadYAML),
+	)
+	// Bound all speculative reads together. Preparation validates the selected
+	// folder again before it freezes a chart.
+	remaining := int64(MaxManifestBytes)
+	valid := folders[:0]
+	for _, folder := range folders {
+		if ctx.Err() != nil || remaining == 0 {
+			break
+		}
+		if allowHelm && hasChart(members, folder) {
+			valid = append(valid, folder)
+			continue
+		}
+		if _, folderErr := readManifestMembers(ctx, members, folder, namespace, &remaining); folderErr == nil {
+			valid = append(valid, folder)
+		}
+	}
+	if len(valid) == 0 {
+		return err
+	}
+	return &ManifestFolderError{Folders: valid, err: err}
+}
+
+func alternateManifestFolders(
+	members []*zip.File,
+	selected string,
+	empty bool,
+) []string {
+	if empty && selected == "." {
+		return nil
+	}
+	seen := make(map[string]bool)
+	var folders []string
+	for _, file := range members {
+		if !isManifestFile(file) ||
+			(empty && strings.HasPrefix(file.Name, selected+"/")) {
+			continue
+		}
+		folder := path.Dir(file.Name)
+		if folder == selected || seen[folder] {
+			continue
+		}
+		if _, err := ManifestDirectory(folder); err != nil {
+			continue
+		}
+		seen[folder] = true
+		folders = append(folders, folder)
+	}
+	sort.Strings(folders)
+	return folders[:min(len(folders), maxYAMLFolderOptions)]
+}
+
+func isManifestFile(file *zip.File) bool {
+	ext := path.Ext(file.Name)
+	return !file.FileInfo().IsDir() && (ext == ".yaml" || ext == ".yml")
+}
+
+func selectedManifestFiles(members []*zip.File, directory string) []*zip.File {
+	files := make([]*zip.File, 0)
+	for _, file := range members {
+		if !isManifestFile(file) {
+			continue
+		}
+		if directory != "." && !strings.HasPrefix(file.Name, directory+"/") {
+			continue
+		}
+		files = append(files, file)
+	}
+	sort.Slice(
+		files,
+		func(i, j int) bool { return files[i].Name < files[j].Name },
+	)
+	return files
+}
+
+func readManifestMember(file *zip.File, remaining *int64) ([]byte, error) {
+	declared := file.UncompressedSize64
+	if declared > MaxManifestBytes {
+		return nil, ErrManifests
+	}
+	size := int64(declared)
+	if size > *remaining {
+		return nil, ErrManifests
+	}
+	*remaining -= size
+	reader, err := file.Open()
+	if err != nil {
+		return nil, ErrManifests
+	}
+	data, readErr := io.ReadAll(io.LimitReader(reader, size+1))
+	closeErr := reader.Close()
+	if readErr != nil || closeErr != nil || int64(len(data)) != size {
+		return nil, ErrManifests
+	}
+	return data, nil
+}
+
+func appendManifestDocuments(
+	result *ManifestBundle,
+	data []byte,
+	namespace string,
+	identities map[string]bool,
+) error {
+	decoder := yaml.NewDecoder(bytes.NewReader(data))
+	for {
+		var node yaml.Node
+		err := decoder.Decode(&node)
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return ErrManifests
+		}
+		if len(node.Content) == 0 || node.Content[0].Tag == "!!null" {
+			continue
+		}
+		if err := appendManifestDocument(result, &node, namespace, identities); err != nil {
+			return err
+		}
+	}
+}
+
+func appendManifestDocument(
+	result *ManifestBundle,
+	node *yaml.Node,
+	namespace string,
+	identities map[string]bool,
+) error {
+	budget := 100000
+	if !boundedYAMLNode(node, 0, &budget, false) {
+		return ErrManifests
+	}
+	value, err := decodeManifestNode(node.Content[0])
+	object, ok := value.(map[string]any)
+	if err != nil || !ok {
+		return ErrManifests
+	}
+	resource, err := manifestResource(object, namespace)
+	if err != nil {
+		return err
+	}
+	key := resource.Group + "/" + resource.Kind + "/" + namespace + "/" + resource.Name
+	if identities[key] || len(result.Inventory) >= MaxManifestResources {
+		return ErrManifests
+	}
+	identities[key] = true
+	canonical, err := json.Marshal(object)
+	if err != nil || len(result.Content)+len(canonical)+5 > MaxManifestBytes {
+		return ErrManifests
+	}
+	result.Content = append(result.Content, canonical...)
+	result.Content = append(result.Content, '\n', '-', '-', '-', '\n')
+	result.Inventory = append(result.Inventory, resource)
+	return nil
+}
+
+// boundedYAMLNode already checked every mapping key. Only decode scalars with
+// yaml.v3 to avoid its additional quadratic duplicate-key scan.
+func decodeManifestNode(node *yaml.Node) (any, error) {
+	switch node.Kind {
+	case yaml.MappingNode:
+		object := make(map[string]any, len(node.Content)/2)
+		for i := 0; i < len(node.Content); i += 2 {
+			value, err := decodeManifestNode(node.Content[i+1])
+			if err != nil {
+				return nil, err
+			}
+			object[node.Content[i].Value] = value
+		}
+		return object, nil
+	case yaml.SequenceNode:
+		values := make([]any, 0, len(node.Content))
+		for _, child := range node.Content {
+			value, err := decodeManifestNode(child)
+			if err != nil {
+				return nil, err
+			}
+			values = append(values, value)
+		}
+		return values, nil
+	default:
+		var value any
+		err := node.Decode(&value)
+		return value, err
+	}
+}
+
+func boundedYAMLNode(
+	node *yaml.Node,
+	depth int,
+	budget *int,
+	helmValues bool,
+) bool {
+	*budget--
+	if *budget < 0 || depth > 64 ||
+		(!helmValues && (node.Kind == yaml.AliasNode || node.Anchor != "")) {
+		return false
+	}
+	if node.Kind == yaml.MappingNode {
+		type mappingKey struct {
+			name  string
+			merge bool
+		}
+		keys := map[mappingKey]bool{}
+		for i := 0; i < len(node.Content); i += 2 {
+			key := node.Content[i]
+			identity := mappingKey{name: key.Value, merge: key.Tag == "!!merge"}
+			if key.Kind != yaml.ScalarNode ||
+				(!helmValues && key.Tag != "!!str") ||
+				keys[identity] {
+				return false
+			}
+			keys[identity] = true
+		}
+	}
+	for _, child := range node.Content {
+		if !boundedYAMLNode(child, depth+1, budget, helmValues) {
+			return false
+		}
+	}
+	return true
+}
+
+func manifestResource(
+	object map[string]any,
+	namespace string,
+) (Resource, error) {
+	version, _ := object["apiVersion"].(string)
+	kind, _ := object["kind"].(string)
+	supported := (version == "v1" && (kind == "Service" || kind == "ConfigMap" || kind == "Secret")) ||
+		(version == "apps/v1" && (kind == "Deployment" || kind == "StatefulSet" || kind == "DaemonSet"))
+	metadata, ok := object["metadata"].(map[string]any)
+	if !supported {
+		return Resource{}, invalidManifest(
+			"only Deployments, StatefulSets, DaemonSets, Services, ConfigMaps, and Secrets are supported",
+		)
+	}
+	if !ok || object["status"] != nil {
+		return Resource{}, invalidManifest(
+			"include metadata and remove server-generated status",
+		)
+	}
+	name, _ := metadata["name"].(string)
+	ns, hasNamespace := metadata["namespace"]
+	if hasNamespace && ns != namespace {
+		return Resource{}, invalidManifest(
+			"a resource namespace differs from the configured application destination",
+		)
+	}
+	if !validManifestName(kind, name) {
+		return Resource{}, invalidManifest(
+			"use valid Kubernetes names; Service names must be a single DNS label starting with a letter",
+		)
+	}
+	if err := manifestMetadata(metadata); err != nil {
+		return Resource{}, err
+	}
+	metadata["namespace"] = namespace
+	group := ""
+	if strings.Contains(version, "/") {
+		group = strings.SplitN(version, "/", 2)[0]
+	}
+	return Resource{
+		Group:     group,
+		Kind:      kind,
+		Namespace: namespace,
+		Name:      name,
+	}, nil
+}
+
+func validManifestName(kind, name string) bool {
+	if kind == "Service" {
+		return validNamespace(name) &&
+			name[0] >= 'a' && name[0] <= 'z'
+	}
+	return validName(name, 253)
+}
+
+func manifestMetadata(metadata map[string]any) error {
+	for key := range metadata {
+		if key != "name" && key != "namespace" && key != "labels" &&
+			key != "annotations" {
+			return invalidManifest(
+				"metadata may contain only name, namespace, labels, and annotations",
+			)
+		}
+	}
+	if raw, exists := metadata["annotations"]; exists {
+		annotations, ok := raw.(map[string]any)
+		if !ok {
+			return ErrManifests
+		}
+		for key := range annotations {
+			if strings.HasPrefix(key, "argocd.argoproj.io/") ||
+				strings.HasPrefix(key, "helm.sh/") {
+				return ErrManifests
+			}
+		}
+	}
+	return nil
+}
+
+func Digest(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+func BuildManifestChart(
+	name string,
+	bundle ManifestBundle,
+) (string, []byte, error) {
+	if !validName(name, 53) || len(bundle.Content) == 0 ||
+		len(bundle.Content) > MaxManifestBytes ||
+		Digest(bundle.Content) != bundle.SHA256 {
+		return "", nil, ErrManifests
+	}
+	version := "0.0.0-sha" + Digest(
+		append(
+			[]byte("durpdeploy-manifests/v1\n"+name+"\n"),
+			bundle.Content...),
+	)
+	files := []struct {
+		name string
+		data []byte
+	}{
+		{
+			"Chart.yaml",
+			[]byte(
+				fmt.Sprintf(
+					"apiVersion: v2\nname: %s\nversion: %s\ntype: application\n",
+					name,
+					version,
+				),
+			),
+		},
+		{"manifests.yaml", bundle.Content},
+		{
+			"templates/resources.yaml",
+			[]byte("{{ .Files.Get \"manifests.yaml\" }}\n"),
+		},
+	}
+	var output bytes.Buffer
+	compressed := gzip.NewWriter(&output)
+	archive := tar.NewWriter(compressed)
+	for _, file := range files {
+		if err := archive.WriteHeader(&tar.Header{Name: name + "/" + file.name, Mode: 0600, Size: int64(len(file.data))}); err != nil {
+			return "", nil, err
+		}
+		if _, err := archive.Write(file.data); err != nil {
+			return "", nil, err
+		}
+	}
+	if err := archive.Close(); err != nil {
+		return "", nil, err
+	}
+	if err := compressed.Close(); err != nil {
+		return "", nil, err
+	}
+	return version, output.Bytes(), nil
+}

@@ -222,6 +222,9 @@ func runServer() {
 
 	repo := repository.NewConfigured(dbConn, startup.settings)
 	repo.SetSecretBox(box)
+	if err := repo.MigrateArgoInstances(context.Background()); err != nil {
+		log.Fatalf("ArgoCD instance migration: %v", err)
+	}
 	if err := prepareArtifactWorkspace(repo); err != nil {
 		log.Fatalf("artifact workspace: %v", err)
 	}

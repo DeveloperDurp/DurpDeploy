@@ -5,6 +5,7 @@ package api_test
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -91,11 +92,17 @@ document.documentElement.scrollWidth <= innerWidth;
 		"execution_target": "agent",
 	}, 201)
 	valid := verificationRelease(t, f, "valid-gate")
+	deployPath := fmt.Sprintf("/projects/%d/deploy", f.project.ID)
+	f.web(t, "POST", deployPath, url.Values{
+		"operation":      {"argocd"},
+		"release_id":     {fmt.Sprint(valid.ID)},
+		"environment_id": {fmt.Sprint(f.environment.ID)},
+	}, 422)
 	b.navigateBackTest(t, fmt.Sprintf(
-		"%s/projects/%d/deploy?release_id=%d",
-		f.baseURL, f.project.ID, valid.ID,
+		"%s%s?release_id=%d", f.baseURL, deployPath, valid.ID,
 	))
 	b.wait(t, `window.htmx && document.querySelector('[name="note"]')`)
+	b.screenshot(t, "script-deploy-form")
 	b.evaluate(t, fmt.Sprintf(`(() => {
 const form = document.querySelector('[name="environment_id"]').form;
 const environment = form.querySelector('[name="environment_id"]');

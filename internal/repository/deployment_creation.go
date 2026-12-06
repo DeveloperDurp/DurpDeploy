@@ -112,6 +112,19 @@ func (r *Repository) ApproveDeployment(
 	ctx context.Context,
 	approval db.CreateApprovalParams,
 ) (DeploymentResult, error) {
+	return r.approveDeployment(ctx, approval, false)
+}
+
+func (r *Repository) ApproveDeploymentAsGlobalAdmin(
+	ctx context.Context,
+	approval db.CreateApprovalParams,
+) (DeploymentResult, error) {
+	return r.approveDeployment(ctx, approval, true)
+}
+
+func (r *Repository) approveDeployment(
+	ctx context.Context, approval db.CreateApprovalParams, global bool,
+) (DeploymentResult, error) {
 	var result DeploymentResult
 	err := r.WithDeploymentTx(
 		ctx,
@@ -133,6 +146,11 @@ func (r *Repository) ApproveDeployment(
 			deployment, err := q.GetDeployment(ctx, approval.DeploymentID)
 			if err != nil {
 				return fmt.Errorf("get deployment: %w", err)
+			}
+			if err := requireArgoAppProjectApprover(
+				ctx, q, deployment, &approval, global,
+			); err != nil {
+				return err
 			}
 			if _, err := q.CreateApproval(ctx, approval); err != nil {
 				return fmt.Errorf("create approval: %w", err)

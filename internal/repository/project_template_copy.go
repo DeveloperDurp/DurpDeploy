@@ -132,10 +132,7 @@ func (r *Repository) copyTemplateVariables(
 	}
 	seen := map[string]bool{}
 	for _, v := range snapshot.Variables {
-		if err := validateVariableName(v.Name); err != nil {
-			return templateInvalid("invalid variable name")
-		}
-		if err := containerenv.ValidateName(v.Name, false); err != nil {
+		if err := validateProjectVariableName(v.Name, v.Secret || v.IsCredential); err != nil {
 			return templateInvalid(err.Error())
 		}
 		environment, err := templateVariableEnvironment(

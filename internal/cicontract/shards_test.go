@@ -139,7 +139,7 @@ func TestTestShardsPropagateFailure(t *testing.T) {
 		"rollout-contracts", "rollout-contracts-1", "rollout-contracts-2",
 		"rollout-artifacts-1", "rollout-artifacts-2", "rollout-verification",
 		"browser-navigation", "browser-resources", "browser-permissions", "browser-execution",
-		"browser-agents", "unknown",
+		"browser-argocd", "browser-agents", "unknown",
 	} {
 		cmd := exec.Command("bash", "../../scripts/ci_test_shard.sh", shard)
 		cmd.Env = append(os.Environ(), "PATH="+path+":"+os.Getenv("PATH"))

@@ -129,6 +129,9 @@ func recordSuccessfulWrite(
 	if action == "" {
 		return
 	}
+	if isArgoConfigSave(r) && !state.argoConfigSaved {
+		return
+	}
 	if action == "apply_library_template" &&
 		state.libraryTemplate == nil {
 		// Project permission toasts return 200 without applying a template.
@@ -191,6 +194,16 @@ func isStateChanging(method string) bool {
 		return true
 	}
 	return false
+}
+
+func isArgoConfigSave(r *http.Request) bool {
+	if r.Method != http.MethodPost {
+		return false
+	}
+	projectPath, ok := strings.CutPrefix(r.URL.Path, "/projects/")
+	_, targetPath, _ := strings.Cut(projectPath, "/")
+	return ok && (targetPath == "argocd/application" ||
+		targetPath == "argocd/connection")
 }
 
 func successStatus(status int) bool {
@@ -314,6 +327,10 @@ func addRequestStateDetails(
 	}
 	if state.projectGroupChange != nil {
 		details["project_group_change"] = state.projectGroupChange
+	}
+	if state.argoGrantID != "" {
+		details["grant_id"] = state.argoGrantID
+		details["environment_id"] = state.argoEnvironmentID
 	}
 	if state.libraryTemplate != nil {
 		details["library_template"] = state.libraryTemplate

@@ -64,17 +64,42 @@ func (r *Repository) snapshotDeploymentVariables(
 ) error {
 	txRepo := *r
 	txRepo.Queries = q
-	release, err := q.GetRelease(ctx, deployment.ReleaseID)
+	variables, err := txRepo.deploymentVariableInputs(ctx, deployment.ReleaseID)
 	if err != nil {
 		return err
 	}
-	project, err := q.GetProject(ctx, release.ProjectID)
+	value, err := json.Marshal(variables)
 	if err != nil {
-		return err
+		return fmt.Errorf("encode deployment variables: %w", err)
 	}
-	local, err := txRepo.ListReleaseVariablesByRelease(ctx, release.ID)
+	encrypted, err := r.encryptValue(
+		sql.NullString{String: string(value), Valid: true},
+	)
 	if err != nil {
-		return err
+		return fmt.Errorf("encrypt deployment variables: %w", err)
+	}
+	return q.CreateDeploymentVariableSnapshot(
+		ctx,
+		db.CreateDeploymentVariableSnapshotParams{
+			DeploymentID: deployment.ID, Value: encrypted.String,
+		},
+	)
+}
+
+func (r *Repository) deploymentVariableInputs(
+	ctx context.Context, releaseID int64,
+) ([]db.ReleaseVariable, error) {
+	release, err := r.Queries.GetRelease(ctx, releaseID)
+	if err != nil {
+		return nil, err
+	}
+	project, err := r.Queries.GetProject(ctx, release.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	local, err := r.ListReleaseVariablesByRelease(ctx, release.ID)
+	if err != nil {
+		return nil, err
 	}
 	sort.SliceStable(
 		local,
@@ -86,9 +111,9 @@ func (r *Repository) snapshotDeploymentVariables(
 			Name: variable.Name, EnvironmentID: variable.EnvironmentID,
 		})
 	}
-	inherited, err := txRepo.InheritedVariables(ctx, project, overrides)
+	inherited, err := r.InheritedVariables(ctx, project, overrides)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	variables := make(
 		[]db.ReleaseVariable,
@@ -111,23 +136,8 @@ func (r *Repository) snapshotDeploymentVariables(
 		variables[i].ID = int64(i + 1)
 		if variables[i].Name == containerenv.StageVariable ||
 			variables[i].Name == containerenv.ApprovedVariable {
-			return containerenv.ErrReserved
+			return nil, containerenv.ErrReserved
 		}
 	}
-	value, err := json.Marshal(variables)
-	if err != nil {
-		return fmt.Errorf("encode deployment variables: %w", err)
-	}
-	encrypted, err := r.encryptValue(
-		sql.NullString{String: string(value), Valid: true},
-	)
-	if err != nil {
-		return fmt.Errorf("encrypt deployment variables: %w", err)
-	}
-	return q.CreateDeploymentVariableSnapshot(
-		ctx,
-		db.CreateDeploymentVariableSnapshotParams{
-			DeploymentID: deployment.ID, Value: encrypted.String,
-		},
-	)
+	return variables, nil
 }

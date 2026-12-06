@@ -30,6 +30,7 @@ type restoreFixture struct {
 	native              *restoreNativeDB
 	binary, secret      string
 	password            string
+	packageCA           string
 	releaseID           int64
 	smtp                *restoreSMTP
 }
@@ -173,11 +174,16 @@ func (f *restoreFixture) environment(t *testing.T) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	publicURL := "http://localhost"
+	if f.packageCA != "" {
+		publicURL = "https://restore.example"
+		env = append(env, "SSL_CERT_FILE="+f.packageCA)
+	}
 	return append(env,
 		"DURPDEPLOY_DB="+f.dsn,
 		"DURPDEPLOY_SECRET_KEY="+string(key),
 		"DURPDEPLOY_ADDR=127.0.0.1:0",
-		"DURPDEPLOY_URL=http://localhost",
+		"DURPDEPLOY_URL="+publicURL,
 		"DURPDEPLOY_AGENT_LISTEN_ADDR=127.0.0.1:0",
 		"DURPDEPLOY_AGENT_PUBLIC_URL=https://localhost",
 		"DURPDEPLOY_AGENT_IDENTITY_DIR="+filepath.Join(f.root, "identity"),

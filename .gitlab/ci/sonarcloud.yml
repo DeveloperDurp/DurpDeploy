@@ -26,9 +26,17 @@ coverage:
         -covermode=atomic -coverpkg=./... \
         -coverprofile="artifacts/coverage/$COVERAGE_SHARD.out" "${selection[@]}" "${packages[@]}"
     - if [[ $COVERAGE_SHARD == core ]]; then bash scripts/build_version_test.sh; fi
+  after_script:
+    - |-
+      if [[ ${CI_JOB_STATUS:-} == failed ]]; then
+        if ! timeout --kill-after=2s 8s bash scripts/ci_build_diagnostics.sh failure; then
+          echo 'CI build diagnostics unavailable' >&2
+        fi
+      fi
   artifacts:
+    when: always
     expire_in: 4 hours
-    paths: [artifacts/coverage/]
+    paths: [artifacts/coverage/, artifacts/ci-build-diagnostics/]
 
 sonarcloud:
   stage: verify
@@ -46,7 +54,7 @@ sonarcloud:
   before_script:
     - unset GHCR_TOKEN GHCR_USER
   cache: []
-  timeout: 15 minutes
+  timeout: 25 minutes
   environment:
     name: sonar
     action: prepare

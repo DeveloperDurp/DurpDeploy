@@ -1,0 +1,173 @@
+package pages
+
+import (
+	"durpdeploy/internal/argocd"
+	"durpdeploy/internal/db"
+	"durpdeploy/internal/repository"
+	"durpdeploy/views/layouts"
+	"strconv"
+	"time"
+)
+
+templ ArgoWorkloadPage(project db.Project, data repository.ArgoDeploymentDetails, name, message, currentPath string) {
+	{{ deployment := data.Deployment }}
+	@layouts.Base(name+" · Deployment", currentPath, true) {
+		<div class="space-y-4" data-argo-workload>
+			@argoComponentNavigation(project.ID, data.EnvironmentID, argoWorkloadPath(project.ID, data.EnvironmentID, name))
+			<h1 class="text-3xl font-bold wrap-anywhere">Deployment { name }</h1>
+			if message != "" {
+				<div class="alert alert-warning" role="alert">{ message }</div>
+			} else {
+				@ArgoObservationTime(data.ReconciledAt)
+				<dl class="grid grid-cols-2 gap-3 rounded-box bg-base-200 p-4 sm:grid-cols-3">
+					@argoWorkloadField("Environment", argoEnvironmentLabel(data.EnvironmentName))
+					@argoWorkloadField("Application", data.Application)
+					@argoWorkloadField("Namespace", deployment.Resource.Namespace)
+					<div><dt class="text-sm opacity-70">Sync</dt><dd>@argoStatusBadge(deployment.Resource.Sync)</dd></div>
+					<div><dt class="text-sm opacity-70">Health</dt><dd>@argoStatusBadge(deployment.Resource.Health)</dd></div>
+					<div><dt class="text-sm opacity-70">Created</dt><dd>@argoWorkloadTime(deployment.CreatedAt)</dd></div>
+				</dl>
+			}
+			@argoManifestSection(project.ID, data.EnvironmentID, deployment.Resource)
+			if message == "" {
+				@argoWorkloadRollout(deployment)
+				<section class="space-y-2" aria-labelledby="argo-workload-containers">
+					<h2 id="argo-workload-containers" class="text-xl font-bold">Containers</h2>
+					if len(deployment.Containers) == 0 {
+						<p class="text-sm">No containers reported.</p>
+					} else {
+						@argoWorkloadContainerCards(deployment.Containers)
+					}
+				</section>
+				<section class="space-y-2" aria-labelledby="argo-workload-pods">
+					<h2 id="argo-workload-pods" class="text-xl font-bold">Pods</h2>
+					if deployment.PodsUnavailable {
+						<p class="alert alert-warning" role="status">Pod details are unavailable from ArgoCD.</p>
+					} else if len(deployment.Pods) == 0 {
+						<p class="text-sm">No pods reported for this Deployment.</p>
+					} else {
+						@argoWorkloadPodCards(deployment.Pods, true)
+					}
+					if deployment.PodsTruncated {
+						<p class="text-sm">Showing the first 100 pods.</p>
+					}
+				</section>
+				<section class="space-y-2" aria-labelledby="argo-workload-conditions">
+					<h2 id="argo-workload-conditions" class="text-xl font-bold">Conditions</h2>
+					if len(deployment.Conditions) == 0 {
+						<p class="text-sm">No conditions reported.</p>
+					} else {
+						@argoWorkloadConditionCards(deployment.Conditions)
+					}
+				</section>
+			}
+		</div>
+	}
+}
+
+templ argoWorkloadRollout(deployment argocd.DeploymentDetails) {
+	<section class="space-y-2" aria-labelledby="argo-workload-rollout">
+		<h2 id="argo-workload-rollout" class="text-xl font-bold">Rollout</h2>
+		<dl class="grid grid-cols-2 gap-3 rounded-box bg-base-200 p-4 sm:grid-cols-3">
+			@argoWorkloadField("Desired replicas", strconv.Itoa(deployment.DesiredReplicas))
+			@argoWorkloadField("Current replicas", strconv.Itoa(deployment.Replicas))
+			@argoWorkloadField("Ready replicas", strconv.Itoa(deployment.ReadyReplicas))
+			@argoWorkloadField("Updated replicas", strconv.Itoa(deployment.UpdatedReplicas))
+			@argoWorkloadField("Available replicas", strconv.Itoa(deployment.AvailableReplicas))
+			@argoWorkloadField("Strategy", deployment.Strategy)
+		</dl>
+	</section>
+}
+
+templ argoWorkloadContainerCards(containers []argocd.DeploymentContainer) {
+	<ul class="grid gap-2 lg:grid-cols-2">
+		for _, container := range containers {
+			<li class="min-w-0 space-y-2 rounded-box bg-base-200 p-4">
+				<h3 class="font-semibold wrap-anywhere">
+					{ container.Name }
+					if container.Init {
+						<span class="badge badge-sm badge-ghost">Init container</span>
+					}
+				</h3>
+				<dl class="space-y-2">
+					<div><dt class="text-sm opacity-70">Image</dt><dd class="font-mono wrap-anywhere">{ container.Image }</dd></div>
+					<div>
+						<dt class="text-sm opacity-70">Ports</dt>
+						<dd class="flex flex-wrap gap-x-2">
+							if len(container.Ports) == 0 {
+								None declared
+							} else {
+								for _, port := range container.Ports {
+									<code>{ strconv.Itoa(port) }</code>
+								}
+							}
+						</dd>
+					</div>
+				</dl>
+			</li>
+		}
+	</ul>
+}
+
+templ argoWorkloadPodCards(pods []argocd.DeploymentPod, showReplicaSet bool) {
+	<ul class="grid gap-2 lg:grid-cols-2">
+		for _, pod := range pods {
+			<li class="min-w-0 space-y-2 rounded-box bg-base-200 p-4">
+				<h3 class="font-semibold wrap-anywhere">{ pod.Name }</h3>
+				<dl class="grid grid-cols-2 gap-3 sm:grid-cols-3">
+					@argoWorkloadField("Status", pod.Status)
+					<div><dt class="text-sm opacity-70">Health</dt><dd>@argoStatusBadge(pod.Health)</dd></div>
+					@argoWorkloadField("Ready", pod.Ready)
+					{{
+						restarts := ""
+						if pod.Restarts != nil {
+							restarts = strconv.Itoa(*pod.Restarts)
+						}
+					}}
+					@argoWorkloadField("Restarts", restarts)
+					if showReplicaSet || pod.ReplicaSet != "" {
+						@argoWorkloadField("ReplicaSet", pod.ReplicaSet)
+					}
+					<div><dt class="text-sm opacity-70">Created</dt><dd>@argoWorkloadTime(pod.CreatedAt)</dd></div>
+				</dl>
+			</li>
+		}
+	</ul>
+}
+
+templ argoWorkloadConditionCards(conditions []argocd.DeploymentCondition) {
+	<ul class="grid gap-2 lg:grid-cols-2">
+		for _, condition := range conditions {
+			<li class="min-w-0 space-y-2 rounded-box bg-base-200 p-4">
+				<h3 class="font-semibold wrap-anywhere">{ condition.Type }</h3>
+				<dl class="grid grid-cols-2 gap-3 sm:grid-cols-3">
+					@argoWorkloadField("Status", condition.Status)
+					@argoWorkloadField("Reason", condition.Reason)
+					<div><dt class="text-sm opacity-70">Last changed</dt><dd>@argoWorkloadTime(condition.ChangedAt)</dd></div>
+				</dl>
+			</li>
+		}
+	</ul>
+}
+
+templ argoWorkloadField(label, value string) {
+	<div>
+		<dt class="text-sm opacity-70">{ label }</dt>
+		<dd class="wrap-anywhere">
+			if value == "" {
+				Not reported
+			} else {
+				{ value }
+			}
+		</dd>
+	</div>
+}
+
+templ argoWorkloadTime(timestamp time.Time) {
+	if timestamp.IsZero() {
+		Not reported
+	} else {
+		{{ utc := timestamp.UTC() }}
+		<time datetime={ utc.Format(time.RFC3339) }>{ utc.Format("2006-01-02 15:04:05 UTC") }</time>
+	}
+}

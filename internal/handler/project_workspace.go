@@ -2,10 +2,12 @@ package handler
 
 import (
 	"database/sql"
+	"net/http"
+	"slices"
+
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/repository"
 	"durpdeploy/views/pages"
-	"net/http"
 )
 
 func (h *ProjectHandler) GetProject(w http.ResponseWriter, r *http.Request) {
@@ -68,6 +70,27 @@ func (h *ProjectHandler) GetProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	panel.CredentialStatus = repository.SummarizeCredentials(credentials)
+	panel.ArgoTargets, err = h.repo.ArgoTargets(r.Context(), id)
+	if err != nil {
+		http.Error(w, "Unable to load ArgoCD targets", 500)
+		return
+	}
+	for _, target := range panel.ArgoTargets {
+		if slices.ContainsFunc(
+			panel.Stages,
+			func(stage pages.LifecyclePanelStage) bool {
+				return stage.Environment.ID == target.EnvironmentID
+			},
+		) {
+			continue
+		}
+		stage := pages.LifecyclePanelStage{
+			Environment: db.Environment{
+				ID: target.EnvironmentID, Name: target.EnvironmentName,
+			},
+		}
+		panel.Stages = append(panel.Stages, populateStageView(id, stage, data))
+	}
 	page := pages.ProjectDetail(project, panel, variables, environments)
 	if !isFragmentRequest(r) {
 		page = pages.ProjectDetailPage(

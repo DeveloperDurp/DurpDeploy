@@ -1,10 +1,13 @@
 package runner
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -256,6 +259,45 @@ BEGIN SELECT RAISE(FAIL, 'terminal write unavailable'); END`)
 			}
 		})
 	}
+}
+
+func TestRunner_LeavesDeploymentClaimableAfterReadErrors(t *testing.T) {
+	r, repo, _ := podmanFixture(t, "")
+	dep := stagingDeployment(t, repo)
+	queries := repo.Queries
+	repo.Queries = db.New(&deploymentReadFault{DBTX: repo.DB, firstFailure: 2})
+
+	r.Run(t.Context(), dep.ID, dep.ReleaseID, dep.EnvironmentID)
+	stored, err := queries.GetDeployment(t.Context(), dep.ID)
+	if err != nil || stored.Status != "pending" || len(r.cancels) != 0 {
+		t.Fatalf("deployment status = %q, want pending without a runner: %v",
+			stored.Status, err)
+	}
+
+	r.Run(t.Context(), dep.ID, dep.ReleaseID, dep.EnvironmentID)
+	r.Run(t.Context(), dep.ID, dep.ReleaseID, dep.EnvironmentID)
+	stored = awaitStagingCompletion(t, repo, dep.ID)
+	if stored.Status != "succeeded" {
+		t.Fatalf("deployment status = %q, want succeeded", stored.Status)
+	}
+}
+
+type deploymentReadFault struct {
+	db.DBTX
+	firstFailure int32
+	reads        atomic.Int32
+}
+
+func (q *deploymentReadFault) QueryRowContext(
+	ctx context.Context, query string, args ...any,
+) *sql.Row {
+	if strings.HasPrefix(query, "-- name: GetDeployment :one") {
+		read := q.reads.Add(1)
+		if read == q.firstFailure || read == q.firstFailure+1 {
+			return q.DBTX.QueryRowContext(ctx, "SELECT unavailable_column")
+		}
+	}
+	return q.DBTX.QueryRowContext(ctx, query, args...)
 }
 
 func awaitStagingCompletion(

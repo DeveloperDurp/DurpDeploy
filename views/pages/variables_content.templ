@@ -12,6 +12,7 @@ type VariableEnvironments struct {
 	All         []db.Environment
 	Options     []db.Environment
 	Inheritance repository.VariableInheritance
+	HasArgoPackage bool
 }
 
 templ VariablesPage(project db.Project, variables []db.Variable, environments VariableEnvironments, errorMsg string, currentPath string) {

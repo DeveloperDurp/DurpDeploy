@@ -526,6 +526,7 @@ func (h *DeploymentHandler) GetDeploymentStatus(
 //	  200: body:Deployment
 //	  400: body:BadRequestError
 //	  401: body:UnauthorizedError
+//	  403: body:ForbiddenError
 //	  404: body:NotFoundError
 //	  500: body:ServerError
 func (h *DeploymentHandler) ApproveDeployment(
@@ -561,8 +562,12 @@ func (h *DeploymentHandler) ApproveDeployment(
 		)
 		return
 	}
+	approve := h.repo.ApproveDeployment
+	if canAuthorizeArgoTarget(r.Context()) {
+		approve = h.repo.ApproveDeploymentAsGlobalAdmin
+	}
 
-	result, err := h.repo.ApproveDeployment(
+	result, err := approve(
 		r.Context(),
 		db.CreateApprovalParams{
 			DeploymentID: depID,
@@ -575,6 +580,14 @@ func (h *DeploymentHandler) ApproveDeployment(
 		},
 	)
 	if err != nil {
+		if errors.Is(err, repository.ErrArgoInstanceAccess) {
+			RespondError(
+				w,
+				http.StatusForbidden,
+				"Global administrator permission required for AppProject updates",
+			)
+			return
+		}
 		if errors.Is(err, repository.ErrDeploymentApprovalConflict) {
 			RespondError(w, http.StatusConflict, err.Error())
 			return
@@ -671,7 +684,8 @@ func (h *DeploymentHandler) CancelDeployment(
 	case err != nil:
 		respondDeploymentCancellationError(w, result.Kind, err)
 		return
-	case result.Kind == runner.CancellationRemote:
+	case result.Kind == runner.CancellationRemote,
+		deployment.Operation == repository.ArgoSyncOperation:
 		updated, err := h.repo.Queries.GetDeployment(r.Context(), depID)
 		if err != nil {
 			RespondError(w, http.StatusInternalServerError, err.Error())
@@ -774,6 +788,14 @@ func (h *DeploymentHandler) createDeploymentFromSource(
 	deployment db.Deployment,
 	note sql.NullString,
 ) {
+	if deployment.Operation == repository.ArgoSyncOperation {
+		RespondError(
+			w,
+			http.StatusConflict,
+			repository.ErrArgoOperation.Error(),
+		)
+		return
+	}
 	release, err := h.repo.Queries.GetDeploymentRelease(
 		r.Context(),
 		deployment.ReleaseID,

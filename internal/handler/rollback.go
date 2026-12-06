@@ -60,6 +60,7 @@ func RollbackErrorStatus(err error) int {
 	case errors.As(err, &gateErr), errors.Is(err, verification.ErrInvalid):
 		return http.StatusUnprocessableEntity
 	case errors.Is(err, repository.ErrRollbackConflict),
+		errors.Is(err, repository.ErrArgoOperation),
 		errors.Is(err, repository.ErrRollbackTargetChanged),
 		errors.Is(err, repository.ErrNoRollbackTarget),
 		errors.Is(err, repository.ErrLegacyServerStep),

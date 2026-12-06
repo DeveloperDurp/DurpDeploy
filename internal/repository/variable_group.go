@@ -82,10 +82,7 @@ func (r *Repository) UpdateVariableGroup(
 			if err != nil {
 				return err
 			}
-			if err := validateVariableName(rows[0].Name); err != nil {
-				return err
-			}
-			if err := rejectReservedArtifactVariable(rows[0].Name); err != nil {
+			if err := validateProjectVariableName(rows[0].Name, rows[0].Secret != 0); err != nil {
 				return err
 			}
 			project, err := q.GetProject(ctx, projectID)

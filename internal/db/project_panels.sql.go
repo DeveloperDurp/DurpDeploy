@@ -33,7 +33,7 @@ WITH runs AS (
            ) AS status_rank
     FROM runs
 )
-SELECT d.id, d.release_id, d.environment_id, d.status, d.started_at, d.finished_at, d.created_at, d.forced, d.note, d.assigned_agent_id, d.kind, d.container_namespace, d.cleanup_confirmed_at, d.environment_name_snapshot, d.ansible_check_mode, ranked.project_id, ranked.version, ranked.is_check
+SELECT d.id, d.release_id, d.environment_id, d.status, d.started_at, d.finished_at, d.created_at, d.forced, d.note, d.assigned_agent_id, d.kind, d.container_namespace, d.cleanup_confirmed_at, d.environment_name_snapshot, d.ansible_check_mode, d.operation, ranked.project_id, ranked.version, ranked.is_check
 FROM ranked JOIN deployments d ON d.id = ranked.id
 WHERE ranked.recent_rank <= 5
    OR (ranked.status = 'succeeded' AND ranked.is_check = 0 AND ranked.status_rank = 1)
@@ -95,6 +95,7 @@ func (q *Queries) ListProjectPanelDeployments(ctx context.Context, arg ListProje
 			&i.Deployment.CleanupConfirmedAt,
 			&i.Deployment.EnvironmentNameSnapshot,
 			&i.Deployment.AnsibleCheckMode,
+			&i.Deployment.Operation,
 			&i.ProjectID,
 			&i.Version,
 			&i.IsCheck,

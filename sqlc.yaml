@@ -9,6 +9,20 @@ sql:
         out: "internal/db"
         emit_json_tags: true
         overrides:
+          - column: "argocd_package_sources.credential_ciphertext"
+            go_struct_tag: 'json:"-"'
+          - column: "argocd_package_sources.credential_hash"
+            go_struct_tag: 'json:"-"'
+          - column: "argocd_package_bundles.chart_ciphertext"
+            go_struct_tag: 'json:"-"'
+          - column: "argocd_connections.config_ciphertext"
+            go_struct_tag: 'json:"-"'
+          - column: "argocd_instances.endpoint"
+            go_struct_tag: 'json:"url"'
+          - column: "argocd_instance_credentials.token_ciphertext"
+            go_struct_tag: 'json:"-"'
+          - column: "argocd_sync_requests.config_ciphertext"
+            go_struct_tag: 'json:"-"'
           - column: "deployments.environment_name_snapshot"
             go_struct_tag: 'json:"-"'
           - column: "deployment_logs.is_step_metadata"

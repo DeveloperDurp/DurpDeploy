@@ -86,7 +86,7 @@ type ReleaseView struct {
 	Active  bool
 }
 
-templ ReleasesPage(project db.Project, releases []ReleaseView, currentPath string) {
+templ ReleasesPage(project db.Project, releases []ReleaseView, currentPath string, argoLinked string) {
 	@layouts.Base("Releases", currentPath) {
 		@components.Breadcrumbs([]components.Crumb{
 			{Label: "Home", Href: "/"},
@@ -94,11 +94,11 @@ templ ReleasesPage(project db.Project, releases []ReleaseView, currentPath strin
 			{Label: project.Name, Href: fmt.Sprintf("/projects/%d", project.ID)},
 			{Label: "Releases"},
 		})
-		@ReleasesFragment(project, releases)
+		@ReleasesFragment(project, releases, argoLinked)
 	}
 }
 
-templ ReleasesFragment(project db.Project, releases []ReleaseView) {
+templ ReleasesFragment(project db.Project, releases []ReleaseView, argoLinked string) {
 	<div class="space-y-6" x-data="formDialogHost" x-on:htmx:after-settle.camel="afterSettle" x-on:htmx:before-swap.camel="beforeSwap">
 		<div class="page-header">
 			<h1 class="text-3xl font-bold">Releases — { project.Name }</h1>
@@ -117,10 +117,17 @@ templ ReleasesFragment(project db.Project, releases []ReleaseView) {
 						class="btn btn-primary"
 					>New Release</a>
 				}
-				<a href={ fmt.Sprintf("/projects/%d", project.ID) } class="btn btn-ghost btn-sm" x-data="backNavigation" @click="back">Back</a>
+				if argoLinked != "" {
+					<a href={ fmt.Sprintf("/projects/%d", project.ID) } class="btn btn-ghost btn-sm" hx-boost="false">Back to project</a>
+				} else {
+					<a href={ fmt.Sprintf("/projects/%d", project.ID) } class="btn btn-ghost btn-sm" x-data="backNavigation" @click="back">Back</a>
+				}
 			</div>
 		</div>
 		<div id="releases-content">
+			if argoLinked != "" {
+				@ArgoReleaseContextLoader(project.ID, 0)
+			}
 			if !CanWrite(ctx) {
 				<p class="text-sm mb-4">Read-only: creating, refreshing, or deleting releases requires Maintainer or Admin access.</p>
 				@PermissionHelp("maintainer")
@@ -134,6 +141,21 @@ templ ReleasesFragment(project db.Project, releases []ReleaseView) {
 }
 
 templ ReleasesTable(project db.Project, releases []ReleaseView) {
+	<div class="space-y-3 mb-6 sm:hidden" data-release-cards>
+		if len(releases) == 0 {
+			<p class="text-sm opacity-70">No releases yet.</p>
+		}
+		for _, rv := range releases {
+			<div class="card bg-base-200"><div class="card-body p-4 gap-2">
+				<a href={ fmt.Sprintf("/projects/%d/releases/%d", project.ID, rv.Release.ID) } class="link link-primary font-semibold break-all">{ rv.Release.Version }</a>
+				<p class="text-sm">Created: { formatUnixTime(rv.Release.CreatedAt) }</p>
+				if releaseNeedsRecreation(parseReleaseSteps(rv.Release.StepsJson)) {
+					<p class="text-sm text-warning">Recreate the legacy script steps before a script deployment.</p>
+				}
+			</div></div>
+		}
+	</div>
+	<div class="hidden sm:block mb-6">
 	<table class="table table-zebra table-fixed w-full">
 		<thead>
 			<tr>
@@ -154,6 +176,7 @@ templ ReleasesTable(project db.Project, releases []ReleaseView) {
 			}
 		</tbody>
 	</table>
+	</div>
 }
 
 templ ReleaseRow(projectID int64, rv ReleaseView) {
@@ -177,7 +200,7 @@ templ ReleaseRow(projectID int64, rv ReleaseView) {
 	</tr>
 }
 
-templ ReleaseDetailPage(project db.Project, release db.Release, variables []db.ReleaseVariable, environments []db.Environment, artifact db.ReleaseArtifact, active bool, currentPath string) {
+templ ReleaseDetailPage(project db.Project, release db.Release, variables []db.ReleaseVariable, environments []db.Environment, artifact db.ReleaseArtifact, active bool, currentPath string, argoLinked bool) {
 	@layouts.Base(fmt.Sprintf("Release %s", release.Version), currentPath) {
 		@components.Breadcrumbs([]components.Crumb{
 			{Label: "Home", Href: "/"},
@@ -186,11 +209,11 @@ templ ReleaseDetailPage(project db.Project, release db.Release, variables []db.R
 			{Label: "Releases", Href: fmt.Sprintf("/projects/%d/releases", project.ID)},
 			{Label: release.Version},
 		})
-		@ReleaseDetail(project, release, variables, environments, artifact, active)
+		@ReleaseDetail(project, release, variables, environments, artifact, active, argoLinked)
 	}
 }
 
-templ ReleaseDetail(project db.Project, release db.Release, variables []db.ReleaseVariable, environments []db.Environment, artifact db.ReleaseArtifact, active bool) {
+templ ReleaseDetail(project db.Project, release db.Release, variables []db.ReleaseVariable, environments []db.Environment, artifact db.ReleaseArtifact, active bool, argoLinked bool) {
 	<div class="space-y-6">
 		<div class="page-header">
 			<div class="min-w-0">
@@ -199,35 +222,59 @@ templ ReleaseDetail(project db.Project, release db.Release, variables []db.Relea
 			</div>
 			<div class="flex flex-wrap shrink-0 gap-2">
 				if CanDeploy(ctx) {
-					<a class="btn btn-primary btn-sm" href={ fmt.Sprintf("/projects/%d/deploy?release_id=%d", project.ID, release.ID) }>Deploy release</a>
+					{{ deployPath := fmt.Sprintf("/projects/%d/deploy?release_id=%d", project.ID, release.ID)
+					   if argoLinked { deployPath = ArgoDeployPath(project.ID, release.ID, 0) } }}
+					<a class="btn btn-primary btn-sm" href={ deployPath } if argoLinked { hx-boost="false" }>Deploy release</a>
 				}
 				if CanWrite(ctx) {
 					<form
 						method="post"
 						action={ fmt.Sprintf("/projects/%d/releases/%d/refresh", project.ID, release.ID) }
 						hx-boost="true"
-						if artifact.ReleaseID != 0 {
+						if argoLinked {
+							hx-confirm="Refresh this release's saved steps, variables, and any attached package? This does not synchronize the ArgoCD Application. Existing deployments keep their snapshots."
+						} else if artifact.ReleaseID != 0 {
 							hx-confirm="Refresh this release with the latest steps and variables, download its package again, and replace its checksum for future deployments? Existing deployments and re-runs keep their original package pin."
 						} else {
 							hx-confirm="Refresh this release with the latest steps and variables?"
 						}
 					>
-						<button type="submit" class="btn btn-outline btn-warning btn-sm">Refresh</button>
+						<button type="submit" class="btn btn-outline btn-warning btn-sm">
+							if argoLinked {
+								Refresh saved values
+							} else {
+								Refresh
+							}
+						</button>
 					</form>
 				}
-				<a href={ fmt.Sprintf("/projects/%d/releases", project.ID) } class="btn btn-ghost btn-sm" x-data="backNavigation" @click="back">Back</a>
+				if argoLinked {
+					<a href={ fmt.Sprintf("/projects/%d/releases", project.ID) } class="btn btn-ghost btn-sm" hx-boost="false">Back to releases</a>
+				} else {
+					<a href={ fmt.Sprintf("/projects/%d/releases", project.ID) } class="btn btn-ghost btn-sm" x-data="backNavigation" @click="back">Back</a>
+				}
 				if CanWrite(ctx) {
 					@ReleaseDeleteControl(project.ID, release, active, "btn-sm")
 				}
 			</div>
 		</div>
 		<div id="release-refresh-error" role="alert"></div>
+		if argoLinked {
+			<p class="text-sm" role="note">Refresh saved values updates DurpDeploy steps, variables, and any attached package.</p>
+			@ArgoReleaseContextLoader(project.ID, release.ID)
+		}
 		@ReleaseProvenance(release)
 		if artifact.ReleaseID!=0 {
 			@ReleasePackageAttachment(artifact)
 		}
-		<div class="card bg-base-200 p-4">
-			<h2 class="text-xl font-bold mb-4">Snapshotted Steps</h2>
+		<details class="card bg-base-200 p-4" open?={ !argoLinked } data-release-step-snapshot>
+			<summary class="text-xl font-bold mb-4">
+				if argoLinked {
+					Saved steps for separate release scripts
+				} else {
+					Snapshotted Steps
+				}
+			</summary>
 			if releaseNeedsRecreation(parseReleaseSteps(release.StepsJson)) {
 				<div class="alert alert-warning text-sm mb-4" data-release-needs-recreation>
 					<span>
@@ -300,10 +347,20 @@ templ ReleaseDetail(project db.Project, release db.Release, variables []db.Relea
 					}
 				</tbody>
 			</table>
-		</div>
+		</details>
 		<div class="card bg-base-200 p-4">
-			<h2 class="text-xl font-bold mb-4">Snapshotted Variables</h2>
-			<p class="text-sm opacity-70 mb-4" data-release-project-guidance><strong>Project variables:</strong> This table shows the values saved in this release. After changing project variables, select Refresh to update these saved values.</p>
+			<h2 class="text-xl font-bold mb-4">
+				if argoLinked {
+					Saved release variables
+				} else {
+					Snapshotted Variables
+				}
+			</h2>
+			if argoLinked {
+				<p class="text-sm opacity-70 mb-4" data-release-project-guidance><strong>Project variables:</strong> These saved values support environment verification. Select Refresh saved values after changing them. They do not configure the ArgoCD Application.</p>
+			} else {
+				<p class="text-sm opacity-70 mb-4" data-release-project-guidance><strong>Project variables:</strong> This table shows the values saved in this release. After changing project variables, select Refresh to update these saved values.</p>
+			}
 			<p class="text-sm opacity-70 mb-4" data-release-lifecycle-guidance><strong>Lifecycle variables:</strong> Each new deployment uses their current values and scope. No release refresh is required.</p>
 			<table class="table table-zebra table-fixed w-full">
 				<thead>

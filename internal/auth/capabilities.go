@@ -37,11 +37,15 @@ func deploymentWrite(r *http.Request) bool {
 	}
 	path := strings.TrimPrefix(r.URL.Path, "/api/v1")
 	parts := strings.Split(path, "/")
+	if len(parts) == 5 && parts[0] == "" && parts[1] == "projects" &&
+		parts[3] == "argocd" &&
+		(parts[4] == "sync" || parts[4] == "application-plan") {
+		return positiveDeploymentID(parts[2])
+	}
 	if len(parts) != 4 || parts[0] != "" {
 		return false
 	}
-	id, err := strconv.ParseInt(parts[2], 10, 64)
-	if err != nil || id <= 0 {
+	if !positiveDeploymentID(parts[2]) {
 		return false
 	}
 	if parts[1] == "projects" {
@@ -51,6 +55,11 @@ func deploymentWrite(r *http.Request) bool {
 	return parts[1] == "deployments" &&
 		(parts[3] == "cancel" || parts[3] == "redeploy" ||
 			r.URL.Path != path && parts[3] == "retry")
+}
+
+func positiveDeploymentID(value string) bool {
+	id, err := strconv.ParseInt(value, 10, 64)
+	return err == nil && id > 0
 }
 
 func projectWriteAllowed(r *http.Request) bool {

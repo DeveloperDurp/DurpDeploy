@@ -20,6 +20,7 @@ Organize projects and environments, capture releases, and deploy with live logs.
 - Deployment approvals, cancellation, verification, rollback, and schedules.
 - Remote agent fan-out over pinned mTLS, with environment and capability routing.
 - Reusable templates, runbooks, package repositories, and artifact approval.
+- [ArgoCD Application connections](docs/argocd.md) with destination namespaces and approved source synchronization.
 - Slack, email, Gotify, and Discord notifications.
 - Browser sessions, optional MFA/OIDC, bearer API tokens, and an audit log.
 

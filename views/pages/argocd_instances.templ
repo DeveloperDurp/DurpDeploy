@@ -1,0 +1,273 @@
+package pages
+
+import (
+	"cmp"
+	"net/url"
+	"slices"
+	"strings"
+
+	"durpdeploy/internal/auth"
+	"durpdeploy/internal/db"
+	"durpdeploy/internal/repository"
+	"durpdeploy/views/components"
+	"durpdeploy/views/layouts"
+)
+
+const ArgoInstancesPath = "/admin/argocd/instances"
+
+type ArgoInstanceFeedback struct {
+	Form, Field, Message, Value, Success string
+}
+
+func (f ArgoInstanceFeedback) For(form string) ArgoInstanceFeedback {
+	if f.Form == form {
+		return f
+	}
+	return ArgoInstanceFeedback{}
+}
+
+func argoMissingTargetFeedback(detail repository.ArgoInstanceDetail, feedback ArgoInstanceFeedback) ArgoInstanceFeedback {
+	action, id, _ := strings.Cut(feedback.Form, ":")
+	if action != "rotate" {
+		return ArgoInstanceFeedback{}
+	}
+	if slices.ContainsFunc(detail.Credentials, func(credential db.ArgocdInstanceCredential) bool {
+		return credential.ID == id
+	}) {
+		return ArgoInstanceFeedback{}
+	}
+	feedback.Field = ""
+	return feedback
+}
+
+func ArgoInstancePath(id string) string {
+	return ArgoInstancesPath + "/" + url.PathEscape(id)
+}
+
+templ ArgoInstances(instances []db.ArgocdInstance, input repository.ArgoInstanceInput, feedback ArgoInstanceFeedback) {
+	@layouts.Base("ArgoCD instances", ArgoInstancesPath) {
+		<div class="space-y-4" x-data="inventorySearch">
+			<div class="page-header">
+				<h1 class="text-3xl font-bold">ArgoCD instances</h1>
+			</div>
+			@argoInstanceSuccess(feedback.Success)
+			if CanWrite(ctx) {
+				<details class="rounded-box bg-base-200" open?={ len(instances) == 0 || feedback.Message != "" }>
+					<summary id="create-argo-instance-heading" class="cursor-pointer p-4 font-semibold">Register an instance</summary>
+					<form method="post" action={ ArgoInstancesPath } hx-boost="false" class="card-body" aria-labelledby="create-argo-instance-heading">
+						@argoInstanceCSRF()
+						@argoInstanceError(feedback)
+						<div class="grid gap-4 lg:grid-cols-3">
+							@argoInstanceField("Instance name", "name", "text", input.Name, true, "", feedback)
+							@argoInstanceField("HTTPS endpoint", "url", "url", input.URL, true, "", feedback)
+								if feedback.Message != "" {
+									@argoInstanceField("ArgoCD API token", "token", "password", "", true, "Re-enter the token to try again.", feedback)
+								} else {
+									@argoInstanceField("ArgoCD API token", "token", "password", "", true, "Use a token with access to your target Applications and clusters.", feedback)
+								}
+						</div>
+						<div>
+							<label class="inline-flex min-h-11 cursor-pointer items-center gap-2">
+								<input type="checkbox" name="trust_invalid_cert" checked?={ input.TrustInvalidCert } class="checkbox" aria-describedby="argo-pin-hint"/>
+								<span>Trust invalid cert</span>
+							</label>
+							<p id="argo-pin-hint" class="text-sm opacity-80">Pins the server’s current certificate for future connections.</p>
+						</div>
+						<div class="flex flex-wrap items-center gap-2">
+							<button class="btn btn-primary" type="submit">Register instance</button>
+							<span class="tooltip tooltip-bottom tooltip-end ml-auto" data-tip="Create an account and token">
+								<a class="link link-primary inline-flex min-h-11 items-center text-sm" href={ ArgoAPITokenGuidePath } target="_blank" rel="noopener" aria-label="Token setup guide (opens in a new tab)">Token setup guide</a>
+							</span>
+						</div>
+					</form>
+				</details>
+			}
+			if len(instances) == 0 {
+				<div class="card bg-base-200 p-8 text-center">
+					<p class="opacity-70">No ArgoCD instances registered.</p>
+				</div>
+			} else {
+				<label class="form-control max-w-md">
+					<span class="label-text">Search instances</span>
+					<input type="search" class="input input-bordered w-full" placeholder="Name or HTTPS endpoint" x-model="query"/>
+				</label>
+				<p class="text-sm opacity-70" role="status" x-show="!hasMatches()" x-cloak>No instances match this search.</p>
+				<div class="overflow-x-auto">
+					<table class="table table-zebra table-fixed w-full block! md:table!">
+						<thead class="hidden md:table-header-group">
+							<tr>
+								<th scope="col" class="w-1/4">Instance</th>
+								<th scope="col" class="w-auto">HTTPS endpoint</th>
+								<th scope="col" class="w-1/4">Actions</th>
+							</tr>
+						</thead>
+						<tbody class="block md:table-row-group">
+							for _, instance := range instances {
+								<tr class="grid grid-cols-1 gap-3 mb-3 p-4 rounded-box bg-base-200 md:table-row md:mb-0 md:p-0"
+									data-inventory-search={ instance.Name + " " + instance.Endpoint }
+									x-show="rowMatches($el)"
+								>
+									<td class="min-w-0 break-words font-medium max-md:p-0 md:truncate" title={ instance.Name }>{ instance.Name }</td>
+									<td class="min-w-0 break-all font-mono text-sm max-md:p-0 md:truncate" title={ instance.Endpoint }>{ instance.Endpoint }</td>
+									<td class="max-md:p-0"><a class="btn btn-ghost btn-sm whitespace-nowrap md:btn-xs" href={ ArgoInstancePath(instance.ID) } aria-label={ "Details for " + instance.Name }>Details</a></td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+			}
+		</div>
+	}
+}
+
+templ ArgoInstanceDetail(detail repository.ArgoInstanceDetail, inUse bool, feedback ArgoInstanceFeedback) {
+	{{ path := ArgoInstancePath(detail.ID) }}
+	@layouts.Base(detail.Name+" · ArgoCD instances", path) {
+		@components.Breadcrumbs([]components.Crumb{{Label: "Home", Href: "/"}, {Label: "ArgoCD instances", Href: ArgoInstancesPath}, {Label: detail.Name}})
+		<div class="space-y-4" hx-history="false">
+			<h1 class="min-w-0 text-3xl font-bold break-words">{ detail.Name }</h1>
+			@argoInstanceSuccess(feedback.Success)
+			@argoInstanceError(argoMissingTargetFeedback(detail, feedback))
+			<div class="grid gap-4 lg:grid-cols-2">
+				@argoInstanceSettings(detail, path, feedback.For("rename"))
+				@argoInstanceCredentials(detail, path, feedback)
+			</div>
+			if CanWrite(ctx) {
+				<details class="card bg-base-200 p-4" open?={ feedback.Form == "delete" }>
+					<summary class="cursor-pointer font-medium">Delete instance</summary>
+					<div class="space-y-2 pt-2">
+						@argoInstanceError(feedback.For("delete"))
+						if inUse {
+							if feedback.Form != "delete" {
+								<p class="text-sm">Unlink the project targets before deleting this instance.</p>
+							}
+						} else {
+							<form method="post" action={ path + "/delete" } hx-boost="false">
+								@argoInstanceCSRF()
+								<button class="btn btn-error" type="submit">Confirm delete</button>
+							</form>
+						}
+					</div>
+				</details>
+			}
+		</div>
+	}
+}
+
+templ argoInstanceSettings(detail repository.ArgoInstanceDetail, path string, feedback ArgoInstanceFeedback) {
+			<section class="card min-w-0 bg-base-200 p-4 space-y-3" aria-labelledby="argo-instance-settings">
+				<h2 id="argo-instance-settings" class="text-xl font-semibold">Instance settings</h2>
+				<dl class="space-y-2">
+					<div><dt class="font-medium">HTTPS endpoint</dt><dd class="break-all">{ detail.Endpoint }</dd></div>
+					<div>
+						<dt class="font-medium">Certificate trust</dt>
+						<dd>
+							if detail.CertificatePin != "" {
+								Pinned certificate
+								<details class="mt-1">
+									<summary class="cursor-pointer text-sm">Certificate fingerprint</summary>
+									<code class="break-all text-sm">{ detail.CertificatePin }</code>
+								</details>
+							} else if detail.Ca == "" {
+								System certificates
+							} else {
+								Custom CA certificate
+							}
+						</dd>
+					</div>
+				</dl>
+				if CanWrite(ctx) {
+					@argoInstanceError(feedback)
+					<form method="post" action={ path + "/name" } hx-boost="false" class="flex flex-wrap items-end gap-2">
+						@argoInstanceCSRF()
+						@argoInstanceField("Instance name", "name", "text", cmp.Or(feedback.Value, detail.Name), true, "", feedback)
+						<button class="btn" type="submit">Save name</button>
+					</form>
+				}
+			</section>
+}
+
+templ argoInstanceCredentials(detail repository.ArgoInstanceDetail, path string, feedback ArgoInstanceFeedback) {
+	<section class="card min-w-0 bg-base-200 p-4 space-y-3" aria-labelledby="argo-instance-credentials">
+		<h2 id="argo-instance-credentials" class="text-xl font-semibold">ArgoCD token</h2>
+		if len(detail.Credentials) == 0 {
+			<p class="opacity-70">No token registered.</p>
+		} else {
+			if len(detail.Credentials) == 1 {
+				<p class="text-sm opacity-80">Token saved</p>
+			}
+			<ul class="space-y-3">
+				for _, credential := range detail.Credentials {
+					{{ rotation := feedback.For("rotate:" + credential.ID) }}
+					<li class="rounded-box bg-base-100 p-3 space-y-2">
+						if len(detail.Credentials) > 1 {
+							<h3 class="font-medium break-words">{ credential.Name }</h3>
+						}
+						if CanWrite(ctx) {
+							<details open?={ rotation.Message != "" }>
+								<summary class="cursor-pointer">Rotate token</summary>
+								<div class="space-y-3 pt-2">
+									@argoInstanceError(rotation)
+									<form method="post" action={ path + "/credentials/" + credential.ID + "/rotate" } hx-boost="false" class="flex flex-wrap items-end gap-2">
+										@argoInstanceCSRF()
+										@argoInstanceField("Replacement token", "token", "password", "", true, "", rotation)
+										<button class="btn" type="submit">Rotate token</button>
+									</form>
+								</div>
+							</details>
+						}
+					</li>
+				}
+			</ul>
+		}
+	</section>
+}
+
+func argoInstanceDescriptions(name, hint string, feedback ArgoInstanceFeedback) string {
+	var ids []string
+	if feedback.Field == name {
+		ids = append(ids, "argo-" + name + "-error")
+	}
+	if hint != "" {
+		ids = append(ids, "argo-" + name + "-hint")
+	}
+	return strings.Join(ids, " ")
+}
+
+templ argoInstanceField(label string, name string, fieldType string, value string, required bool, hint string, feedback ArgoInstanceFeedback) {
+	{{ descriptions := argoInstanceDescriptions(name, hint, feedback) }}
+	<div class="min-w-0">
+		<label class="form-control">
+			<span class="label-text">{ label }</span>
+			<input type={ fieldType } name={ name } class={ "input input-bordered w-full", templ.KV("input-error", feedback.Field == name) } value={ value } required?={ required } if fieldType == "password" { autocomplete="new-password" } if name == "url" { placeholder="https://argocd.example.com" data-argo-https-endpoint pattern="[Hh][Tt][Tt][Pp][Ss]://.+" title="Enter an HTTPS URL, such as https://argocd.example.com." } if descriptions != "" { aria-describedby={ descriptions } } if feedback.Field == name { aria-invalid="true" data-argo-field-error={ "argo-" + name + "-error" } autofocus }/>
+		</label>
+		@argoInstanceFieldError(name, feedback)
+		if hint != "" {
+			<p id={ "argo-" + name + "-hint" } class="mt-1 text-sm opacity-80">{ hint }</p>
+		}
+	</div>
+}
+
+templ argoInstanceFieldError(name string, feedback ArgoInstanceFeedback) {
+	if feedback.Message != "" && feedback.Field == name {
+		<span id={ "argo-" + name + "-error" } role="alert" class="mt-1 block text-sm text-error">{ feedback.Message }</span>
+	}
+}
+
+templ argoInstanceCSRF() {
+	if session := auth.SessionFromContext(ctx); session != nil {
+		<input type="hidden" name="csrf_token" value={ session.CsrfToken }/>
+	}
+}
+
+templ argoInstanceError(feedback ArgoInstanceFeedback) {
+	if feedback.Message != "" && feedback.Field == "" {
+		<p class="alert alert-error" role="alert" tabindex="-1" autofocus>{ feedback.Message }</p>
+	}
+}
+
+templ argoInstanceSuccess(message string) {
+	if message != "" {
+		<p class="alert alert-success" role="status">{ message }</p>
+	}
+}

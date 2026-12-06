@@ -140,7 +140,9 @@ func TestEveryPackageAndArtifactShardIsScheduled(t *testing.T) {
 		want          []string
 	}{
 		{"coverage", "COVERAGE_SHARD", []string{"api-1", "api-2", "handlers", "repository", "migrations", "core"}},
-		{"package-browser", "BROWSER_SHARD", []string{"navigation", "resources", "permissions", "execution", "agents"}},
+		{"package-browser", "BROWSER_SHARD", []string{
+			"navigation", "resources", "argocd", "permissions", "execution", "agents",
+		}},
 		{"agent-rollout", "ROLLOUT_SHARD", []string{"contracts-1", "contracts-2", "artifacts-1", "artifacts-2", "verification"}},
 	} {
 		var actual []string

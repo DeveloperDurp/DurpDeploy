@@ -41,6 +41,8 @@
 // swagger:meta
 package api
 
+import "durpdeploy/internal/argocd"
+
 // swagger:operation GET /healthz health healthzAPI
 //
 // Public API liveness probe. This does not check database connectivity.
@@ -66,6 +68,8 @@ package api
 type swaggerErrorResponse struct {
 	// in: body
 	Error string `json:"error"`
+	// Exact ArgoCD permission required for the requested operation.
+	Permission *argocd.Permission `json:"permission,omitempty"`
 }
 
 // Unauthorized error response.

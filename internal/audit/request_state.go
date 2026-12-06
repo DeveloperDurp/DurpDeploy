@@ -24,6 +24,9 @@ type requestState struct {
 	agentLabel         string
 	agentEnvironmentID int64
 	agentActor         agentproto.AgentID
+	argoGrantID        string
+	argoEnvironmentID  int64
+	argoConfigSaved    bool
 	tokenID            string
 	tokenScope         repository.TokenScope
 	previousTokenScope *repository.TokenScope
@@ -113,6 +116,39 @@ func SetProjectTemplateResult(
 	if state, ok := r.Context().Value(requestStateKey{}).(*requestState); ok {
 		state.overridden = &actionOverride{action: action, entityType: entity,
 			entityID: sql.NullInt64{Int64: id, Valid: true}}
+	}
+}
+
+// SetArgoPackagePreparation records a plan created from the shared Deploy form.
+func SetArgoPackagePreparation(r *http.Request, projectID int64) {
+	if state, ok := r.Context().Value(requestStateKey{}).(*requestState); ok {
+		state.overridden = &actionOverride{
+			action:     "prepare_argocd_application",
+			entityType: "project",
+			entityID:   sql.NullInt64{Int64: projectID, Valid: true},
+		}
+	}
+}
+
+// SetArgoTargetAuthorization records a grant created while saving a target.
+func SetArgoTargetAuthorization(
+	r *http.Request,
+	connection repository.ArgoConnection,
+) {
+	if state, ok := r.Context().Value(requestStateKey{}).(*requestState); ok {
+		state.argoGrantID = connection.GrantID
+		state.argoEnvironmentID = connection.EnvironmentID
+		state.overridden = &actionOverride{
+			action: "authorize_argocd_target", entityType: "project",
+			entityID: sql.NullInt64{Int64: connection.ProjectID, Valid: true},
+		}
+	}
+}
+
+// SetArgoConfigSaved distinguishes a save from a project permission toast.
+func SetArgoConfigSaved(r *http.Request) {
+	if state, ok := r.Context().Value(requestStateKey{}).(*requestState); ok {
+		state.argoConfigSaved = true
 	}
 }
 

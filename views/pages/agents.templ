@@ -49,7 +49,7 @@ templ AgentsPage(agents []db.Agent, interpreters map[string][]string, health map
 		)
 	} else {
 		@layouts.Base("Agents", currentPath) {
-			<div class="space-y-4" x-data="agentInventory">
+			<div class="space-y-4" x-data="inventorySearch">
 				<div class="page-header">
 					<div>
 						<h1 class="text-3xl font-bold">Agents</h1>
@@ -93,7 +93,7 @@ templ AgentsPage(agents []db.Agent, interpreters map[string][]string, health map
 						<span class="label-text">Search agents</span>
 						<input type="search" class="input input-bordered w-full" placeholder="Name, ID, address, or status" x-model="query"/>
 					</label>
-					<p class="text-sm opacity-70" role="status" x-show="!hasAgentMatches()" x-cloak>No agents match this search.</p>
+					<p class="text-sm opacity-70" role="status" x-show="!hasMatches()" x-cloak>No agents match this search.</p>
 					<div class="overflow-x-auto">
 						<table class="table table-zebra table-fixed w-full block! md:table!">
 							<thead class="hidden md:table-header-group">
@@ -108,8 +108,8 @@ templ AgentsPage(agents []db.Agent, interpreters map[string][]string, health map
 								for _, agent := range agents {
 								<tr
 									class="grid grid-cols-1 gap-3 mb-3 p-4 rounded-box bg-base-200 md:table-row md:mb-0 md:p-0"
-									data-agent-search={ strings.Join([]string{agent.Name, agent.ID, agent.Endpoint, health[agent.ID].AdministrativeStatus, health[agent.ID].Health}, " ") }
-									x-show="agentMatches($el)"
+									data-inventory-search={ strings.Join([]string{agent.Name, agent.ID, agent.Endpoint, health[agent.ID].AdministrativeStatus, health[agent.ID].Health}, " ") }
+									x-show="rowMatches($el)"
 								>
 										<td class="min-w-0 md:truncate">
 											<a class="font-medium link break-all whitespace-normal" href={ templ.SafeURL("/admin/agents/" + agent.ID) }>{ agent.Name }</a>

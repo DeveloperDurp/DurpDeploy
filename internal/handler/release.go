@@ -46,13 +46,17 @@ func (h *ReleaseHandler) ListReleases(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	argoLinked, ok := h.argoReleaseMode(w, r, projectID)
+	if !ok {
+		return
+	}
 	if isFragmentRequest(r) {
-		if err := pages.ReleasesFragment(project, views).
+		if err := pages.ReleasesFragment(project, views, argoLinked).
 			Render(r.Context(), w); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 		}
 	} else {
-		if err := pages.ReleasesPage(project, views, r.URL.Path).
+		if err := pages.ReleasesPage(project, views, r.URL.Path, argoLinked).
 			Render(r.Context(), w); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 		}
@@ -99,11 +103,11 @@ func (h *ReleaseHandler) GetRelease(w http.ResponseWriter, r *http.Request) {
 	}
 
 	project, err := h.repo.Queries.GetProject(r.Context(), projectID)
+	if errors.Is(err, sql.ErrNoRows) {
+		http.Error(w, "Project not found", http.StatusNotFound)
+		return
+	}
 	if err != nil {
-		if err == sql.ErrNoRows {
-			http.Error(w, "Project not found", http.StatusNotFound)
-			return
-		}
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -151,7 +155,11 @@ func (h *ReleaseHandler) GetRelease(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Cannot read package pin", 500)
 		return
 	}
-	if err := pages.ReleaseDetailPage(project, release, variables, environments, pin, active != 0, r.URL.Path).
+	argoLinked, ok := h.argoReleaseMode(w, r, projectID)
+	if !ok {
+		return
+	}
+	if err := pages.ReleaseDetailPage(project, release, variables, environments, pin, active != 0, r.URL.Path, argoLinked != "").
 		Render(r.Context(), w); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
@@ -174,7 +182,8 @@ func (h *ReleaseHandler) DeleteRelease(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 			http.Error(w, releaseNotFoundMessage, http.StatusNotFound)
-		case errors.Is(err, repository.ErrReleaseHasActiveDeployment):
+		case errors.Is(err, repository.ErrReleaseHasActiveDeployment),
+			errors.Is(err, repository.ErrArgoHistory):
 			http.Error(w, err.Error(), http.StatusConflict)
 		default:
 			http.Error(w, err.Error(), http.StatusInternalServerError)

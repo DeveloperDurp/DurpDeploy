@@ -176,6 +176,11 @@ templ DeploymentListCards(view DeploymentsView) {
 templ DeploymentListRow(item DeploymentListItem) {
 	<div data-deployment-id={ strconv.FormatInt(item.Deployment.ID, 10) }>
 		@ResourceCard(fmt.Sprintf("#%d · %s", item.Deployment.ID, item.ProjectName), fmt.Sprintf("/deployments/%d", item.Deployment.ID)) {
+			if item.Deployment.Operation == "argocd_sync" {
+				<span class="badge badge-info mb-2">ArgoCD sync</span>
+			} else {
+				<span class="badge badge-ghost mb-2">Release scripts</span>
+			}
 			@components.AnsibleCheckBadge(item.Deployment.AnsibleCheckMode)
 			<dl class="deployment-fields grid grid-cols-2 lg:grid-cols-4 gap-x-3 gap-y-2">
 				<div class="min-w-0"><dt class="text-xs opacity-70 mb-1">Version</dt><dd>{ item.ReleaseVersion }</dd></div>
@@ -296,9 +301,11 @@ func isTerminalStatus(status string) bool {
 	}
 }
 
-templ StatusBadge(deployment db.Deployment) {
-	<span class={ fmt.Sprintf("badge max-w-full h-auto whitespace-normal break-words %s", statusBadgeClass(deployment.Status)) }>
-		{ strings.ReplaceAll(deployment.Status, "_", " ") }
+templ StatusBadge(deployment db.Deployment, prefix ...string) {
+	{{ label := strings.ReplaceAll(deployment.Status, "_", " ")
+	   if len(prefix) > 0 { label = prefix[0] + label } }}
+	<span class={ "badge max-w-full h-auto whitespace-normal break-words", statusBadgeClass(deployment.Status), templ.KV("badge-sm", len(prefix) > 0) }>
+		{ label }
 	</span>
 }
 
@@ -310,6 +317,8 @@ templ StatusBadgeContainer(deployment db.Deployment, waitingForAgents bool) {
 		hx-get={ fmt.Sprintf("/deployments/%d/status", deployment.ID) }
 		if isTerminalStatus(deployment.Status) {
 			hx-trigger="none"
+		} else if deployment.Operation == "argocd_sync" {
+			hx-trigger="every 3s, argocd-deployment-complete from:body"
 		} else {
 			hx-trigger="every 3s, deployment-complete"
 		}
@@ -338,7 +347,7 @@ templ DeploymentActions(deployment db.Deployment, outOfBand bool, rollbackID int
 		}
 	>
 		if CanDeploy(ctx) {
-			if isTerminalStatus(deployment.Status) {
+			if isTerminalStatus(deployment.Status) && deployment.Operation != "argocd_sync" {
 				<button
 					class="btn btn-primary sm:btn-sm"
 					data-rerun-confirm
@@ -378,7 +387,7 @@ templ DeploymentActions(deployment db.Deployment, outOfBand bool, rollbackID int
 				</button>
 			}
 		}
-		if CanWrite(ctx) && rollbackID > 0 {
+		if CanWrite(ctx) && deployment.Operation != "argocd_sync" && rollbackID > 0 {
 			<a class="btn btn-ghost sm:btn-sm" href={ fmt.Sprintf("/deployments/%d/rollback", rollbackID) }>
 				if rollbackID != deployment.ID {
 					Rollback from #{ strconv.FormatInt(rollbackID, 10) }
@@ -419,9 +428,15 @@ templ DeploymentDetail(project db.Project, release db.Release, environment db.En
 					@StatusBadgeContainer(deployment, waitingForAgents)
 					@components.AnsibleCheckBadge(deployment.AnsibleCheckMode)
 				</div>
-				<a href="/deployments" class="btn btn-ghost sm:btn-sm" x-data="backNavigation" @click="back">Back</a>
+				if deployment.Operation == "argocd_sync" {
+					<a href={ fmt.Sprintf("/projects/%d/releases/%d", project.ID, release.ID) } class="btn btn-ghost sm:btn-sm" hx-boost="false">Back to release</a>
+				} else {
+					<a href="/deployments" class="btn btn-ghost sm:btn-sm" x-data="backNavigation" @click="back">Back</a>
+				}
 			</div>
-			<p class="font-medium break-words" role="status" x-text="activeStepText()">{ deploymentActiveStepLabel(logView, deployment.Status) }</p>
+			if deployment.Operation != "argocd_sync" {
+				<p class="font-medium break-words" role="status" x-text="activeStepText()">{ deploymentActiveStepLabel(logView, deployment.Status) }</p>
+			}
 			<dl class="deployment-summary grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-4 text-sm">
 				<div class="flex items-center gap-2 sm:block min-w-0">
 					<dt class="w-24 shrink-0 sm:w-auto opacity-70">Project</dt>
@@ -443,12 +458,32 @@ templ DeploymentDetail(project db.Project, release db.Release, environment db.En
 			}
 			@DeploymentActions(deployment, false, rollbackID)
 		</div>
+		if deployment.Operation == "argocd_sync" {
+			<section id="argocd-operation" class="card bg-base-200" hx-get={ fmt.Sprintf("/projects/%d/argocd/syncs/%d", project.ID, deployment.ID) } hx-trigger="load" hx-swap="outerHTML">
+				<div class="card-body"><h2 class="card-title">ArgoCD synchronization</h2><a class="link" href={ ArgoEnvironmentPath(fmt.Sprintf("/projects/%d/argocd", project.ID), deployment.EnvironmentID) } hx-boost="false">View Application</a></div>
+			</section>
+		}
 		<div hx-get={ fmt.Sprintf("/deployments/%d/artifact-gates", deployment.ID) } hx-trigger="load" hx-swap="outerHTML" data-artifact-gates aria-live="polite"></div>
 		@ReleaseProvenance(release)
-		<section class="space-y-4" aria-label="Step logs">
-			<h2 class="text-xl font-bold">Step logs</h2>
-			@LogFollowControl()
-			@LogHistoryNavigation(fmt.Sprintf("/deployments/%d", deployment.ID), fmt.Sprintf("/deployments/%d/logs.txt", deployment.ID))
+		<section class="space-y-4"
+			if deployment.Operation == "argocd_sync" {
+				aria-label="Deployment logs"
+			} else {
+				aria-label="Step logs"
+			}
+		>
+			if deployment.Operation == "argocd_sync" {
+				<h2 class="text-xl font-bold">Deployment logs</h2>
+				<details class="space-y-3">
+					<summary class="cursor-pointer">Log controls</summary>
+					@LogFollowControl()
+					@LogHistoryNavigation(fmt.Sprintf("/deployments/%d", deployment.ID), fmt.Sprintf("/deployments/%d/logs.txt", deployment.ID))
+				</details>
+			} else {
+				<h2 class="text-xl font-bold">Step logs</h2>
+				@LogFollowControl()
+				@LogHistoryNavigation(fmt.Sprintf("/deployments/%d", deployment.ID), fmt.Sprintf("/deployments/%d/logs.txt", deployment.ID))
+			}
 			for position, panel := range logView.Panels {
 				<details
 					class="bg-base-200 rounded-box p-4"

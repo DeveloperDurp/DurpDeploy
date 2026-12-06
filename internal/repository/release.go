@@ -29,6 +29,11 @@ func (r *Repository) DeleteRelease(
 			if release.ProjectID != projectID {
 				return sql.ErrNoRows
 			}
+			if count, err := q.HasReleaseArgoSyncHistory(ctx, releaseID); err != nil {
+				return err
+			} else if count != 0 {
+				return ErrArgoHistory
+			}
 			active, err := q.HasActiveReleaseDeployment(ctx, releaseID)
 			if err != nil {
 				return err
@@ -53,6 +58,9 @@ func (r *Repository) DeleteRelease(
 				ctx,
 				sql.NullInt64{Int64: releaseID, Valid: true},
 			); err != nil {
+				return err
+			}
+			if err := q.DeleteUnusedArgoPackageBundles(ctx, releaseID); err != nil {
 				return err
 			}
 			if err := q.DeleteReleaseArtifact(ctx, releaseID); err != nil {

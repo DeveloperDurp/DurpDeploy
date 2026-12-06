@@ -105,9 +105,16 @@ trap 'exit 143' TERM HUP
 
 stage=tool-build
 if ((build_tools)); then
-    timeout --signal=TERM --kill-after=10s 5m "$runtime" "${engine_args[@]}" build \
-        -f Dockerfile.transport-security -t "$tools_image" . >"$private/tools.log" 2>&1
+    tool_build_started=$SECONDS
+    timeout --signal=TERM --kill-after=10s 10m "$runtime" "${engine_args[@]}" build \
+        -f Dockerfile.transport-security -t "$tools_image" . >"$private/tools.log" 2>&1 || {
+        tool_build_exit=$?
+        printf 'Transport tools image build failed (exit %d after %ds)\n' \
+            "$tool_build_exit" "$((SECONDS - tool_build_started))" >&2
+        exit "$tool_build_exit"
+    }
 fi
+stage=tool-compile
 CGO_ENABLED=0 go build -o "$private/transportcheck" ./scripts/transportcheck
 CGO_ENABLED=0 go test -c -tags=e2e,transportsecurity,packagebrowser \
     -o "$private/transport-browser.test" ./internal/handler/api

@@ -2,6 +2,7 @@ package pages
 
 import (
 	"cmp"
+	"durpdeploy/internal/argocd"
 	"durpdeploy/internal/db"
 	"fmt"
 	"slices"
@@ -10,9 +11,38 @@ import (
 
 const variableNameGuidance = "Use 1–255 ASCII letters, digits, or underscores. Start with a letter or underscore. ARTIFACT_PATH, DURPDEPLOY_STAGE_DIR, and DURPDEPLOY_APPROVED_DIR are reserved."
 
-templ VariableNameHelp() {
-	<p class="text-sm opacity-70 mt-1 break-words" data-variable-name-help>{ variableNameGuidance }</p>
+templ VariableNameHelp(guidance ...string) {
+	{{ help := variableNameGuidance
+	   if len(guidance) != 0 { help = guidance[0] } }}
+	<p class="text-sm opacity-70 mt-1 break-words" data-variable-name-help>{ help }</p>
 	<p class="hidden text-error text-sm mt-1 peer-user-invalid:block" role="alert" data-variable-name-error>Invalid variable name. Follow the format above.</p>
+}
+
+templ ProjectVariableNameInput(id, name, formID string, hasArgoPackage bool) {
+	{{ pattern := `[A-Za-z_][A-Za-z0-9_]*|[^\s]*[.\[\]\\][^\s]*`
+	   guidance := variableNameGuidance
+	   if hasArgoPackage || argocd.HelmValueVariablePath(name) != "" {
+		   guidance = "Use a name like IMAGE_TAG or a Helm values path like image.tag."
+	   } }}
+	<input
+		if id != "" {
+			id={ id }
+		}
+		if formID != "" {
+			form={ formID }
+		}
+		type="text"
+		name="name"
+		value={ name }
+		class={ "peer input input-bordered", templ.KV("input-sm w-full", id == "") }
+		required
+		pattern={ pattern }
+		maxlength="255"
+		title={ guidance }
+		aria-label="Name"
+		aria-description={ guidance }
+	/>
+	@VariableNameHelp(guidance)
 }
 
 func filterUnscoped(vars []db.Variable) []db.Variable {
@@ -100,8 +130,7 @@ templ VariableForm(projectID int64, environments VariableEnvironments, errorMsg 
 				<label class="label" for="variable-name">
 					<span class="label-text">Name</span>
 				</label>
-				<input id="variable-name" type="text" name="name" class="peer input input-bordered" required pattern="[A-Za-z_][A-Za-z0-9_]*" maxlength="255" title={ variableNameGuidance } aria-label="Name" aria-description={ variableNameGuidance }/>
-				@VariableNameHelp()
+				@ProjectVariableNameInput("variable-name", "", "", environments.HasArgoPackage)
 				if errorMsg != "" {
 					<span class="text-error text-sm mt-1">{ errorMsg }</span>
 				}
@@ -354,8 +383,7 @@ templ VariableQuickEditForm(projectID int64, variable db.Variable, environments 
 	>
 		<div class="form-control">
 			<label class="label"><span class="label-text">Name</span></label>
-			<input type="text" name="name" value={ variable.Name } class="peer input input-bordered input-sm w-full" required pattern="[A-Za-z_][A-Za-z0-9_]*" maxlength="255" title={ variableNameGuidance } aria-label="Name" aria-description={ variableNameGuidance }/>
-			@VariableNameHelp()
+			@ProjectVariableNameInput("", variable.Name, "", environments.HasArgoPackage)
 		</div>
 		<div class="form-control">
 			<label class="label"><span class="label-text">Value</span></label>
@@ -447,8 +475,7 @@ templ VariableEditRow(projectID int64, variable db.Variable, environments Variab
 				data-toast-success="Variable updated"
 				data-toast-error="Failed to update variable"
 			></form>
-			<input type="text" name="name" value={ variable.Name } form={ fmt.Sprintf("variable-edit-form-%d", variable.ID) } class="peer input input-bordered input-sm w-full" required pattern="[A-Za-z_][A-Za-z0-9_]*" maxlength="255" title={ variableNameGuidance } aria-label="Name" aria-description={ variableNameGuidance }/>
-			@VariableNameHelp()
+			@ProjectVariableNameInput("", variable.Name, fmt.Sprintf("variable-edit-form-%d", variable.ID), environments.HasArgoPackage)
 			if errorMsg != "" {
 				<span class="text-error text-sm mt-1">{ errorMsg }</span>
 			}

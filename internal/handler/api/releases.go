@@ -195,7 +195,8 @@ func (h *ReleaseHandler) DeleteRelease(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 			RespondError(w, http.StatusNotFound, releaseNotFoundMessage)
-		case errors.Is(err, repository.ErrReleaseHasActiveDeployment):
+		case errors.Is(err, repository.ErrReleaseHasActiveDeployment),
+			errors.Is(err, repository.ErrArgoHistory):
 			RespondError(w, http.StatusConflict, err.Error())
 		default:
 			RespondError(w, http.StatusInternalServerError, err.Error())

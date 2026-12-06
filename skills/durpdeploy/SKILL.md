@@ -27,6 +27,138 @@ Empty-body control actions do not require this header.
 Missing project parents return `404` from variable, step, runbook, and project-template lists after authorization checks.
 Scoped tokens still receive `403` for projects outside their selection.
 
+## ArgoCD project connections
+
+As a global administrator, register an instance at `POST /api/v1/admin/argocd/instances`.
+Set `trust_invalid_cert` to `true` to enroll the endpoint's presented certificate without supplying `ca`.
+Send `name`, `token`, an HTTPS `url`, and optional `ca`.
+Read the credential ID from `GET /api/v1/admin/argocd/instances/{id}` before creating grants.
+List cluster names with `GET /api/v1/admin/argocd/instances/{id}/clusters?credential_id={credential_id}`.
+Use `POST /api/v1/admin/argocd/instances/{id}/grants` to authorize each project and environment.
+Send `project_id`, `environment_id`, `credential_id`, and the exact `application` identity and destination.
+If the Application is outside `argocd`, set `application.namespace`.
+Set `application.destination.name` and `application.destination.namespace` to use a registered cluster.
+Read the selected name from `cluster_name` in the grant response.
+
+Use an unscoped global administrator token to authorize and save with `new_target`.
+Send it to `PUT /api/v1/projects/{id}/argocd/application` or `/connection`.
+Set `instance_id`, `credential_id`, and `application` inside `new_target`.
+Use `application.destination.name` to select the registered cluster.
+The successful save creates the grant and binds it to the project environment.
+To use an approved grant, send its ID as `instance_target_id`.
+
+Use `/api/v1/projects/{id}/argocd` to list the project's targets.
+Add `?environment_id={id}` to read a selected Application and destination namespace.
+Use `GET /deployments/{resourceName}?environment_id={id}` to inspect a Kubernetes Deployment listed in the Application.
+Read rollout counts, container images and ports, conditions, and the Deployment's pods from the response.
+Use `GET /resources?environment_id={id}&group={group}&kind={kind}&name={name}` to inspect other resources listed in the Application.
+Omit `group` for core Kubernetes resources such as Services and ConfigMaps.
+Read live resource details from `component`.
+ConfigMaps and Secrets expose key names only.
+As a Maintainer, use `GET /resources/manifest?environment_id={id}&group={group}&kind={kind}&name={name}` to compare YAML.
+Read `live_yaml`, `desired_yaml`, and `diff` from `comparison`.
+An empty YAML string means that side has no resource.
+The diff shows visible changes that ArgoCD reports as drift.
+If `diff_unavailable` is true, inspect the live and desired YAML.
+Secret and ConfigMap values are masked in both versions and the diff.
+ArgoCD performs synchronization through an existing source or a frozen package source.
+Save a separate connection for each DurpDeploy `environment_id` inside the same project.
+Keep the same release ID when promoting through lifecycle stages.
+For a package, deploy the same frozen package generation successfully to the previous stage before promotion.
+Changing the connection binding or unlinking permanently invalidates unsubmitted requests.
+Restoring the previous binding does not restore those requests.
+Do not substitute a weaker lifecycle stage to bypass approval.
+Read `GET /instances` to find the grants available for this project.
+Use `PUT /connection` with `instance_target_id`, `environment_id`, and `revision` to select a grant.
+Use `GET /connection` to read redacted metadata and the current connection revision.
+Use `POST /applications?environment_id={id}` with `instance_target_id` to check the granted existing Application.
+Maintainers must configure connections.
+If certificate verification fails, check the custom CA certificate and server name.
+Certificate verification failures return `422`.
+If an Application is not readable, check its identity and scoped token permissions.
+
+Read `connection.source_mode` before preparing a deployment.
+For `existing_source`, read `GET /sync-plan` before creating a sync request.
+Send `release_id`, `environment_id`, `connection_revision`, `fingerprint`, and `revisions` to `POST /sync`.
+Use the plan's top-level `fingerprint`, not `snapshot.fingerprint`, for the request proof.
+Fetch a new plan after changing, unlinking, or reconnecting the connection.
+Send `Idempotency-Key` to prevent duplicate API submissions.
+Deployment approval and environment verification still apply.
+DurpDeploy release scripts do not run.
+ArgoCD can run Application hooks.
+Pruning remains disabled.
+
+For `package`, send `instance_target_id`, `environment_id`, `revision`, and `manifest_path` to `PUT /application`.
+Use a grant with a new Application name for the first deployment.
+Read `GET /application` for redacted settings and the private source URL.
+Use the existing ZIP package repository and a release for its package version.
+For a Helm package, set `manifest_path` to the folder containing `Chart.yaml`.
+Reference non-secret variables in its `values.yaml` with `${NAME}`.
+Use the existing Helm value path as the name of a non-secret project variable.
+Send `{"name":"image.tag","value":"1.2.3"}` to `POST /api/v1/projects/{id}/variables`.
+Prefix a top-level key with a dot, such as `.replicaCount`.
+Scope variables to the environment when targets need different values.
+Create or refresh the release after editing project variables.
+Send `{"release_id":123,"environment_id":1}` to `POST /application-plan`.
+If the API returns `422` with `permission`, check its `resource`, `action`, and `object` fields.
+Review any `warnings` for prerequisites that ArgoCD could not verify.
+If the API returns `422` because no workload YAML was found, check `manifest_path`.
+Correct the Application settings, then prepare the same `release_id` again.
+Copy `id` as `plan_id`, plus `release_id`, `environment_id`, `connection_revision`, and `fingerprint`, to `POST /sync`.
+Review `action`, destination, resource inventory, and checksums before submission.
+If ArgoCD confirms deletion of a package-managed Application, prepare a fresh plan for the same target.
+Review its `create` action before submission.
+If `app_project_to_create` is present, review the AppProject name and the target's source and destination.
+AppProject creation requires administrator approval for the deployment.
+If `app_project_to_update` is present, review the proposed target permissions.
+An administrator approves the update to the AppProject DurpDeploy created.
+All Applications in that AppProject share its policy.
+An applied policy update stays in place after cancellation.
+Do not send package mode to `/sync-plan`.
+Package preparation does not write to ArgoCD.
+If preparation returns `422` with `yaml_folder_options`, choose a folder from that list.
+Update `manifest_path` through the package Application API and prepare the same release again.
+Approval controls AppProject changes, source registration, Application writes, and synchronization.
+Package scripts do not run.
+DurpDeploy renders Helm templates before it freezes a Helm package.
+Supported rendered YAML kinds are Deployment, StatefulSet, DaemonSet, Service, ConfigMap, and Secret.
+The bundle limit is 2 MiB and 500 resources.
+Automatic synchronization and pruning remain disabled for managed Applications.
+ArgoCD must reach and trust the stable HTTPS `DURPDEPLOY_URL`.
+An existing AppProject must allow the destination.
+ArgoCD includes the registered scoped Helm source in the effective policy.
+Explicit source deny rules still apply.
+For a preconfigured external AppProject, `projects, get` is optional.
+Without it, ArgoCD enforces the policy during deployment and the plan shows a warning.
+If the plan sets `create_namespace`, ArgoCD creates the missing workload namespace during the approved package sync.
+The destination cluster credential needs permission to read and create that Namespace.
+DurpDeploy scopes new AppProjects to the exact workload namespace on ArgoCD 3.3 or later.
+For an existing AppProject, see the namespace setup requirements in `docs/argocd.md`.
+For automatic AppProject creation, grant `projects, get` and `projects, create` for the exact name.
+Reuse one AppProject across environments on the same ArgoCD instance.
+Configure the AppProject to allow each environment's exact chart source and destination.
+Use `durpdeploy.io/create-workload-namespace: "shared"` to allow approved creation of the exact workload namespaces.
+Grant scoped Application read, create, update, and sync permissions, plus project-scoped repository read and create permissions.
+Published sources and their read credentials survive unlinking.
+Recover configuration through a new approved deployment of an earlier package version.
+
+Read `GET /syncs/{deploymentId}` for the frozen destination and ArgoCD acknowledgement.
+Read release labels and environment names from the dashboard's sync history.
+Use the normal deployment status, approval, cancellation, and log endpoints.
+Use `POST /api/v1/deployments/{id}/cancel` to stop package setup before synchronization.
+Cancellation keeps any setup resources that ArgoCD already created.
+Prepare a new deployment to continue after cancellation.
+The standard web Deploy form selects the release and environment for a linked project.
+Select **Review deployment** to check the ArgoCD destination and frozen source before submission.
+The generic deployment API still creates separate script deployments.
+Use `POST /argocd/sync` for Application synchronization.
+Do not use generic retry, re-run, or rollback for an ArgoCD deployment.
+An unconfirmed submission keeps the queue blocked and is never submitted again automatically.
+Cancellation waits for external completion and does not undo cluster changes.
+Use `DELETE /connection?environment_id={id}&revision={revision}` to unlink a target and retain its workloads.
+Unsettled operations block unlinking.
+Read `docs/argocd.md` for the complete contract and recovery steps.
+
 ## Diagnose deployment queues
 
 Call `POST /api/v1/admin/maintenance` with an administrator token and an empty body.

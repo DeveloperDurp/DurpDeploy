@@ -1,0 +1,798 @@
+package pages
+
+import (
+	"durpdeploy/internal/db"
+	"durpdeploy/internal/repository"
+	"durpdeploy/views/layouts"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+)
+
+templ ArgoPage(project db.Project, data repository.ArgoDashboard, environmentID int64, refreshed bool, progress string, currentPath string) {
+	@layouts.Base(project.Name, currentPath, true) {
+		<div class="space-y-4" data-argocd-status hx-get={ ArgoEnvironmentPath(fmt.Sprintf("/projects/%d/argocd", project.ID), environmentID) } hx-trigger={ argoStatusTrigger(data) } hx-select="[data-argocd-status]" hx-target="this" hx-swap="outerHTML" hx-sync="this:drop" hx-disinherit="hx-get hx-trigger hx-select hx-target hx-swap hx-sync">
+			<h1 tabindex="-1" class="text-3xl font-bold scroll-mt-24 focus:outline-none" if len(data.Targets) <= 1 || data.Connection == nil { id="argo-selected-stage" }>{ project.Name }</h1>
+			<div class="flex flex-wrap items-center justify-between gap-2">
+				@ArgoEnvironmentNavigation(project.ID, data)
+				<div class={ "flex flex-wrap items-center gap-1", templ.KV("ml-auto", len(data.Targets) > 1) }>
+					if CanWrite(ctx) && len(data.Targets) > 0 {
+						@ArgoTargetMenu(project.ID, data.Connection, len(data.Targets) > 1)
+					}
+					<a class="btn btn-ghost btn-sm" href={ fmt.Sprintf("/projects/%d", project.ID) } aria-label="Back to project"><span class="sm:hidden">Back</span><span class="hidden sm:inline">Back to project</span></a>
+				</div>
+			</div>
+			if data.Connection == nil && len(data.Targets)==0 {
+				<div class="grid gap-4 sm:grid-cols-2">
+					<section class="card bg-base-200">
+						<div class="card-body">
+							<h2 class="card-title">From a ZIP package</h2>
+							<p>DurpDeploy creates the ArgoCD Application on the first deployment using the workloads in your ZIP package.</p>
+							if CanWrite(ctx) {
+								<div class="card-actions"><a class="btn btn-primary" href={ fmt.Sprintf("/projects/%d/argocd/application", project.ID) }>Set up new Application</a></div>
+							}
+						</div>
+					</section>
+					<section class="card bg-base-200">
+						<div class="card-body">
+							<h2 class="card-title">Existing ArgoCD Application</h2>
+							<p>Use the Application's current source and destination.</p>
+							if CanWrite(ctx) {
+								<div class="card-actions"><a class="btn btn-outline" href={ fmt.Sprintf("/projects/%d/argocd/edit", project.ID) }>Connect existing Application</a></div>
+							}
+						</div>
+					</section>
+				</div>
+			} else if data.Connection != nil {
+				if data.Message != "" && !data.ApplicationPending {
+					<div class="alert alert-warning" role="status">{ data.Message }</div>
+				}
+				<section aria-labelledby="argo-status-title" class="space-y-3">
+					<div class="flex flex-wrap items-center justify-between gap-3">
+						<div>
+							<h2 id="argo-status-title" class="text-xl font-bold">Application status</h2>
+							if data.Application != nil {
+								@ArgoObservationTime(data.Application.ReconciledAt)
+							}
+						</div>
+						<div class="flex flex-wrap gap-2">
+							if refreshed {
+								<span class="text-sm self-center" role="status" data-argo-refresh-result>
+								if data.Connected || data.ApplicationPending {
+										Status refreshed
+									} else {
+										Refresh could not reach the Application
+									}
+								</span>
+							}
+						<button id="argocd-refresh-status" type="button" class="btn btn-outline btn-sm" data-argo-refresh hx-get={ ArgoEnvironmentPath(fmt.Sprintf("/projects/%d/argocd?refresh=1", project.ID), environmentID) } hx-target="[data-argocd-status]" hx-select="[data-argocd-status]" hx-swap="outerHTML" hx-sync="[data-argocd-status]:replace" hx-indicator="#navigation-loading">Refresh status</button>
+						</div>
+					</div>
+					<div class="grid grid-cols-2 gap-4 rounded-box bg-base-200 p-4 sm:p-6 lg:grid-cols-4">
+						@argoDeploymentSummary(data, progress)
+						<section class="min-w-0 space-y-1">
+							<h3 class="text-sm font-semibold">Application health</h3>
+							<p data-argo-health={ argoApplicationHealth(data) }>@argoStatusBadge(argoApplicationHealth(data))</p>
+							if data.Application != nil {
+								<a class="link inline-flex min-h-11 items-center text-sm" href="#argo-resources" hx-boost="false">View components</a>
+							}
+						</section>
+						<section class="min-w-0 space-y-1">
+							<h3 class="text-sm font-semibold">ArgoCD sync</h3>
+							<p data-argo-sync={ argoApplicationSync(data) }>@argoStatusBadge(argoApplicationSync(data))</p>
+						</section>
+						<section class="min-w-0 space-y-1">
+							<h3 class="text-sm font-semibold">Connection</h3>
+							if data.Connected {
+								<p>@argoStatusBadge("Connected")</p>
+							} else if data.ApplicationPending {
+								<p>@argoStatusBadge("Configured")</p>
+							} else {
+								<p>@argoStatusBadge("Unavailable")</p>
+							}
+						</section>
+					</div>
+				</section>
+				if data.Application != nil {
+					<section aria-labelledby="argo-resources">
+						<h2 id="argo-resources" tabindex="-1" class="text-xl font-bold scroll-mt-4 focus:outline-none">Application components</h2>
+						<p class="mb-3 text-sm text-base-content/75 wrap-anywhere"><span class="font-medium">{ argoEnvironmentLabel(data.Connection.EnvironmentName) }</span>{ " · Namespace " }<code>{ data.Application.Destination.Namespace }</code></p>
+						<div class="space-y-3 sm:hidden" aria-label="ArgoCD namespace resources" data-argo-resource-cards>
+							for _, resource := range data.Application.Resources {
+								<div class="card bg-base-200">
+									<div class="card-body p-4 gap-2">
+										<p class="font-semibold break-all">@argoComponentName(project.ID, data.Connection.EnvironmentID, resource, true)</p>
+										if resource.Namespace != data.Application.Destination.Namespace {
+											<p class="text-sm break-all">Namespace: { resource.Namespace }</p>
+										}
+									<dl class="grid grid-cols-2 gap-3"><div><dt class="text-sm opacity-70">Sync</dt><dd>@argoStatusBadge(resource.Sync)</dd></div><div><dt class="text-sm opacity-70">Health</dt><dd>@argoStatusBadge(argoComponentHealth(resource.Kind, resource.Health, data.Stale))</dd></div></dl>
+									</div>
+								</div>
+							}
+						</div>
+						<div class="hidden sm:block overflow-x-auto min-w-0 max-w-full" tabindex="0" role="region" aria-label="ArgoCD namespace resources">
+							<table class="table table-zebra table-fixed w-full min-w-[44rem]">
+								<thead><tr><th class="w-1/5">Type</th><th class="w-1/5">Namespace</th><th class="w-1/5">Name</th><th class="w-1/5">Sync</th><th class="w-1/5">Health</th></tr></thead>
+								<tbody>
+									for _, resource := range data.Application.Resources {
+										<tr><td class="truncate align-top"><span class="block whitespace-normal break-words">{ resource.Kind }</span></td><td class="truncate align-top" title={ resource.Namespace }><span class="block whitespace-normal break-words">{ resource.Namespace }</span></td><td class="truncate align-top" title={ resource.Name }><span class="block whitespace-normal break-words">@argoComponentName(project.ID, data.Connection.EnvironmentID, resource, false)</span></td><td class="align-top">@argoStatusBadge(resource.Sync)</td><td class="align-top">@argoStatusBadge(argoComponentHealth(resource.Kind, resource.Health, data.Stale))</td></tr>
+									}
+								</tbody>
+							</table>
+						</div>
+						if data.Application.Truncated {
+							<p class="mt-2 text-sm">The first 500 namespace resources are shown.</p>
+						}
+						if len(data.Application.Revisions) > 0 {
+							<details class="mt-3 text-sm"><summary class="cursor-pointer">Source revision</summary><p class="break-all mt-2">{ strings.Join(data.Application.Revisions, ", ") }</p></details>
+						}
+					</section>
+				}
+				<section class="card bg-base-200" aria-labelledby="argo-destination">
+					<div class="card-body">
+						<h2 id="argo-destination" class="card-title">Application destination</h2>
+						{{ sameName := data.Connection.Application.Name == data.Connection.Application.Destination.Namespace }}
+						<dl class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+							if !sameName {
+								<div><dt class="text-sm opacity-70">Application</dt><dd class="font-semibold wrap-anywhere">{ data.Connection.Application.Name }</dd></div>
+							}
+							<div>
+								<dt class="text-sm opacity-70">{ destinationNamespaceLabel(sameName) }</dt>
+								<dd class="font-mono wrap-anywhere" data-argo-destination>{ data.Connection.Application.Destination.Namespace }</dd>
+							</div>
+							<div><dt class="text-sm opacity-70">Destination cluster</dt><dd class="wrap-anywhere">{ data.Connection.Application.Destination.Name } { data.Connection.Application.Destination.Server }</dd></div>
+							<div><dt class="text-sm opacity-70">ArgoCD project</dt><dd class="wrap-anywhere">{ data.Connection.Application.Project }</dd></div>
+							<div><dt class="text-sm opacity-70">Environment</dt><dd class="wrap-anywhere" data-argo-bound-environment>{ data.Connection.EnvironmentName }</dd></div>
+						</dl>
+						if data.Application!=nil && data.Connection.SourceMode=="package" && data.Application.Destination!=data.Connection.Application.Destination {
+							<p class="wrap-anywhere">Live Application destination: { data.Application.Destination.Namespace } on { data.Application.Destination.Name } { data.Application.Destination.Server }. The saved destination takes effect on the next approved deployment.</p>
+						}
+						if data.Connection.SourceMode!="package" && CanWrite(ctx) {
+							<a class="link" href={ ArgoEnvironmentPath(fmt.Sprintf("/projects/%d/argocd/application", project.ID), environmentID) }>Configure package deployment</a>
+						}
+					</div>
+				</section>
+			}
+			<section aria-labelledby="argo-history">
+				<h2 id="argo-history" class="text-xl font-bold mb-3">Deployment history</h2>
+				if len(data.History)==100 {
+					<p class="mb-3 text-sm">Latest 100 deployments</p>
+				}
+				<div class="space-y-3 sm:hidden" aria-label="ArgoCD sync requests" data-argo-history-cards>
+					for _, deployment := range data.History {
+						<div class="card bg-base-200">
+							<div class="card-body p-4 gap-2">
+								<p class="font-semibold"><a class="link" href={ fmt.Sprintf("/deployments/%d", deployment.ID) }>Deployment #{ strconv.FormatInt(deployment.ID, 10) }</a>: { deployment.Status }</p>
+								<p class="break-all">Release: { deployment.ReleaseVersion }</p>
+								<p class="break-all">Environment: { deployment.EnvironmentName }</p>
+							</div>
+						</div>
+					}
+				</div>
+				<div class="hidden sm:block overflow-x-auto min-w-0 max-w-full" tabindex="0" role="region" aria-label="ArgoCD sync requests">
+					<table class="table table-zebra table-fixed w-full min-w-[40rem]">
+						<thead><tr><th class="w-1/5">Deployment</th><th class="w-2/5">Release</th><th class="w-1/5">Environment</th><th class="w-1/5">Status</th></tr></thead>
+						<tbody>
+							for _, deployment := range data.History {
+								<tr><td class="truncate align-top"><a class="link" href={ fmt.Sprintf("/deployments/%d", deployment.ID) }>#{ strconv.FormatInt(deployment.ID, 10) }</a></td><td class="truncate align-top" title={ deployment.ReleaseVersion }><span class="block whitespace-normal break-words">{ deployment.ReleaseVersion }</span></td><td class="truncate align-top" title={ deployment.EnvironmentName }><span class="block whitespace-normal break-words">{ deployment.EnvironmentName }</span></td><td class="truncate align-top">{ deployment.Status }</td></tr>
+							}
+						</tbody>
+					</table>
+				</div>
+			</section>
+		</div>
+	}
+}
+
+func destinationNamespaceLabel(sameName bool) string {
+	if sameName {
+		return "Application and destination namespace"
+	}
+	return "Destination namespace"
+}
+
+templ ArgoEnvironmentNavigation(projectID int64, data repository.ArgoDashboard) {
+	if len(data.Targets)>1 {
+		<nav aria-label="ArgoCD environments" class="flex min-w-0 max-w-full flex-wrap gap-1.5 sm:gap-2">
+			for _, target := range data.Targets {
+				{{ current := data.Connection != nil && data.Connection.EnvironmentID == target.EnvironmentID }}
+				<a class={ "btn btn-sm h-auto min-h-11 max-w-full whitespace-normal break-words px-2 py-1 scroll-mt-48 focus-visible:outline-primary focus-visible:outline-offset-2 sm:px-3", templ.KV("btn-primary", current), templ.KV("btn-outline", !current) } href={ ArgoEnvironmentPath(fmt.Sprintf("/projects/%d/argocd", projectID), target.EnvironmentID) + argoTargetFocus } data-argo-environment={ target.EnvironmentName }
+					if current {
+						id="argo-selected-stage"
+						aria-current="page"
+					}
+				>{ argoEnvironmentLabel(target.EnvironmentName) }</a>
+			}
+		</nav>
+	}
+}
+
+templ ArgoTargetMenu(projectID int64, connection *repository.ArgoConnection, alignEnd bool) {
+	<details class={ "dropdown", templ.KV("dropdown-end", alignEnd) }>
+		<summary class="btn btn-ghost btn-sm">Manage targets</summary>
+		<ul class="dropdown-content menu bg-base-200 rounded-box shadow z-10 w-56">
+			if connection != nil {
+				if connection.SourceMode == "package" {
+					<li><a href={ ArgoEnvironmentPath(fmt.Sprintf("/projects/%d/argocd/application", projectID), connection.EnvironmentID) }>Configure Application</a></li>
+				} else {
+					<li><a href={ ArgoEnvironmentPath(fmt.Sprintf("/projects/%d/argocd/edit", projectID), connection.EnvironmentID) }>Edit connection</a></li>
+				}
+			}
+			<li><a href={ fmt.Sprintf("/projects/%d/argocd/application?new_target=1", projectID) }>Set up new Application</a></li>
+			<li><a href={ fmt.Sprintf("/projects/%d/argocd/edit?new_target=1", projectID) }>Connect existing Application</a></li>
+		</ul>
+	</details>
+}
+
+templ ArgoChooseEnvironment(project db.Project, release *db.Release, environments []AvailableEnv, targets []repository.ArgoTarget, currentPath string) {
+	if !CanDeploy(ctx) {
+		@ViewerForbiddenMessage("Choose an environment", "deploy", "Applications", fmt.Sprintf("/projects/%d/argocd", project.ID), currentPath)
+	} else {
+		@layouts.Base("Choose an environment", currentPath) {
+			{{ path := fmt.Sprintf("/projects/%d/argocd/sync", project.ID)
+if release != nil {
+	path += "?release_id=" + strconv.FormatInt(release.ID, 10)
+} }}
+			<div class="page-header flex-wrap">
+				<h1 class="text-3xl font-bold">Choose an environment</h1>
+				<a class="btn btn-ghost ml-auto" href={ fmt.Sprintf("/projects/%d/argocd", project.ID) }>Back to ArgoCD</a>
+			</div>
+			if release!=nil {
+				<p class="mb-4">Release <strong>{ release.Version }</strong></p>
+			}
+			<div class="space-y-3">
+				for _, environment := range environments {
+					if target:=argoTargetForEnvironment(targets, environment.Environment.ID); target!=nil {
+						<section class="card bg-base-200" data-argo-deploy-environment={ environment.Environment.Name }>
+							<div class="card-body flex-row flex-wrap items-center justify-between gap-3">
+								<div class="min-w-0 max-w-full">
+									<h2 class="card-title break-all">{ environment.Environment.Name }</h2>
+									<p class="break-all">{ target.Application.Name } · { target.Application.Destination.Namespace }</p>
+									if environment.State.Reason!="" {
+										<p class="break-words">{ environment.State.Reason }</p>
+									} else if environment.State.RequiresApproval {
+										<p>Approval required</p>
+									}
+								</div>
+								if environment.State.Deployable || environment.State.AlreadyDeployed {
+									<a class="btn btn-primary btn-sm h-auto max-w-full whitespace-normal break-all py-2" href={ ArgoEnvironmentPath(path, environment.Environment.ID) }>Select { environment.Environment.Name }</a>
+								}
+							</div>
+						</section>
+					} else if project.LifecycleID.Valid {
+						<p class="break-words">{ environment.Environment.Name } · Target not configured</p>
+					}
+				}
+			</div>
+		}
+	}
+}
+
+func argoStatusTrigger(data repository.ArgoDashboard) string {
+	if data.ActiveDeploymentID != 0 {
+		return "every 5s"
+	}
+	return "none"
+}
+
+func argoApplicationHealth(data repository.ArgoDashboard) string {
+	if data.Application != nil {
+		return data.Application.Health
+	}
+	return "Unknown"
+}
+
+func argoApplicationSync(data repository.ArgoDashboard) string {
+	if data.Application != nil {
+		return data.Application.Sync
+	}
+	if data.ApplicationPending {
+		if data.ActiveDeploymentID != 0 {
+			return "Missing"
+		}
+		return "Not deployed"
+	}
+	return "Unknown"
+}
+
+templ ArgoOverviewTargetStatus(data repository.ArgoDashboard) {
+	if data.Application != nil {
+		<dl class="flex flex-wrap gap-x-3 gap-y-1 text-xs">
+			<div class="flex items-center gap-1"><dt>Health</dt><dd data-argo-health={ argoApplicationHealth(data) } class={ "badge badge-sm h-auto whitespace-normal", argoStatusColor(argoApplicationHealth(data)) }>{ argoStatusLabel(argoApplicationHealth(data)) }</dd></div>
+			<div class="flex items-center gap-1"><dt>Sync</dt><dd data-argo-sync={ argoApplicationSync(data) } class={ "badge badge-sm h-auto whitespace-normal", argoStatusColor(argoApplicationSync(data)) }>{ argoStatusLabel(argoApplicationSync(data)) }</dd></div>
+		</dl>
+		if data.Stale {
+			<span class="text-xs opacity-70">Status out of date</span>
+		} else {
+			@ArgoObservationTime(data.Application.ReconciledAt)
+		}
+	} else if data.ApplicationPending {
+		<span class="text-xs opacity-70">Application not created</span>
+	} else {
+		<span class="text-xs opacity-70">ArgoCD status unavailable</span>
+	}
+}
+
+templ ArgoObservationTime(observed time.Time) {
+	if !observed.IsZero() {
+		{{ utc := observed.UTC() }}
+		<time class="block mt-1 text-xs opacity-70" datetime={ utc.Format(time.RFC3339) } x-data="argoObservationTime">
+			ArgoCD checked <span x-text="age">{ utc.Format("Jan 2, 15:04:05 UTC") }</span><span x-show="age" x-cloak>{ " · " + utc.Format("Jan 2, 15:04:05 UTC") }</span>
+		</time>
+	}
+}
+
+templ argoDeploymentSummary(data repository.ArgoDashboard, progress string) {
+	{{ deployment := argoDisplayedDeployment(data) }}
+	<section class="min-w-0 space-y-1" data-argo-deployment-summary>
+		<h3 class="text-sm font-semibold">
+			if data.ActiveDeploymentID != 0 {
+				Current deployment
+			} else {
+				Latest deployment
+			}
+		</h3>
+		if deployment.ID == 0 {
+			<p>No deployments yet</p>
+		} else {
+			<p role="status" data-argo-deployment-state={ deployment.Status } data-argo-active-deployment?={ deployment.ID==data.ActiveDeploymentID }>
+				if deployment.Status=="running" && progress!="" {
+					@argoStatusBadge(progress)
+				} else {
+					@argoStatusBadge(deployment.Status)
+				}
+			</p>
+			<p class="text-sm break-words">Release { deployment.ReleaseVersion } · { deployment.EnvironmentName }</p>
+			<a class="link inline-flex min-h-11 items-center text-sm" href={ fmt.Sprintf("/deployments/%d", deployment.ID) }>
+				View deployment
+			</a>
+		}
+	</section>
+}
+
+func argoDisplayedDeployment(data repository.ArgoDashboard) repository.ArgoSyncHistory {
+	var latest repository.ArgoSyncHistory
+	for _, deployment := range data.History {
+		if deployment.ID == data.ActiveDeploymentID {
+			return deployment
+		}
+		if latest.ID==0 && (data.Connection==nil || deployment.EnvironmentID==data.Connection.EnvironmentID) {
+			latest = deployment
+		}
+	}
+	return latest
+}
+
+templ argoStatusBadge(status string) {
+	<span class={ "badge max-w-full h-auto whitespace-normal gap-1", argoStatusColor(status) }>
+		if argoStatusColor(status)=="badge-info" {
+			<span class="loading loading-spinner loading-sm" aria-hidden="true"></span>
+		} else {
+			<svg class="h-2 w-2 shrink-0" viewBox="0 0 8 8" fill="currentColor" aria-hidden="true"><circle cx="4" cy="4" r="4"></circle></svg>
+		}
+		<span>{ argoStatusLabel(status) }</span>
+	</span>
+}
+
+func argoStatusLabel(status string) string {
+	switch status {
+	case "Synced":
+		return "Up to date"
+	case "OutOfSync":
+		return "Changes pending"
+	case "Progressing":
+		return "Starting"
+	case "Degraded":
+		return "Needs attention"
+	case "Missing":
+		return "Not created"
+	case "Suspended":
+		return "Paused"
+	case "Unknown", "":
+		return "Not reported"
+	case "pending_approval":
+		return "Waiting for approval"
+	case "queued":
+		return "Queued"
+	case "pending":
+		return "Preparing"
+	case "running":
+		return "In progress"
+	case "confirming_sync":
+		return "Confirming sync with ArgoCD"
+	case "finalizing_deployment":
+		return "Finalizing deployment"
+	case "waiting_for_acknowledgement":
+		return "Waiting for ArgoCD response"
+	case "succeeded":
+		return "Succeeded"
+	case "failed":
+		return "Failed"
+	case "cancelled":
+		return "Cancelled"
+	case "rejected":
+		return "Rejected"
+	case "expired":
+		return "Expired"
+	case "cleanup_unconfirmed":
+		return "Cleanup unconfirmed"
+	default:
+		return status
+	}
+}
+
+func argoStatusColor(status string) string {
+	switch status {
+	case "Synced", "Healthy", "Connected", "succeeded":
+		return "badge-success"
+	case "OutOfSync", "Missing", "pending_approval", "cleanup_unconfirmed":
+		return "badge-warning"
+	case "Degraded", "Unavailable", "failed", "rejected":
+		return "badge-error"
+	case "Progressing", "running", "confirming_sync", "finalizing_deployment",
+		"waiting_for_acknowledgement":
+		return "badge-info"
+	default:
+		return "badge-ghost"
+	}
+}
+
+func argoComponentHealth(kind, health string, stale bool) string {
+	if !stale && (kind == "ConfigMap" || kind == "Secret") && (health == "Unknown" || health == "") {
+		return "No health check reported"
+	}
+	return health
+}
+
+func argoGrantClusterLabels(grants []repository.ArgoInstanceGrant) map[string]string {
+	servers := make(map[[2]string]string, len(grants))
+	for _, grant := range grants {
+		key := [2]string{grant.InstanceID, grant.ClusterName}
+		server := grant.Application.Destination.Server
+		if previous, exists := servers[key]; exists && previous != server {
+			// The same registered name can pin two different endpoints across grants.
+			server = ""
+		}
+		servers[key] = server
+	}
+	labels := make(map[string]string, len(grants))
+	for _, grant := range grants {
+		name, server := grant.ClusterName, grant.Application.Destination.Server
+		key := [2]string{grant.InstanceID, name}
+		switch {
+		case name == "":
+			labels[grant.ID] = server
+		case server != "" && servers[key] == "":
+			labels[grant.ID] = name + " (" + server + ")"
+		default:
+			labels[grant.ID] = name
+		}
+	}
+	return labels
+}
+
+func argoLegacyTargetForm(connection repository.ArgoConnection, instances []repository.ArgoInstanceGrant) bool {
+	if connection.Revision <= 0 || connection.GrantID != "" {
+		return false
+	}
+	for _, instance := range instances {
+		if instance.EnvironmentID == connection.EnvironmentID {
+			return false
+		}
+	}
+	return true
+}
+
+func argoFormEnvironmentValue(id int64) string {
+	if id <= 0 {
+		return ""
+	}
+	return strconv.FormatInt(id, 10)
+}
+
+templ ArgoConnectionForm(project db.Project, connection repository.ArgoConnection, environments []db.Environment, instances []repository.ArgoInstanceGrant, setup ProjectArgoTargetSetup, errorMessage string, currentPath string) {
+	if !CanWrite(ctx) {
+		@ViewerForbiddenMessage("ArgoCD connection", "change", "ArgoCD connections", fmt.Sprintf("/projects/%d/argocd", project.ID), currentPath)
+	} else {
+		@layouts.Base("ArgoCD connection", currentPath) {
+			{{ legacy := setup.Draft == nil && argoLegacyTargetForm(connection, instances) }}
+			<h1 class="text-3xl font-bold mb-6">
+				if connection.Revision > 0 {
+					Edit ArgoCD connection
+				} else {
+					Connect ArgoCD Application
+				}
+			</h1>
+			if errorMessage != "" && (setup.Feedback.Message == "" || len(setup.Catalog) == 0) {
+				<div class="alert alert-error mb-4" role="alert">
+					<div>
+						<p>{ errorMessage }</p>
+						if legacy {
+							<p>Check the Application name, ArgoCD project, resource namespace, API token permissions, and certificate trust.</p>
+							<p>Your other settings are preserved. Re-enter the API token if the field is required.</p>
+						}
+					</div>
+				</div>
+			}
+			<form method="post" action={ fmt.Sprintf("/projects/%d/argocd/connection", project.ID) } class="space-y-4" x-data="{ env: '', target: '' }" data-env={ argoFormEnvironmentValue(connection.EnvironmentID) } x-init="env = $el.dataset.env">
+				<input type="hidden" name="revision" value={ strconv.FormatInt(connection.Revision, 10) }/>
+				<input type="hidden" name="connection_key" value={ connection.EditKey }/>
+				<p>Connect an existing Application using its current destination.</p>
+				if connection.Revision > 0 {
+					<p data-argo-bound-environment>Environment <strong class="block break-words">{ connection.EnvironmentName }</strong></p>
+					<input type="hidden" name="environment_id" value={ strconv.FormatInt(connection.EnvironmentID, 10) }/>
+				} else {
+				<div x-data="{ name: '' }">
+					<label class="form-control" x-on:change="target = ''">
+						<span class="label-text">DurpDeploy environment</span>
+						<select name="environment_id" class="select select-bordered w-full truncate pr-10" x-model="env" x-init="name = $el.value && $el.selectedOptions[0].text" x-on:change="name = $el.value && $el.selectedOptions[0].text" required>
+							<option value="" disabled selected?={ connection.EnvironmentID <= 0 }>Choose an environment</option>
+							for _, environment := range environments {
+								<option value={ strconv.FormatInt(environment.ID, 10) } selected?={ environment.ID == connection.EnvironmentID }>{ environment.Name }</option>
+							}
+						</select>
+					</label>
+					<p class="mt-2 break-words" x-cloak x-show="name" aria-live="polite" data-argo-selected-environment>Selected environment: <strong x-text="name"></strong></p>
+				</div>
+				}
+				<p>This environment controls who approves deployments, their order, promotion between stages, and checks after deployment.</p>
+				if len(environments) == 0 {
+					<p role="status">Create an environment before connecting an Application.</p>
+				}
+				if connection.Revision == 0 {
+					<a class="link" href={ fmt.Sprintf("/environments/new?argocd_project_id=%d", project.ID) } hx-boost="false">Create environment</a>
+				}
+			if legacy {
+			<label class="form-control"><span class="label-text">ArgoCD URL</span><input name="url" type="url" value={ connection.URL } placeholder="https://argocd.example.com" class="input input-bordered w-full" maxlength="2048" required/></label>
+				<div class="grid gap-4 sm:grid-cols-3">
+					<label class="form-control"><span class="label-text">ArgoCD project</span><input name="argo_project" value={ connection.Application.Project } class="input input-bordered w-full" maxlength="253" required/></label>
+					<label class="form-control"><span class="label-text">Application resource namespace</span><input name="app_namespace" value={ connection.Application.Namespace } placeholder="argocd" class="input input-bordered w-full" maxlength="63" required/></label>
+					<label class="form-control"><span class="label-text">Application name</span><input name="application" value={ connection.Application.Name } class="input input-bordered w-full" maxlength="253" required/></label>
+				</div>
+				<details class="space-y-2">
+					<summary class="cursor-pointer py-3 font-semibold">What do these connection values mean?</summary>
+					<p>A cluster is the Kubernetes system that runs your app. A namespace is a named group of resources inside that cluster.</p>
+					<p>The Application resource namespace stores the Application's deployment instructions. The destination namespace contains the running app and comes from those instructions.</p>
+					<p>The ArgoCD project (AppProject) groups Applications and restricts where their code can come from and where they can deploy.</p>
+					<p>Use the ArgoCD project name from your platform team. It is separate from this DurpDeploy project.</p>
+				</details>
+				<label class="form-control"><span class="label-text">Scoped API token</span><input name="token" type="password" autocomplete="new-password" class="input input-bordered w-full" maxlength="16384" required?={ !connection.TokenConfigured }/></label>
+				<p>Use a token with read and deploy (sync) permission for this Application. Get this secret access key from your platform team.</p>
+				if connection.TokenConfigured {
+					<p>Leave this blank to keep the saved token. After changing any Application field, ArgoCD URL, ArgoCD project, or Custom CA certificate, enter the token again.</p>
+				}
+				<label class="form-control"><span class="label-text">Custom CA certificate (optional)</span><textarea name="ca" class="textarea textarea-bordered font-mono w-full" rows="5" spellcheck="false">{ connection.CA }</textarea></label>
+				<p>For a private or self-signed ArgoCD certificate, paste the CA certificate supplied by your platform team.</p>
+			} else {
+				@argoProjectTargetPicker(project.ID, connection, instances, setup)
+			}
+				<div class="flex flex-wrap gap-2">
+				<button type="submit" class="btn btn-primary" data-argo-target-submit disabled?={ !legacy && len(instances) == 0 && len(setup.Catalog) == 0 }>
+						if connection.Revision > 0 {
+							Save connection
+						} else {
+							Connect Application
+						}
+					</button><a class="btn btn-ghost" href={ fmt.Sprintf("/projects/%d/argocd", project.ID) }>Cancel</a>
+				</div>
+			</form>
+			if connection.Revision > 0 {
+				@argoUnlinkTargetForm(project.ID, connection)
+			}
+		}
+	}
+}
+
+templ argoUnlinkTargetForm(projectID int64, connection repository.ArgoConnection) {
+	{{ path := fmt.Sprintf("/projects/%d/argocd/connection/delete", projectID) }}
+	<form method="post" action={ path } hx-post={ path } hx-swap="none" class="mt-8" hx-confirm="Unlink this environment target? ArgoCD keeps the Application and its workloads.">
+		<input type="hidden" name="revision" value={ strconv.FormatInt(connection.Revision, 10) }/>
+		<input type="hidden" name="connection_key" value={ connection.EditKey }/>
+		<input type="hidden" name="environment_id" value={ strconv.FormatInt(connection.EnvironmentID, 10) }/>
+		<button type="submit" class="btn btn-outline btn-error">Unlink Application</button>
+	</form>
+}
+
+templ ArgoSyncForm(project db.Project, plan repository.ArgoSyncPlan, releases []db.Release, selectedReleaseID int64, requestKey string, currentPath string) {
+	if !CanDeploy(ctx) {
+		@ViewerForbiddenMessage("ArgoCD synchronization", "request", "ArgoCD synchronization", fmt.Sprintf("/projects/%d/argocd", project.ID), currentPath)
+	} else {
+		@layouts.Base("Request ArgoCD sync", currentPath) {
+			<h1 class="text-3xl font-bold mb-6">Request ArgoCD sync</h1>
+			<div class="space-y-4">
+				<p>Application: <strong>{ plan.Snapshot.Name }</strong>. Destination namespace: <strong>{ plan.Snapshot.Destination.Namespace }</strong>.</p>
+				@ArgoPrerequisiteWarnings(plan.Warnings)
+				<p class="break-words">Destination cluster: { plan.Snapshot.Destination.Name } { plan.Snapshot.Destination.Server }</p>
+				<section class="card bg-base-200" aria-labelledby="argo-code-version">
+					<div class="card-body">
+						<h2 id="argo-code-version" class="card-title">Code version to deploy</h2>
+						<p>After approval, ArgoCD applies this version from the Application's existing source.</p>
+						<dl><dt class="text-sm opacity-70">Source revision: exact code version identifier</dt><dd class="font-mono break-all" data-argo-source-revisions>{ strings.Join(plan.Snapshot.Revisions, ", ") }</dd></dl>
+						<p>Match this identifier to the intended version in your deployment request or release notes before requesting sync.</p>
+						<details><summary class="cursor-pointer py-3 font-semibold">Help with code versions</summary><p>The identifier does not describe the code changes. If you cannot confirm the version, cancel and ask your platform team. A release label does not choose different code.</p></details>
+					</div>
+				</section>
+				<div class="alert" role="note">ArgoCD applies the existing Application source after deployment approval. It may run setup or update actions (hooks) configured for the Application. DurpDeploy release scripts will not run.</div>
+				<p>Pruning is disabled: this request does not ask ArgoCD to remove resources missing from its source. Cancellation waits for ArgoCD to finish and does not undo changes already applied.</p>
+				if len(releases) == 0 {
+					<section class="card bg-base-200">
+						<div class="card-body">
+							<h2 class="card-title">Create your first release label</h2>
+							<p>This project has no release yet. A release label records your approval and sync history.</p>
+							<p>ArgoCD deploys the source revision shown above. You do not need deployment scripts or a package.</p>
+							if CanWrite(ctx) {
+								<form method="post" action={ fmt.Sprintf("/projects/%d/releases", project.ID) } class="space-y-4">
+									<input type="hidden" name="return_to" value={ repository.ArgoSyncOperation }/>
+									<input type="hidden" name="environment_id" value={ strconv.FormatInt(plan.EnvironmentID, 10) }/>
+									<label class="form-control"><span class="label-text">Release label</span><input name="version" class="input input-bordered w-full" placeholder="first-deploy" required/></label>
+									<button type="submit" class="btn btn-primary">Create release label</button>
+								</form>
+							} else {
+								<p role="status">Ask a project Maintainer or Admin to create a release label.</p>
+							}
+							<a class="link" href={ ArgoEnvironmentPath(fmt.Sprintf("/projects/%d/argocd", project.ID), plan.EnvironmentID) }>Back to Application</a>
+						</div>
+					</section>
+				} else {
+					<form method="post" action={ fmt.Sprintf("/projects/%d/argocd/sync", project.ID) } class="space-y-4">
+						@ArgoSourceReviewFields(plan, requestKey)
+						<label class="form-control">
+							<span class="label-text">Release label</span>
+							<select name="release_id" class="select select-bordered w-full" required>
+								for _, release := range releases {
+									<option value={ strconv.FormatInt(release.ID, 10) } selected?={ release.ID == selectedReleaseID }>{ release.Version }</option>
+								}
+							</select>
+						</label>
+						<p>A release label names this request. Creating one does not deploy or choose code.</p>
+						<p class="break-words">Approval environment: <strong data-argo-environment>{ plan.EnvironmentName }</strong>. Its approval and verification rules apply to every sync.</p>
+						<div class="flex flex-wrap gap-2"><button type="submit" class="btn btn-primary">Request Sync</button><a class="btn btn-ghost" href={ ArgoEnvironmentPath(fmt.Sprintf("/projects/%d/argocd", project.ID), plan.EnvironmentID) }>Cancel</a></div>
+					</form>
+				}
+				<details><summary>Separate release script deployment</summary><p>Release scripts are a different operation. They do not synchronize the Application.</p><a class="link" href={ fmt.Sprintf("/projects/%d/deploy?operation=script", project.ID) }>Run release scripts instead</a></details>
+			</div>
+		}
+	}
+}
+
+templ ArgoSharedSourceReview(project db.Project, release db.Release, plan repository.ArgoSyncPlan, requestKey string, requiresApproval bool, currentPath string) {
+	{{ backPath := ArgoDeployPath(project.ID, release.ID, plan.EnvironmentID) + ArgoDeployFocus }}
+	@DeployPage(project, currentPath, "", "Review deployment") {
+		<section class="card bg-base-200">
+			<div class="card-body space-y-2">
+				<dl class="grid gap-3 sm:grid-cols-2">
+					<div><dt>Release</dt><dd class="font-semibold break-words">{ release.Version }</dd></div>
+					<div><dt>Environment</dt><dd class="font-semibold break-words">{ plan.EnvironmentName }</dd></div>
+					<div><dt>Application</dt><dd class="font-semibold break-words">{ plan.Snapshot.Name }</dd></div>
+					<div><dt>Workload namespace</dt><dd class="font-semibold break-words">{ plan.Snapshot.Destination.Namespace }</dd></div>
+					<div><dt>Cluster</dt><dd class="break-all">{ plan.Snapshot.Destination.Name } { plan.Snapshot.Destination.Server }</dd></div>
+					<div><dt>Source revision</dt><dd class="font-mono break-all" data-argo-source-revisions>{ strings.Join(plan.Snapshot.Revisions, ", ") }</dd></div>
+				</dl>
+				@ArgoPrerequisiteWarnings(plan.Warnings)
+				<form method="post" action={ fmt.Sprintf("/projects/%d/argocd/sync", project.ID) } hx-boost="false">
+					<input type="hidden" name="return_to_deploy" value="1"/>
+					<input type="hidden" name="release_id" value={ strconv.FormatInt(release.ID, 10) }/>
+					@ArgoSourceReviewFields(plan, requestKey)
+					<div class="flex flex-wrap justify-end gap-2 sm:justify-start">
+						<a href={ backPath } class="btn btn-ghost">Cancel</a>
+						<button type="submit" class="btn btn-primary">{ deploymentSubmitLabel(requiresApproval) }</button>
+					</div>
+				</form>
+			</div>
+		</section>
+	}
+}
+
+templ ArgoPrerequisiteWarnings(warnings []string) {
+	if len(warnings) > 0 {
+		<ul class="list-disc space-y-1 pl-5 text-sm" aria-label="ArgoCD prerequisites to verify">
+			for _, warning := range warnings {
+				<li>{ warning }</li>
+			}
+		</ul>
+	}
+}
+
+templ ArgoSourceReviewFields(plan repository.ArgoSyncPlan, requestKey string) {
+	<input type="hidden" name="connection_revision" value={ strconv.FormatInt(plan.ConnectionRevision, 10) }/>
+	<input type="hidden" name="fingerprint" value={ plan.Fingerprint }/>
+	<input type="hidden" name="revisions" value={ strings.Join(plan.Snapshot.Revisions, ",") }/>
+	<input type="hidden" name="request_key" value={ requestKey }/>
+	<input type="hidden" name="environment_id" value={ strconv.FormatInt(plan.EnvironmentID, 10) }/>
+}
+
+templ ArgoDeploymentInfo(projectID int64, record repository.ArgoSyncRecord) {
+	<section
+		id="argocd-operation"
+		class="card bg-base-200"
+		if record.State != "finished" && !isTerminalStatus(record.Status) {
+			hx-get={ fmt.Sprintf("/projects/%d/argocd/syncs/%d", projectID, record.DeploymentID) }
+			hx-swap="outerHTML"
+			hx-trigger="every 15s, argocd-deployment-complete from:body"
+		}
+	>
+		<div class="card-body">
+			<h2 class="card-title">ArgoCD synchronization</h2>
+			<p class="font-semibold" data-argo-operation-phase>{ argoOperationLabel(record) }</p>
+			if record.CancellationRequested && record.State != "finished" {
+				<p role="status">Cancellation waits for ArgoCD to finish the matching operation. Applied changes remain in the cluster.</p>
+			}
+			<p>Application: <strong>{ record.Snapshot.Name }</strong>. Destination namespace: <strong>{ record.Snapshot.Destination.Namespace }</strong>.</p>
+			if record.Snapshot.AppProjectToCreate != "" && record.Status == "pending_approval" {
+				<p>Create AppProject <strong>{ record.Snapshot.AppProjectToCreate }</strong>.</p>
+			}
+			if record.Snapshot.AppProjectToUpdate != "" && record.Status == "pending_approval" {
+				<p>Update AppProject <strong>{ record.Snapshot.AppProjectToUpdate }</strong> to allow this destination and its Helm source.</p>
+				<p class="break-all">Helm source: { record.Snapshot.AppProjectSource }</p>
+				<p>All Applications in this AppProject share the policy. An applied policy update stays in place after cancellation.</p>
+			}
+			<a class="link" href={ ArgoEnvironmentPath(fmt.Sprintf("/projects/%d/argocd", projectID), record.EnvironmentID) } hx-boost="false">View Application</a>
+			<details id="argocd-sync-details" class="space-y-2" hx-preserve>
+				<summary class="cursor-pointer">Synchronization details</summary>
+				<p class="break-all">Cluster: { record.Snapshot.Destination.Name } { record.Snapshot.Destination.Server }</p>
+				<p class="font-mono break-all">Source revision: { strings.Join(record.Snapshot.Revisions, ", ") }</p>
+			</details>
+		</div>
+	</section>
+}
+
+func argoOperationLabel(record repository.ArgoSyncRecord) string {
+	if record.Phase == "Succeeded" {
+		return "Workloads applied"
+	}
+	switch record.State {
+	case "uncertain":
+		return "Sync unconfirmed. Deployment queue blocked."
+	case "submitting":
+		switch record.Phase {
+		case "Application configured", "Waiting for Application":
+			return "Waiting for the configured Application"
+		case "Waiting for package source", "Waiting for package version":
+			return "Waiting for ArgoCD to load the package"
+		default:
+			return "Preparing ArgoCD synchronization"
+		}
+	case "observing":
+		return "Synchronizing with ArgoCD"
+	default:
+		return argoStatusLabel(record.Status)
+	}
+}
+
+templ ArgoReleaseContextLoader(projectID, releaseID int64) {
+	<div hx-get={ fmt.Sprintf("/projects/%d/argocd/release-context?release_id=%d", projectID, releaseID) } hx-trigger="load" hx-swap="outerHTML" hx-boost="false"></div>
+}
+
+templ ArgoReleaseContext(project db.Project, connection repository.ArgoConnection, latest *repository.ArgoSyncRecord, releaseID int64) {
+	<section class="card bg-base-200 mb-4" data-argocd-release-context>
+		<div class="card-body">
+			<h2 class="card-title">ArgoCD Application deployments</h2>
+			if connection.SourceMode=="package" {
+				<p>ArgoCD deploys workload YAML from the release package to <strong>{ connection.Application.Destination.Namespace }</strong>.</p>
+				<p>The release version identifies the ZIP package version. Prepare and review its frozen YAML before deploying.</p>
+			} else if connection.ProjectID != 0 {
+				<p>ArgoCD deploys <strong>{ connection.Application.Name }</strong> to <strong>{ connection.Application.Destination.Namespace }</strong> from the Application's existing source.</p>
+				<p>Release labels name approval and sync history. Each sync records its own approved code version.</p>
+			}
+			if latest != nil {
+				<h3 class="font-bold">Latest Application sync for this release</h3>
+				<p><a class="link" href={ fmt.Sprintf("/deployments/%d", latest.DeploymentID) } hx-boost="false">Deployment #{ strconv.FormatInt(latest.DeploymentID, 10) }</a>: { latest.Status }.</p>
+				<p class="break-all">Approved source revision: { strings.Join(latest.Snapshot.Revisions, ", ") }</p>
+				<p class="break-all">Recorded destination namespace: { latest.Snapshot.Destination.Namespace }</p>
+			} else if releaseID > 0 {
+				if connection.SourceMode=="package" {
+					<p role="status" data-argo-no-sync>No Application deployment has been requested for this package release.</p>
+				} else if connection.ProjectID != 0 {
+					<p role="status" data-argo-no-sync>No Application sync has been requested for this release label. Creating a label does not deploy code.</p>
+				}
+			}
+			<div class="flex flex-wrap gap-2">
+				<a class="link" href={ fmt.Sprintf("/projects/%d/argocd", project.ID) } hx-boost="false">View Application sync history</a>
+				if CanDeploy(ctx) {
+					<a class="btn btn-primary btn-sm" href={ ArgoDeployPath(project.ID, releaseID, 0) } hx-boost="false">Deploy</a>
+				}
+			</div>
+		</div>
+	</section>
+}

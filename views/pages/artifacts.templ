@@ -9,15 +9,18 @@ import (
 	"strconv"
 )
 
-templ ArtifactRepositoryPage(project db.Project, source db.PackageRepository, result artifact.Pin, errorMessage string, currentPath string) {
+templ ArtifactRepositoryPage(project db.Project, source db.PackageRepository, result artifact.Pin, errorMessage string, currentPath string, fromArgo ArgoSetupReturn) {
 	@layouts.Base("Package repository", currentPath) {
 		@components.Breadcrumbs([]components.Crumb{{Label: "Projects", Href: "/projects"}, {Label: project.Name, Href: fmt.Sprintf("/projects/%d", project.ID)}, {Label: "Package repository"}})
 		<div class="space-y-6">
-			<div class="page-header">
+			<div class="page-header flex-wrap">
 				<h1 class="text-3xl font-bold">Package repository — { project.Name }</h1>
 				<div class="flex flex-wrap gap-2 ml-auto">
 					if CanWrite(ctx) {
-						<a href={ fmt.Sprintf("/projects/%d/package-repository/edit", project.ID) } class="btn btn-primary btn-sm">
+						if fromArgo.Enabled && source.ID != 0 {
+							<a href={ fromArgo.WithTarget(fmt.Sprintf("/projects/%d/argocd/application", project.ID)) } class="btn btn-primary btn-sm">Continue ArgoCD setup</a>
+						}
+						<a href={ packageRepoPath(project.ID, "/edit", fromArgo) } class={ "btn btn-sm", templ.KV("btn-outline", fromArgo.Enabled && source.ID != 0), templ.KV("btn-primary", !fromArgo.Enabled || source.ID == 0) }>
 							if source.ID == 0 {
 								Configure repository
 							} else {
@@ -48,7 +51,7 @@ templ ArtifactRepositoryPage(project db.Project, source db.PackageRepository, re
 				<div class="card bg-base-200 shadow"><div class="card-body space-y-4">
 					<h2 class="card-title">Test a package version</h2>
 					<p class="text-sm opacity-70">Check that a version exists and contains a valid ZIP using the saved credentials. This does not create a release. Use the exact version text that replaces { "{version}" }.</p>
-					<form method="post" action={ fmt.Sprintf("/projects/%d/package-repository/test", project.ID) } hx-post={ fmt.Sprintf("/projects/%d/package-repository/test", project.ID) } hx-target="#package-test-result" hx-swap="innerHTML" hx-disabled-elt="find button" class="space-y-4">
+					<form method="post" action={ packageRepoPath(project.ID, "/test", fromArgo) } hx-post={ packageRepoPath(project.ID, "/test", fromArgo) } hx-target="#package-test-result" hx-swap="innerHTML" hx-disabled-elt="find button" class="space-y-4">
 						<label class="form-control"><span class="label-text">Test version</span><input type="text" name="version" class="input input-bordered" placeholder="1.6.0" required/></label>
 						<button type="submit" class="btn btn-primary">Test package</button>
 					</form>
@@ -73,18 +76,24 @@ templ PackageTestResult(pin artifact.Pin, errorMessage string) {
 	}
 }
 
-templ ArtifactRepositoryForm(project db.Project, source db.PackageRepository, errorMessage string, currentPath string) {
+templ ArtifactRepositoryForm(project db.Project, source db.PackageRepository, errorMessage string, currentPath string, fromArgo ArgoSetupReturn) {
 	if !CanWrite(ctx) {
 		@ViewerForbiddenMessage("Package repository", "edit", "the package repository", fmt.Sprintf("/projects/%d/package-repository", project.ID), currentPath)
 	} else {
 		@layouts.Base("Package repository", currentPath) {
 			<div class="space-y-6">
-				<h1 class="text-3xl font-bold">Configure package repository</h1>
+				<h1 class="text-3xl font-bold">
+					if fromArgo.Enabled && source.ID == 0 {
+						Set up ZIP package repository
+					} else {
+						Configure package repository
+					}
+				</h1>
 				<div class="card bg-base-200 shadow"><div class="card-body space-y-4">
 					if errorMessage != "" {
 						<div class="alert alert-error" role="alert">{ errorMessage }</div>
 					}
-					<form method="post" action={ fmt.Sprintf("/projects/%d/package-repository", project.ID) } x-data={ fmt.Sprintf("{ auth: %q }", source.AuthType) } class="space-y-4">
+					<form method="post" action={ packageRepoPath(project.ID, "", fromArgo) } x-data={ fmt.Sprintf("{ auth: %q }", source.AuthType) } class="space-y-4">
 						<label class="form-control"><span class="label-text">HTTPS ZIP URL template</span><input name="url_template" value={ source.UrlTemplate } class="input input-bordered" placeholder="https://repo.example/app/{version}/package.zip" required/></label>
 						<p class="text-sm opacity-70">Use exactly one { "{version}" } in the URL path. Query strings and credentials in URLs are not allowed.</p>
 						<label class="form-control"><span class="label-text">Authentication</span><select name="auth_type" x-model="auth" class="select select-bordered"><option value="noauth">None</option><option value="bearer">Bearer token</option><option value="basic">Basic authentication</option></select></label>
@@ -92,10 +101,30 @@ templ ArtifactRepositoryForm(project db.Project, source db.PackageRepository, er
 						<label class="form-control" x-show="auth !== 'noauth'" x-cloak><span class="label-text" x-text="auth === 'basic' ? 'Password' : 'Bearer token'">Credential</span><input name="credential" type="password" x-bind:disabled="auth === 'noauth'" class="input input-bordered" autocomplete="new-password"/></label>
 						<p class="text-sm opacity-70" x-show="auth !== 'noauth'" x-cloak>Credentials are encrypted and never displayed. Leave blank to retain the credential only when the URL template, authentication type, and username are unchanged. Enter new credentials when replacing the source.</p>
 						<p class="text-sm opacity-70">Saving automatically enables this source for new releases. Replacing it does not change existing release pins.</p>
-						<div class="flex flex-wrap gap-2"><button type="submit" class="btn btn-primary">Save repository</button><a href={ fmt.Sprintf("/projects/%d/package-repository", project.ID) } class="btn btn-ghost">Cancel</a></div>
+						<div class="flex flex-wrap gap-2">
+							if fromArgo.Enabled {
+								<button type="submit" name="next" value="argocd" class="btn btn-primary">Save and continue ArgoCD setup</button>
+								<button type="submit" class="btn btn-outline">Save and test ZIP</button>
+							} else {
+								<button type="submit" class="btn btn-primary">Save repository</button>
+							}
+							if fromArgo.Enabled && source.ID == 0 {
+								<a href={ fmt.Sprintf("/projects/%d/argocd", project.ID) } class="btn btn-ghost">Cancel</a>
+							} else {
+								<a href={ packageRepoPath(project.ID, "", fromArgo) } class="btn btn-ghost">Cancel</a>
+							}
+						</div>
 					</form>
 				</div></div>
 			</div>
 		}
 	}
+}
+
+func packageRepoPath(projectID int64, suffix string, fromArgo ArgoSetupReturn) string {
+	path := fmt.Sprintf("/projects/%d/package-repository%s", projectID, suffix)
+	if fromArgo.Enabled {
+		return fromArgo.WithTarget(path + "?from=argocd")
+	}
+	return path
 }

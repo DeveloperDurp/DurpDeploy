@@ -126,6 +126,7 @@ func (h *IndexHandler) dashboardRows(
 				Forced:           row.Forced,
 				Note:             row.Note,
 				AnsibleCheckMode: row.AnsibleCheckMode,
+				Operation:        row.Operation,
 			},
 			ProjectName:     row.ProjectName,
 			ReleaseVersion:  row.ReleaseVersion,

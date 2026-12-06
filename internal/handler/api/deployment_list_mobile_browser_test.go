@@ -111,7 +111,7 @@ func TestDeploymentListMobileBrowserE2E(t *testing.T) {
 	)
 	b.wait(
 		t,
-		`document.readyState === 'complete' && window.Alpine && document.querySelectorAll('#deployments-tbody [data-deployment-id]').length === 1 && document.querySelector('select[name="status"]').value === 'pending_approval' && document.querySelector('#deployments-tbody .badge').textContent === 'pending approval'`,
+		`document.readyState === 'complete' && window.Alpine && document.querySelectorAll('#deployments-tbody [data-deployment-id]').length === 1 && document.querySelector('select[name="status"]').value === 'pending_approval' && document.querySelector('#deployments-tbody dd .badge').textContent === 'pending approval'`,
 	)
 	b.captureNavigation(t, "mobile-deployment-list-filtered")
 	b.navigateBackTest(t, f.baseURL+"/deployments?status=pending")

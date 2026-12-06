@@ -20,12 +20,17 @@ case ${CI_RUNTIME:-docker} in
     container=docker dockerd --host="$DOCKER_HOST" --storage-driver=overlay2 \
       --mtu="$mtu" --default-network-opt "bridge=com.docker.network.driver.mtu=$mtu" \
       --data-root="${CI_BUILDS_DIR:?}/.durpdeploy-ci-docker" \
-      > /tmp/durpdeploy-ci-dockerd.log 2>&1 &
+      > "$CI_JOB_TEMP/dockerd.log" 2>&1 &
     for _ in {1..60}; do
-      if docker info >/dev/null 2>&1; then exit 0; fi
+      if docker info >/dev/null 2>&1; then
+        if ! timeout --kill-after=2s 8s bash scripts/ci_build_diagnostics.sh before; then
+          echo 'CI build diagnostics unavailable' >&2
+        fi
+        exit 0
+      fi
       sleep 1
     done
-    tail -100 /tmp/durpdeploy-ci-dockerd.log >&2
+    tail -100 "$CI_JOB_TEMP/dockerd.log" >&2
     echo 'Private CI Docker daemon did not become ready.' >&2
     exit 1 ;;
   podman)

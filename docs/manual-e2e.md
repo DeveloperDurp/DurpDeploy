@@ -1,5 +1,176 @@
 # Manual checks after `make e2e-test`
 
+## Shared ArgoCD instances
+
+Open **Admin → ArgoCD instances** and expand **Register an instance**.
+Select **Token setup guide** to open the local account and token instructions in a new tab.
+Open `/docs` in a signed-out browser.
+Select **Set up an ArgoCD API token** to open the guide at `/docs/argocd/api-token`.
+Enter the instance details and scoped token.
+Select **Trust invalid cert** for a test server with a self-signed certificate.
+Select **Register instance**.
+Check that **Certificate trust** shows a pinned certificate after registration.
+As a global administrator, open **Project menu → ArgoCD → Connect existing Application** in each test project.
+Select the environment and the shared instance.
+Enter the AppProject, Application name, cluster, and workload namespace.
+Select **Connect Application** to save each project's target.
+Check that each project shows its own Application and workload namespace.
+Run `TestArgoSharedInstanceAPIE2E` to verify the project and environment boundaries.
+Run `TestArgoSharedInstancePackageAPIE2E` to verify a package deployment through the shared instance.
+Use **Unlink Application** in each project to detach a disposable target.
+Open the instance settings.
+Select **Delete instance** and confirm to clear its unused grants.
+Run `TestArgoInstanceAdministrationBrowserE2E` to verify this workflow in Chromium.
+
+## Package-driven ArgoCD Applications
+
+Open the [retained package Application](https://citadel.durp.loc:42183/projects/38/argocd).
+Read the review login from `/home/user/.local/state/durpdeploy/argocd-79-25331819-sonar-final/login.json`.
+Use a separate browser profile with this fixture's certificate trust.
+Read its `public/connection.json` for the CA path and stop command.
+The demo retains its original history and only the shared `dev`, `tst`, and `prod` environments.
+
+The owned Kind AppProject is `durpdeploy-packages-25331819`.
+The main Application is `argocd/package-demo-25331819`.
+Its destination namespace is `durpdeploy-package-demo-25331819`.
+The DevOps, developer, and nontechnical trial projects retain separate Applications and namespaces.
+They use the same three DurpDeploy environments.
+The ZIP repository contains rendered workload YAML below `manifests`.
+
+| Scenario | Repeat action | Expected result |
+| --- | --- | --- |
+| Configure | Open **Configure Application** | Saved destination and YAML directory appear without the stored token |
+| Prepare | On the project page, select **Deploy**. Select a release, an environment, and **Review deployment** | The inventory, destination, package version, and checksums appear before external writes |
+| Another version | Create a release from the **Releases** page. Open **Deploy** for that release | The shared form selects the new release |
+| Duplicate version | Enter an existing version | The form retains the version and shows a correction message |
+| Missing directory | Use an absent directory in a disposable trial project | Preparation reports that no workload YAML was found |
+| First deployment | Deploy a new trial Application | DurpDeploy creates the Application. ArgoCD applies the four resources. |
+| Cancel first deployment | Use an isolated ArgoCD fixture that drops the first Application create response. Select **Cancel** on the deployment. | The deployment becomes cancelled and releases its queue slot. ArgoCD receives no sync request. |
+| Missing AppProject and namespace | Select an unused AppProject and workload namespace on isolated ArgoCD 3.3 or later. Review and approve the first deployment. | Preparation creates nothing. Approval creates the AppProject and Application. ArgoCD creates the configured namespace before applying workloads. |
+| Namespace creation denied | Use an AppProject that permits namespace setup and a destination credential that denies Namespace creation. | Deployment messages identify the namespace and the permission to check. |
+| Pre-created namespace | Deploy with an existing AppProject and a credential limited to namespaced resources. | The plan omits namespace creation. ArgoCD applies the workload in the existing namespace. |
+| Shared AppProject | Configure two environments on one ArgoCD instance with the same AppProject. Allow their exact sources, destinations, and named Namespaces. Set the namespace creation annotation to `"shared"`. | Both environments can deploy the same release and create their own missing namespaces. |
+| Update | Deploy another package version | The same Application UID receives the new immutable source version |
+| Recreate a deleted Application | Delete a disposable package-managed Application in ArgoCD. Select **Deploy** for the same release and environment. | Review shows Application creation. Submit the fresh plan and complete any required approvals. The Application receives a new UID. |
+| Resource values | Inspect the main deployment and ConfigMap in the owned namespace | Version 1.0.0 uses one replica, and 2.0.0 uses two replicas |
+| Helm values | Select a ZIP with a [Helm chart](argocd.md#use-durpdeploy-variables-in-a-helm-chart). Define a scoped variable. Create a release and review it for that environment | The review lists resources rendered with the selected environment's values |
+| Helm value path | In **Project Variables**, add a variable named `image.tag`. Create a release. Review the same chart release for each eligible environment. | Each review uses its scoped value. A release captures the path when you create or refresh it. |
+| Literal template | Read ConfigMap `package-site` | `{{ this.must.not.execute }}` remains literal text |
+| Automatic status | Keep the Application page open during a deployment | Status updates without reloading and shows the completed request |
+| Status refresh | Select **Refresh status** | Configuration and health badges update without navigating or starting a deployment |
+| Deployment details | Select the running Deployment under **Application components**. Inspect **Rollout**, **Containers**, and **Pods**. Select **Back to components**. | The page shows the selected target's replica counts, images, and owned pods. Back returns to the same environment. |
+| Component details | Select the Service under **Application components**. Inspect **Ports**. Select **Back to components**. Open the ConfigMap. | The Service shows its address and port mappings. The ConfigMap shows its key names. Both pages use the selected environment. |
+| YAML comparison | Open a synced Deployment as a Maintainer. Select **Compare YAML**. Open **Live YAML** and **Desired YAML**. Select **Back to component**. | **Diff** shows no drift. **Live YAML** retains Kubernetes defaults. Back returns to the same stage. |
+| Status actions | Read the Application status section | Plain status labels and the deployment link appear without a status glossary |
+| Package setup | Start package setup with no repository. Save a repository and select **Continue ArgoCD setup** | The Application configuration form opens |
+| YAML folder recovery | Prepare a release with an empty YAML folder. Select **Edit YAML folder**, then correct it and save | The original package release stays selected. Prepare it again without creating a release |
+| Deployment result | Watch the Application while ArgoCD deploys | The deployment card shows progress beside Application health. It shows the final result after completion |
+| Phone review | Set the viewport to 390×844 | Resource cards and the single destination remain readable without horizontal overflow |
+| Private source | Request the source index without its generated credential | The server returns `401` |
+| Source retention | Read an earlier published chart with its source credential | The exact chart bytes and digest remain unchanged |
+| Promotion | Configure `dev`, `tst`, and `prod` targets on one project. Open its release and select **Deploy** | The form preserves the release. A stage becomes available after the preceding stage deploys that package generation |
+| Shared AppProject update | Use the AppProject DurpDeploy created for `dev` when setting up a new `tst` target. Review and approve the deployment | The review shows the update. ArgoCD adds the exact source and destination after approval. Both Applications use the same AppProject |
+| Production approval | Select `prod` after `tst` succeeds. Review the production namespace and submit | The deployment waits for approval before ArgoCD creates or changes the production Application |
+| Ordinary refresh | Refresh the owned Application in ArgoCD | The approved package source and workload configuration remain |
+
+Use the [package API contract](argocd.md#public-api) for the configuration and plan fields.
+Use `POST /api/v1/projects/{id}/argocd/application-plan` before package deployment.
+Send its plan identity to the existing `/argocd/sync` endpoint.
+Deployment approval and environment verification still apply.
+Keep schedules disabled after testing.
+Do not change the existing-source smoke Application for destructive checks.
+
+API tests cover queued approvals, immutable packages, stale plans, ownership changes, cancellation, and rejected writes.
+Recovery tests restart the runner after lost repository, Application, and synchronization responses.
+They verify one external write per intent.
+The package browser test covers creation, duplicate-version correction, review, update, and automatic status completion.
+Run `TestArgoEnvironmentPromotionAPIWebE2E` and `TestArgoEnvironmentPromotionBrowserE2E` for the one-project promotion flow.
+
+The first retained test encountered a broken Kind Service route before Application creation.
+The operator repaired the owned test cluster and applied the frozen definition after confirming absence.
+DurpDeploy retained its uncertain intent and did not replay that write.
+The three persona trials then created their Applications normally through DurpDeploy.
+Read `.opencode/artifacts/argocd/package-real/` for the operator recovery and browser evidence.
+Read `.opencode/artifacts/argocd/package-personas/` for each trial's original reports and later assessments.
+
+The separate regression demo at `https://citadel.durp.loc:45669` passed the full running-server suite.
+Its data directory is `tmp/demo.yVSjEI` in this worktree.
+Read its private `login.txt` for the generated `admin@durp.info` login.
+Read `agent-capabilities.json` and `agent-deployment-logs.json` for `agent/3` and container execution evidence.
+Stop it with `bash scripts/demo.sh stop "$PWD/tmp/demo.yVSjEI"` after manual review.
+
+## ArgoCD Application connections
+
+Open the [retained ArgoCD project](https://durpdeploy-dev-b694430e51e9f967638e53f1.localhost:35335/projects/1/argocd) on Citadel.
+Use the generated review login in the private state directory.
+Read `/home/user/.local/state/durpdeploy/argocd-79-25331819-proof/login.json` for that login.
+Trust only this fixture's certificate in a separate browser profile.
+Read `connection.json` for the CA path and runtime identities.
+This retained stack stays outside automatic thread teardown.
+
+The linked Application is `argocd/durpdeploy-smoke` in ArgoCD project `durpdeploy-79`.
+Its destination namespace is `argocd-smoke`.
+Its destination cluster is `https://kubernetes.default.svc`.
+Its existing source uses commit `b8d53912f62fd6bb75a03414ea686857523cac11`.
+ArgoCD owns synchronization.
+DurpDeploy does not upload manifests or execute release scripts for this operation.
+
+| Scenario | Repeat action | Expected result |
+| --- | --- | --- |
+| Destination link | Open project 1 | The project shows destination namespace `argocd-smoke` |
+| Approval binding | Request sync with another `environment_id` | The API returns `422` before admission |
+| Credential edit | Open connection settings and save with a blank token | The same endpoint retains the encrypted token |
+| Status | Open the ArgoCD page | Synchronization and Application health appear separately |
+| Sync | On the project page, select **Deploy**. Select a release and environment. Review the revision | ArgoCD receives the approved revision with pruning disabled after submission |
+| Approval | Approve the pending sync deployment | The bound environment's approval gate permits submission |
+| Permanent invalidation | Rebind a pending request away and back, then approve it | The old request fails; a fresh approved request can proceed |
+| Stale confirmation | Keep a sync form open, unlink, reconnect, and submit the old form | The server returns `409` before admission |
+| Operation history | Open the resulting deployment | The frozen Application identity and matching ArgoCD acknowledgement appear |
+| Release isolation | Read the deployment logs | `ARGO_RELEASE_SCRIPT_MUST_NOT_RUN` does not appear |
+| API replay | Repeat `/argocd/sync` with the same body and `Idempotency-Key` | The API returns the original deployment |
+| Retention | Try deleting a referenced release or project | The API returns `409` and retains history |
+| Unlink | Cancel the unlink confirmation, then confirm it | Cancellation keeps the connection; confirmation retains sync history |
+| Viewer | Open connection settings as a project Viewer | The page shows a forbidden message without credential inputs |
+| Disconnected status | Block the fixture connection, then reload its ArgoCD page | Synchronization and health show `Unknown` |
+| Changed destination | Change a disposable Application destination after planning | Submission is blocked before another sync request |
+
+Use the API contract in [ArgoCD connections](argocd.md#public-api) for request fields.
+Use an isolated Application for destination changes and disconnection checks.
+Do not change the retained smoke Application for destructive tests.
+ArgoCD hooks can run during synchronization.
+Cancellation waits for the matching submitted operation to stop.
+Cancellation does not undo applied changes.
+An unconfirmed submission keeps the queue blocked and does not trigger another submission.
+
+The API and browser fixtures cover stale observations, role limits, approval, cancellation, and restart recovery.
+Run their retained capture command from the worktree:
+
+```bash
+DURPDEPLOY_PACKAGE_UI_EVIDENCE="$PWD/.opencode/artifacts/argocd/browser" \
+  bash scripts/go_test.sh -tags=e2e,packagebrowser -race -count=1 \
+  -timeout=20m -run '^TestArgo.*E2E$' ./internal/handler/api
+```
+
+If the scoped ArgoCD credential expires, replace it before testing.
+Package-owned test databases are temporary.
+The linked running-server example and its operation history remain available.
+The broader E2E suite retains its [regression projects](https://durpdeploy-dev-f0815060d62676d279f98c66.localhost:46555/projects) in a separate stack.
+Keep schedules disabled after running the broader E2E suite.
+Enable a retained schedule only for a deliberate manual check.
+Disable that schedule after the check.
+
+Before stopping the stack, export its database and matching encryption key if you need its history.
+Stop only this stack with the following command:
+
+```bash
+make dev-stack ACTION=down \
+  STATE=/home/user/.local/state/durpdeploy/argocd-79-25331819-proof
+```
+
+That command deletes the stack's database volumes.
+The separate Kind cluster and ArgoCD Application remain running.
+Read the ArgoCD state's `README.md` before stopping that cluster.
+
 ## Notification and package destination validation (#193)
 
 Create a disposable project named `Notification validation 193`.

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -30,6 +31,12 @@ type DeploymentHandler struct {
 	repo   *repository.Repository
 	runner *runner.DeploymentRunner
 }
+
+const (
+	deploymentOperationField  = "operation"
+	scriptDeploymentOperation = "script"
+	argoDeploymentOperation   = "argocd"
+)
 
 func NewDeploymentHandler(
 	repo *repository.Repository,
@@ -74,6 +81,36 @@ func (h *DeploymentHandler) NewDeploymentPage(
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	targets, err := h.argoDeployTargets(r, projectID)
+	if err != nil {
+		http.Error(w, "Cannot read ArgoCD targets", 500)
+		return
+	}
+	query := r.URL.Query()
+	operation := query.Get(deploymentOperationField)
+	if len(targets) > 0 && operation != argoDeploymentOperation {
+		releaseID, _ := strconv.ParseInt(query.Get("release_id"), 10, 64)
+		environmentID, _ := ParseArgoEnvironmentID(query.Get("environment_id"))
+		href := pages.ArgoDeployPath(project.ID, releaseID, environmentID)
+		if planID := query.Get("plan_id"); planID != "" {
+			href += "&plan_id=" + url.QueryEscape(planID)
+		} else if query.Get("review") == "1" {
+			href += "&review=1"
+		}
+		http.Redirect(w, r, href, http.StatusSeeOther)
+		return
+	}
+	if len(targets) == 0 && isArgoDeployPage(r) {
+		w.WriteHeader(http.StatusConflict)
+		page := pages.DeployErrorPage(
+			project, r.URL.Path, fmt.Sprintf("/projects/%d", project.ID),
+			"This project has no ArgoCD deployment targets.",
+		)
+		if err := page.Render(r.Context(), w); err != nil {
+			http.Error(w, "Cannot render deployment", 500)
+		}
+		return
+	}
 
 	releases, err := h.repo.Queries.ListReleasesByProject(
 		r.Context(),
@@ -84,16 +121,12 @@ func (h *DeploymentHandler) NewDeploymentPage(
 		return
 	}
 
-	var selectedRelease *db.Release
-	if ridStr := r.URL.Query().Get("release_id"); ridStr != "" {
-		if rid, err := strconv.ParseInt(ridStr, 10, 64); err == nil {
-			for i := range releases {
-				if releases[i].ID == rid {
-					selectedRelease = &releases[i]
-					break
-				}
-			}
-		}
+	selectedRelease := selectedDeploymentRelease(
+		releases, r.URL.Query().Get("release_id"),
+	)
+	if len(targets) > 0 {
+		h.argoDeployPage(w, r, project, releases, selectedRelease, targets)
+		return
 	}
 
 	envs, err := h.availableEnvsForDeployPage(r, project, selectedRelease)
@@ -102,10 +135,26 @@ func (h *DeploymentHandler) NewDeploymentPage(
 		return
 	}
 
-	if err := pages.DeployFormPage(project, releases, selectedRelease, envs, r.URL.Path).
+	if err := pages.DeployFormPage(project, releases, selectedRelease, envs, r.URL.Path, r.FormValue(deploymentOperationField) == scriptDeploymentOperation).
 		Render(r.Context(), w); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
+}
+
+func selectedDeploymentRelease(
+	releases []db.Release,
+	value string,
+) *db.Release {
+	id, err := strconv.ParseInt(value, 10, 64)
+	if err != nil {
+		return nil
+	}
+	for i := range releases {
+		if releases[i].ID == id {
+			return &releases[i]
+		}
+	}
+	return nil
 }
 
 // availableEnvsForDeployPage computes the per-env gate state for the
@@ -263,6 +312,23 @@ func (h *DeploymentHandler) ScheduleDeployment(
 	if !ok {
 		return
 	}
+	targets, err := h.argoDeployTargets(r, project.ID)
+	if err != nil {
+		http.Error(w, "Cannot read ArgoCD targets", 500)
+		return
+	}
+	if len(targets) > 0 {
+		h.prepareArgoDeploy(w, r, project, release, environmentID, targets)
+		return
+	}
+	if r.FormValue(deploymentOperationField) == argoDeploymentOperation {
+		http.Error(
+			w,
+			"Configure an ArgoCD target before deploying",
+			http.StatusUnprocessableEntity,
+		)
+		return
+	}
 	force := isTruthy(r.FormValue("force"))
 	note := r.FormValue("note")
 	noteParam := sql.NullString{String: note, Valid: note != ""}
@@ -347,6 +413,15 @@ func (h *DeploymentHandler) ScheduleDeployment(
 		fmt.Sprintf("/deployments/%d", result.Deployment.ID),
 		http.StatusSeeOther,
 	)
+}
+
+func (h *DeploymentHandler) argoDeployTargets(
+	r *http.Request, projectID int64,
+) ([]repository.ArgoTarget, error) {
+	if r.FormValue(deploymentOperationField) == scriptDeploymentOperation {
+		return nil, nil
+	}
+	return h.repo.ArgoTargets(r.Context(), projectID)
 }
 
 func (h *DeploymentHandler) deploymentSelection(
@@ -471,7 +546,7 @@ func (h *DeploymentHandler) renderDeployGateError(
 		return
 	}
 	w.WriteHeader(http.StatusUnprocessableEntity)
-	if err := pages.DeployFormPage(project, releases, &release, envs, r.URL.Path).
+	if err := pages.DeployFormPage(project, releases, &release, envs, r.URL.Path, r.FormValue(deploymentOperationField) == scriptDeploymentOperation).
 		Render(r.Context(), w); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
@@ -605,7 +680,7 @@ func (h *DeploymentHandler) ApproveDeployment(
 	approvedBy := u.Name
 	approverUserID := sql.NullInt64{Int64: u.ID, Valid: true}
 
-	result, err := h.repo.ApproveDeployment(
+	result, err := h.repo.ApproveDeploymentAsGlobalAdmin(
 		r.Context(),
 		db.CreateApprovalParams{
 			DeploymentID:         id,
@@ -673,6 +748,10 @@ func (h *DeploymentHandler) RedeployDeployment(
 			"Source deployment is not in a terminal state",
 			http.StatusConflict,
 		)
+		return
+	}
+	if source.Operation == repository.ArgoSyncOperation {
+		http.Error(w, repository.ErrArgoOperation.Error(), http.StatusConflict)
 		return
 	}
 
@@ -939,6 +1018,7 @@ func (h *DeploymentHandler) deploymentHistoryResults(
 				Forced:           row.Forced,
 				Note:             row.Note,
 				AnsibleCheckMode: row.AnsibleCheckMode,
+				Operation:        row.Operation,
 			},
 			ProjectName:     row.ProjectName,
 			ReleaseVersion:  row.ReleaseVersion,

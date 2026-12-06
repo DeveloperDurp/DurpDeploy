@@ -55,7 +55,9 @@ func RewriteSQL(query string) string {
 	if strings.Contains(strings.ToUpper(query), "BLOB") {
 		query = blobRe.ReplaceAllString(query, "BYTEA")
 	}
-	if strings.HasPrefix(query, "-- name: ListVariablesByProjectPaginated") {
+	if strings.HasPrefix(query, "-- name: ListVariablesByProjectPaginated") ||
+		strings.HasPrefix(query, "-- name: UpdateVariable :") ||
+		strings.HasPrefix(query, "-- name: UpdateVariableKeepValue :") {
 		query = strings.ReplaceAll(query, "COLLATE BINARY", `COLLATE "C"`)
 	}
 	if strings.Contains(query, "unixepoch") {

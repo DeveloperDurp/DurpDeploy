@@ -48,6 +48,9 @@ func previewRollback(
 	if err != nil {
 		return RollbackPreview{}, err
 	}
+	if source.Operation == ArgoSyncOperation {
+		return RollbackPreview{}, ErrArgoOperation
+	}
 	check, err := q.IsAnsibleCheckDeployment(ctx, sourceID)
 	if err != nil {
 		return RollbackPreview{}, err

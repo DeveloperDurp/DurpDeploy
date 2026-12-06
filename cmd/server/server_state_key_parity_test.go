@@ -42,6 +42,11 @@ func serverStateParityDSN(t *testing.T, engine string) string {
 func seedParityState(t *testing.T, f serverStateKeyFixture, engine string) {
 	t.Helper()
 	for _, store := range serverStateStores {
+		for _, statement := range store.setup {
+			if _, err := f.repo.DB.ExecContext(t.Context(), statement); err != nil {
+				t.Fatal(err)
+			}
+		}
 		value, err := f.rotation.oldBox.Encrypt(store.name)
 		if err != nil {
 			t.Fatal(err)
@@ -114,7 +119,7 @@ func assertCorruptBackendRotationRollsBack(
 	// The last store must roll back all earlier ciphertext updates.
 	if _, err := f.repo.DB.ExecContext(
 		t.Context(),
-		"UPDATE remote_step_runs SET log_buffer_ciphertext = ?",
+		"UPDATE argocd_package_bundles SET chart_ciphertext = ?",
 		"invalid",
 	); err != nil {
 		t.Fatal(err)
@@ -129,7 +134,7 @@ func assertCorruptBackendRotationRollsBack(
 	}
 	if _, err := f.repo.DB.ExecContext(
 		t.Context(),
-		"UPDATE remote_step_runs SET log_buffer_ciphertext = ?",
+		"UPDATE argocd_package_bundles SET chart_ciphertext = ?",
 		ciphertext[len(ciphertext)-1],
 	); err != nil {
 		t.Fatal(err)

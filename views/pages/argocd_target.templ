@@ -1,0 +1,207 @@
+package pages
+
+import (
+	"cmp"
+	"fmt"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+
+	"durpdeploy/internal/argocd"
+	"durpdeploy/internal/auth"
+	"durpdeploy/internal/db"
+	"durpdeploy/internal/repository"
+)
+
+type ProjectArgoTargetSetup struct {
+	Catalog  []db.ArgocdInstance
+	Draft    *repository.ArgoNewTargetInput
+	Feedback ArgoInstanceFeedback
+	KeepCluster bool
+}
+
+templ argoProjectTargetPicker(projectID int64, connection repository.ArgoConnection, grants []repository.ArgoInstanceGrant, setup ProjectArgoTargetSetup) {
+	if len(setup.Catalog) == 0 {
+		@argoInstanceError(setup.Feedback)
+		if len(grants) > 0 {
+			@argoApprovedTargetPicker(connection, grants)
+		} else if auth.RoleFromContext(ctx) == "admin" {
+			<p role="status">Register an ArgoCD instance before configuring a target. <a class="link link-primary" href={ ArgoInstancesPath }>Manage ArgoCD instances</a></p>
+		} else {
+			<p role="status">Ask an administrator to authorize an ArgoCD target for this project.</p>
+		}
+	} else {
+		@argoNewProjectTarget(fmt.Sprintf("/projects/%d/argocd/target-options", projectID), setup)
+	}
+}
+
+func argoApprovedTargetKey(grant repository.ArgoInstanceGrant) [3]string {
+	return [3]string{strconv.FormatInt(grant.EnvironmentID, 10), grant.InstanceID, grant.Application.Name}
+}
+
+templ argoApprovedTargetPicker(connection repository.ArgoConnection, grants []repository.ArgoInstanceGrant) {
+	{{ clusterLabels := argoGrantClusterLabels(grants)
+	   labels := make(map[[3]string]int, len(grants))
+	   environments := make([]string, 0, len(grants))
+	   for _, grant := range grants {
+	       key := argoApprovedTargetKey(grant)
+	       labels[key]++
+	       environments = append(environments, key[0])
+	   } }}
+	<div class="space-y-3">
+		<label class="form-control">
+			<span class="label-text">Approved target</span>
+			<select name="instance_target_id" class="select select-bordered w-full truncate pr-10" x-model.fill="target" required>
+				<option value="" disabled selected?={ connection.GrantID == "" }>Choose an approved target</option>
+				for _, grant := range grants {
+					<option value={ grant.ID } selected?={ grant.ID == connection.GrantID } x-bind:hidden={ fmt.Sprintf("env !== '%d'", grant.EnvironmentID) } x-bind:disabled={ fmt.Sprintf("env !== '%d'", grant.EnvironmentID) }>{ grant.InstanceName } · { grant.Application.Name } if labels[argoApprovedTargetKey(grant)] > 1 {
+						· { grant.Application.Project }:{ grant.Application.Namespace } · { clusterLabels[grant.ID] } / { grant.Application.Destination.Namespace } · { grant.CredentialName }
+					}</option>
+				}
+			</select>
+		</label>
+		<p role="status" x-cloak x-show="env && !$el.dataset.envs.split(',').includes(env)" data-envs={ strings.Join(environments, ",") }>
+			No approved target for this environment. Ask an administrator to authorize a target.
+		</p>
+		<div aria-live="polite">
+			for _, grant := range grants {
+				<div class="rounded-box border border-base-300 p-3 space-y-2" data-argo-approved-target={ grant.ID } x-cloak x-show="target === $el.dataset.argoApprovedTarget">
+					<dl class="grid gap-3 sm:grid-cols-2">
+						<div><dt class="text-sm opacity-80">ArgoCD AppProject</dt><dd class="font-medium break-words">{ grant.Application.Project }</dd></div>
+						<div><dt class="text-sm opacity-80">Application name</dt><dd class="font-medium break-words">{ grant.Application.Name }</dd></div>
+						<div><dt class="text-sm opacity-80">Cluster name</dt><dd class="font-medium break-words">{ clusterLabels[grant.ID] }</dd></div>
+						<div><dt class="text-sm opacity-80">Workload namespace</dt><dd class="font-medium break-words">{ grant.Application.Destination.Namespace }</dd></div>
+					</dl>
+					<details>
+						<summary class="cursor-pointer font-medium">Advanced</summary>
+						<dl class="mt-2"><dt class="text-sm opacity-80">Application namespace</dt><dd class="font-medium break-words">{ grant.Application.Namespace }</dd></dl>
+						if labels[argoApprovedTargetKey(grant)] > 1 {
+							<dl class="mt-2"><dt class="text-sm opacity-80">Credential</dt><dd class="font-medium break-words">{ grant.CredentialName }</dd></dl>
+						}
+					</details>
+				</div>
+			}
+		</div>
+	</div>
+}
+
+func argoProjectTargetOptionsURL(path, credentialID, clusterName string, keepCluster bool) string {
+	query := url.Values{"credential_id": {credentialID}, "destination_name": {clusterName}}
+	if keepCluster {
+		query.Set("keep_cluster", "1")
+	}
+	return path + "?" + query.Encode()
+}
+
+templ argoNewProjectTarget(path string, setup ProjectArgoTargetSetup) {
+	{{ var draft repository.ArgoNewTargetInput
+	   feedback := setup.Feedback
+	   if setup.Draft != nil { draft = *setup.Draft }
+	   optionsURL := argoProjectTargetOptionsURL(path, draft.CredentialID, draft.Application.Destination.Name, setup.KeepCluster) }}
+	<fieldset class="space-y-4" data-argo-new-target
+		x-data="{ optionsFailed: false, loading: false, retryPath: '' }"
+		x-on:htmx:before-request.camel="optionsFailed = false; loading = true; retryPath = $event.detail.pathInfo.finalRequestPath"
+		x-on:htmx:after-request.camel="loading = false"
+		x-on:htmx:response-error.camel="optionsFailed = true"
+		x-on:htmx:send-error.camel="optionsFailed = true"
+		x-on:htmx:timeout="optionsFailed = true"
+	>
+		<legend class="sr-only">ArgoCD target</legend>
+		<input type="hidden" name="target_mode" value="new"/>
+		if feedback.Field == "app_project" || feedback.Field == "app_name" || feedback.Field == "app_namespace" || feedback.Field == "destination_namespace" || feedback.Field == "instance_id" {
+			@argoInstanceError(feedback)
+		} else {
+			@argoInstanceError(ArgoInstanceFeedback{Message: feedback.Message})
+		}
+		<div class="space-y-3"
+			hx-target="#argo-target-options"
+			hx-swap="innerHTML"
+			hx-sync="#argo-target-options:replace"
+			hx-disabled-elt="[data-argo-target-submit]"
+		>
+			<div>
+				<label class="form-control">
+					<span class="label-text">ArgoCD instance</span>
+					<select id="argo-target-instance" name="instance_id" class="select select-bordered w-full" required hx-get={ path } x-on:change="$refs.argoCluster.value = ''"
+						if feedback.Field == "instance_id" { aria-invalid="true" aria-describedby="argo-instance_id-error" autofocus }
+					>
+						<option value="">Choose an instance</option>
+						for _, instance := range setup.Catalog {
+							<option value={ instance.ID } selected?={ instance.ID == draft.InstanceID }>{ instance.Name }</option>
+						}
+					</select>
+				</label>
+				@argoInstanceFieldError("instance_id", feedback)
+			</div>
+			<div id="argo-target-options" aria-live="polite" x-bind:aria-busy="loading"
+				if draft.InstanceID != "" {
+					hx-get={ optionsURL }
+					hx-include="#argo-target-instance"
+					hx-trigger="load"
+				}
+			>
+				@ArgoProjectTargetOptions(path, nil, "", nil, "", "", false)
+			</div>
+			<div class="flex flex-wrap items-center gap-2" x-show="optionsFailed">
+				<p class="text-sm text-error" role="alert">Could not load ArgoCD target choices.</p>
+				<button type="button" class="btn btn-sm" x-on:click="htmx.ajax('GET', retryPath, { source: $el })">Retry</button>
+			</div>
+			<p class="text-sm" x-show="loading" role="status">Loading ArgoCD target choices…</p>
+		</div>
+		<div class="grid gap-3 sm:grid-cols-3">
+			@argoInstanceField("ArgoCD AppProject", "app_project", "text", draft.Application.Project, true, "Use the AppProject from ArgoCD (spec.project).", feedback)
+			@argoInstanceField("Application name", "app_name", "text", draft.Application.Name, true, "Enter the Application name (metadata.name).", feedback)
+			@argoInstanceField("Workload namespace", "destination_namespace", "text", draft.Application.Destination.Namespace, true, "Use the namespace where the workloads run.", feedback)
+		</div>
+		<details open?={ feedback.Field == "app_namespace" || (draft.Application.Namespace != "" && draft.Application.Namespace != argocd.DefaultApplicationNamespace) }>
+			<summary class="min-h-11 cursor-pointer content-center font-medium">Advanced</summary>
+			<div class="grid gap-3 pt-2 sm:grid-cols-2">
+				@argoInstanceField("Application namespace", "app_namespace", "text", cmp.Or(draft.Application.Namespace, argocd.DefaultApplicationNamespace), false, "Namespace that contains the Application in ArgoCD (metadata.namespace). The default is argocd.", feedback)
+			</div>
+		</details>
+	</fieldset>
+}
+
+templ ArgoProjectTargetOptions(path string, credentials []db.ArgocdInstanceCredential, credentialID string, clusters []string, clusterName string, message string, keepCluster bool) {
+	<div class="grid gap-3 sm:grid-cols-2">
+		if len(credentials) == 1 {
+			<input type="hidden" id="argo-target-credential" name="credential_id" value={ credentialID }/>
+		} else if len(credentials) > 1 {
+			<label class="form-control">
+				<span class="label-text">Credential</span>
+				<select id="argo-target-credential" name="credential_id" class="select select-bordered w-full" required hx-get={ path } hx-include="#argo-target-instance" x-on:change="$refs.argoCluster.value = ''">
+					<option value="">Choose a credential</option>
+					for _, credential := range credentials {
+						<option value={ credential.ID } selected?={ credential.ID == credentialID }>{ credential.Name }</option>
+					}
+				</select>
+			</label>
+		}
+		<div>
+			<label class="form-control">
+				<span class="label-text">Cluster name</span>
+				<select id="argo-target-cluster" name="destination_name" class="select select-bordered w-full" required?={ !keepCluster || clusterName != "" } aria-describedby="argo-target-cluster-hint" x-ref="argoCluster">
+					if keepCluster && clusterName == "" {
+						<option value="">Keep current cluster</option>
+					} else {
+						<option value="">Choose a cluster</option>
+					}
+					if keepCluster && clusterName != "" && !slices.Contains(clusters, clusterName) {
+						<option value={ clusterName } selected>{ clusterName } (current target)</option>
+					}
+					for _, cluster := range clusters {
+						<option value={ cluster } selected?={ cluster == clusterName }>{ cluster }</option>
+					}
+				</select>
+			</label>
+			<p id="argo-target-cluster-hint" class="mt-1 text-sm opacity-80">Match the Destination cluster in ArgoCD.</p>
+			if message != "" {
+				<p class="text-sm text-error">{ message }</p>
+				if credentialID != "" {
+					<button type="button" class="btn btn-sm mt-2" hx-get={ argoProjectTargetOptionsURL(path, credentialID, clusterName, keepCluster) } hx-include="#argo-target-instance">Retry clusters</button>
+				}
+			}
+		</div>
+	</div>
+}

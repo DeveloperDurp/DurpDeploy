@@ -5,7 +5,7 @@ SELECT * FROM release_variables WHERE release_id = ? ORDER BY created_at DESC;
 SELECT * FROM release_variables WHERE id = ?;
 
 -- name: CreateReleaseVariable :one
-INSERT INTO release_variables (release_id, name, value, environment_id, secret) VALUES (?, ?, ?, ?, ?) RETURNING *;
+INSERT INTO release_variables (release_id, name, value, environment_id, secret, helm_path) VALUES (?, ?, ?, ?, ?, ?) RETURNING *;
 
 -- name: UpdateReleaseVariable :one
 UPDATE release_variables SET release_id = ?, name = ?, value = ?, environment_id = ? WHERE id = ? RETURNING *;
@@ -17,7 +17,7 @@ DELETE FROM release_variables WHERE id = ?;
 DELETE FROM release_variables WHERE release_id = ?;
 
 -- name: ListAllReleaseVariables :many
-SELECT id, release_id, name, value, environment_id, created_at, secret FROM release_variables ORDER BY id ASC;
+SELECT * FROM release_variables ORDER BY id ASC;
 
 -- name: UpdateReleaseVariableValue :exec
 UPDATE release_variables SET value = ? WHERE id = ?;

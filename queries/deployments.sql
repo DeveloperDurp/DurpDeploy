@@ -40,6 +40,9 @@ SELECT CASE WHEN EXISTS (
       AND NOT EXISTS (SELECT 1 FROM remote_deployment_claims c
           WHERE c.deployment_id = d.id AND c.state = 'cleanup_unconfirmed')))
 ) OR EXISTS (
+    SELECT 1 FROM argocd_sync_requests a WHERE a.deployment_id = sqlc.arg(deployment_id)
+      AND a.state IN ('submitting', 'observing', 'uncertain')
+) OR EXISTS (
     SELECT 1 FROM remote_step_runs s WHERE s.deployment_id = sqlc.arg(deployment_id)
       AND s.state = 'cleanup_unconfirmed' AND s.cleanup_confirmed_at IS NULL
 ) OR EXISTS (
@@ -67,13 +70,13 @@ WHERE status IN ('running', 'publishing_artifact') AND assigned_agent_id IS NULL
 RETURNING *;
 
 -- name: ListDeployments :many
-SELECT id, release_id, environment_id, status, started_at, finished_at, created_at, forced, note, assigned_agent_id, kind, container_namespace, cleanup_confirmed_at, environment_name_snapshot, ansible_check_mode FROM deployments WHERE kind = 'deployment' ORDER BY created_at DESC;
+SELECT id, release_id, environment_id, status, started_at, finished_at, created_at, forced, note, assigned_agent_id, kind, container_namespace, cleanup_confirmed_at, environment_name_snapshot, ansible_check_mode, operation FROM deployments WHERE kind = 'deployment' ORDER BY created_at DESC;
 
 -- name: ListDeploymentsWithRefs :many
 SELECT
     d.id, d.release_id, d.environment_id, d.status,
     d.started_at, d.finished_at, d.created_at, d.forced, d.note,
-    d.assigned_agent_id, d.ansible_check_mode,
+    d.assigned_agent_id, d.ansible_check_mode, d.operation,
     p.name AS project_name,
     r.version AS release_version,
     e.name AS environment_name
@@ -126,7 +129,7 @@ SELECT COUNT(*) FROM deployments WHERE kind = 'deployment' AND created_at >= str
 SELECT
     d.id, d.release_id, d.environment_id, d.status,
     d.started_at, d.finished_at, d.created_at, d.forced, d.note,
-    d.assigned_agent_id, d.ansible_check_mode,
+    d.assigned_agent_id, d.ansible_check_mode, d.operation,
     p.name AS project_name,
     r.version AS release_version,
     e.name AS environment_name
@@ -144,7 +147,7 @@ ORDER BY d.created_at DESC;
 SELECT
     d.id, d.release_id, d.environment_id, d.status,
     d.started_at, d.finished_at, d.created_at, d.forced, d.note,
-    d.assigned_agent_id, d.ansible_check_mode,
+    d.assigned_agent_id, d.ansible_check_mode, d.operation,
     p.name AS project_name,
     r.version AS release_version,
     e.name AS environment_name
@@ -176,6 +179,8 @@ WHERE state IN ('waiting', 'claimed', 'started', 'cancel_requested')
 -- name: FailOrphanedDeployments :many
 UPDATE deployments SET status = 'failed', finished_at = sqlc.arg(now)
 WHERE status IN ('running', 'publishing_artifact') AND assigned_agent_id IS NULL
+  AND NOT EXISTS (SELECT 1 FROM argocd_sync_requests a
+      WHERE a.deployment_id = deployments.id AND a.state != 'finished')
   AND NOT EXISTS (
       SELECT 1 FROM remote_step_runs r
       WHERE r.deployment_id = deployments.id
@@ -239,7 +244,7 @@ FROM (
 SELECT
     d.id, d.release_id, d.environment_id, d.status,
     d.started_at, d.finished_at, d.created_at, d.forced, d.note,
-    d.assigned_agent_id, d.ansible_check_mode,
+    d.assigned_agent_id, d.ansible_check_mode, d.operation,
     p.name AS project_name,
     r.version AS release_version,
     e.name AS environment_name

@@ -717,7 +717,7 @@ func TestNewDeploymentPage_RendersForm(t *testing.T) {
 		t,
 		body,
 		fmt.Sprintf(
-			`(?s)<div class="page-header">\s*<h1 class="text-3xl font-bold">Deploy .*?</h1>\s*<div class="flex gap-2">\s*<a href="/projects/%d" class="btn btn-ghost btn-sm" x-data="backNavigation" @click="back">Back</a>`,
+			`(?s)<div class="page-header">\s*<h1 class="text-3xl font-bold[^"]*">Deploy .*?</h1>\s*<div class="flex gap-2">\s*<a href="/projects/%d" class="btn btn-ghost btn-sm" x-data="backNavigation" @click="back">Back</a>`,
 			proj.ID,
 		),
 	)
@@ -764,10 +764,8 @@ func TestDeploymentPageUsesAlpineOwnedState(t *testing.T) {
 	// Then
 	markup := string(body)
 	for _, marker := range []string{
-		fmt.Sprintf(
-			`x-data="deploymentForm({releaseID: &#39;%d&#39;, environmentID: &#39;&#39;})"`,
-			release.ID,
-		),
+		`x-data="deploymentForm"`,
+		fmt.Sprintf(`data-release-id="%d"`, release.ID),
 		`x-model="releaseID"`,
 		`x-on:change="releaseChanged"`,
 		`x-model="environmentID"`,

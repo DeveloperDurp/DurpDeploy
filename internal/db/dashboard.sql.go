@@ -48,7 +48,7 @@ func (q *Queries) CountDashboardProjects(ctx context.Context, arg CountDashboard
 const listDashboardDeployments = `-- name: ListDashboardDeployments :many
 
 SELECT d.id, d.release_id, d.environment_id, d.status,
- d.started_at, d.finished_at, d.created_at, d.forced, d.note, d.ansible_check_mode,
+ d.started_at, d.finished_at, d.created_at, d.forced, d.note, d.ansible_check_mode, d.operation,
  p.name AS project_name, r.version AS release_version, e.name AS environment_name
 FROM deployments d JOIN releases r ON d.release_id = r.id
 JOIN projects p ON r.project_id = p.id JOIN environments e ON d.environment_id = e.id
@@ -93,6 +93,7 @@ type ListDashboardDeploymentsRow struct {
 	Forced           int64          `json:"forced"`
 	Note             sql.NullString `json:"note"`
 	AnsibleCheckMode sql.NullInt64  `json:"ansible_check_mode"`
+	Operation        string         `json:"operation"`
 	ProjectName      string         `json:"project_name"`
 	ReleaseVersion   string         `json:"release_version"`
 	EnvironmentName  string         `json:"environment_name"`
@@ -146,6 +147,7 @@ func (q *Queries) ListDashboardDeployments(ctx context.Context, arg ListDashboar
 			&i.Forced,
 			&i.Note,
 			&i.AnsibleCheckMode,
+			&i.Operation,
 			&i.ProjectName,
 			&i.ReleaseVersion,
 			&i.EnvironmentName,

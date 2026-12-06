@@ -849,6 +849,697 @@
         ]
       }
     },
+    "/admin/argocd/instances": {
+      "get": {
+        "tags": [
+          "admin-argocd"
+        ],
+        "summary": "List global ArgoCD instances.",
+        "operationId": "listArgoInstances",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/ArgoInstances"
+            }
+          },
+          "401": {
+            "description": "Unauthorized error response.",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "403": {
+            "description": "Forbidden error response.",
+            "schema": {
+              "$ref": "#/definitions/ForbiddenError"
+            }
+          },
+          "500": {
+            "description": "Server error response.",
+            "schema": {
+              "$ref": "#/definitions/ServerError"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "consumes": [
+          "application/json"
+        ],
+        "tags": [
+          "admin-argocd"
+        ],
+        "summary": "Verify an ArgoCD token before registering the instance.",
+        "operationId": "createArgoInstance",
+        "parameters": [
+          {
+            "name": "Body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/ArgoInstanceInput"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Created",
+            "schema": {
+              "$ref": "#/definitions/ArgocdInstance"
+            }
+          },
+          "400": {
+            "description": "Bad request error response.",
+            "schema": {
+              "$ref": "#/definitions/BadRequestError"
+            }
+          },
+          "401": {
+            "description": "Unauthorized error response.",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "403": {
+            "description": "Forbidden error response.",
+            "schema": {
+              "$ref": "#/definitions/ForbiddenError"
+            }
+          },
+          "409": {
+            "description": "Conflict error response.",
+            "schema": {
+              "$ref": "#/definitions/ConflictError"
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the 4 MiB encoded byte ceiling.",
+            "schema": {
+              "$ref": "#/definitions/RequestEntityTooLargeError"
+            }
+          },
+          "422": {
+            "description": "Validation error response.",
+            "schema": {
+              "$ref": "#/definitions/ValidationError"
+            }
+          },
+          "500": {
+            "description": "Server error response.",
+            "schema": {
+              "$ref": "#/definitions/ServerError"
+            }
+          },
+          "503": {
+            "description": "Server error response.",
+            "schema": {
+              "$ref": "#/definitions/ServerError"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/admin/argocd/instances/{id}": {
+      "get": {
+        "tags": [
+          "admin-argocd"
+        ],
+        "summary": "Read an ArgoCD instance, credential metadata, and project grants.",
+        "operationId": "getArgoInstance",
+        "parameters": [
+          {
+            "type": "string",
+            "x-go-name": "ID",
+            "name": "id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/ArgoInstanceDetail"
+            }
+          },
+          "401": {
+            "description": "Unauthorized error response.",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "403": {
+            "description": "Forbidden error response.",
+            "schema": {
+              "$ref": "#/definitions/ForbiddenError"
+            }
+          },
+          "404": {
+            "description": "Not found error response.",
+            "schema": {
+              "$ref": "#/definitions/NotFoundError"
+            }
+          },
+          "500": {
+            "description": "Server error response.",
+            "schema": {
+              "$ref": "#/definitions/ServerError"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "consumes": [
+          "application/json"
+        ],
+        "tags": [
+          "admin-argocd"
+        ],
+        "summary": "Rename an ArgoCD instance. The endpoint and CA certificate are immutable.",
+        "operationId": "renameArgoInstance",
+        "parameters": [
+          {
+            "type": "string",
+            "x-go-name": "ID",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "Body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/argoInstanceRename"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "EmptyResponse is returned for no-content endpoints.",
+            "schema": {
+              "$ref": "#/definitions/EmptyResponse"
+            }
+          },
+          "400": {
+            "description": "Bad request error response.",
+            "schema": {
+              "$ref": "#/definitions/BadRequestError"
+            }
+          },
+          "401": {
+            "description": "Unauthorized error response.",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "403": {
+            "description": "Forbidden error response.",
+            "schema": {
+              "$ref": "#/definitions/ForbiddenError"
+            }
+          },
+          "404": {
+            "description": "Not found error response.",
+            "schema": {
+              "$ref": "#/definitions/NotFoundError"
+            }
+          },
+          "409": {
+            "description": "Conflict error response.",
+            "schema": {
+              "$ref": "#/definitions/ConflictError"
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the 4 MiB encoded byte ceiling.",
+            "schema": {
+              "$ref": "#/definitions/RequestEntityTooLargeError"
+            }
+          },
+          "422": {
+            "description": "Validation error response.",
+            "schema": {
+              "$ref": "#/definitions/ValidationError"
+            }
+          },
+          "500": {
+            "description": "Server error response.",
+            "schema": {
+              "$ref": "#/definitions/ServerError"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "admin-argocd"
+        ],
+        "summary": "Delete an unused ArgoCD instance.",
+        "operationId": "deleteArgoInstance",
+        "parameters": [
+          {
+            "type": "string",
+            "x-go-name": "ID",
+            "name": "id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "EmptyResponse is returned for no-content endpoints.",
+            "schema": {
+              "$ref": "#/definitions/EmptyResponse"
+            }
+          },
+          "400": {
+            "description": "Bad request error response.",
+            "schema": {
+              "$ref": "#/definitions/BadRequestError"
+            }
+          },
+          "401": {
+            "description": "Unauthorized error response.",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "403": {
+            "description": "Forbidden error response.",
+            "schema": {
+              "$ref": "#/definitions/ForbiddenError"
+            }
+          },
+          "404": {
+            "description": "Not found error response.",
+            "schema": {
+              "$ref": "#/definitions/NotFoundError"
+            }
+          },
+          "409": {
+            "description": "Conflict error response.",
+            "schema": {
+              "$ref": "#/definitions/ConflictError"
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the 4 MiB encoded byte ceiling.",
+            "schema": {
+              "$ref": "#/definitions/RequestEntityTooLargeError"
+            }
+          },
+          "500": {
+            "description": "Server error response.",
+            "schema": {
+              "$ref": "#/definitions/ServerError"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/admin/argocd/instances/{id}/clusters": {
+      "get": {
+        "tags": [
+          "admin-argocd"
+        ],
+        "summary": "List cluster names the selected instance credential can read.",
+        "operationId": "listArgoInstanceClusters",
+        "parameters": [
+          {
+            "type": "string",
+            "x-go-name": "ID",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "x-go-name": "CredentialID",
+            "name": "credential_id",
+            "in": "query",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized error response.",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "403": {
+            "description": "Forbidden error response.",
+            "schema": {
+              "$ref": "#/definitions/ForbiddenError"
+            }
+          },
+          "404": {
+            "description": "Not found error response.",
+            "schema": {
+              "$ref": "#/definitions/NotFoundError"
+            }
+          },
+          "422": {
+            "description": "Validation error response.",
+            "schema": {
+              "$ref": "#/definitions/ValidationError"
+            }
+          },
+          "500": {
+            "description": "Server error response.",
+            "schema": {
+              "$ref": "#/definitions/ServerError"
+            }
+          },
+          "503": {
+            "description": "Server error response.",
+            "schema": {
+              "$ref": "#/definitions/ServerError"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/admin/argocd/instances/{id}/credentials/{credentialID}": {
+      "put": {
+        "consumes": [
+          "application/json"
+        ],
+        "tags": [
+          "admin-argocd"
+        ],
+        "summary": "Verify and replace a credential's token while keeping its grants.",
+        "operationId": "rotateArgoInstanceCredential",
+        "parameters": [
+          {
+            "type": "string",
+            "x-go-name": "ID",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "x-go-name": "CredentialID",
+            "name": "credentialID",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "Body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/argoInstanceRotation"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "EmptyResponse is returned for no-content endpoints.",
+            "schema": {
+              "$ref": "#/definitions/EmptyResponse"
+            }
+          },
+          "400": {
+            "description": "Bad request error response.",
+            "schema": {
+              "$ref": "#/definitions/BadRequestError"
+            }
+          },
+          "401": {
+            "description": "Unauthorized error response.",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "403": {
+            "description": "Forbidden error response.",
+            "schema": {
+              "$ref": "#/definitions/ForbiddenError"
+            }
+          },
+          "404": {
+            "description": "Not found error response.",
+            "schema": {
+              "$ref": "#/definitions/NotFoundError"
+            }
+          },
+          "409": {
+            "description": "Conflict error response.",
+            "schema": {
+              "$ref": "#/definitions/ConflictError"
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the 4 MiB encoded byte ceiling.",
+            "schema": {
+              "$ref": "#/definitions/RequestEntityTooLargeError"
+            }
+          },
+          "422": {
+            "description": "Validation error response.",
+            "schema": {
+              "$ref": "#/definitions/ValidationError"
+            }
+          },
+          "500": {
+            "description": "Server error response.",
+            "schema": {
+              "$ref": "#/definitions/ServerError"
+            }
+          },
+          "503": {
+            "description": "Server error response.",
+            "schema": {
+              "$ref": "#/definitions/ServerError"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/admin/argocd/instances/{id}/grants": {
+      "post": {
+        "consumes": [
+          "application/json"
+        ],
+        "tags": [
+          "admin-argocd"
+        ],
+        "summary": "Grant a project environment access to an exact ArgoCD Application and destination.",
+        "operationId": "createArgoInstanceGrant",
+        "parameters": [
+          {
+            "type": "string",
+            "x-go-name": "ID",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "Body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/argoInstanceGrantRequest"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Created",
+            "schema": {
+              "$ref": "#/definitions/ArgoInstanceGrant"
+            }
+          },
+          "400": {
+            "description": "Bad request error response.",
+            "schema": {
+              "$ref": "#/definitions/BadRequestError"
+            }
+          },
+          "401": {
+            "description": "Unauthorized error response.",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "403": {
+            "description": "Forbidden error response.",
+            "schema": {
+              "$ref": "#/definitions/ForbiddenError"
+            }
+          },
+          "404": {
+            "description": "Not found error response.",
+            "schema": {
+              "$ref": "#/definitions/NotFoundError"
+            }
+          },
+          "409": {
+            "description": "Conflict error response.",
+            "schema": {
+              "$ref": "#/definitions/ConflictError"
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the 4 MiB encoded byte ceiling.",
+            "schema": {
+              "$ref": "#/definitions/RequestEntityTooLargeError"
+            }
+          },
+          "422": {
+            "description": "Validation error response.",
+            "schema": {
+              "$ref": "#/definitions/ValidationError"
+            }
+          },
+          "500": {
+            "description": "Server error response.",
+            "schema": {
+              "$ref": "#/definitions/ServerError"
+            }
+          },
+          "503": {
+            "description": "Server error response.",
+            "schema": {
+              "$ref": "#/definitions/ServerError"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/admin/argocd/instances/{id}/grants/{grantID}": {
+      "delete": {
+        "tags": [
+          "admin-argocd"
+        ],
+        "summary": "Revoke a project's access to an ArgoCD Application.",
+        "operationId": "revokeArgoInstanceGrant",
+        "parameters": [
+          {
+            "type": "string",
+            "x-go-name": "ID",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "x-go-name": "GrantID",
+            "name": "grantID",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "EmptyResponse is returned for no-content endpoints.",
+            "schema": {
+              "$ref": "#/definitions/EmptyResponse"
+            }
+          },
+          "400": {
+            "description": "Bad request error response.",
+            "schema": {
+              "$ref": "#/definitions/BadRequestError"
+            }
+          },
+          "401": {
+            "description": "Unauthorized error response.",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "403": {
+            "description": "Forbidden error response.",
+            "schema": {
+              "$ref": "#/definitions/ForbiddenError"
+            }
+          },
+          "404": {
+            "description": "Not found error response.",
+            "schema": {
+              "$ref": "#/definitions/NotFoundError"
+            }
+          },
+          "409": {
+            "description": "Conflict error response.",
+            "schema": {
+              "$ref": "#/definitions/ConflictError"
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the 4 MiB encoded byte ceiling.",
+            "schema": {
+              "$ref": "#/definitions/RequestEntityTooLargeError"
+            }
+          },
+          "500": {
+            "description": "Server error response.",
+            "schema": {
+              "$ref": "#/definitions/ServerError"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/admin/audit": {
       "get": {
         "produces": [
@@ -2284,6 +2975,12 @@
             "description": "Unauthorized error response.",
             "schema": {
               "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "403": {
+            "description": "Forbidden error response.",
+            "schema": {
+              "$ref": "#/definitions/ForbiddenError"
             }
           },
           "404": {
@@ -6415,6 +7112,935 @@
             "description": "Request body exceeds the 4 MiB encoded byte ceiling.",
             "schema": {
               "$ref": "#/definitions/RequestEntityTooLargeError"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/projects/{id}/argocd": {
+      "get": {
+        "tags": [
+          "argocd"
+        ],
+        "summary": "Read the linked ArgoCD Application destination, status, and resources.",
+        "operationId": "getArgoDashboard",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "ID",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "EnvironmentID",
+            "name": "environment_id",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/ArgoDashboard"
+            }
+          },
+          "401": {
+            "description": "Unauthorized error response.",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "404": {
+            "description": "Not found error response.",
+            "schema": {
+              "$ref": "#/definitions/NotFoundError"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/projects/{id}/argocd/application": {
+      "get": {
+        "tags": [
+          "argocd"
+        ],
+        "summary": "Read package-backed Application configuration without credentials.",
+        "operationId": "getArgoPackageApplication",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "ID",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "EnvironmentID",
+            "name": "environment_id",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/ArgoPackageSettings"
+            }
+          },
+          "404": {
+            "description": "Not found error response.",
+            "schema": {
+              "$ref": "#/definitions/NotFoundError"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "description": "Global administrators can authorize and bind a target with new_target.",
+        "consumes": [
+          "application/json"
+        ],
+        "tags": [
+          "argocd"
+        ],
+        "summary": "Configure a managed Application using YAML from release packages.",
+        "operationId": "saveArgoPackageApplication",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "ID",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "Body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/ArgoPackageInput"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/ArgoPackageSettings"
+            }
+          },
+          "403": {
+            "description": "Forbidden error response.",
+            "schema": {
+              "$ref": "#/definitions/ForbiddenError"
+            }
+          },
+          "409": {
+            "description": "Conflict error response.",
+            "schema": {
+              "$ref": "#/definitions/ConflictError"
+            }
+          },
+          "422": {
+            "description": "Generic error response.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/projects/{id}/argocd/application-plan": {
+      "post": {
+        "consumes": [
+          "application/json"
+        ],
+        "tags": [
+          "argocd"
+        ],
+        "summary": "Pull, validate, and freeze a release package before deployment approval.",
+        "operationId": "prepareArgoPackageApplication",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "ID",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "Body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "type": "object",
+              "properties": {
+                "environment_id": {
+                  "type": "integer",
+                  "format": "int64",
+                  "x-go-name": "EnvironmentID"
+                },
+                "release_id": {
+                  "type": "integer",
+                  "format": "int64",
+                  "x-go-name": "ReleaseID"
+                }
+              }
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/ArgoPackagePlan"
+            }
+          },
+          "409": {
+            "description": "Conflict error response.",
+            "schema": {
+              "$ref": "#/definitions/ConflictError"
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "schema": {
+              "$ref": "#/definitions/ArgoPackageValidationError"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/projects/{id}/argocd/applications": {
+      "post": {
+        "consumes": [
+          "application/json"
+        ],
+        "tags": [
+          "argocd"
+        ],
+        "summary": "List existing Applications visible to the supplied scoped credential.",
+        "operationId": "discoverArgoApplications",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "ID",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "EnvironmentID",
+            "name": "environment_id",
+            "in": "query"
+          },
+          {
+            "name": "Body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/argoConnectionRequest"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/ArgoApplications"
+            }
+          },
+          "401": {
+            "description": "Unauthorized error response.",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "422": {
+            "description": "Validation error response.",
+            "schema": {
+              "$ref": "#/definitions/ValidationError"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/projects/{id}/argocd/connection": {
+      "get": {
+        "tags": [
+          "argocd"
+        ],
+        "summary": "Read connection metadata. Credentials are never returned.",
+        "operationId": "getArgoConnection",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "ID",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "EnvironmentID",
+            "name": "environment_id",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/ArgoConnection"
+            }
+          },
+          "401": {
+            "description": "Unauthorized error response.",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "404": {
+            "description": "Not found error response.",
+            "schema": {
+              "$ref": "#/definitions/NotFoundError"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "description": "Global administrators can authorize and link a target with new_target.",
+        "consumes": [
+          "application/json"
+        ],
+        "tags": [
+          "argocd"
+        ],
+        "summary": "Link an existing ArgoCD Application and derive its destination.",
+        "operationId": "saveArgoConnection",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "ID",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "Body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/argoConnectionRequest"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/ArgoConnection"
+            }
+          },
+          "401": {
+            "description": "Unauthorized error response.",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "403": {
+            "description": "Forbidden error response.",
+            "schema": {
+              "$ref": "#/definitions/ForbiddenError"
+            }
+          },
+          "409": {
+            "description": "Conflict error response.",
+            "schema": {
+              "$ref": "#/definitions/ConflictError"
+            }
+          },
+          "422": {
+            "description": "Generic error response.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "argocd"
+        ],
+        "summary": "Unlink a connection without deleting its Application or workloads.",
+        "operationId": "removeArgoConnection",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "ID",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "Revision",
+            "name": "revision",
+            "in": "query",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "EnvironmentID",
+            "name": "environment_id",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Connection removed"
+          },
+          "401": {
+            "description": "Unauthorized error response.",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "409": {
+            "description": "Conflict error response.",
+            "schema": {
+              "$ref": "#/definitions/ConflictError"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/projects/{id}/argocd/deployments/{resourceName}": {
+      "get": {
+        "tags": [
+          "argocd"
+        ],
+        "summary": "Read rollout, container, and pod information for a tracked Deployment.",
+        "operationId": "getArgoDeployment",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "ProjectID",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "x-go-name": "Name",
+            "name": "resourceName",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "EnvironmentID",
+            "name": "environment_id",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/ArgoDeploymentView"
+            }
+          },
+          "401": {
+            "description": "Unauthorized error response.",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "404": {
+            "description": "Not found error response.",
+            "schema": {
+              "$ref": "#/definitions/NotFoundError"
+            }
+          },
+          "409": {
+            "description": "Conflict error response.",
+            "schema": {
+              "$ref": "#/definitions/ConflictError"
+            }
+          },
+          "422": {
+            "description": "Validation error response.",
+            "schema": {
+              "$ref": "#/definitions/ValidationError"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/projects/{id}/argocd/instances": {
+      "get": {
+        "tags": [
+          "argocd"
+        ],
+        "summary": "List the instance and Application targets allowed for this project.",
+        "operationId": "listProjectArgoInstances",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "ID",
+            "name": "id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/ArgoInstanceGrant"
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized error response.",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/projects/{id}/argocd/resources": {
+      "get": {
+        "tags": [
+          "argocd"
+        ],
+        "summary": "Read live details of a namespaced component tracked by the linked Application.",
+        "operationId": "getArgoComponent",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "ProjectID",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "EnvironmentID",
+            "name": "environment_id",
+            "in": "query"
+          },
+          {
+            "type": "string",
+            "x-go-name": "Group",
+            "description": "API group. Omit for core Kubernetes resources.",
+            "name": "group",
+            "in": "query"
+          },
+          {
+            "type": "string",
+            "x-go-name": "Kind",
+            "name": "kind",
+            "in": "query",
+            "required": true
+          },
+          {
+            "type": "string",
+            "x-go-name": "Name",
+            "name": "name",
+            "in": "query",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/ArgoComponentView"
+            }
+          },
+          "401": {
+            "description": "Unauthorized error response.",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "404": {
+            "description": "Not found error response.",
+            "schema": {
+              "$ref": "#/definitions/NotFoundError"
+            }
+          },
+          "409": {
+            "description": "Conflict error response.",
+            "schema": {
+              "$ref": "#/definitions/ConflictError"
+            }
+          },
+          "422": {
+            "description": "Validation error response.",
+            "schema": {
+              "$ref": "#/definitions/ValidationError"
+            }
+          },
+          "503": {
+            "description": "Server error response.",
+            "schema": {
+              "$ref": "#/definitions/ServerError"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/projects/{id}/argocd/resources/manifest": {
+      "get": {
+        "tags": [
+          "argocd"
+        ],
+        "summary": "Read redacted live and desired YAML and inspect ArgoCD drift as a Maintainer.",
+        "operationId": "getArgoComponentManifest",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "ProjectID",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "EnvironmentID",
+            "name": "environment_id",
+            "in": "query"
+          },
+          {
+            "type": "string",
+            "x-go-name": "Group",
+            "description": "API group. Omit for core Kubernetes resources.",
+            "name": "group",
+            "in": "query"
+          },
+          {
+            "type": "string",
+            "x-go-name": "Kind",
+            "name": "kind",
+            "in": "query",
+            "required": true
+          },
+          {
+            "type": "string",
+            "x-go-name": "Name",
+            "name": "name",
+            "in": "query",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/ArgoComponentManifest"
+            }
+          },
+          "401": {
+            "description": "Unauthorized error response.",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "403": {
+            "description": "Forbidden error response.",
+            "schema": {
+              "$ref": "#/definitions/ForbiddenError"
+            }
+          },
+          "404": {
+            "description": "Not found error response.",
+            "schema": {
+              "$ref": "#/definitions/NotFoundError"
+            }
+          },
+          "409": {
+            "description": "Conflict error response.",
+            "schema": {
+              "$ref": "#/definitions/ConflictError"
+            }
+          },
+          "422": {
+            "description": "Validation error response.",
+            "schema": {
+              "$ref": "#/definitions/ValidationError"
+            }
+          },
+          "503": {
+            "description": "Server error response.",
+            "schema": {
+              "$ref": "#/definitions/ServerError"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/projects/{id}/argocd/sync": {
+      "post": {
+        "consumes": [
+          "application/json"
+        ],
+        "tags": [
+          "argocd"
+        ],
+        "summary": "Request an approved sync through ArgoCD using an existing or frozen package source.",
+        "operationId": "createArgoSync",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "ID",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "x-go-name": "IdempotencyKey",
+            "name": "Idempotency-Key",
+            "in": "header"
+          },
+          {
+            "name": "Body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/ArgoSyncInput"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Deployment represents a release executing against an environment.",
+            "schema": {
+              "$ref": "#/definitions/Deployment"
+            }
+          },
+          "401": {
+            "description": "Unauthorized error response.",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "409": {
+            "description": "Conflict error response.",
+            "schema": {
+              "$ref": "#/definitions/ConflictError"
+            }
+          },
+          "422": {
+            "description": "Validation error response.",
+            "schema": {
+              "$ref": "#/definitions/ValidationError"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/projects/{id}/argocd/sync-plan": {
+      "get": {
+        "tags": [
+          "argocd"
+        ],
+        "summary": "Read the exact Application identity, destination, and resolved source revisions.",
+        "operationId": "getArgoSyncPlan",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "ID",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "EnvironmentID",
+            "name": "environment_id",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/ArgoSyncPlan"
+            }
+          },
+          "401": {
+            "description": "Unauthorized error response.",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "409": {
+            "description": "Conflict error response.",
+            "schema": {
+              "$ref": "#/definitions/ConflictError"
+            }
+          },
+          "422": {
+            "description": "Generic error response.",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/projects/{id}/argocd/syncs/{syncId}": {
+      "get": {
+        "tags": [
+          "argocd"
+        ],
+        "summary": "Read the approved destination, source revision, and operation acknowledgement.",
+        "operationId": "getArgoSyncRecord",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "ID",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "SyncID",
+            "name": "syncId",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/ArgoSyncRecord"
+            }
+          },
+          "401": {
+            "description": "Unauthorized error response.",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "404": {
+            "description": "Not found error response.",
+            "schema": {
+              "$ref": "#/definitions/NotFoundError"
             }
           }
         },
@@ -10948,6 +12574,16 @@
             "required": true
           },
           {
+            "enum": [
+              "name"
+            ],
+            "type": "string",
+            "x-go-name": "Sort",
+            "description": "Set to name to sort by variable name and environment ID.",
+            "name": "sort",
+            "in": "query"
+          },
+          {
             "type": "integer",
             "format": "int64",
             "x-go-name": "EnvironmentID",
@@ -10958,16 +12594,6 @@
             "type": "boolean",
             "x-go-name": "SecretOnly",
             "name": "secret_only",
-            "in": "query"
-          },
-          {
-            "enum": [
-              "name"
-            ],
-            "type": "string",
-            "x-go-name": "Sort",
-            "description": "Set to name to sort by variable name and environment ID.",
-            "name": "sort",
             "in": "query"
           },
           {
@@ -11542,6 +13168,7 @@
     },
     "/projects/{id}/variables/{varId}/group": {
       "put": {
+        "description": "A blank value preserves an existing secret.",
         "consumes": [
           "application/json"
         ],
@@ -11549,12 +13176,12 @@
           "variables"
         ],
         "summary": "Save every editable environment override value for the same variable.",
-        "description": "A blank value preserves an existing secret.",
         "operationId": "updateVariableGroup",
         "parameters": [
           {
             "type": "integer",
             "format": "int64",
+            "x-go-name": "ID",
             "name": "id",
             "in": "path",
             "required": true
@@ -11562,13 +13189,14 @@
           {
             "type": "integer",
             "format": "int64",
+            "x-go-name": "VariableID",
             "description": "The ID of any environment override in the group.",
             "name": "varId",
             "in": "path",
             "required": true
           },
           {
-            "name": "body",
+            "name": "Body",
             "in": "body",
             "required": true,
             "schema": {
@@ -11578,39 +13206,58 @@
         ],
         "responses": {
           "204": {
-            "description": "Variable values saved"
+            "description": "EmptyResponse is returned for no-content endpoints.",
+            "schema": {
+              "$ref": "#/definitions/EmptyResponse"
+            }
           },
           "400": {
-            "description": "Invalid override values",
-            "schema": { "$ref": "#/definitions/BadRequestError" }
+            "description": "Bad request error response.",
+            "schema": {
+              "$ref": "#/definitions/BadRequestError"
+            }
           },
           "401": {
-            "description": "Authentication required",
-            "schema": { "$ref": "#/definitions/UnauthorizedError" }
+            "description": "Unauthorized error response.",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
           },
           "403": {
-            "description": "Write access required",
-            "schema": { "$ref": "#/definitions/ForbiddenError" }
+            "description": "Forbidden error response.",
+            "schema": {
+              "$ref": "#/definitions/ForbiddenError"
+            }
           },
           "404": {
-            "description": "Variable group not found",
-            "schema": { "$ref": "#/definitions/NotFoundError" }
+            "description": "Not found error response.",
+            "schema": {
+              "$ref": "#/definitions/NotFoundError"
+            }
           },
           "409": {
-            "description": "Variable group changed",
-            "schema": { "$ref": "#/definitions/ConflictError" }
+            "description": "Conflict error response.",
+            "schema": {
+              "$ref": "#/definitions/ConflictError"
+            }
           },
           "413": {
-            "description": "Request is too large",
-            "schema": { "$ref": "#/definitions/RequestEntityTooLargeError" }
+            "description": "Request body exceeds the 4 MiB encoded byte ceiling.",
+            "schema": {
+              "$ref": "#/definitions/RequestEntityTooLargeError"
+            }
           },
           "422": {
-            "description": "Invalid variable name",
-            "schema": { "$ref": "#/definitions/ValidationError" }
+            "description": "Validation error response.",
+            "schema": {
+              "$ref": "#/definitions/ValidationError"
+            }
           },
           "500": {
-            "description": "Could not save variable values",
-            "schema": { "$ref": "#/definitions/ServerError" }
+            "description": "Server error response.",
+            "schema": {
+              "$ref": "#/definitions/ServerError"
+            }
           }
         },
         "security": [
@@ -12900,6 +14547,1110 @@
       },
       "x-go-package": "durpdeploy/internal/repository"
     },
+    "ArgoApplication": {
+      "type": "object",
+      "properties": {
+        "auto_sync": {
+          "type": "boolean",
+          "x-go-name": "AutoSync"
+        },
+        "destination": {
+          "$ref": "#/definitions/ArgoDestination"
+        },
+        "health": {
+          "type": "string",
+          "x-go-name": "Health"
+        },
+        "name": {
+          "type": "string",
+          "x-go-name": "Name"
+        },
+        "namespace": {
+          "type": "string",
+          "x-go-name": "Namespace"
+        },
+        "project": {
+          "type": "string",
+          "x-go-name": "Project"
+        },
+        "reconciled_at": {
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "ReconciledAt"
+        },
+        "resources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ArgoResource"
+          },
+          "x-go-name": "Resources"
+        },
+        "revisions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "x-go-name": "Revisions"
+        },
+        "sync": {
+          "type": "string",
+          "x-go-name": "Sync"
+        },
+        "truncated": {
+          "type": "boolean",
+          "x-go-name": "Truncated"
+        },
+        "uid": {
+          "type": "string",
+          "x-go-name": "UID"
+        }
+      },
+      "x-go-name": "Application",
+      "x-go-package": "durpdeploy/internal/argocd"
+    },
+    "ArgoApplicationIdentity": {
+      "type": "object",
+      "properties": {
+        "destination": {
+          "$ref": "#/definitions/ArgoDestination"
+        },
+        "name": {
+          "type": "string",
+          "x-go-name": "Name"
+        },
+        "namespace": {
+          "type": "string",
+          "x-go-name": "Namespace"
+        },
+        "project": {
+          "type": "string",
+          "x-go-name": "Project"
+        },
+        "uid": {
+          "type": "string",
+          "x-go-name": "UID"
+        }
+      },
+      "x-go-name": "Identity",
+      "x-go-package": "durpdeploy/internal/argocd"
+    },
+    "ArgoApplicationSnapshot": {
+      "type": "object",
+      "properties": {
+        "app_project_source": {
+          "type": "string",
+          "x-go-name": "AppProjectSource"
+        },
+        "app_project_to_create": {
+          "type": "string",
+          "x-go-name": "AppProjectToCreate"
+        },
+        "app_project_to_update": {
+          "type": "string",
+          "x-go-name": "AppProjectToUpdate"
+        },
+        "created_app_project_uid": {
+          "type": "string",
+          "x-go-name": "CreatedAppProjectUID"
+        },
+        "destination": {
+          "$ref": "#/definitions/ArgoDestination"
+        },
+        "fingerprint": {
+          "type": "string",
+          "x-go-name": "Fingerprint"
+        },
+        "name": {
+          "type": "string",
+          "x-go-name": "Name"
+        },
+        "namespace": {
+          "type": "string",
+          "x-go-name": "Namespace"
+        },
+        "project": {
+          "type": "string",
+          "x-go-name": "Project"
+        },
+        "revisions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "x-go-name": "Revisions"
+        },
+        "uid": {
+          "type": "string",
+          "x-go-name": "UID"
+        }
+      },
+      "x-go-name": "Snapshot",
+      "x-go-package": "durpdeploy/internal/argocd"
+    },
+    "ArgoApplications": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/ArgoApplication"
+      },
+      "x-go-name": "swaggerArgoApplications",
+      "x-go-package": "durpdeploy/internal/handler/api"
+    },
+    "ArgoComponentDetails": {
+      "type": "object",
+      "properties": {
+        "api_version": {
+          "type": "string",
+          "x-go-name": "APIVersion"
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ArgoResource"
+          },
+          "x-go-name": "Children"
+        },
+        "children_unavailable": {
+          "type": "boolean",
+          "x-go-name": "ChildrenUnavailable"
+        },
+        "conditions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/DeploymentCondition"
+          },
+          "x-go-name": "Conditions"
+        },
+        "containers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/DeploymentContainer"
+          },
+          "x-go-name": "Containers"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "CreatedAt"
+        },
+        "deployment": {
+          "$ref": "#/definitions/ArgoDeploymentDetails"
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Info"
+          },
+          "x-go-name": "Fields"
+        },
+        "keys": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "x-go-name": "Keys"
+        },
+        "pods": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/DeploymentPod"
+          },
+          "x-go-name": "Pods"
+        },
+        "ports": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ComponentPort"
+          },
+          "x-go-name": "Ports"
+        },
+        "resource": {
+          "$ref": "#/definitions/ArgoResource"
+        },
+        "truncated": {
+          "type": "boolean",
+          "x-go-name": "Truncated"
+        }
+      },
+      "x-go-name": "ComponentDetails",
+      "x-go-package": "durpdeploy/internal/argocd"
+    },
+    "ArgoComponentManifest": {
+      "type": "object",
+      "properties": {
+        "application": {
+          "type": "string",
+          "x-go-name": "Application"
+        },
+        "comparison": {
+          "$ref": "#/definitions/ComponentManifest"
+        },
+        "environment_id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "EnvironmentID"
+        },
+        "environment_name": {
+          "type": "string",
+          "x-go-name": "EnvironmentName"
+        },
+        "reconciled_at": {
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "ReconciledAt"
+        },
+        "resource": {
+          "$ref": "#/definitions/ArgoResource"
+        }
+      },
+      "x-go-package": "durpdeploy/internal/repository"
+    },
+    "ArgoComponentView": {
+      "type": "object",
+      "properties": {
+        "application": {
+          "type": "string",
+          "x-go-name": "Application"
+        },
+        "component": {
+          "$ref": "#/definitions/ArgoComponentDetails"
+        },
+        "environment_id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "EnvironmentID"
+        },
+        "environment_name": {
+          "type": "string",
+          "x-go-name": "EnvironmentName"
+        },
+        "reconciled_at": {
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "ReconciledAt"
+        }
+      },
+      "x-go-name": "ArgoComponentDetails",
+      "x-go-package": "durpdeploy/internal/repository"
+    },
+    "ArgoConnection": {
+      "type": "object",
+      "properties": {
+        "application": {
+          "$ref": "#/definitions/ArgoApplicationIdentity"
+        },
+        "ca": {
+          "type": "string",
+          "x-go-name": "CA"
+        },
+        "environment_id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "EnvironmentID"
+        },
+        "environment_name": {
+          "type": "string",
+          "x-go-name": "EnvironmentName"
+        },
+        "instance_id": {
+          "type": "string",
+          "x-go-name": "InstanceID"
+        },
+        "instance_name": {
+          "type": "string",
+          "x-go-name": "InstanceName"
+        },
+        "instance_target_id": {
+          "type": "string",
+          "x-go-name": "GrantID"
+        },
+        "project_id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "ProjectID"
+        },
+        "revision": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "Revision"
+        },
+        "source_mode": {
+          "type": "string",
+          "x-go-name": "SourceMode"
+        },
+        "token_configured": {
+          "type": "boolean",
+          "x-go-name": "TokenConfigured"
+        },
+        "url": {
+          "type": "string",
+          "x-go-name": "URL"
+        }
+      },
+      "x-go-package": "durpdeploy/internal/repository"
+    },
+    "ArgoDashboard": {
+      "type": "object",
+      "properties": {
+        "active_deployment_id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "ActiveDeploymentID"
+        },
+        "application": {
+          "$ref": "#/definitions/ArgoApplication"
+        },
+        "can_sync": {
+          "type": "boolean",
+          "x-go-name": "CanSync"
+        },
+        "connected": {
+          "type": "boolean",
+          "x-go-name": "Connected"
+        },
+        "connection": {
+          "$ref": "#/definitions/ArgoConnection"
+        },
+        "history": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ArgoSyncHistory"
+          },
+          "x-go-name": "History"
+        },
+        "message": {
+          "type": "string",
+          "x-go-name": "Message"
+        },
+        "observed_at": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "ObservedAt"
+        },
+        "stale": {
+          "type": "boolean",
+          "x-go-name": "Stale"
+        },
+        "targets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ArgoTarget"
+          },
+          "x-go-name": "Targets"
+        }
+      },
+      "x-go-package": "durpdeploy/internal/repository"
+    },
+    "ArgoDeploymentDetails": {
+      "type": "object",
+      "properties": {
+        "available_replicas": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "AvailableReplicas"
+        },
+        "conditions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/DeploymentCondition"
+          },
+          "x-go-name": "Conditions"
+        },
+        "containers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/DeploymentContainer"
+          },
+          "x-go-name": "Containers"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "CreatedAt"
+        },
+        "desired_replicas": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "DesiredReplicas"
+        },
+        "pods": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/DeploymentPod"
+          },
+          "x-go-name": "Pods"
+        },
+        "pods_truncated": {
+          "type": "boolean",
+          "x-go-name": "PodsTruncated"
+        },
+        "pods_unavailable": {
+          "type": "boolean",
+          "x-go-name": "PodsUnavailable"
+        },
+        "ready_replicas": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "ReadyReplicas"
+        },
+        "replicas": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "Replicas"
+        },
+        "resource": {
+          "$ref": "#/definitions/ArgoResource"
+        },
+        "strategy": {
+          "type": "string",
+          "x-go-name": "Strategy"
+        },
+        "updated_replicas": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "UpdatedReplicas"
+        }
+      },
+      "x-go-name": "DeploymentDetails",
+      "x-go-package": "durpdeploy/internal/argocd"
+    },
+    "ArgoDeploymentView": {
+      "type": "object",
+      "properties": {
+        "application": {
+          "type": "string",
+          "x-go-name": "Application"
+        },
+        "deployment": {
+          "$ref": "#/definitions/ArgoDeploymentDetails"
+        },
+        "environment_id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "EnvironmentID"
+        },
+        "environment_name": {
+          "type": "string",
+          "x-go-name": "EnvironmentName"
+        },
+        "reconciled_at": {
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "ReconciledAt"
+        }
+      },
+      "x-go-name": "ArgoDeploymentDetails",
+      "x-go-package": "durpdeploy/internal/repository"
+    },
+    "ArgoDestination": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "x-go-name": "Name"
+        },
+        "namespace": {
+          "type": "string",
+          "x-go-name": "Namespace"
+        },
+        "server": {
+          "type": "string",
+          "x-go-name": "Server"
+        }
+      },
+      "x-go-name": "Destination",
+      "x-go-package": "durpdeploy/internal/argocd"
+    },
+    "ArgoInstanceCredential": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "x-go-name": "ID"
+        },
+        "instance_id": {
+          "type": "string",
+          "x-go-name": "InstanceID"
+        },
+        "name": {
+          "type": "string",
+          "x-go-name": "Name"
+        }
+      },
+      "x-go-name": "argoInstanceCredential",
+      "x-go-package": "durpdeploy/internal/handler/api"
+    },
+    "ArgoInstanceDetail": {
+      "type": "object",
+      "properties": {
+        "ca": {
+          "type": "string",
+          "x-go-name": "Ca"
+        },
+        "certificate_pin": {
+          "type": "string",
+          "x-go-name": "CertificatePin"
+        },
+        "credentials": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ArgoInstanceCredential"
+          },
+          "x-go-name": "Credentials"
+        },
+        "grants": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ArgoInstanceGrant"
+          },
+          "x-go-name": "Grants"
+        },
+        "id": {
+          "type": "string",
+          "x-go-name": "ID"
+        },
+        "name": {
+          "type": "string",
+          "x-go-name": "Name"
+        },
+        "url": {
+          "type": "string",
+          "x-go-name": "Endpoint"
+        }
+      },
+      "x-go-name": "argoInstanceDetail",
+      "x-go-package": "durpdeploy/internal/handler/api"
+    },
+    "ArgoInstanceGrant": {
+      "type": "object",
+      "properties": {
+        "application": {
+          "$ref": "#/definitions/ArgoApplicationIdentity"
+        },
+        "cluster_name": {
+          "type": "string",
+          "x-go-name": "ClusterName"
+        },
+        "credential_id": {
+          "type": "string",
+          "x-go-name": "CredentialID"
+        },
+        "credential_name": {
+          "type": "string",
+          "x-go-name": "CredentialName"
+        },
+        "environment_id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "EnvironmentID"
+        },
+        "environment_name": {
+          "type": "string",
+          "x-go-name": "EnvironmentName"
+        },
+        "id": {
+          "type": "string",
+          "x-go-name": "ID"
+        },
+        "instance_id": {
+          "type": "string",
+          "x-go-name": "InstanceID"
+        },
+        "instance_name": {
+          "type": "string",
+          "x-go-name": "InstanceName"
+        },
+        "project_id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "ProjectID"
+        },
+        "project_name": {
+          "type": "string",
+          "x-go-name": "ProjectName"
+        }
+      },
+      "x-go-package": "durpdeploy/internal/repository"
+    },
+    "ArgoInstanceInput": {
+      "type": "object",
+      "properties": {
+        "ca": {
+          "type": "string",
+          "x-go-name": "CA"
+        },
+        "name": {
+          "type": "string",
+          "x-go-name": "Name"
+        },
+        "token": {
+          "type": "string",
+          "x-go-name": "Token"
+        },
+        "trust_invalid_cert": {
+          "type": "boolean",
+          "x-go-name": "TrustInvalidCert"
+        },
+        "url": {
+          "type": "string",
+          "x-go-name": "URL"
+        }
+      },
+      "x-go-package": "durpdeploy/internal/repository"
+    },
+    "ArgoInstances": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/ArgocdInstance"
+      },
+      "x-go-name": "swaggerArgoInstances",
+      "x-go-package": "durpdeploy/internal/handler/api"
+    },
+    "ArgoNewTargetInput": {
+      "type": "object",
+      "title": "ArgoNewTargetInput authorizes one target during a project configuration save.",
+      "properties": {
+        "application": {
+          "$ref": "#/definitions/ArgoApplicationIdentity"
+        },
+        "credential_id": {
+          "type": "string",
+          "x-go-name": "CredentialID"
+        },
+        "instance_id": {
+          "type": "string",
+          "x-go-name": "InstanceID"
+        }
+      },
+      "x-go-package": "durpdeploy/internal/repository"
+    },
+    "ArgoPackageInput": {
+      "type": "object",
+      "properties": {
+        "app_namespace": {
+          "type": "string",
+          "x-go-name": "AppNamespace"
+        },
+        "application": {
+          "type": "string",
+          "x-go-name": "Application"
+        },
+        "ca": {
+          "type": "string",
+          "x-go-name": "CA"
+        },
+        "destination": {
+          "$ref": "#/definitions/ArgoDestination"
+        },
+        "environment_id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "EnvironmentID"
+        },
+        "instance_target_id": {
+          "type": "string",
+          "x-go-name": "GrantID"
+        },
+        "manifest_path": {
+          "type": "string",
+          "x-go-name": "ManifestPath"
+        },
+        "new_target": {
+          "$ref": "#/definitions/ArgoNewTargetInput"
+        },
+        "project": {
+          "type": "string",
+          "x-go-name": "Project"
+        },
+        "revision": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "Revision"
+        },
+        "token": {
+          "type": "string",
+          "x-go-name": "Token"
+        },
+        "url": {
+          "type": "string",
+          "x-go-name": "URL"
+        }
+      },
+      "x-go-package": "durpdeploy/internal/repository"
+    },
+    "ArgoPackagePlan": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "x-go-name": "Action"
+        },
+        "app_project_to_create": {
+          "type": "string",
+          "x-go-name": "AppProjectToCreate"
+        },
+        "app_project_to_update": {
+          "type": "string",
+          "x-go-name": "AppProjectToUpdate"
+        },
+        "chart_sha256": {
+          "type": "string",
+          "x-go-name": "ChartSHA256"
+        },
+        "connection_revision": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "ConnectionRevision"
+        },
+        "create_namespace": {
+          "type": "boolean",
+          "x-go-name": "CreateNamespace"
+        },
+        "destination": {
+          "$ref": "#/definitions/ArgoDestination"
+        },
+        "environment_id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "EnvironmentID"
+        },
+        "environment_name": {
+          "type": "string",
+          "x-go-name": "EnvironmentName"
+        },
+        "fingerprint": {
+          "type": "string",
+          "x-go-name": "Fingerprint"
+        },
+        "id": {
+          "type": "string",
+          "x-go-name": "ID"
+        },
+        "manifest_sha256": {
+          "type": "string",
+          "x-go-name": "ManifestSHA256"
+        },
+        "package_sha256": {
+          "type": "string",
+          "x-go-name": "PackageSHA256"
+        },
+        "package_version": {
+          "type": "string",
+          "x-go-name": "PackageVersion"
+        },
+        "previous_destination": {
+          "$ref": "#/definitions/ArgoDestination"
+        },
+        "release_id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "ReleaseID"
+        },
+        "resources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ArgoResource"
+          },
+          "x-go-name": "Resources"
+        },
+        "source_version": {
+          "type": "string",
+          "x-go-name": "SourceVersion"
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "x-go-name": "Warnings"
+        }
+      },
+      "x-go-package": "durpdeploy/internal/repository"
+    },
+    "ArgoPackageSettings": {
+      "type": "object",
+      "properties": {
+        "connection": {
+          "$ref": "#/definitions/ArgoConnection"
+        },
+        "manifest_path": {
+          "type": "string",
+          "x-go-name": "ManifestPath"
+        },
+        "source_url": {
+          "type": "string",
+          "x-go-name": "SourceURL"
+        }
+      },
+      "x-go-package": "durpdeploy/internal/repository"
+    },
+    "ArgoPackageValidationError": {
+      "type": "object",
+      "properties": {
+        "error": {
+          "type": "string",
+          "x-go-name": "Error"
+        },
+        "permission": {
+          "$ref": "#/definitions/ArgoPermission"
+        },
+        "yaml_folder_options": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "x-go-name": "YAMLFolderOptions"
+        }
+      },
+      "x-go-name": "argoPackageValidationError",
+      "x-go-package": "durpdeploy/internal/handler/api"
+    },
+    "ArgoPermission": {
+      "type": "object",
+      "title": "Permission identifies the exact ArgoCD RBAC object for one operation.",
+      "properties": {
+        "action": {
+          "type": "string",
+          "x-go-name": "Action"
+        },
+        "object": {
+          "type": "string",
+          "x-go-name": "Object"
+        },
+        "resource": {
+          "type": "string",
+          "x-go-name": "Resource"
+        }
+      },
+      "x-go-name": "Permission",
+      "x-go-package": "durpdeploy/internal/argocd"
+    },
+    "ArgoResource": {
+      "type": "object",
+      "properties": {
+        "group": {
+          "type": "string",
+          "x-go-name": "Group"
+        },
+        "health": {
+          "type": "string",
+          "x-go-name": "Health"
+        },
+        "kind": {
+          "type": "string",
+          "x-go-name": "Kind"
+        },
+        "name": {
+          "type": "string",
+          "x-go-name": "Name"
+        },
+        "namespace": {
+          "type": "string",
+          "x-go-name": "Namespace"
+        },
+        "sync": {
+          "type": "string",
+          "x-go-name": "Sync"
+        },
+        "version": {
+          "type": "string",
+          "x-go-name": "Version"
+        }
+      },
+      "x-go-name": "Resource",
+      "x-go-package": "durpdeploy/internal/argocd"
+    },
+    "ArgoSyncHistory": {
+      "type": "object",
+      "properties": {
+        "environment_id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "EnvironmentID"
+        },
+        "environment_name": {
+          "type": "string",
+          "x-go-name": "EnvironmentName"
+        },
+        "id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "ID"
+        },
+        "release_id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "ReleaseID"
+        },
+        "release_version": {
+          "type": "string",
+          "x-go-name": "ReleaseVersion"
+        },
+        "status": {
+          "type": "string",
+          "x-go-name": "Status"
+        }
+      },
+      "x-go-package": "durpdeploy/internal/repository"
+    },
+    "ArgoSyncInput": {
+      "type": "object",
+      "properties": {
+        "connection_revision": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "ConnectionRevision"
+        },
+        "environment_id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "EnvironmentID"
+        },
+        "fingerprint": {
+          "type": "string",
+          "x-go-name": "Fingerprint"
+        },
+        "plan_id": {
+          "type": "string",
+          "x-go-name": "PlanID"
+        },
+        "release_id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "ReleaseID"
+        },
+        "revisions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "x-go-name": "Revisions"
+        }
+      },
+      "x-go-package": "durpdeploy/internal/repository"
+    },
+    "ArgoSyncPlan": {
+      "type": "object",
+      "properties": {
+        "connection_revision": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "ConnectionRevision"
+        },
+        "environment_id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "EnvironmentID"
+        },
+        "environment_name": {
+          "type": "string",
+          "x-go-name": "EnvironmentName"
+        },
+        "fingerprint": {
+          "type": "string",
+          "x-go-name": "Fingerprint"
+        },
+        "snapshot": {
+          "$ref": "#/definitions/ArgoApplicationSnapshot"
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "x-go-name": "Warnings"
+        }
+      },
+      "x-go-package": "durpdeploy/internal/repository"
+    },
+    "ArgoSyncRecord": {
+      "type": "object",
+      "properties": {
+        "cancellation_requested": {
+          "type": "boolean",
+          "x-go-name": "CancellationRequested"
+        },
+        "deployment_id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "DeploymentID"
+        },
+        "environment_id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "EnvironmentID"
+        },
+        "last_checked_at": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "LastCheckedAt"
+        },
+        "phase": {
+          "type": "string",
+          "x-go-name": "Phase"
+        },
+        "snapshot": {
+          "$ref": "#/definitions/ArgoApplicationSnapshot"
+        },
+        "state": {
+          "type": "string",
+          "x-go-name": "State"
+        },
+        "status": {
+          "type": "string",
+          "x-go-name": "Status"
+        }
+      },
+      "x-go-package": "durpdeploy/internal/repository"
+    },
+    "ArgoTarget": {
+      "type": "object",
+      "title": "ArgoTarget identifies a configured environment without loading its credentials.",
+      "properties": {
+        "application": {
+          "$ref": "#/definitions/ArgoApplicationIdentity"
+        },
+        "environment_id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "EnvironmentID"
+        },
+        "environment_name": {
+          "type": "string",
+          "x-go-name": "EnvironmentName"
+        },
+        "source_mode": {
+          "type": "string",
+          "x-go-name": "SourceMode"
+        }
+      },
+      "x-go-package": "durpdeploy/internal/repository"
+    },
+    "ArgocdInstance": {
+      "type": "object",
+      "properties": {
+        "ca": {
+          "type": "string",
+          "x-go-name": "Ca"
+        },
+        "certificate_pin": {
+          "type": "string",
+          "x-go-name": "CertificatePin"
+        },
+        "id": {
+          "type": "string",
+          "x-go-name": "ID"
+        },
+        "name": {
+          "type": "string",
+          "x-go-name": "Name"
+        },
+        "url": {
+          "type": "string",
+          "x-go-name": "Endpoint"
+        }
+      },
+      "x-go-package": "durpdeploy/internal/db"
+    },
     "ArtifactGateInfo": {
       "type": "object",
       "properties": {
@@ -13194,6 +15945,88 @@
       },
       "x-go-name": "Info",
       "x-go-package": "durpdeploy/internal/buildinfo"
+    },
+    "ComponentManifest": {
+      "description": "An empty YAML document denotes an absent state.",
+      "type": "object",
+      "title": "ComponentManifest contains display YAML and a unified diff of redacted states.",
+      "properties": {
+        "desired_yaml": {
+          "type": "string",
+          "x-go-name": "DesiredYAML"
+        },
+        "diff": {
+          "type": "string",
+          "x-go-name": "Diff"
+        },
+        "diff_unavailable": {
+          "type": "boolean",
+          "x-go-name": "DiffUnavailable"
+        },
+        "live_yaml": {
+          "type": "string",
+          "x-go-name": "LiveYAML"
+        }
+      },
+      "x-go-package": "durpdeploy/internal/argocd"
+    },
+    "ComponentPort": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "x-go-name": "Name"
+        },
+        "node_port": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "NodePort"
+        },
+        "port": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "Port"
+        },
+        "protocol": {
+          "type": "string",
+          "x-go-name": "Protocol"
+        },
+        "target_port": {
+          "type": "string",
+          "x-go-name": "TargetPort"
+        }
+      },
+      "x-go-package": "durpdeploy/internal/argocd"
+    },
+    "Config": {
+      "type": "object",
+      "properties": {
+        "app_namespace": {
+          "type": "string",
+          "x-go-name": "AppNamespace"
+        },
+        "application": {
+          "type": "string",
+          "x-go-name": "Application"
+        },
+        "ca": {
+          "type": "string",
+          "x-go-name": "CA"
+        },
+        "project": {
+          "type": "string",
+          "x-go-name": "Project"
+        },
+        "token": {
+          "type": "string",
+          "x-go-name": "Token"
+        },
+        "url": {
+          "type": "string",
+          "x-go-name": "URL"
+        }
+      },
+      "x-go-package": "durpdeploy/internal/argocd"
     },
     "ConflictError": {
       "type": "object",
@@ -13676,6 +16509,15 @@
           "type": "string",
           "x-go-name": "Note"
         },
+        "operation": {
+          "description": "Distinguishes script execution from an approved ArgoCD sync request.",
+          "type": "string",
+          "enum": [
+            "script",
+            "argocd_sync"
+          ],
+          "x-go-name": "Operation"
+        },
         "provenance": {
           "$ref": "#/definitions/ReleaseSource"
         },
@@ -13721,6 +16563,55 @@
       },
       "x-go-name": "deploymentActivityDay",
       "x-go-package": "durpdeploy/internal/handler/api"
+    },
+    "DeploymentCondition": {
+      "type": "object",
+      "properties": {
+        "changed_at": {
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "ChangedAt"
+        },
+        "reason": {
+          "type": "string",
+          "x-go-name": "Reason"
+        },
+        "status": {
+          "type": "string",
+          "x-go-name": "Status"
+        },
+        "type": {
+          "type": "string",
+          "x-go-name": "Type"
+        }
+      },
+      "x-go-package": "durpdeploy/internal/argocd"
+    },
+    "DeploymentContainer": {
+      "type": "object",
+      "properties": {
+        "image": {
+          "type": "string",
+          "x-go-name": "Image"
+        },
+        "init": {
+          "type": "boolean",
+          "x-go-name": "Init"
+        },
+        "name": {
+          "type": "string",
+          "x-go-name": "Name"
+        },
+        "ports": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "x-go-name": "Ports"
+        }
+      },
+      "x-go-package": "durpdeploy/internal/argocd"
     },
     "DeploymentListItem": {
       "type": "object",
@@ -13857,6 +16748,42 @@
       },
       "x-go-name": "swaggerDeploymentLogListResponse",
       "x-go-package": "durpdeploy/internal/handler/api"
+    },
+    "DeploymentPod": {
+      "type": "object",
+      "properties": {
+        "created_at": {
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "CreatedAt"
+        },
+        "health": {
+          "type": "string",
+          "x-go-name": "Health"
+        },
+        "name": {
+          "type": "string",
+          "x-go-name": "Name"
+        },
+        "ready": {
+          "type": "string",
+          "x-go-name": "Ready"
+        },
+        "replica_set": {
+          "type": "string",
+          "x-go-name": "ReplicaSet"
+        },
+        "restarts": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "Restarts"
+        },
+        "status": {
+          "type": "string",
+          "x-go-name": "Status"
+        }
+      },
+      "x-go-package": "durpdeploy/internal/argocd"
     },
     "DeploymentScheduleRequest": {
       "type": "object",
@@ -14107,6 +17034,9 @@
         "error": {
           "type": "string",
           "x-go-name": "Error"
+        },
+        "permission": {
+          "$ref": "#/definitions/ArgoPermission"
         }
       },
       "x-go-name": "swaggerErrorResponse",
@@ -14315,6 +17245,20 @@
         }
       },
       "x-go-package": "durpdeploy/internal/config"
+    },
+    "Info": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "x-go-name": "Name"
+        },
+        "value": {
+          "type": "string",
+          "x-go-name": "Value"
+        }
+      },
+      "x-go-package": "durpdeploy/internal/argocd"
     },
     "InheritedVariable": {
       "type": "object",
@@ -18010,28 +20954,40 @@
     },
     "VariableGroupRequest": {
       "type": "object",
-      "required": ["overrides"],
+      "required": [
+        "overrides"
+      ],
       "properties": {
         "overrides": {
-          "description": "Supply one entry for each editable override in the group.",
           "type": "array",
-          "items": { "$ref": "#/definitions/VariableGroupValue" }
+          "items": {
+            "$ref": "#/definitions/VariableGroupValue"
+          },
+          "x-go-name": "Overrides"
         }
-      }
+      },
+      "x-go-name": "variableGroupRequest",
+      "x-go-package": "durpdeploy/internal/handler/api"
     },
     "VariableGroupValue": {
       "type": "object",
-      "required": ["id", "value"],
+      "required": [
+        "id",
+        "value"
+      ],
       "properties": {
         "id": {
           "type": "integer",
-          "format": "int64"
+          "format": "int64",
+          "x-go-name": "ID"
         },
         "value": {
           "type": "string",
-          "description": "A blank value preserves a stored secret or clears a nonsecret value."
+          "x-go-name": "Value"
         }
-      }
+      },
+      "x-go-name": "variableGroupValue",
+      "x-go-package": "durpdeploy/internal/handler/api"
     },
     "VariableListResponse": {
       "type": "array",
@@ -18053,6 +21009,7 @@
           "x-go-name": "EnvironmentID"
         },
         "name": {
+          "description": "Use an identifier or a Helm values path such as image.tag.",
           "type": "string",
           "x-go-name": "Name"
         },
@@ -18113,6 +21070,115 @@
         }
       },
       "x-go-name": "swaggerVariableResponse",
+      "x-go-package": "durpdeploy/internal/handler/api"
+    },
+    "argoConnectionRequest": {
+      "type": "object",
+      "properties": {
+        "app_namespace": {
+          "type": "string",
+          "x-go-name": "AppNamespace"
+        },
+        "application": {
+          "type": "string",
+          "x-go-name": "Application"
+        },
+        "ca": {
+          "type": "string",
+          "x-go-name": "CA"
+        },
+        "environment_id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "EnvironmentID"
+        },
+        "instance_target_id": {
+          "type": "string",
+          "x-go-name": "GrantID"
+        },
+        "new_target": {
+          "$ref": "#/definitions/ArgoNewTargetInput"
+        },
+        "project": {
+          "type": "string",
+          "x-go-name": "Project"
+        },
+        "revision": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "Revision"
+        },
+        "token": {
+          "type": "string",
+          "x-go-name": "Token"
+        },
+        "url": {
+          "type": "string",
+          "x-go-name": "URL"
+        }
+      },
+      "x-go-package": "durpdeploy/internal/handler/api"
+    },
+    "argoInstanceGrantRequest": {
+      "type": "object",
+      "properties": {
+        "application": {
+          "type": "object",
+          "properties": {
+            "destination": {
+              "$ref": "#/definitions/ArgoDestination"
+            },
+            "name": {
+              "type": "string",
+              "x-go-name": "Name"
+            },
+            "namespace": {
+              "description": "Defaults to argocd when omitted.",
+              "type": "string",
+              "x-go-name": "Namespace"
+            },
+            "project": {
+              "type": "string",
+              "x-go-name": "Project"
+            }
+          },
+          "x-go-name": "Application"
+        },
+        "credential_id": {
+          "type": "string",
+          "x-go-name": "CredentialID"
+        },
+        "environment_id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "EnvironmentID"
+        },
+        "project_id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "ProjectID"
+        }
+      },
+      "x-go-package": "durpdeploy/internal/handler/api"
+    },
+    "argoInstanceRename": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "x-go-name": "Name"
+        }
+      },
+      "x-go-package": "durpdeploy/internal/handler/api"
+    },
+    "argoInstanceRotation": {
+      "type": "object",
+      "properties": {
+        "token": {
+          "type": "string",
+          "x-go-name": "Token"
+        }
+      },
       "x-go-package": "durpdeploy/internal/handler/api"
     },
     "rollbackRequest": {

@@ -31,7 +31,7 @@ func (q *Queries) CountVariablesByProject(ctx context.Context, arg CountVariable
 }
 
 const createVariable = `-- name: CreateVariable :one
-INSERT INTO variables (project_id, name, value, environment_id, secret, is_credential, expires_at, rotation_due_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id, project_id, name, value, environment_id, created_at, secret, expires_at, rotation_due_at, rotated_at, rotation_revision, is_credential
+INSERT INTO variables (project_id, name, value, environment_id, secret, is_credential, expires_at, rotation_due_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id, project_id, name, value, environment_id, created_at, secret, expires_at, rotation_due_at, rotated_at, rotation_revision, is_credential, helm_path
 `
 
 type CreateVariableParams struct {
@@ -70,6 +70,7 @@ func (q *Queries) CreateVariable(ctx context.Context, arg CreateVariableParams) 
 		&i.RotatedAt,
 		&i.RotationRevision,
 		&i.IsCredential,
+		&i.HelmPath,
 	)
 	return i, err
 }
@@ -102,7 +103,7 @@ func (q *Queries) DeleteVariableOverrides(ctx context.Context, arg DeleteVariabl
 }
 
 const getVariable = `-- name: GetVariable :one
-SELECT id, project_id, name, value, environment_id, created_at, secret, expires_at, rotation_due_at, rotated_at, rotation_revision, is_credential FROM variables WHERE id = ?
+SELECT id, project_id, name, value, environment_id, created_at, secret, expires_at, rotation_due_at, rotated_at, rotation_revision, is_credential, helm_path FROM variables WHERE id = ?
 `
 
 func (q *Queries) GetVariable(ctx context.Context, id int64) (Variable, error) {
@@ -121,12 +122,13 @@ func (q *Queries) GetVariable(ctx context.Context, id int64) (Variable, error) {
 		&i.RotatedAt,
 		&i.RotationRevision,
 		&i.IsCredential,
+		&i.HelmPath,
 	)
 	return i, err
 }
 
 const listAllVariables = `-- name: ListAllVariables :many
-SELECT id, project_id, name, value, environment_id, created_at, secret, expires_at, rotation_due_at, rotated_at, rotation_revision, is_credential FROM variables ORDER BY id ASC
+SELECT id, project_id, name, value, environment_id, created_at, secret, expires_at, rotation_due_at, rotated_at, rotation_revision, is_credential, helm_path FROM variables ORDER BY id ASC
 `
 
 func (q *Queries) ListAllVariables(ctx context.Context) ([]Variable, error) {
@@ -151,6 +153,7 @@ func (q *Queries) ListAllVariables(ctx context.Context) ([]Variable, error) {
 			&i.RotatedAt,
 			&i.RotationRevision,
 			&i.IsCredential,
+			&i.HelmPath,
 		); err != nil {
 			return nil, err
 		}
@@ -166,7 +169,7 @@ func (q *Queries) ListAllVariables(ctx context.Context) ([]Variable, error) {
 }
 
 const listVariablesByProject = `-- name: ListVariablesByProject :many
-SELECT id, project_id, name, value, environment_id, created_at, secret, expires_at, rotation_due_at, rotated_at, rotation_revision, is_credential FROM variables WHERE project_id = ? ORDER BY created_at DESC
+SELECT id, project_id, name, value, environment_id, created_at, secret, expires_at, rotation_due_at, rotated_at, rotation_revision, is_credential, helm_path FROM variables WHERE project_id = ? ORDER BY created_at DESC
 `
 
 func (q *Queries) ListVariablesByProject(ctx context.Context, projectID int64) ([]Variable, error) {
@@ -191,6 +194,7 @@ func (q *Queries) ListVariablesByProject(ctx context.Context, projectID int64) (
 			&i.RotatedAt,
 			&i.RotationRevision,
 			&i.IsCredential,
+			&i.HelmPath,
 		); err != nil {
 			return nil, err
 		}
@@ -209,7 +213,7 @@ const listVariablesByProjectPaginated = `-- name: ListVariablesByProjectPaginate
 WITH variable_sort AS (
   SELECT CAST(?6 AS INTEGER) AS by_name
 )
-SELECT variables.id, variables.project_id, variables.name, variables.value, variables.environment_id, variables.created_at, variables.secret, variables.expires_at, variables.rotation_due_at, variables.rotated_at, variables.rotation_revision, variables.is_credential FROM variables CROSS JOIN variable_sort
+SELECT variables.id, variables.project_id, variables.name, variables.value, variables.environment_id, variables.created_at, variables.secret, variables.expires_at, variables.rotation_due_at, variables.rotated_at, variables.rotation_revision, variables.is_credential, variables.helm_path FROM variables CROSS JOIN variable_sort
 WHERE project_id = ?1
   AND (CAST(?2 AS BIGINT) IS NULL OR environment_id = ?2)
   AND (CAST(?3 AS BIGINT) IS NULL OR secret = ?3)
@@ -258,6 +262,7 @@ func (q *Queries) ListVariablesByProjectPaginated(ctx context.Context, arg ListV
 			&i.RotatedAt,
 			&i.RotationRevision,
 			&i.IsCredential,
+			&i.HelmPath,
 		); err != nil {
 			return nil, err
 		}
@@ -273,7 +278,9 @@ func (q *Queries) ListVariablesByProjectPaginated(ctx context.Context, arg ListV
 }
 
 const updateVariable = `-- name: UpdateVariable :one
-UPDATE variables SET name = ?, value = ?, environment_id = ?, secret = ?, rotation_revision = rotation_revision + 1 WHERE id = ? AND is_credential = 0 RETURNING id, project_id, name, value, environment_id, created_at, secret, expires_at, rotation_due_at, rotated_at, rotation_revision, is_credential
+UPDATE variables SET name = ?1, value = ?2, environment_id = ?3,
+    secret = ?4, helm_path = CASE WHEN CAST(?4 AS BIGINT) <> 0 OR name COLLATE BINARY <> ?1 THEN '' ELSE helm_path END,
+    rotation_revision = rotation_revision + 1 WHERE id = ?5 AND is_credential = 0 RETURNING id, project_id, name, value, environment_id, created_at, secret, expires_at, rotation_due_at, rotated_at, rotation_revision, is_credential, helm_path
 `
 
 type UpdateVariableParams struct {
@@ -306,6 +313,7 @@ func (q *Queries) UpdateVariable(ctx context.Context, arg UpdateVariableParams) 
 		&i.RotatedAt,
 		&i.RotationRevision,
 		&i.IsCredential,
+		&i.HelmPath,
 	)
 	return i, err
 }
@@ -339,7 +347,9 @@ func (q *Queries) UpdateVariableGroupValue(ctx context.Context, arg UpdateVariab
 }
 
 const updateVariableKeepValue = `-- name: UpdateVariableKeepValue :one
-UPDATE variables SET name = ?, environment_id = ?, secret = ?, rotation_revision = rotation_revision + 1 WHERE id = ? AND is_credential = 0 RETURNING id, project_id, name, value, environment_id, created_at, secret, expires_at, rotation_due_at, rotated_at, rotation_revision, is_credential
+UPDATE variables SET name = ?1, environment_id = ?2, secret = ?3,
+    helm_path = CASE WHEN CAST(?3 AS BIGINT) <> 0 OR name COLLATE BINARY <> ?1 THEN '' ELSE helm_path END,
+    rotation_revision = rotation_revision + 1 WHERE id = ?4 AND is_credential = 0 RETURNING id, project_id, name, value, environment_id, created_at, secret, expires_at, rotation_due_at, rotated_at, rotation_revision, is_credential, helm_path
 `
 
 type UpdateVariableKeepValueParams struct {
@@ -370,6 +380,7 @@ func (q *Queries) UpdateVariableKeepValue(ctx context.Context, arg UpdateVariabl
 		&i.RotatedAt,
 		&i.RotationRevision,
 		&i.IsCredential,
+		&i.HelmPath,
 	)
 	return i, err
 }

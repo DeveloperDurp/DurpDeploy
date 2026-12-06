@@ -33,7 +33,7 @@ AND (CAST(sqlc.arg(is_admin) AS INTEGER) = 1 OR EXISTS (SELECT 1 FROM project_me
 
 -- name: ListDashboardDeployments :many
 SELECT d.id, d.release_id, d.environment_id, d.status,
- d.started_at, d.finished_at, d.created_at, d.forced, d.note, d.ansible_check_mode,
+ d.started_at, d.finished_at, d.created_at, d.forced, d.note, d.ansible_check_mode, d.operation,
  p.name AS project_name, r.version AS release_version, e.name AS environment_name
 FROM deployments d JOIN releases r ON d.release_id = r.id
 JOIN projects p ON r.project_id = p.id JOIN environments e ON d.environment_id = e.id

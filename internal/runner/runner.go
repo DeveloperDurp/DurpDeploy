@@ -24,6 +24,7 @@ type DeploymentRunner struct {
 	broker            *LogBroker
 	mu                sync.Mutex
 	cancels           map[int64]context.CancelFunc
+	argoRuns          map[int64]bool
 	attempts          map[int64]string
 	engine            containerEndpoint
 	localErr          error
@@ -72,6 +73,16 @@ func (r *DeploymentRunner) Run(
 		cancel()
 		return
 	}
+	// Load the frozen deployment inputs before claiming the work. A read
+	// failure leaves the deployment available to the next queue poll.
+	deployment, err := r.repo.Queries.GetDeployment(ctx, deploymentID)
+	if err != nil {
+		r.mu.Unlock()
+		cancel()
+		slog.Error("load deployment for claim", "deployment_id", deploymentID,
+			"err", err)
+		return
+	}
 	gateRun, gated, gateErr := r.repo.BeginArtifactGateRun(ctx, deploymentID)
 	if gateErr != nil {
 		r.mu.Unlock()
@@ -88,9 +99,13 @@ func (r *DeploymentRunner) Run(
 		}
 		return
 	}
+	resumingArgo := false
 	if !gated {
 		started, err := r.repo.StartLocalDeployment(ctx, deploymentID)
-		if err != nil || !started {
+		if err == nil && !started {
+			resumingArgo = r.resumeArgoSync(ctx, deploymentID)
+		}
+		if err != nil || (!started && !resumingArgo) {
 			r.mu.Unlock()
 			cancel()
 			if err != nil {
@@ -105,6 +120,12 @@ func (r *DeploymentRunner) Run(
 			return
 		}
 	}
+	if deployment.Operation == repository.ArgoSyncOperation {
+		if r.argoRuns == nil {
+			r.argoRuns = make(map[int64]bool)
+		}
+		r.argoRuns[deploymentID] = true
+	}
 	r.broker.beginDeployment(deploymentID)
 	defer r.broker.endDeployment(deploymentID)
 	r.cancels[deploymentID] = cancel
@@ -116,13 +137,15 @@ func (r *DeploymentRunner) Run(
 		environmentID: environmentID,
 		gateRun:       gateRun,
 		gated:         gated,
-	})
+		resumingArgo:  resumingArgo,
+	}, deployment)
 }
 
 type deploymentRunClaim struct {
 	deploymentID, releaseID, environmentID int64
 	gateRun                                db.ArtifactGateRun
 	gated                                  bool
+	resumingArgo                           bool
 }
 
 // deploymentRun is owned by runClaimedDeployment for one invocation.
@@ -143,9 +166,25 @@ func (r *DeploymentRunner) runClaimedDeployment(
 	ctx, runCtx context.Context,
 	cancel context.CancelFunc,
 	claim deploymentRunClaim,
+	deployment db.Deployment,
 ) {
 	deploymentID := claim.deploymentID
-	run, ok := r.loadDeploymentRun(ctx, runCtx, claim)
+	release, ok := r.loadClaimedRelease(ctx, runCtx, claim, deployment)
+	if !ok {
+		return
+	}
+	if deployment.Operation == repository.ArgoSyncOperation {
+		defer cancel()
+		r.runArgoSync(ctx, runCtx, deployment, release)
+		return
+	}
+	run, ok := r.loadDeploymentRun(
+		ctx,
+		runCtx,
+		claim,
+		deployment,
+		release.ProjectID,
+	)
 	if !ok {
 		return
 	}
@@ -186,30 +225,25 @@ func (r *DeploymentRunner) runClaimedDeployment(
 	r.finishDeploymentRun(ctx, runCtx, run)
 }
 
-func (r *DeploymentRunner) loadDeploymentRun(
+func (r *DeploymentRunner) loadClaimedRelease(
 	ctx, runCtx context.Context,
 	claim deploymentRunClaim,
-) (*deploymentRun, bool) {
+	deployment db.Deployment,
+) (db.Release, bool) {
 	deploymentID, releaseID, environmentID := claim.deploymentID,
 		claim.releaseID, claim.environmentID
-	deployment, err := r.repo.Queries.GetDeployment(ctx, deploymentID)
-	if err != nil || deployment.ReleaseID != releaseID ||
+	if deployment.ReleaseID != releaseID ||
 		deployment.EnvironmentID != environmentID {
 		r.failUnlessCancelled(ctx, runCtx, deploymentID)
-		return nil, false
+		return db.Release{}, false
 	}
 	release, err := r.repo.Queries.GetRelease(ctx, releaseID)
 	if err != nil {
 		r.failUnlessCancelled(ctx, runCtx, deploymentID)
-		return nil, false
+		return db.Release{}, false
 	}
 
-	run := &deploymentRun{
-		deploymentRunClaim: claim,
-		projectID:          release.ProjectID,
-		envName:            deployment.EnvironmentNameSnapshot.String,
-	}
-	if !claim.gated || claim.gateRun.NextStep == 0 {
+	if !claim.resumingArgo && (!claim.gated || claim.gateRun.NextStep == 0) {
 		r.publish(ctx, events.Event{
 			Type:          events.DeploymentStarted,
 			DeploymentID:  deploymentID,
@@ -218,18 +252,32 @@ func (r *DeploymentRunner) loadDeploymentRun(
 			Message: fmt.Sprintf(
 				"Deployment #%d started on %s",
 				deploymentID,
-				run.envName,
+				deployment.EnvironmentNameSnapshot.String,
 			),
 		})
 	}
+	return release, true
+}
 
-	run.steps, err = r.loadDeploymentSteps(
-		ctx, deploymentID, deployment.AnsibleCheckMode,
+func (r *DeploymentRunner) loadDeploymentRun(
+	ctx, runCtx context.Context,
+	claim deploymentRunClaim,
+	deployment db.Deployment,
+	projectID int64,
+) (*deploymentRun, bool) {
+	run := &deploymentRun{
+		deploymentRunClaim: claim,
+		projectID:          projectID,
+		envName:            deployment.EnvironmentNameSnapshot.String,
+	}
+	steps, err := r.loadDeploymentSteps(
+		ctx, claim.deploymentID, deployment.AnsibleCheckMode,
 	)
 	if err != nil {
-		r.failUnlessCancelled(ctx, runCtx, deploymentID)
+		r.failUnlessCancelled(ctx, runCtx, claim.deploymentID)
 		return nil, false
 	}
+	run.steps = steps
 	if !r.loadDeploymentEnvironment(ctx, runCtx, run, deployment) {
 		return nil, false
 	}

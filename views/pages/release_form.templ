@@ -2,9 +2,13 @@ package pages
 
 import (
 	"fmt"
+	"strconv"
+	"strings"
+
 	"durpdeploy/internal/auth"
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/provenance"
+	"durpdeploy/internal/repository"
 	"durpdeploy/views/components"
 	"durpdeploy/views/layouts"
 )
@@ -15,6 +19,8 @@ type ReleaseFormState struct {
 	Version string
 	Error string
 	VersionInvalid bool
+	ArgoMode string
+	ArgoEnvironmentID int64
 }
 
 templ NewReleasePage(project db.Project, state ReleaseFormState) {
@@ -49,6 +55,19 @@ templ ReleaseCreationContent(releasesPath string, defaultRepositoryURL string, s
 }
 
 templ ReleaseCreationForm(releasesPath string, defaultRepositoryURL string, state ReleaseFormState) {
+	{{
+		versionLabel, submitLabel := "Version", "Create Release"
+		switch state.ArgoMode {
+		case "package":
+			versionLabel, submitLabel = "Package version", "Create package release"
+		case "existing_source":
+			versionLabel, submitLabel = "Release label (version)", "Create release label"
+		}
+		cancelPath := releasesPath
+		if state.ArgoEnvironmentID != 0 {
+			cancelPath = ArgoEnvironmentPath(strings.TrimSuffix(releasesPath, "/releases") + "/argocd/sync", state.ArgoEnvironmentID)
+		}
+	}}
 	<form
 		id="release-create-form"
 		hx-post={ releasesPath }
@@ -63,8 +82,17 @@ templ ReleaseCreationForm(releasesPath string, defaultRepositoryURL string, stat
 		if session := auth.SessionFromContext(ctx); session != nil {
 			<input type="hidden" name="csrf_token" value={ session.CsrfToken }/>
 		}
+		if state.ArgoEnvironmentID != 0 {
+			<input type="hidden" name="return_to" value={ repository.ArgoSyncOperation }/>
+			<input type="hidden" name="environment_id" value={ strconv.FormatInt(state.ArgoEnvironmentID, 10) }/>
+		}
+		if state.ArgoMode == "package" {
+			<p class="text-sm opacity-70">Enter a version from the ZIP package repository. Review its workload YAML before deploying.</p>
+		} else if state.ArgoMode == "existing_source" {
+			<p class="text-sm opacity-70">Use a release label to track approval and sync history for the Application's configured source.</p>
+		}
 		<div class="form-control">
-			<label class="label" for="release-version"><span class="label-text">Version</span></label>
+			<label class="label" for="release-version"><span class="label-text">{ versionLabel }</span></label>
 			<input id="release-version" type="text" name="version" value={ state.Version } class="input input-bordered w-full" placeholder="e.g. 1.0.0" required
 				if state.VersionInvalid {
 					aria-invalid="true" aria-describedby="release-create-error"
@@ -74,6 +102,15 @@ templ ReleaseCreationForm(releasesPath string, defaultRepositoryURL string, stat
 				<p id="release-create-error" class="text-error text-sm mt-1 break-words" data-form-error="summary" role="alert" tabindex="-1">{ state.Error }</p>
 			}
 		</div>
+		@ReleaseSourceFields(defaultRepositoryURL, state)
+		<div class="flex flex-wrap justify-end gap-2">
+			<a href={ templ.SafeURL(cancelPath) } class="btn btn-ghost" data-form-cancel hx-boost="false">Cancel</a>
+			<button type="submit" class="btn btn-primary">{ submitLabel }</button>
+		</div>
+	</form>
+}
+
+templ ReleaseSourceFields(defaultRepositoryURL string, state ReleaseFormState) {
 		<details class="border border-base-300 rounded-box p-4" open?={ len(state.SourceErrors) > 0 || state.Source != (provenance.Source{}) }>
 			<summary class="font-medium cursor-pointer">Source details (optional)</summary>
 			<p class="text-sm opacity-70 mt-3 mb-3">These public identifiers record where the release came from. They are independent of checkout, package downloads, and deployment execution.</p>
@@ -105,14 +142,11 @@ templ ReleaseCreationForm(releasesPath string, defaultRepositoryURL string, stat
 					</div>
 				}
 			</div>
-			<details class="text-sm opacity-70 mt-3" data-release-package-help>
-				<summary class="cursor-pointer">If your project uses packages</summary>
-				<p class="mt-2">Attached packages are pulled when deploying. A failed pull stops the deployment before any steps run. The first valid pull locks the package checksum.</p>
-			</details>
+			if state.ArgoMode == "" {
+				<details class="text-sm opacity-70 mt-3" data-release-package-help>
+					<summary class="cursor-pointer">If your project uses packages</summary>
+					<p class="mt-2">Attached packages are pulled when deploying. A failed pull stops the deployment before any steps run. The first valid pull locks the package checksum.</p>
+				</details>
+			}
 		</details>
-		<div class="flex flex-wrap justify-end gap-2">
-			<a href={ templ.SafeURL(releasesPath) } class="btn btn-ghost" data-form-cancel hx-boost="false">Cancel</a>
-			<button type="submit" class="btn btn-primary">Create Release</button>
-		</div>
-	</form>
 }

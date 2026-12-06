@@ -4,10 +4,14 @@ import { createVariablesPage } from './variables.js'
 import { createStepVariables } from './step-variables.js'
 import { handleBoostedError, initNavigationFavicon } from './navigation.js'
 import { registerLogComponents } from './deployment-logs.js'
+import { holdArgoSetupSubmit, importArgoSetup } from './argocd-setup.js'
+import './argocd-admin.js'
 
 window.Alpine = Alpine
 window.htmx = htmx
 initNavigationFavicon();
+document.addEventListener('change', importArgoSetup);
+document.addEventListener('submit', holdArgoSetupSubmit, true);
 
 // The keyboard can shrink the visible viewport without resizing the page.
 if (window.visualViewport) {
@@ -529,13 +533,13 @@ function environmentFilter() {
 }
 Alpine.data('environmentFilter', environmentFilter);
 
-Alpine.data('agentInventory', () => ({
+Alpine.data('inventorySearch', () => ({
 	query: '',
-	agentMatches(row) {
-		return row.dataset.agentSearch.toLowerCase().includes(this.query.trim().toLowerCase());
+	rowMatches(row) {
+		return row.dataset.inventorySearch.toLowerCase().includes(this.query.trim().toLowerCase());
 	},
-	hasAgentMatches() {
-		return [...this.$root.querySelectorAll('[data-agent-search]')].some(row => this.agentMatches(row));
+	hasMatches() {
+		return [...this.$root.querySelectorAll('[data-inventory-search]')].some(row => this.rowMatches(row));
 	},
 }));
 
@@ -609,14 +613,23 @@ Alpine.data('rerunConfirmation', () => ({
 	},
 }));
 
-Alpine.data('deploymentForm', ({ releaseID, environmentID }) => ({
+Alpine.data('deploymentForm', () => ({
 	...environmentFilter(),
-	releaseID,
-	environmentID,
+	releaseID: '',
+	environmentID: '',
 	loadingRelease: false,
 	submitLabel: 'Deploy',
 	environmentAlreadyDeployed: false,
+	environmentRequiresApproval: false,
 	forceVisible: false,
+	get reviewLabel() {
+		return this.environmentAlreadyDeployed ? 'Review redeploy' : 'Review deployment';
+	},
+	init() {
+		this.releaseID = this.$root.dataset.releaseId ?? '';
+		this.environmentID = this.$root.dataset.environmentId ?? '';
+		this.updateEnvironmentStatus(this.$root.querySelector('#deploy-environment')?.selectedOptions[0]);
+	},
 	environmentSearchSummary() {
 		const options = [...this.$root.querySelector('#deploy-environment').options]
 			.filter(option => option.value && (option.dataset.gate !== 'forceable' || this.forceVisible));
@@ -626,18 +639,54 @@ Alpine.data('deploymentForm', ({ releaseID, environmentID }) => ({
 	},
 	releaseChanged() {
 		this.loadingRelease = true;
-		window.location.href = `?release_id=${this.releaseID}`;
+		const address = new URL(window.location.href);
+		address.searchParams.set('release_id', this.releaseID);
+		if (address.searchParams.get('operation') === 'argocd') {
+			if (this.environmentID) {
+				address.searchParams.set('environment_id', this.environmentID);
+			} else {
+				address.searchParams.delete('environment_id');
+			}
+		}
+		window.location.href = address.href;
 	},
 	environmentChanged(event) {
 		this.environmentID = event.currentTarget.value;
-		const option = event.currentTarget.selectedOptions[0];
+		this.updateEnvironmentStatus(event.currentTarget.selectedOptions[0]);
+	},
+	updateEnvironmentStatus(option) {
 		this.environmentAlreadyDeployed = option?.dataset.gate === 'already-deployed';
-		this.submitLabel = option?.dataset.requiresApproval === 'true'
+		this.environmentRequiresApproval = option?.dataset.requiresApproval === 'true';
+		this.submitLabel = this.environmentRequiresApproval
 			? 'Request Approval'
 			: 'Deploy';
 	},
 	forceChanged(event) {
 		this.forceVisible = event.currentTarget.checked;
+	},
+}));
+
+const argoAgeFormat = new Intl.RelativeTimeFormat('en', { style: 'short' });
+
+Alpine.data('argoObservationTime', () => ({
+	age: '',
+	timer: null,
+	init() {
+		this.updateAge();
+		this.timer = setInterval(() => this.updateAge(), 15000);
+	},
+	destroy() {
+		clearInterval(this.timer);
+	},
+	updateAge() {
+		const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(this.$el.dateTime)) / 60000));
+		if (minutes === 0) {
+			this.age = 'just now';
+			return;
+		}
+		const units = [['day', 1440], ['hour', 60], ['minute', 1]];
+		const [unit, size] = units.find(([, size]) => minutes >= size);
+		this.age = argoAgeFormat.format(-Math.floor(minutes / size), unit);
 	},
 }));
 

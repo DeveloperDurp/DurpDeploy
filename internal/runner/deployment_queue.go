@@ -33,6 +33,16 @@ func (r *DeploymentRunner) ServeQueue(ctx context.Context) {
 					go r.Run(ctx, d.ID, d.ReleaseID, d.EnvironmentID)
 				}
 			}
+			active, err := r.repo.Queries.ListRecoverableArgoSyncDeployments(
+				ctx,
+			)
+			if err != nil {
+				slog.Error("list ArgoCD operations for observation")
+				continue
+			}
+			for _, d := range active {
+				go r.Run(ctx, d.ID, d.ReleaseID, d.EnvironmentID)
+			}
 		}
 	}
 }

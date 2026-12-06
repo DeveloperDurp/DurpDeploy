@@ -524,7 +524,7 @@ func TestProjectPages_RenderExpectedBackControls(t *testing.T) {
 	requireHTMLPattern(
 		t,
 		projectPage,
-		`(?s)<div class="page-header">\s*<h1 class="text-3xl font-bold">back-controls</h1>\s*<div class="flex gap-2 ml-auto">.*?`+projectBack,
+		`(?s)<div class="page-header">\s*<h1 class="text-3xl font-bold">back-controls</h1>\s*<div[^>]*>.*?`+projectBack,
 	)
 	if strings.Count(notificationPage, notificationBack) != 1 {
 		t.Errorf(

@@ -14,9 +14,11 @@ import (
 
 func TestBackupRestoreAPIWebE2E(t *testing.T) {
 	f := newRestoreFixture(t)
+	argo := newArgoRestoreFixture(t, f)
 	process := f.start(t)
 	f.login(t)
 	f.seed(t)
+	argo.seed(t, f)
 	f.assertLargeEnvironmentFilter(t)
 	f.api.api(t, "GET", f.api.base()+"/variables", nil, 200)
 	before := f.deploy(t)
@@ -46,6 +48,7 @@ func TestBackupRestoreAPIWebE2E(t *testing.T) {
 	restarted := f.start(t)
 	f.login(t)
 	f.assertRestored(t, schedule)
+	argo.assertRestored(t, f)
 	f.assertDeliveryHistory(t, before.ID)
 	if after := f.api.api(t, "GET", releasePath, nil, 200); !bytes.Equal(
 		releaseBefore,

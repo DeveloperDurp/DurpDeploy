@@ -11,7 +11,7 @@ import (
 )
 
 const createReleaseVariable = `-- name: CreateReleaseVariable :one
-INSERT INTO release_variables (release_id, name, value, environment_id, secret) VALUES (?, ?, ?, ?, ?) RETURNING id, release_id, name, value, environment_id, created_at, secret
+INSERT INTO release_variables (release_id, name, value, environment_id, secret, helm_path) VALUES (?, ?, ?, ?, ?, ?) RETURNING id, release_id, name, value, environment_id, created_at, secret, helm_path
 `
 
 type CreateReleaseVariableParams struct {
@@ -20,6 +20,7 @@ type CreateReleaseVariableParams struct {
 	Value         sql.NullString `json:"value"`
 	EnvironmentID sql.NullInt64  `json:"environment_id"`
 	Secret        int64          `json:"secret"`
+	HelmPath      string         `json:"helm_path"`
 }
 
 func (q *Queries) CreateReleaseVariable(ctx context.Context, arg CreateReleaseVariableParams) (ReleaseVariable, error) {
@@ -29,6 +30,7 @@ func (q *Queries) CreateReleaseVariable(ctx context.Context, arg CreateReleaseVa
 		arg.Value,
 		arg.EnvironmentID,
 		arg.Secret,
+		arg.HelmPath,
 	)
 	var i ReleaseVariable
 	err := row.Scan(
@@ -39,6 +41,7 @@ func (q *Queries) CreateReleaseVariable(ctx context.Context, arg CreateReleaseVa
 		&i.EnvironmentID,
 		&i.CreatedAt,
 		&i.Secret,
+		&i.HelmPath,
 	)
 	return i, err
 }
@@ -62,7 +65,7 @@ func (q *Queries) DeleteReleaseVariablesByRelease(ctx context.Context, releaseID
 }
 
 const getReleaseVariable = `-- name: GetReleaseVariable :one
-SELECT id, release_id, name, value, environment_id, created_at, secret FROM release_variables WHERE id = ?
+SELECT id, release_id, name, value, environment_id, created_at, secret, helm_path FROM release_variables WHERE id = ?
 `
 
 func (q *Queries) GetReleaseVariable(ctx context.Context, id int64) (ReleaseVariable, error) {
@@ -76,12 +79,13 @@ func (q *Queries) GetReleaseVariable(ctx context.Context, id int64) (ReleaseVari
 		&i.EnvironmentID,
 		&i.CreatedAt,
 		&i.Secret,
+		&i.HelmPath,
 	)
 	return i, err
 }
 
 const listAllReleaseVariables = `-- name: ListAllReleaseVariables :many
-SELECT id, release_id, name, value, environment_id, created_at, secret FROM release_variables ORDER BY id ASC
+SELECT id, release_id, name, value, environment_id, created_at, secret, helm_path FROM release_variables ORDER BY id ASC
 `
 
 func (q *Queries) ListAllReleaseVariables(ctx context.Context) ([]ReleaseVariable, error) {
@@ -101,6 +105,7 @@ func (q *Queries) ListAllReleaseVariables(ctx context.Context) ([]ReleaseVariabl
 			&i.EnvironmentID,
 			&i.CreatedAt,
 			&i.Secret,
+			&i.HelmPath,
 		); err != nil {
 			return nil, err
 		}
@@ -116,7 +121,7 @@ func (q *Queries) ListAllReleaseVariables(ctx context.Context) ([]ReleaseVariabl
 }
 
 const listReleaseVariablesByRelease = `-- name: ListReleaseVariablesByRelease :many
-SELECT id, release_id, name, value, environment_id, created_at, secret FROM release_variables WHERE release_id = ? ORDER BY created_at DESC
+SELECT id, release_id, name, value, environment_id, created_at, secret, helm_path FROM release_variables WHERE release_id = ? ORDER BY created_at DESC
 `
 
 func (q *Queries) ListReleaseVariablesByRelease(ctx context.Context, releaseID int64) ([]ReleaseVariable, error) {
@@ -136,6 +141,7 @@ func (q *Queries) ListReleaseVariablesByRelease(ctx context.Context, releaseID i
 			&i.EnvironmentID,
 			&i.CreatedAt,
 			&i.Secret,
+			&i.HelmPath,
 		); err != nil {
 			return nil, err
 		}
@@ -151,7 +157,7 @@ func (q *Queries) ListReleaseVariablesByRelease(ctx context.Context, releaseID i
 }
 
 const updateReleaseVariable = `-- name: UpdateReleaseVariable :one
-UPDATE release_variables SET release_id = ?, name = ?, value = ?, environment_id = ? WHERE id = ? RETURNING id, release_id, name, value, environment_id, created_at, secret
+UPDATE release_variables SET release_id = ?, name = ?, value = ?, environment_id = ? WHERE id = ? RETURNING id, release_id, name, value, environment_id, created_at, secret, helm_path
 `
 
 type UpdateReleaseVariableParams struct {
@@ -179,6 +185,7 @@ func (q *Queries) UpdateReleaseVariable(ctx context.Context, arg UpdateReleaseVa
 		&i.EnvironmentID,
 		&i.CreatedAt,
 		&i.Secret,
+		&i.HelmPath,
 	)
 	return i, err
 }

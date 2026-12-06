@@ -22,6 +22,8 @@ func TestVariableNamesBrowserE2E(t *testing.T) {
 		if string(b.evaluate(t, `(() => {
  document.querySelector('[data-variable-create] > summary').click();
  const input = document.querySelector('#variables-content input[name=name]');
+ input.value = 'image.tag';
+ if (!input.checkValidity()) return false;
  input.value = 'bad name';
  input.form.querySelector('[name=value]').value = 'keep-draft';
  return input.validity.patternMismatch && input.maxLength === 255 &&

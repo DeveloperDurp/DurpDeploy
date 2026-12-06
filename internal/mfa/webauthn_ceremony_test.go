@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/go-webauthn/webauthn/protocol"
@@ -19,16 +18,17 @@ func TestWebAuthn_OfficialVectorSourceUsesConfiguredModuleCache(t *testing.T) {
 	// Given: a module cache location distinct from the developer default.
 	cache := t.TempDir()
 	t.Setenv("GOMODCACHE", cache)
+	t.Setenv("GOPROXY", "off")
 
 	// When: the fixture source path is resolved.
-	path := webauthnOfficialVectorSourcePath(t)
+	path := webauthnOfficialVectorSourcePath(t, "v1.2.3")
 
 	// Then: it uses the configured cache rather than a machine-specific path.
-	if !strings.HasPrefix(path, filepath.Join(cache,
-		"github.com/go-webauthn/webauthn@")) ||
-		!strings.HasSuffix(path, filepath.Join("protocol",
-			"specification_vectors_e2e_test.go")) {
-		t.Fatal("official WebAuthn vector path ignored GOMODCACHE")
+	want := filepath.Join(cache, "github.com/go-webauthn/webauthn@v1.2.3",
+		"protocol/specification_vectors_e2e_test.go",
+	)
+	if path != want {
+		t.Fatalf("official WebAuthn vector path = %q, want %q", path, want)
 	}
 }
 

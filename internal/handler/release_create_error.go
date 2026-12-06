@@ -25,6 +25,17 @@ func (h *ReleaseHandler) renderReleaseCreateForm(
 	projectID int64,
 	state pages.ReleaseFormState,
 ) {
+	if state.ArgoEnvironmentID != 0 && state.ArgoMode == "package" {
+		h.renderArgoPackageCreateError(w, r, projectID, state)
+		return
+	}
+	if state.ArgoMode == "" {
+		mode, ok := h.argoReleaseMode(w, r, projectID)
+		if !ok {
+			return
+		}
+		state.ArgoMode = mode
+	}
 	project, err := h.repo.Queries.GetProject(r.Context(), projectID)
 	if errors.Is(err, sql.ErrNoRows) {
 		http.Error(w, "Project not found", http.StatusNotFound)
@@ -61,4 +72,27 @@ func (h *ReleaseHandler) renderReleaseCreateForm(
 	if err := page.Render(r.Context(), w); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
+}
+
+func (h *ReleaseHandler) renderArgoPackageCreateError(
+	w http.ResponseWriter,
+	r *http.Request,
+	projectID int64,
+	state pages.ReleaseFormState,
+) {
+	settings, err := h.repo.ArgoPackageSettings(
+		r.Context(), projectID, state.ArgoEnvironmentID,
+	)
+	if err != nil {
+		code, message := ArgoError(err)
+		http.Error(w, message, code)
+		return
+	}
+	w.Header().Set(hxRetargetHeader, "#argo-package-deploy")
+	w.Header().Set(hxReswapHeader, "outerHTML")
+	w.Header().Set("HX-Reselect", "#argo-package-deploy")
+	w.WriteHeader(http.StatusUnprocessableEntity)
+	renderArgoPackageDeployForm(
+		w, r, h.repo, settings, argoPackageDeployView{draft: &state},
+	)
 }

@@ -145,8 +145,13 @@ func projectPanelEnvironmentRow(
 		"",
 	)
 	for _, node := range nodes {
-		if strings.TrimSpace(dashboardText(node)) == environment {
-			return node.Parent.Parent
+		if strings.TrimSpace(dashboardText(node)) != environment {
+			continue
+		}
+		for parent := node.Parent; parent != nil; parent = parent.Parent {
+			if parent.Data == "tr" || parent.Data == "li" {
+				return parent
+			}
 		}
 	}
 	t.Fatalf("environment %q is missing from project detail", environment)

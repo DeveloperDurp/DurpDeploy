@@ -8,7 +8,7 @@ import (
 	"strconv"
 )
 
-templ EnvironmentForm(env *db.Environment, isNew bool, errorMsg string, currentPath string) {
+templ EnvironmentForm(env *db.Environment, isNew bool, errorMsg string, currentPath string, argoProjectIDs ...int64) {
 	if !CanWrite(ctx) {
 		@ViewerForbiddenMessage(
 			envFormTitle(isNew),
@@ -19,7 +19,7 @@ templ EnvironmentForm(env *db.Environment, isNew bool, errorMsg string, currentP
 		)
 	} else {
 		@layouts.Base("Environment", currentPath) {
-			@EnvironmentFormContent(env, isNew, errorMsg)
+			@EnvironmentFormContent(env, isNew, errorMsg, argoProjectIDs...)
 		}
 	}
 }
@@ -38,11 +38,15 @@ func envFormAction(isNew bool) string {
 	return "edit"
 }
 
-templ EnvironmentFormFragment(env *db.Environment, isNew bool, errorMsg string) {
-	@EnvironmentFormContent(env, isNew, errorMsg)
+templ EnvironmentFormFragment(env *db.Environment, isNew bool, errorMsg string, argoProjectIDs ...int64) {
+	@EnvironmentFormContent(env, isNew, errorMsg, argoProjectIDs...)
 }
 
-templ EnvironmentFormContent(env *db.Environment, isNew bool, errorMsg string) {
+templ EnvironmentFormContent(env *db.Environment, isNew bool, errorMsg string, argoProjectIDs ...int64) {
+	{{ argoProjectID := int64(0) }}
+	if isNew && len(argoProjectIDs) > 0 && argoProjectIDs[0] > 0 {
+		{{ argoProjectID = argoProjectIDs[0] }}
+	}
 	@components.Breadcrumbs([]components.Crumb{
 		{Label: "Home", Href: "/"},
 		{Label: "Environments", Href: "/environments"},
@@ -61,7 +65,11 @@ templ EnvironmentFormContent(env *db.Environment, isNew bool, errorMsg string) {
 				if CanWrite(ctx) {
 					<button type="submit" form="environment-settings-form" class="btn btn-primary md:btn-sm">Save</button>
 				}
-				<a href="/environments" class="btn btn-ghost md:btn-sm" x-data="backNavigation" @click="back">Back</a>
+				if argoProjectID > 0 {
+					<a href={ templ.SafeURL("/projects/" + strconv.FormatInt(argoProjectID, 10) + "/argocd/edit") } class="btn btn-ghost md:btn-sm" hx-boost="false">Back to connection</a>
+				} else {
+					<a href="/environments" class="btn btn-ghost md:btn-sm" x-data="backNavigation" @click="back">Back</a>
+				}
 			</div>
 		</div>
 		<form
@@ -80,6 +88,10 @@ templ EnvironmentFormContent(env *db.Environment, isNew bool, errorMsg string) {
 			}
 			class="space-y-4"
 		>
+			if argoProjectID > 0 {
+				<input type="hidden" name="argocd_project_id" value={ strconv.FormatInt(argoProjectID, 10) }/>
+				<p role="note">Save this environment to return to the ArgoCD connection with it selected.</p>
+			}
 			<div class="form-control">
 				<label class="label">
 					<span class="label-text">Name</span>

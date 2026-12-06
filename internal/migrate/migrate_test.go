@@ -243,3 +243,41 @@ func TestRun_PreservesExistingGooseMigrationHistory(t *testing.T) {
 	}
 	defer testutil.Close(t, second)
 }
+
+func TestRun_UpgradesPastDraftHelmMigration(t *testing.T) {
+	dsn := filepath.Join(t.TempDir(), "draft-helm.db")
+	first, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { testutil.Close(t, first) })
+	goose.SetBaseFS(migrations.FS)
+	goose.SetTableName("goose_db_version")
+	if err := goose.SetDialect("sqlite"); err != nil {
+		t.Fatal(err)
+	}
+	if err := goose.UpTo(first, ".", 80); err != nil {
+		t.Fatal(err)
+	}
+	for _, statement := range []string{
+		"INSERT INTO projects(name) VALUES ('upgrade')",
+		"INSERT INTO variables(project_id, name) VALUES (1, 'IMAGE_TAG')",
+		"INSERT INTO goose_db_version(version_id, is_applied) VALUES (81, 1)",
+	} {
+		if _, err := first.ExecContext(t.Context(), statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	second, err := Run(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { testutil.Close(t, second) })
+	var path string
+	err = second.QueryRowContext(t.Context(),
+		"SELECT helm_path FROM variables WHERE name = 'IMAGE_TAG'",
+	).Scan(&path)
+	if err != nil || path != "" {
+		t.Fatalf("existing variable path = %q, error = %v", path, err)
+	}
+}

@@ -38,6 +38,11 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 143' HUP INT TERM
+if [[ $1 == browser-argocd ]]; then
+  bash scripts/install_helm_renderer.sh "$directory/helm"
+  export PATH="$directory/helm:$PATH"
+  export DURPDEPLOY_REQUIRE_HELM=1
+fi
 executable=$(node -e 'try { process.stdout.write(require("playwright").chromium.executablePath()); } catch { process.exit(1); }' 2>/dev/null) || executable=
 if [[ -x $executable ]]; then
   : > "$directory/browser.log"

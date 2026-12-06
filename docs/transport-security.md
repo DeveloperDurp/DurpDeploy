@@ -91,6 +91,7 @@ The fixture uses IPv4 networking and does not certify arbitrary IPv6 routing or 
 Each TCP connection has a one-second deadline.
 Each target has a one-minute total budget.
 Each testssl.sh scan has a five-minute budget.
+The transport test has a ten-minute tools image build budget.
 The GitLab job has a 30-minute budget.
 Cleanup runs after success, failure, cancellation, and ordinary termination signals.
 SIGKILL or engine failure can prevent cleanup.
@@ -101,6 +102,7 @@ If cleanup fails, retain the private recovery record and retry its printed teard
 Sanitized reports are under `artifacts/transport/`.
 CI retains them for seven days, including failures.
 Reports identify the source commit, stage, policy results, and cleanup failures.
+A tools image build failure prints the exit status and elapsed time in the job log.
 Browser failures record an allowed check phase, a failure category, and the exit status.
 Raw browser errors remain private.
 They also record a source-file digest and disclose application image overrides.

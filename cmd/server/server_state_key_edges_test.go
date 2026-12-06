@@ -15,7 +15,7 @@ func TestServerStateRotationPreservesEmptyAndNull(t *testing.T) {
 	for _, store := range serverStateStores {
 		for _, empty := range []sql.NullString{{}, {String: "", Valid: true}} {
 			if !empty.Valid &&
-				(store.name == "totp" || store.enrollment || store.name == "project-template") {
+				(store.name == "totp" || store.enrollment || store.name == "project-template" || store.notNull) {
 				continue
 			}
 			t.Run(
@@ -33,6 +33,7 @@ func checkEmptyServerStateRotation(
 ) {
 	t.Helper()
 	f := newServerStateKeyFixture(t)
+	store.prepare(t, f)
 	if store.enrollment {
 		store.seed(t, f, "")
 	} else if _, err := f.repo.DB.ExecContext(t.Context(), store.insert, empty); err != nil {

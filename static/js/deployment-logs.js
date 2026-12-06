@@ -340,6 +340,9 @@ export function registerLogComponents(Alpine) {
 			this.source.addEventListener('log', event => this.message(event));
 			this.source.addEventListener('complete', event => {
 				this.finish(JSON.parse(event.data).status);
+				if (document.getElementById('argocd-operation')) {
+					document.body.dispatchEvent(new Event('argocd-deployment-complete'));
+				}
 				this.source?.close();
 				this.source = null;
 			});

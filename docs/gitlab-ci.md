@@ -135,11 +135,22 @@ The CI agent build redirects its Dockerfile base images through Harbor without c
 Other jobs start a private Docker daemon inside their job container.
 The daemon and test process use the same filesystem paths.
 The daemon stores image layers on the Kubernetes build volume.
+The daemon uses the pod's `eth0` MTU for its default bridge and new bridge networks.
+Read the [Docker daemon network options](https://docs.docker.com/reference/cli/dockerd/#default-network-options) for these settings.
+The setup rejects invalid interface MTUs before starting the daemon.
+Daemon logs stay in the job's `CI_JOB_TEMP` directory.
 Use an ephemeral build volume for private Docker data.
 The setup preserves the job temporary directory on disk.
 This arrangement supports bind mounts, agent socket mounts, and loopback published ports.
 The pod removes the private daemon and its containers when the job ends.
 The Go test runner also removes containers owned by each test session.
+
+Docker jobs print numeric interface MTUs, cgroup counters, and build-volume capacity after daemon startup.
+Failed coverage jobs capture these values again in `artifacts/ci-build-diagnostics/failure.txt`.
+The capture excludes environment values, credentials, process arguments, and daemon logs.
+Numeric reports use directory mode `0755` and file mode `0644` so scanner jobs can read downloaded artifacts.
+Each capture allows eight seconds and a two-second termination grace period.
+Read these records before changing job limits or networking.
 
 The Podman job runs as `pwuser` with subordinate user and group mappings.
 It uses VFS storage and starts `podman system service` without systemd.
@@ -160,6 +171,21 @@ Ask the runner administrator to enable user namespaces if the job reports this p
 Keep `runUntagged` enabled for this runner.
 Keep the existing privileged Kubernetes job setting for the nested runtimes.
 Use the scheduled CI registry cleanup for old helper images, browser images, and closed merge request caches.
+
+### Stock ArgoCD integration test
+
+The `argocd-stock` merge request job creates two temporary Kind clusters.
+It uses ArgoCD v3.6.1 and a dedicated account with scoped permissions.
+The job checks first deployment, a second release, promotion, and a move to a clean instance.
+It also checks permission errors in the API and deploy form before ArgoCD receives any writes.
+The job checks deployment to a preconfigured AppProject with an empty source list and no project read permission.
+Read `artifacts/argocd-stock/proof.log` for the results.
+
+To run the same test locally, build the application with `make build`.
+Run `bash scripts/argocd_stock_e2e.sh` on Linux AMD64 with Docker, Helm, Python 3, and OpenSSL.
+For rootless Podman, set `DURPDEPLOY_CONTAINER_RUNTIME=podman` and use a systemd user session.
+Set `DURPDEPLOY_E2E_BINARY` to use an existing server build.
+The script deletes the two test clusters and the temporary credentials when it exits.
 
 ### Scheduled CI registry cleanup
 
@@ -259,7 +285,7 @@ Each invocation uses a separate namespace and database.
 Interpreter images load before deployment deadlines start.
 Run `bash scripts/e2e_server_containers.sh` without arguments to select all server scenarios in an isolated CI job.
 
-The browser job runs five shards: navigation, resources, permissions, execution, and agents.
+The browser job runs six shards for navigation, resources, ArgoCD, permissions, execution, and agents.
 Each shard retains its test selections and assertions.
 Navigation, resources, permissions, and execution each use one Go test process.
 These processes retain race detection and isolated browser contexts.
