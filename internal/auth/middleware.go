@@ -97,10 +97,18 @@ func sessionMiddleware(
 			}
 
 			newExpiry := time.Now().Add(24 * time.Hour).Unix()
-			_ = repo.Queries.TouchSession(r.Context(), db.TouchSessionParams{
-				ExpiresAt: newExpiry,
-				ID:        session.ID,
-			})
+			// Skip redundant renewals within a minute of the 24-hour target.
+			// Still shorten expiries that exceed that target.
+			if session.ExpiresAt <= newExpiry-60 ||
+				session.ExpiresAt > newExpiry {
+				_ = repo.Queries.TouchSession(
+					r.Context(),
+					db.TouchSessionParams{
+						ExpiresAt: newExpiry,
+						ID:        session.ID,
+					},
+				)
+			}
 
 			user := &db.User{
 				ID:    session.UserID,
