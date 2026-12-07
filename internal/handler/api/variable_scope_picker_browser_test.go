@@ -30,9 +30,11 @@ func (b *packageBrowser) selectVariableScope(
 		var point struct{ X, Y float64 }
 		decodeStepLogTest(
 			t,
-			b.evaluate(t, fmt.Sprintf(`(() => {
+			b.evaluate(t, fmt.Sprintf(`(async () => {
 	 const element = %s;
-	 element.scrollIntoView({block:'center'});
+	 element.scrollIntoView({block:'center', behavior:'instant'});
+	 // Let Chromium paint the scroll and its anchored picker before clicking.
+	 await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 	 const box = element.getBoundingClientRect();
 	 return {X: box.x + box.width / 2, Y: box.y + box.height / 2};
 	})()`, expression)),

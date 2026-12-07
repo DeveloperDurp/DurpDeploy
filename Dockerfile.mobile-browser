@@ -1,12 +1,12 @@
 # syntax=harbor.durp.info/dockerhub/docker/dockerfile:1
 # Go 1.26.11 is copied into Playwright's pinned runtime image so its bundled
-# Chromium and Linux dependencies match package-lock.json's Playwright 1.61.1.
+# Chromium and Linux dependencies match package-lock.json's Playwright 1.65.2.
 FROM harbor.durp.info/dockerhub/library/golang:1.26.11-bookworm@sha256:dc40a13b61304647ed7e5d581d246b86413dfc29d63c6d018310feb93cd98fc0 AS go
 
 # Node.js 24.22.3 uses the official glibc distribution.
 FROM harbor.durp.info/dockerhub/library/node:24.22.3-bookworm@sha256:49f7adaf9f1574bc45c20ea317139b39a59d7e758d0e93745e112fd85cb42623 AS node
 
-FROM harbor.durp.info/microsoft/playwright:v1.61.1-noble
+FROM harbor.durp.info/microsoft/playwright:v1.65.2-noble
 
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 
