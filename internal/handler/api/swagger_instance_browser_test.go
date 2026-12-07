@@ -29,7 +29,7 @@ func TestSwaggerInstanceBrowserE2E(t *testing.T) {
 			}, &struct{}{})
 			b.wait(
 				t,
-				`window.ui && document.querySelector('#operations-health-healthzAPI')`,
+				`window.ui && document.querySelector('#swagger-ui .opblock')`,
 			)
 			if string(b.evaluate(t, fmt.Sprintf(`(() => {
 const target = document.querySelector('#api-target');
@@ -113,8 +113,8 @@ return operation.querySelector('.live-responses-table tbody .response-col_status
  return getComputedStyle(url).color === 'rgb(238, 238, 238)'
    && curl.scrollWidth <= curl.clientWidth
    && curlBox.left >= containerBox.left && curlBox.right <= containerBox.right
-   && !!operation.querySelector('button[aria-label="Copy cURL command"]')
-   && !!response.querySelector('button[aria-label="Copy response"]')
+   && !!operation.querySelector('button[aria-label="Copy cURL command to clipboard"]')
+   && !!response.querySelector('button[aria-label="Copy code to clipboard"]')
    && !document.querySelector('#swagger-ui .filter-container').getClientRects().length
    && response.querySelector('.download-contents').getBoundingClientRect().top >= code.getBoundingClientRect().bottom;
 })()`)
@@ -130,6 +130,7 @@ return operation.querySelector('.live-responses-table tbody .response-col_status
  const search = document.querySelector('[x-data="apiDocs"] input[type=search]');
  search.value = '';
  search.dispatchEvent(new Event('input', {bubbles:true}));
+ window.ui.layoutActions.parseDeepLinkHash('#/projects/listProjects');
  return true;
 })()`)
 			b.wait(

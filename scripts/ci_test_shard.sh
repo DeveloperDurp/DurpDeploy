@@ -134,7 +134,7 @@ case ${1:?usage: ci_test_shard.sh SUITE} in
       '^TestBrowserContextIsolationE2E$'
       '^TestScreenshotRenderingReadinessBrowserE2E$'
       '^TestVariableScopesBeforeDeploymentBrowserE2E$'
-      '^Test(SwaggerInstance|ReleaseDeferredPackage|ReleaseRefreshConflictStaysOnPage|ReleaseCapture|ThemeStyles|PackageRepository|PackageRepositoryBack|BackNavigation|BackHistory|PageNavigation|PageNavigationExpiredSession|OIDCNavigation|FramingPolicy)BrowserE2E$'
+      '^Test(SwaggerInstance|SwaggerNavigation|ReleaseDeferredPackage|ReleaseRefreshConflictStaysOnPage|ReleaseCapture|ThemeStyles|PackageRepository|PackageRepositoryBack|BackNavigation|BackHistory|PageNavigation|PageNavigationExpiredSession|OIDCNavigation|FramingPolicy)BrowserE2E$'
       '^Test(DeploymentMobile|DeploymentListMobile|ResourceListMobile|HomeMobile|HomeRunningPoll|HomeChartTimer|SchedulePages|ScheduleTransitions|MainPagePattern)BrowserE2E$'
     )
     ;;

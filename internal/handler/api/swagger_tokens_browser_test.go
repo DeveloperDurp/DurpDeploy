@@ -57,7 +57,7 @@ return true;
 			Items []struct{ ID int64 }
 			Total int
 		}
-		decodeStepLogTest(t, b.swaggerTokenRequest(t, "projects-listProjects",
+		decodeStepLogTest(t, b.swaggerTokenRequest(t, "projects/listProjects",
 			projectsURL, "", "", 200), &page)
 		if page.Total != total || len(page.Items) != total {
 			t.Fatal("Swagger project list did not match current token grants")
@@ -70,7 +70,7 @@ return true;
 		}
 	}
 	list(2)
-	b.swaggerTokenRequest(t, "projects-getProject",
+	b.swaggerTokenRequest(t, "projects/getProject",
 		fmt.Sprintf("%s/api/v1/projects/%d", f.baseURL, private.ID),
 		fmt.Sprint(private.ID), "", 403)
 	body, err := json.Marshal(map[string]int64{
@@ -79,7 +79,7 @@ return true;
 	if err != nil {
 		t.Fatal(err)
 	}
-	b.swaggerTokenRequest(t, "deployments-createDeployment",
+	b.swaggerTokenRequest(t, "deployments/createDeployment",
 		f.baseURL+f.base()+"/deployments", fmt.Sprint(f.project.ID),
 		string(body), 403)
 	var before struct{ Total int }
@@ -94,16 +94,16 @@ return true;
 	}, 200)
 	// Keep the original authorization value to test immediate grant changes.
 	list(1)
-	b.swaggerTokenRequest(t, "projects-getProject",
+	b.swaggerTokenRequest(t, "projects/getProject",
 		fmt.Sprintf("%s/api/v1/projects/%d", f.baseURL, other.ID),
 		fmt.Sprint(other.ID), "", 403)
 	var deployment db.Deployment
 	decodeStepLogTest(t, b.swaggerTokenRequest(t,
-		"deployments-createDeployment", f.baseURL+f.base()+"/deployments",
+		"deployments/createDeployment", f.baseURL+f.base()+"/deployments",
 		fmt.Sprint(f.project.ID), string(body), 201), &deployment)
 	f.completion(t, deployment.ID, events.DeploymentSucceeded)
 	var saved db.Deployment
-	decodeStepLogTest(t, b.swaggerTokenRequest(t, "deployments-getDeployment",
+	decodeStepLogTest(t, b.swaggerTokenRequest(t, "deployments/getDeployment",
 		fmt.Sprintf("%s/api/v1/deployments/%d", f.baseURL, deployment.ID),
 		fmt.Sprint(deployment.ID), "", 200), &saved)
 	if saved.Status != "succeeded" || saved.ReleaseID != release.ID {
@@ -115,9 +115,9 @@ return true;
 		t.Fatal("Swagger execution did not retain its script output")
 	}
 	f.api(t, "DELETE", "/api/v1/tokens/"+token.TokenID, nil, 204)
-	b.swaggerTokenRequest(t, "projects-listProjects",
+	b.swaggerTokenRequest(t, "projects/listProjects",
 		projectsURL, "", "", 401)
-	b.swaggerTokenRequest(t, "deployments-createDeployment",
+	b.swaggerTokenRequest(t, "deployments/createDeployment",
 		f.baseURL+f.base()+"/deployments", fmt.Sprint(f.project.ID),
 		string(body), 401)
 	var after struct{ Total int }
@@ -133,7 +133,11 @@ func (b *packageBrowser) swaggerTokenRequest(
 	t *testing.T, operation, requestURL, id, body string, status int,
 ) []byte {
 	t.Helper()
-	selector := "#operations-" + operation
+	selector := "#operations-" + strings.ReplaceAll(operation, "/", "-")
+	b.evaluate(t, fmt.Sprintf(
+		`window.ui.layoutActions.parseDeepLinkHash(%q); true`, "#/"+operation,
+	))
+	b.wait(t, fmt.Sprintf(`document.querySelector(%q)`, selector))
 	b.evaluate(t, fmt.Sprintf(`(() => {
 const operation = document.querySelector(%q);
 if (!operation.classList.contains('is-open'))

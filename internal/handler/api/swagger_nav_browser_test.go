@@ -13,7 +13,7 @@ func TestSwaggerNavigationBrowserE2E(t *testing.T) {
 	b.navigateBackTest(t, f.baseURL+"/api/swagger/index.html")
 	b.wait(
 		t,
-		`window.ui && document.querySelector('#app-navbar')?._x_dataStack?.length && document.querySelector('#operations-health-healthzAPI')`,
+		`window.ui && document.querySelector('#app-navbar')?._x_dataStack?.length && document.querySelector('#swagger-ui .opblock')`,
 	)
 	if string(
 		b.evaluate(
