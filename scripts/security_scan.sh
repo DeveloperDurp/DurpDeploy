@@ -96,8 +96,9 @@ case "$scanner" in
       [[ "$(git rev-parse --show-toplevel)" == "$scan_root" ]] || fail 'scan must start at repository root'
       history_args=(--all)
       if [[ -n "${SECURITY_GIT_RANGE:-}" ]]; then
-        [[ "$SECURITY_GIT_RANGE" =~ ^[0-9a-f]{40}\.\.[0-9a-f]{40}$ ]] || fail 'invalid PR commit range'
-        history_args=("$SECURITY_GIT_RANGE")
+        [[ "$SECURITY_GIT_RANGE" =~ ^[0-9a-f]{40}(\.\.[0-9a-f]{40})?$ ]] \
+          || fail 'invalid history commit or range'
+        history_args=("$SECURITY_GIT_RANGE" --)
       fi
       "$tool_dir/gitleaks" git "${args[@]}" --log-opts="${history_args[*]}" \
         --report-path="$private/history.json" >"$private/history.log" 2>&1 || scan_exit=$?
@@ -108,6 +109,7 @@ case "$scanner" in
       [[ -s "$private/files" ]] || fail 'no source files to scan'
       tar -c --null -T "$private/files" | tar -x -C "$private/tree"
     else
+      [[ -z "${SECURITY_GIT_RANGE:-}" ]] || fail 'history scope requires a Git checkout'
       printf '[]\n' >"$private/history.json"
       ln -s "$scan_root" "$private/tree"
     fi

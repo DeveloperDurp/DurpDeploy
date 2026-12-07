@@ -87,6 +87,11 @@ for report in '' '   ' '{}' '[] []' '[{}]' \
   expect_exit nonzero jq -se -f "$root/.security/gitleaks-report.jq" "$fixture/report.json"
 done
 
+# An explicit history scope must fail when the source has no Git history.
+checkout=$(git -C "$root" rev-parse HEAD)
+expect_exit 2 env SECURITY_GIT_RANGE="$checkout" bash "$runner" gitleaks "$fixture/app"
+jq -e '.status == "incomplete"' "$fixture/reports/gitleaks.json" >/dev/null
+
 # Given a synthetic credential generated only in temporary files.
 canary="ghp_$(openssl rand -hex 20)"
 printf 'api_key = "%s"\n' "$canary" >"$fixture/app/canary.txt"
@@ -134,8 +139,7 @@ cp "$root/internal/logscrub/default_prefix_test.go" "$allowlist_fixture/other.go
 expect_exit 1 bash "$runner" gitleaks "$allowlist_fixture"
 
 # Given a credential removed from the current tree but retained in PR history.
-git clone -q --no-checkout "$root" "$fixture/history"
-git -C "$fixture/history" read-tree --empty
+git init -q "$fixture/history"
 # Explicit paths keep worktree-aware hooks working in reference transactions.
 fixture_commit() {
   local message=$1
@@ -153,14 +157,22 @@ printf 'safe\n' >"$fixture/history/config.txt"
 git -C "$fixture/history" add config.txt
 fixture_commit 'remove synthetic credential'
 head=$(git -C "$fixture/history" rev-parse HEAD)
-# When / Then: both the PR range and full-history modes detect the removal.
+# When / Then: all history modes detect a credential removed from the tree.
 expect_exit 1 env SECURITY_GIT_RANGE="$base..$head" bash "$runner" gitleaks "$fixture/history"
+expect_exit 1 env SECURITY_GIT_RANGE="$head" bash "$runner" gitleaks "$fixture/history"
 expect_exit 1 bash "$runner" gitleaks "$fixture/history"
 if grep -FRq -- "$canary" "$fixture/reports" "$fixture/output"; then
   printf 'FAIL: history evidence exposed synthetic credential\n' >&2
   exit 1
 fi
 expect_exit 2 env SECURITY_GIT_RANGE=invalid bash "$runner" gitleaks "$fixture/history"
+
+# A checked-out CI commit excludes credentials reachable only from another ref.
+git -C "$fixture/history" switch -q --detach "$base"
+expect_exit 0 env SECURITY_GIT_RANGE="$base" bash "$runner" gitleaks "$fixture/history"
+jq -e '.status == "complete" and .blocking == 0' "$fixture/reports/gitleaks.json" >/dev/null
+expect_exit 1 bash "$runner" gitleaks "$fixture/history"
+jq -e '.blocking > 0 and all(.findings[]; .commit != "")' "$fixture/reports/gitleaks.json" >/dev/null
 
 # Given a workflow that weakens permissions or disables findings.
 for mutation in 's/security-scan:/security-scan:\n  environment: production/' 's/make security-scan-test/true/'; do

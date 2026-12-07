@@ -247,11 +247,13 @@ Pins: govulncheck 1.8.0, gosec 2.29.0, Gitleaks 8.30.1.
   scans test sources as well as application sources. Compile/load errors, empty analysis, and
   invalid reports fail.
 - Gitleaks fails on credentials in the current source tree or Git history.
-  Merge requests scan base SHA..head SHA and the pipeline checkout source tree. Main,
-  scheduled, manual, and default local scans inspect all available history.
-  Checkout fetches full history. Ignored binaries, databases, and reports
-  are not source inputs. To reproduce a merge request range locally, export
-  `SECURITY_GIT_RANGE=<40-character-base-SHA>..<40-character-head-SHA>`.
+  Merge request pipelines scan the commits in the merge request range.
+  Other pipelines scan the checked-out commit and its ancestors.
+  Each pipeline also scans the checked-out source tree.
+  Local scans include all available refs by default.
+  To reproduce a pipeline history scan, set `SECURITY_GIT_RANGE`.
+  Use a 40-character commit SHA or two 40-character SHAs separated by `..`.
+  Ignored binaries, databases, and reports are outside the source scan.
 - Scanner errors, absent tools, unavailable vulnerability databases, and
   malformed reports fail rather than produce a clean result.
 

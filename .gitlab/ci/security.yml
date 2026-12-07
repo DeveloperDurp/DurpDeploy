@@ -44,6 +44,8 @@ security-scan:
         make security-scan-test
         bash scripts/go_test.sh -race -count=1 -run '^TestAPITokenTelemetryE2E$' ./internal/handler/api
         export SECURITY_GIT_RANGE="${CI_MERGE_REQUEST_DIFF_BASE_SHA:?}..${CI_COMMIT_SHA:?}"
+      else
+        export SECURITY_GIT_RANGE="${CI_COMMIT_SHA:?}"
       fi
       result=0
       for scanner in govulncheck gosec gitleaks; do
