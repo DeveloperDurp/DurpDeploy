@@ -377,15 +377,21 @@ security options and receive no socket mount.
 
 `DURPDEPLOY_CONTAINER_NAMESPACE` defaults to `durpdeploy`.
 
-Local deployments also require the digest-pinned Alpine staging helper from
-the quick-start pull command above. Cache it in the runtime that executes the
-steps, using the same Podman user or Docker endpoint. The runtime pulls a
-missing helper before execution. For an offline installation, transfer this
-image with the runtime's `save` and `load` commands alongside every step image
-before starting deployments.
+Deployments that keep staging mounted use the digest-pinned Alpine helper
+from the quick-start pull command above.
+Cache it in the runtime that executes the steps.
+Use the same Podman user or Docker endpoint.
+The runtime pulls a missing helper before execution.
+Before starting offline deployments, transfer the helper and step images.
+Use the runtime's `save` and `load` commands.
 
-The helper keeps a per-deployment tmpfs volume mounted between local steps and
-retries. This path is exercised against a rootless Podman 5.8.7 Unix-socket
+The helper keeps a per-deployment tmpfs volume mounted between local steps and retries.
+Podman can mount the volume directly for a single server step without retries or artifact approval.
+DurpDeploy checks the volume before starting the step.
+For an eligible final script, the initialized workload holds the mount while DurpDeploy removes its helper.
+DurpDeploy uses the configured Podman socket to create and inspect bounded single-use volumes.
+DurpDeploy uses the client when the native API route is unavailable.
+The staging path is exercised against a rootless Podman 5.8.7 Unix-socket
 service, including kernel byte/inode bounds and success, failure, and cancel
 cleanup. To verify another rootless installation, run the real API test against
 its socket:
@@ -641,6 +647,42 @@ Failed writes after retry admission closes remain available for startup recovery
 Startup recovery also reconciles writes that exceed the retry deadline.
 Cancellation and unconfirmed cleanup retain their existing status rules.
 Remote cancellation still requires agent acknowledgment or lease expiry.
+
+#### Recover an interrupted Podman create
+
+Before creating a single-use Podman volume or workload, DurpDeploy records the pending operation.
+Before creating the workload, DurpDeploy also records the exact names of its staging volumes.
+DurpDeploy retains those names until it confirms volume removal.
+This permits recovery when Podman replaces a missing staging volume without its labels.
+After restart, an exact object with matching ownership labels confirms that Podman completed the request.
+The runner then removes the deployment resources.
+If the object is absent, its deployment stays in `cleanup_unconfirmed`.
+Other deployments continue their normal recovery.
+
+If the warning identifies an unconfirmed create, check the exact object on the configured runtime.
+If the object appears, restart DurpDeploy to retry reconciliation.
+If the object stays absent, use the following procedure during a maintenance window.
+
+1. Stop every DurpDeploy server that uses the affected database and runtime namespace.
+2. Drain requests on the configured Podman API service and any intervening socket proxy.
+3. Verify that the service has finished or discarded every request from the stopped server.
+4. If you cannot verify this, leave the database record in place.
+5. Match the four recorded fields to the exact warning.
+
+```sql
+SELECT deployment_id, namespace, object_kind, object_name FROM container_create_intents;
+```
+
+6. Bind the four verified values to this statement in your database client.
+
+```sql
+DELETE FROM container_create_intents
+WHERE deployment_id = ? AND namespace = ? AND object_kind = ? AND object_name = ?;
+```
+
+7. Verify that the statement removed exactly one record.
+8. Start DurpDeploy with the same runtime namespace.
+9. Verify the cleanup result in the deployment log.
 
 ### The dashboard loads but deploys fail
 

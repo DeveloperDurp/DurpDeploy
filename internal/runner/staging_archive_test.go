@@ -30,7 +30,7 @@ func TestStagingMergedArchiveBudget(t *testing.T) {
 		box, err := secret.NewBox(make([]byte, 32))
 		require.NoError(t, err)
 		r.repo.SetSecretBox(box)
-		file, err := r.mergeRemoteStaging(t.Context(), key)
+		file, err := r.mergeRemoteStaging(t.Context(), key, false)
 		if limit == 3071 {
 			require.ErrorIs(t, err, staging.ErrInvalid)
 			require.Nil(t, file)

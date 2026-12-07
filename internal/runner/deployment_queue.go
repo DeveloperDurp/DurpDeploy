@@ -18,31 +18,30 @@ func (r *DeploymentRunner) ServeQueue(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
+		case <-r.repo.QueueReady():
 		case <-ticker.C:
 			if err := r.repo.ReconcileDeploymentQueues(ctx); err != nil {
 				slog.Error("reconcile deployment queues", "err", err)
 				continue
 			}
-			pending, err := r.repo.Queries.ListPendingDeployments(ctx)
-			if err != nil {
-				slog.Error("list admitted deployments", "err", err)
-				continue
-			}
-			for _, d := range pending {
-				if !d.AssignedAgentID.Valid {
-					go r.Run(ctx, d.ID, d.ReleaseID, d.EnvironmentID)
-				}
-			}
-			active, err := r.repo.Queries.ListRecoverableArgoSyncDeployments(
-				ctx,
-			)
-			if err != nil {
-				slog.Error("list ArgoCD operations for observation")
-				continue
-			}
-			for _, d := range active {
+		}
+		pending, err := r.repo.Queries.ListPendingDeployments(ctx)
+		if err != nil {
+			slog.Error("list admitted deployments", "err", err)
+			continue
+		}
+		for _, d := range pending {
+			if !d.AssignedAgentID.Valid {
 				go r.Run(ctx, d.ID, d.ReleaseID, d.EnvironmentID)
 			}
+		}
+		active, err := r.repo.Queries.ListRecoverableArgoSyncDeployments(ctx)
+		if err != nil {
+			slog.Error("list ArgoCD operations for observation", "err", err)
+			continue
+		}
+		for _, d := range active {
+			go r.Run(ctx, d.ID, d.ReleaseID, d.EnvironmentID)
 		}
 	}
 }

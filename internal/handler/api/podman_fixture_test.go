@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"durpdeploy/internal/testutil"
 )
 
 func fakePodman(t *testing.T) string {
@@ -11,12 +13,12 @@ func fakePodman(t *testing.T) string {
 	t.Setenv("DURPDEPLOY_CONTAINER_RUNTIME", "podman")
 	dir := t.TempDir()
 	binary := filepath.Join(dir, "podman")
-	cli := `#!/bin/sh
+	cli := "#!/bin/sh\n" + testutil.FakePodmanStageVolume + `
 case "$3" in
 info) printf '{"host":{"security":{"rootless":true}}}';;
-ps|rm) ;;
+ps|rm|create) ;;
 inspect) printf 'true\n';;
-run)
+run|start)
   for arg do case "$arg" in --detach) exit 0;; esac; done
   exec bash -c "$(cat)";;
 esac

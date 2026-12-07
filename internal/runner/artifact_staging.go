@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -26,8 +27,9 @@ func artifactStagingCapacity(limits config.ArtifactLimits) int64 {
 const artifactHelperImage = "harbor.durp.info/dockerhub/library/alpine@sha256:ce64758a109eb420d874a118f87920e625e12d3634e03b4a5573fd9f6e5d3507"
 
 type artifactStage struct {
-	volume, keeper      string
-	creationUnconfirmed bool
+	volume, keeper       string
+	creationUnconfirmed  bool
+	keepForPendingCreate bool
 }
 
 func (r *DeploymentRunner) stageArtifact(
@@ -130,36 +132,38 @@ func (r *DeploymentRunner) cleanupArtifact(deploymentID int64) error {
 	r.mu.Lock()
 	stages, exists := r.staging[deploymentID]
 	r.mu.Unlock()
-	if !exists {
-		return transferErr
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
+	if !exists {
+		return errors.Join(
+			transferErr,
+			r.releaseLiveStageClaims(ctx, deploymentID),
+		)
+	}
 	cleanupErr := transferErr
 	for _, stage := range stages {
 		if stage.creationUnconfirmed {
 			cleanupErr = errors.Join(cleanupErr, errContainerCleanup)
+			// A pending Podman create can implicitly replace a removed
+			// staging volume with an unbounded, unlabeled volume.
+			if stage.keeper == "" || stage.keepForPendingCreate {
+				continue
+			}
 		}
-		output, err := r.engine.command(ctx, r.engine.removeArgs(stage.keeper)...).
-			CombinedOutput()
-		if err = r.engine.removalError(output, err); err != nil {
-			r.recordCleanupFailure(ctx, deploymentID, fmt.Errorf(
-				"remove staging keeper %q: %w: %s",
-				stage.keeper, err, strings.TrimSpace(string(output)),
-			))
-			cleanupErr = errors.Join(cleanupErr, errContainerCleanup, err)
-			continue
+		if stage.keeper != "" {
+			output, err := r.engine.removeContainer(ctx, stage.keeper)
+			if err != nil {
+				r.recordCleanupFailure(ctx, deploymentID, fmt.Errorf(
+					"remove staging keeper %q: %w: %s",
+					stage.keeper, err, strings.TrimSpace(string(output)),
+				))
+				cleanupErr = errors.Join(cleanupErr, errContainerCleanup, err)
+				continue
+			}
 		}
-		output, err = r.engine.command(ctx, "volume", "rm", stage.volume).
-			CombinedOutput()
-		if err != nil &&
-			!strings.Contains(
-				strings.ToLower(string(output)),
-				"no such volume",
-			) {
+		if err := r.engine.removeStageVolume(ctx, stage.volume); err != nil {
 			r.recordCleanupFailure(ctx, deploymentID, fmt.Errorf(
-				"remove staging volume %q: %w: %s",
-				stage.volume, err, strings.TrimSpace(string(output)),
+				"remove staging volume %q: %w", stage.volume, err,
 			))
 			cleanupErr = errors.Join(cleanupErr, errContainerCleanup, err)
 		}
@@ -167,10 +171,33 @@ func (r *DeploymentRunner) cleanupArtifact(deploymentID int64) error {
 	if cleanupErr != nil {
 		return cleanupErr
 	}
+	if err := r.releaseLiveStageClaims(ctx, deploymentID); err != nil {
+		return errors.Join(errContainerCleanup, err)
+	}
 	r.mu.Lock()
 	delete(r.staging, deploymentID)
 	r.mu.Unlock()
 	return nil
+}
+
+func (r *DeploymentRunner) forgetStagingVolume(
+	deploymentID int64,
+	volume string,
+) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	stages := r.staging[deploymentID]
+	for index, stage := range stages {
+		if stage.volume == volume {
+			stages = slices.Delete(slices.Clone(stages), index, index+1)
+			break
+		}
+	}
+	if len(stages) == 0 {
+		delete(r.staging, deploymentID)
+	} else {
+		r.staging[deploymentID] = stages
+	}
 }
 
 func (r *DeploymentRunner) recordCleanupFailure(
@@ -207,13 +234,19 @@ func (r *DeploymentRunner) recordCleanupFailure(
 	}
 }
 
-func (r *DeploymentRunner) reconcileArtifactVolumes(ctx context.Context) error {
+func (r *DeploymentRunner) reconcileArtifactVolumes(
+	ctx context.Context,
+	pending map[int64]bool,
+) error {
 	output, err := r.engine.command(ctx, "volume", "ls", "--quiet", "--filter=label=io.durpdeploy.artifact=true", "--filter=label=io.durpdeploy.namespace="+r.engine.scope()).
 		Output()
 	if err != nil {
 		return fmt.Errorf("list artifact volumes: %w", err)
 	}
 	for _, volume := range strings.Fields(string(output)) {
+		if protectedStageName(volume, pending) {
+			continue
+		}
 		if _, err := r.engine.command(ctx, "volume", "rm", volume).
 			CombinedOutput(); err != nil {
 			return fmt.Errorf("remove artifact volume: %w", err)

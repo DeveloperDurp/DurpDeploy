@@ -304,7 +304,7 @@ func (h *DeploymentHandler) ListDeployments(
 		fToUnix = sql.NullInt64{Int64: n, Valid: true}
 	}
 
-	deployments, err := h.repo.Queries.ListDeploymentsWithRefsFiltered(
+	deployments, total, err := h.repo.DeploymentHistoryPage(
 		r.Context(),
 		db.ListDeploymentsWithRefsFilteredParams{
 			FQuery:     handler.ListSearchPattern(query),
@@ -318,25 +318,6 @@ func (h *DeploymentHandler) ListDeployments(
 			FToUnix:    fToUnix,
 			PageOffset: offset,
 			PageLimit:  limit,
-		},
-	)
-	if err != nil {
-		RespondError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-
-	total, err := h.repo.Queries.CountDeploymentsWithRefsFiltered(
-		r.Context(),
-		db.CountDeploymentsWithRefsFilteredParams{
-			FQuery:     handler.ListSearchPattern(query),
-			TokenID:    auth.ScopedTokenID(r.Context()),
-			UserID:     user.ID,
-			IsAdmin:    isAdmin,
-			FProjectID: fProjectID,
-			FEnvID:     fEnvID,
-			FStatus:    fStatus,
-			FFromUnix:  fFromUnix,
-			FToUnix:    fToUnix,
 		},
 	)
 	if err != nil {

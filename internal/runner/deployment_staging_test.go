@@ -16,6 +16,210 @@ import (
 	"durpdeploy/internal/repository"
 )
 
+func TestSingleUsePodmanCreateSettlesBeforeCancellation(t *testing.T) {
+	r, _, trace := podmanFixture(t, `
+case "$3" in
+create)
+  printf started > "$PODMAN_TRACE"
+  sleep 0.15
+  printf settled >> "$PODMAN_TRACE"
+  ;;
+esac
+`)
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	result := make(chan error, 1)
+	go func() {
+		result <- r.prepareSingleUseAttempt(
+			ctx, localStepAttempt{}, "attempt", []string{"create"}, nil,
+		)
+	}()
+	ticker := time.NewTicker(time.Millisecond)
+	defer ticker.Stop()
+	for {
+		if _, err := os.Stat(trace); err == nil {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal("Podman create did not start")
+		case <-ticker.C:
+		}
+	}
+	cancel()
+	if err := <-result; !errors.Is(err, context.Canceled) {
+		t.Fatalf("create after cancellation: %v", err)
+	}
+	contents, err := os.ReadFile(trace)
+	if err != nil || string(contents) != "startedsettled" {
+		t.Fatalf("cancelled create had not settled: %q, %v", contents, err)
+	}
+}
+
+func TestFinalWorkloadHoldsStageWhileKeeperIsRemoved(t *testing.T) {
+	r, repo, trace := podmanFixture(t, `
+case "$3" in
+init)
+  while [ ! -e "$PODMAN_TRACE.importing" ]; do sleep 0.01; done
+  touch "$PODMAN_TRACE.mounted";;
+exec)
+  touch "$PODMAN_TRACE.importing"
+  while [ ! -e "$PODMAN_TRACE.mounted" ]; do sleep 0.01; done
+  cat >/dev/null
+  touch "$PODMAN_TRACE.imported";;
+start)
+  test -e "$PODMAN_TRACE.imported" || exit 8
+  while [ ! -e "$PODMAN_TRACE.releasing" ]; do sleep 0.01; done
+  for name do :; done
+  printf '%s\n' "$name" > "$PODMAN_TRACE.ran";;
+rm)
+  for name do :; done
+  case "$name" in
+    *-keeper)
+      test -e "$PODMAN_TRACE.imported" || exit 7
+      touch "$PODMAN_TRACE.releasing"
+      while [ ! -e "$PODMAN_TRACE.ran" ]; do sleep 0.01; done
+      touch "$PODMAN_TRACE.released";;
+    *)
+      test "$name" = "$(cat "$PODMAN_TRACE.ran")" || exit 6
+      touch "$PODMAN_TRACE.workload-removed";;
+  esac;;
+volume)
+  if [ "$4" = rm ]; then
+    touch "$PODMAN_TRACE.volume-removal"
+    test -e "$PODMAN_TRACE.workload-removed" || exit 5
+    rm "$(dirname "$0")/$5.json"
+  fi;;
+esac`)
+	r.engine.localPodman = true
+	writer := attemptLogWriter(t, r, repo, 31)
+	stage, err := r.stageDeployment(t.Context(), 31, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	archive, err := os.CreateTemp(t.TempDir(), "stage-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = archive.Close() })
+	if err := r.replaceTransfer(31, archive); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	err = r.runStepAttempt(ctx, localStepAttempt{
+		deploymentID:  31,
+		attempt:       1,
+		step:          deploymentStep{ContainerImage: "test/worker:1"},
+		logWriter:     writer,
+		handoff:       stage,
+		releaseKeeper: true,
+		stageInput:    archive,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := archive.Stat(); !errors.Is(err, os.ErrClosed) {
+		t.Fatalf("archive was not closed after import: %v", err)
+	}
+	if _, err := os.Stat(trace + ".released"); err != nil {
+		t.Fatal("keeper cleanup still outstanding", err)
+	}
+	owned := r.staging[31]
+	if len(owned) != 1 || owned[0].volume != stage.volume ||
+		owned[0].keeper != "" {
+		t.Fatalf("expected only the workload volume before cleanup: %+v", owned)
+	}
+	volumeRemoval := trace + ".volume-removal"
+	if _, err := os.Stat(volumeRemoval); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("volume removal attempted before deployment cleanup: %v", err)
+	}
+	if err := r.cleanupArtifact(31); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(volumeRemoval); err != nil {
+		t.Fatal("staging volume removal was not requested", err)
+	}
+	if owned := r.staging[31]; len(owned) != 0 {
+		t.Fatalf("workload volume still registered after cleanup: %+v", owned)
+	}
+}
+
+func TestFinalWorkloadCannotStartIfStageImportFails(t *testing.T) {
+	r, repo, trace := podmanFixture(t, `
+case "$3" in
+exec) exit 7;;
+start) touch "$PODMAN_TRACE.ran";;
+esac`)
+	writer := attemptLogWriter(t, r, repo, 32)
+	stage, err := r.stageDeployment(t.Context(), 32, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	archive, err := os.CreateTemp(t.TempDir(), "stage-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = archive.Close() })
+	if err := r.replaceTransfer(32, archive); err != nil {
+		t.Fatal(err)
+	}
+	err = r.runStepAttempt(t.Context(), localStepAttempt{
+		deploymentID:  32,
+		attempt:       1,
+		step:          deploymentStep{ContainerImage: "test/worker:1"},
+		logWriter:     writer,
+		handoff:       stage,
+		releaseKeeper: true,
+		stageInput:    archive,
+	})
+	if err == nil ||
+		!strings.Contains(err.Error(), "staging failed before execution") {
+		t.Fatalf("unexpected staging failure: %v", err)
+	}
+	if _, err := os.Stat(trace + ".ran"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("workload ran after import failure: %v", err)
+	}
+	if err := r.cleanupArtifact(32); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := archive.Stat(); !errors.Is(err, os.ErrClosed) {
+		t.Fatalf("archive was not closed after cleanup: %v", err)
+	}
+}
+
+func TestSingleUsePodmanCreateFailureKeepsCleanupUnconfirmed(t *testing.T) {
+	r, _, _ := podmanFixture(t, `
+case "$3" in
+create) exit 125 ;;
+esac
+`)
+	stage := artifactStage{volume: "durpdeploy-artifact-unconfirmed"}
+	inputs := artifactStage{
+		volume: "durpdeploy-ansible", keeper: "durpdeploy-ansible-keeper",
+	}
+	r.staging[1] = []artifactStage{stage, inputs}
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	err := r.prepareSingleUseAttempt(ctx, localStepAttempt{
+		deploymentID: 1, handoff: stage, ansible: ansibleAttempt{stage: inputs},
+	}, "attempt", []string{"create"}, nil)
+	if ctx.Err() != nil || !errors.Is(err, errContainerCleanup) {
+		t.Fatalf("remote create without a receipt: %v, %v", err, ctx.Err())
+	}
+	if err := r.cleanupArtifact(1); !errors.Is(err, errContainerCleanup) {
+		t.Fatalf("an absent volume does not confirm cleanup: %v", err)
+	}
+	for _, stage := range r.staging[1] {
+		if !stage.creationUnconfirmed || !stage.keepForPendingCreate {
+			t.Fatalf(
+				"pending create did not retain staging volume %q",
+				stage.volume,
+			)
+		}
+	}
+}
+
 func stagingDeployment(
 	t *testing.T,
 	repo *repository.Repository,
@@ -135,9 +339,11 @@ esac
 func TestCleanupDiagnosticOmitsOutputWithoutRedactionPolicy(t *testing.T) {
 	r, repo, _ := podmanFixture(t, "")
 	dep := stagingDeployment(t, repo)
-	if _, err := repo.DB.ExecContext(t.Context(),
+	if _, err := repo.DB.ExecContext(
+		t.Context(),
 		"UPDATE deployment_variable_snapshots SET value='invalid' WHERE deployment_id=?",
-		dep.ID); err != nil {
+		dep.ID,
+	); err != nil {
 		t.Fatal(err)
 	}
 	r.recordCleanupFailure(
@@ -213,9 +419,12 @@ func TestShutdownRemovesStagingBetweenLocalSteps(t *testing.T) {
 	// Given: local staging remains while the deployment is outside a local step.
 	r, repo, _ := podmanFixture(t, "")
 	dep := stagingDeployment(t, repo)
-	if err := repo.Queries.UpdateDeploymentStatus(t.Context(), db.UpdateDeploymentStatusParams{
-		ID: dep.ID, Status: "running",
-	}); err != nil {
+	if err := repo.Queries.UpdateDeploymentStatus(
+		t.Context(),
+		db.UpdateDeploymentStatusParams{
+			ID: dep.ID, Status: "running",
+		},
+	); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.stageDeployment(t.Context(), dep.ID, nil); err != nil {

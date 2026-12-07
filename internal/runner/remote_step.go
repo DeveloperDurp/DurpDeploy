@@ -29,24 +29,26 @@ func (r *DeploymentRunner) runRemoteStep(
 			"native Ansible execution is unsupported on remote agents",
 		)
 	}
-	if err := agentexecution.ValidateLimitsWithPolicy(request.step.TimeoutSeconds, request.step.MaxRetries, r.repo.ResourceLimits().Execution); err != nil {
+	if err := agentexecution.ValidateLimitsWithPolicy(
+		request.step.TimeoutSeconds,
+		request.step.MaxRetries,
+		r.repo.ResourceLimits().Execution,
+	); err != nil {
 		return err
 	}
 	if cancelCtx.Err() != nil {
 		return errDeploymentCancelled
 	}
-	if err := request.logWriter.state("waiting"); err != nil {
-		return err
-	}
+	waiting, err := r.queueRemoteStep(ctx, request)
 	defer func() {
-		if result != nil {
+		if waiting && result != nil {
 			request.logWriter.finishState(
 				result,
 				errors.Is(result, errDeploymentCancelled),
 			)
 		}
 	}()
-	if err := r.queueRemoteStep(ctx, request); err != nil {
+	if err != nil {
 		return err
 	}
 	return r.waitForRemoteStep(ctx, cancelCtx, request)
@@ -55,10 +57,37 @@ func (r *DeploymentRunner) runRemoteStep(
 func (r *DeploymentRunner) queueRemoteStep(
 	ctx context.Context,
 	request remoteStepRequest,
-) error {
-	created, err := r.repo.QueueRemoteStepRuns(
-		ctx, request.deploymentID, request.stepIndex,
+) (bool, error) {
+	w := request.logWriter
+	waiting := w.logParams("waiting")
+	waiting.Line = "Step waiting."
+	var announcement string
+	var batched bool
+	created, rolledBack, err := r.repo.QueueRemoteStepWithLogs(
+		ctx, waiting, func(count int64) (string, bool) {
+			announcement, batched = w.completeDiagnostic(
+				request.queueAnnouncement(count),
+			)
+			return announcement, batched
+		},
 	)
+	if rolledBack {
+		// Preserve separate errors and best-effort diagnostics on write failure.
+		if err := w.state("waiting"); err != nil {
+			return false, err
+		}
+		created, err = r.repo.QueueRemoteStepRuns(
+			ctx,
+			request.deploymentID,
+			request.stepIndex,
+		)
+		batched = false
+	} else if err != nil {
+		// A failed commit can have an unknown outcome. Never replay a claimable queue.
+		return false, err
+	} else {
+		w.broker.Broadcast(request.deploymentID, waiting.Line)
+	}
 	if err != nil {
 		if errors.Is(err, agentexecution.ErrLimits) {
 			_, logErr := fmt.Fprintf(
@@ -68,19 +97,27 @@ func (r *DeploymentRunner) queueRemoteStep(
 				err,
 			)
 			request.logWriter.Flush()
-			return errors.Join(err, logErr)
+			return true, errors.Join(err, logErr)
 		}
-		return err
+		return true, err
 	}
 	if created == 0 {
-		return r.noCompatibleRemoteAgents(ctx, request)
+		return true, r.noCompatibleRemoteAgents(ctx, request)
 	}
-	_, _ = fmt.Fprintf(request.logWriter,
+	if batched {
+		w.broker.Broadcast(request.deploymentID, announcement)
+	} else {
+		_, _ = w.Write([]byte(request.queueAnnouncement(created)))
+		w.Flush()
+	}
+	return true, nil
+}
+
+func (request remoteStepRequest) queueAnnouncement(count int64) string {
+	return fmt.Sprintf(
 		"step %q: queued for %d matching agent(s)\n",
 		request.step.Name,
-		created)
-	request.logWriter.Flush()
-	return nil
+		count)
 }
 
 func (r *DeploymentRunner) noCompatibleRemoteAgents(
@@ -124,6 +161,8 @@ func (r *DeploymentRunner) waitForRemoteStep(
 	if request.step.TimeoutSeconds > 0 {
 		timeout = time.Duration(request.step.TimeoutSeconds) * time.Second
 	}
+	wake, stopWatching := r.repo.WatchRemoteStep(request.deploymentID)
+	defer stopWatching()
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
 	progress := remoteStepProgress{
@@ -197,6 +236,7 @@ func (r *DeploymentRunner) waitForRemoteStep(
 			operatorCancelled = true
 			cancellationNeeded = true
 			cancelSignal = nil
+		case <-wake:
 		case <-ticker.C:
 		}
 	}
@@ -230,7 +270,10 @@ func (r *DeploymentRunner) observeRemoteStepRuns(
 	elapsed := now.Sub(progress.lastChecked)
 	progress.lastChecked = now
 	for _, run := range runs {
-		if err := progress.recordStart(run.StartedAt.Valid, request.logWriter); err != nil {
+		if err := progress.recordStart(
+			run.StartedAt.Valid,
+			request.logWriter,
+		); err != nil {
 			return remoteStepObservation{}, err
 		}
 		switch run.State {

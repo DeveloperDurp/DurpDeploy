@@ -17,15 +17,23 @@ func (r *Repository) withDeploymentLogTx(
 	fn func(*db.Queries) error,
 ) error {
 	return r.WithTx(ctx, func(q *db.Queries) error {
-		locked, err := q.LockDeploymentLogStream(ctx, id)
-		if err != nil {
+		if err := lockDeploymentLogStream(ctx, q, id); err != nil {
 			return err
-		}
-		if locked != 1 {
-			return sql.ErrNoRows
 		}
 		return fn(q)
 	})
+}
+
+func lockDeploymentLogStream(
+	ctx context.Context,
+	q *db.Queries,
+	id int64,
+) error {
+	locked, err := q.LockDeploymentLogStream(ctx, id)
+	if err == nil && locked != 1 {
+		return sql.ErrNoRows
+	}
+	return err
 }
 
 // Commit the terminal state and buffered tail together, before a reader can
@@ -77,6 +85,9 @@ func (r *Repository) FinishRemoteStepWithLogs(
 			return err
 		},
 	)
+	if err == nil && handled {
+		r.notifyRemoteStepChange(identity.DeploymentID)
+	}
 	return inserted, handled, err
 }
 

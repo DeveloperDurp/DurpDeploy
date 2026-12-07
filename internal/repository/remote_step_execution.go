@@ -8,6 +8,29 @@ import (
 	"durpdeploy/internal/db"
 )
 
+// WatchRemoteStep wakes the runner when an agent starts or finishes. The runner
+// still reads durable state for results that commit before registration, in
+// another server process, or through lease maintenance.
+func (r *Repository) WatchRemoteStep(
+	deploymentID int64,
+) (<-chan struct{}, func()) {
+	notifications := r.remoteSignals
+	wake := make(chan struct{}, 1)
+	notifications.stepDone.Store(deploymentID, wake)
+	return wake, func() {
+		notifications.stepDone.CompareAndDelete(deploymentID, wake)
+	}
+}
+
+func (r *Repository) notifyRemoteStepChange(deploymentID int64) {
+	if value, ok := r.remoteSignals.stepDone.Load(deploymentID); ok {
+		select {
+		case value.(chan struct{}) <- struct{}{}:
+		default:
+		}
+	}
+}
+
 func (r *Repository) FinishRemoteStep(
 	ctx context.Context,
 	identity RemoteLifecycleClaim,

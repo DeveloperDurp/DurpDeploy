@@ -326,11 +326,11 @@
   {
     "rule": "G204",
     "file": "internal/runner/podman.go",
-    "line": "197",
-    "source_sha256": "65eb7cf2fcbdc2412da7126a847679a05bb5eb126d169d9ecee86ec000636fa0",
+    "line": "224",
+    "source_sha256": "db1e39c6cc0245fea03d8758bfb46c3042745220182b8a125c701a33d7e8ba9e",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
-    "reason": "Startup-resolved docker/podman binary with separate argv; validated image and sandbox flags; script passed via stdin, no host shell. Operator PATH is trusted. Evidence: local_step.go, podman.go, podman_test.go."
+    "reason": "The runner invokes the startup-resolved Docker or Podman binary with separate arguments and no host shell. The local Podman flag is constant. Explicit endpoints use a validated Unix socket. The native create path uses a private Unix proxy. The runner validates image references, applies isolation flags, and passes scripts on stdin. Evidence: local_step.go, podman.go, podman_create.go, podman_test.go."
   },
   {
     "rule": "G204",
@@ -453,7 +453,7 @@
     "rule": "G710",
     "file": "internal/handler/deployment.go",
     "line": "100",
-    "source_sha256": "a55bf101a1ea3b04ca90bd4e4c2bc1a84a8625006a0473637dac483f6e213a33",
+    "source_sha256": "a732b324005a27b75eb0a46b2f58d3917f454b32cbb839f5038f3ce0eb59d582",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "The redirect uses the fixed project Deploy path with numeric project, release, and environment IDs. It query-escapes the optional plan ID. The only other query value is a fixed review flag. TestArgoOnboardingDeploymentAPIWebE2E checks the shared flow."

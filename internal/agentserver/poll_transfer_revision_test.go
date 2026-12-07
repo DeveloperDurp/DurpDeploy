@@ -45,7 +45,8 @@ func testWaitingPollCannotBorrowTransferCapability(
 	waitPollVersion(t, f, "waiting-staging")
 	cancel()
 	<-newPoll
-	id := seedPollPayload(t, f, "pending", "test-agent")
+	// Keep the legacy claim ineligible while setting up the staged step.
+	id := seedPollPayload(t, f, "pending_approval", "test-agent")
 	if packaged {
 		seedAgentArtifact(t, f, id, nil)
 	}

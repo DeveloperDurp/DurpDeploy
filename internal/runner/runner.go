@@ -29,6 +29,7 @@ type DeploymentRunner struct {
 	engine            containerEndpoint
 	localErr          error
 	staging           map[int64][]artifactStage
+	stageClaims       map[int64]bool
 	transfers         map[int64]*os.File
 	stopping          bool
 	localWork         sync.WaitGroup
@@ -307,7 +308,11 @@ func (r *DeploymentRunner) loadDeploymentSteps(
 		}
 	}
 	for _, step := range steps {
-		if err := agentexecution.ValidateLimitsWithPolicy(step.TimeoutSeconds, step.MaxRetries, r.repo.ResourceLimits().Execution); err != nil {
+		if err := agentexecution.ValidateLimitsWithPolicy(
+			step.TimeoutSeconds,
+			step.MaxRetries,
+			r.repo.ResourceLimits().Execution,
+		); err != nil {
 			return nil, err
 		}
 	}
@@ -333,7 +338,9 @@ func (r *DeploymentRunner) loadDeploymentEnvironment(
 				broker: r.broker, repo: r.repo, deploymentID: deploymentID,
 				ctx: ctx, scrubber: r.repo.NewScrubber(nil),
 			}
-			if _, logErr := writer.Write([]byte(err.Error() + "\n")); logErr != nil {
+			if _, logErr := writer.Write(
+				[]byte(err.Error() + "\n"),
+			); logErr != nil {
 				slog.Error(
 					"persist environment validation failure",
 					"error",
@@ -590,7 +597,9 @@ func (r *DeploymentRunner) runRemoteDeploymentStep(
 	}
 	if err == nil {
 		var next *os.File
-		next, err = r.mergeRemoteStaging(runCtx, stageKey)
+		next, err = r.mergeRemoteStaging(
+			runCtx, stageKey, stepIndex == len(run.steps)-1,
+		)
 		err = errors.Join(err, r.replaceTransfer(deploymentID, next))
 		run.transferred = next
 		stagingFailed = err != nil
@@ -675,11 +684,37 @@ func (r *DeploymentRunner) runLocalDeploymentStep(
 		}, true)
 		return false
 	}
+	var probes localStepProbes
+	finalStage := (r.engine.localPodman || r.engine.podmanAPI != nil) &&
+		!run.gated && step.MaxRetries == 0 && step.ApprovalArtifactPath == "" &&
+		logWriter.stepIndex.Valid && int(logWriter.stepIndex.Int64) == len(run.steps)-1
+	releaseKeeper := finalStage && run.handoff.keeper != "" &&
+		step.Kind != stepdefinition.AnsibleKind
+	if finalStage && (len(run.steps) == 1 || releaseKeeper) &&
+		step.validateLocalContainerImage() == nil {
+		present := make(chan bool, 1)
+		probeCtx, stopProbe := context.WithCancel(runCtx)
+		defer stopProbe()
+		go func() {
+			present <- r.engine.hasImage(probeCtx, step.ContainerImage)
+		}()
+		probes.imagePresent = present
+	}
+	if r.localErr == nil &&
+		(run.handoff.volume == "" || run.transferred != nil) {
+		probe := make(chan string, 1)
+		go func() { probe <- r.engine.hostname(runCtx) }()
+		probes.runtimeHost = probe
+	}
 	if run.handoff.volume == "" {
-		run.handoff, err = r.stageDeployment(
+		// The workload can hold the volume mount when staging does not
+		// need to survive across attempts, steps, or an approval barrier.
+		keepMounted := !finalStage || len(run.steps) != 1
+		run.handoff, err = r.stageDeploymentWithKeeper(
 			runCtx,
 			deploymentID,
 			run.environment,
+			keepMounted,
 		)
 		if err != nil {
 			writeErr := logWriter.failStaging(err, runCtx.Err() != nil)
@@ -695,7 +730,7 @@ func (r *DeploymentRunner) runLocalDeploymentStep(
 		}
 	}
 	maxAttempts := int(step.MaxRetries + 1)
-	if run.transferred != nil {
+	if run.transferred != nil && !releaseKeeper {
 		if err := r.importRemoteStaging(
 			runCtx,
 			run.handoff,
@@ -712,8 +747,11 @@ func (r *DeploymentRunner) runLocalDeploymentStep(
 		run.transferred = nil
 	}
 	lastErr, completed := r.runLocalDeploymentAttempts(
-		ctx, runCtx, run, step, logWriter, maxAttempts,
+		ctx, runCtx, run, step, logWriter, maxAttempts, probes, releaseKeeper,
 	)
+	if releaseKeeper {
+		run.transferred = nil
+	}
 	if !completed {
 		return false
 	}
@@ -742,21 +780,27 @@ func (r *DeploymentRunner) runLocalDeploymentAttempts(
 	step deploymentStep,
 	logWriter *broadcastWriter,
 	maxAttempts int,
+	probes localStepProbes,
+	releaseKeeper bool,
 ) (error, bool) {
 	deploymentID := run.deploymentID
 	var lastErr error
 	for index := range maxAttempts {
 		attempt := index + 1
 		lastErr = r.runStepAttempt(runCtx, localStepAttempt{
-			deploymentID: deploymentID,
-			step:         step,
-			logWriter:    logWriter,
-			environment:  run.environment,
-			attempt:      attempt,
-			artifact:     run.artifact,
-			handoff:      run.handoff,
-			approved:     run.approved,
+			deploymentID:    deploymentID,
+			step:            step,
+			logWriter:       logWriter,
+			environment:     run.environment,
+			attempt:         attempt,
+			artifact:        run.artifact,
+			handoff:         run.handoff,
+			approved:        run.approved,
+			localStepProbes: probes,
+			releaseKeeper:   releaseKeeper,
+			stageInput:      run.transferred,
 		})
+		probes = localStepProbes{}
 		if lastErr == nil {
 			break
 		}

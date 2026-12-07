@@ -17,6 +17,7 @@ import (
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/handler"
 	"durpdeploy/internal/server"
+	mssql "github.com/microsoft/go-mssqldb"
 	"github.com/robfig/cron/v3"
 )
 
@@ -24,7 +25,8 @@ import (
 // the migrated database through the normal router.
 type projectPanelFailureDB struct {
 	*sql.DB
-	query atomic.Value
+	query           atomic.Value
+	deadlockHistory atomic.Bool
 }
 
 func (d *projectPanelFailureDB) fails(query string) bool {
@@ -50,6 +52,10 @@ func (d *projectPanelFailureDB) QueryContext(
 	query string,
 	args ...any,
 ) (*sql.Rows, error) {
+	if strings.Contains(query, "-- name: ListDeploymentsWithRefsFiltered :") &&
+		d.deadlockHistory.Swap(false) {
+		return nil, mssql.Error{Number: 1205}
+	}
 	if d.fails(query) {
 		return nil, errors.New("injected deployment history failure")
 	}
@@ -117,6 +123,32 @@ func TestProjectPanelFailureAPIWebE2E(t *testing.T) {
 	f.api(t, "GET", apiPath, nil, 500)
 	fault.query.Store("")
 	f.api(t, "GET", apiPath, nil, 200)
+}
+
+func TestDeploymentHistoryDeadlockAPIWebE2E(t *testing.T) {
+	f, fault := newProjectPanelFailureFixture(t)
+	release := seedRelease(t, f.h.repo, f.project.ID)
+	deployment := seedDeployment(
+		t, f.h.repo, release.ID, f.environment.ID, "succeeded",
+	)
+	for _, path := range []string{f.base() + "/deployments", "/api/v1/deployments"} {
+		fault.deadlockHistory.Store(true)
+		var history struct {
+			Items []db.Deployment `json:"items"`
+			Total int             `json:"total"`
+		}
+		decodeLifecycleTest(t, f.api(t, "GET", path, nil, 200), &history)
+		if fault.deadlockHistory.Load() || history.Total != 1 ||
+			len(history.Items) != 1 || history.Items[0].ID != deployment.ID {
+			t.Fatalf("deployment list did not recover: %+v", history)
+		}
+	}
+	fault.deadlockHistory.Store(true)
+	body := f.web(t, "GET", "/deployments", nil, 200)
+	if fault.deadlockHistory.Load() ||
+		!strings.Contains(body, release.Version) {
+		t.Fatal("web deployment list did not recover")
+	}
 }
 
 func (f *artifactE2E) checkProjectPanelFailure(

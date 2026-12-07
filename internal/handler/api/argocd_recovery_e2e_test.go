@@ -321,7 +321,19 @@ func testArgoResponseLossRecovery(
 	}
 	resumed := runner.New(f.h.repo, runner.NewLogBroker())
 	t.Cleanup(resumed.KillAll)
-	pollArgoNow(t, f, deployment, resumed)
+	pending, err := f.h.repo.Queries.ListPendingDeployments(t.Context())
+	if err != nil || len(pending) != 0 {
+		t.Fatalf(
+			"expected no pending deployments before recovery: %v (%v)",
+			pending,
+			err,
+		)
+	}
+	queueCtx, stopQueue := context.WithCancel(t.Context())
+	defer stopQueue()
+	go resumed.ServeQueue(queueCtx)
+	waitVerificationStatus(t, f, deployment.ID, "succeeded")
+	stopQueue()
 	current, err := f.h.repo.Queries.GetDeployment(t.Context(), deployment.ID)
 	if err != nil || current.Status != "succeeded" || upstream.Posts() != 2 {
 		t.Fatal("restart did not recover the accepted operation without replay")

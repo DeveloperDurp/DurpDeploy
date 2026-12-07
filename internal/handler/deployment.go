@@ -985,7 +985,7 @@ func (h *DeploymentHandler) deploymentHistoryResults(
 			return h.deploymentHistoryByID(r.Context(), user, f, id)
 		}
 	}
-	rows, err := h.repo.Queries.ListDeploymentsWithRefsFiltered(
+	rows, total, err := h.repo.DeploymentHistoryPage(
 		r.Context(),
 		db.ListDeploymentsWithRefsFilteredParams{
 			FQuery:     ListSearchPattern(query),
@@ -1026,20 +1026,7 @@ func (h *DeploymentHandler) deploymentHistoryResults(
 		}
 	}
 
-	total, err := h.repo.Queries.CountDeploymentsWithRefsFiltered(
-		r.Context(),
-		db.CountDeploymentsWithRefsFilteredParams{
-			FQuery:     ListSearchPattern(query),
-			UserID:     user.ID,
-			IsAdmin:    isAdmin,
-			FProjectID: f.ProjectID,
-			FEnvID:     f.EnvID,
-			FStatus:    f.Status,
-			FFromUnix:  f.FromUnix,
-			FToUnix:    f.ToUnix,
-		},
-	)
-	return items, total, err
+	return items, total, nil
 }
 
 func (h *DeploymentHandler) deploymentHistoryByID(

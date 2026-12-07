@@ -37,7 +37,7 @@ func setupRunnerHarness(
 	t.Helper()
 	t.Setenv("DURPDEPLOY_EXECUTION_BOUNDARY", "development")
 	binDir := t.TempDir()
-	podman := `#!/bin/sh
+	podman := "#!/bin/sh\n" + testutil.FakePodmanStageVolume + `
 case "$3" in
 info) printf '{"host":{"security":{"rootless":true}}}';;
 ps) ;;
@@ -48,8 +48,10 @@ exec)
     *"tar -cf"*) tar -cf - --files-from /dev/null;;
     *"sh -c"*) cat >/dev/null;;
   esac;;
-run)
+create) printf '%s' "$API_TOKEN" > "$(dirname "$0")/api-token";;
+run|start)
   for arg do case "$arg" in --detach) exit 0;; esac; done
+  if [ "$3" = start ]; then API_TOKEN=$(cat "$(dirname "$0")/api-token"); fi
   script=$(cat)
   case "$script" in
     *"exit 1"*) exit 1;;

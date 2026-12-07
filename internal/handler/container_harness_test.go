@@ -4,19 +4,21 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"durpdeploy/internal/testutil"
 )
 
 func setupTestPodman(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	binary := filepath.Join(dir, "podman")
-	cli := `#!/bin/sh
+	cli := "#!/bin/sh\n" + testutil.FakePodmanStageVolume + `
 case "$3" in
 info) printf '{"host":{"security":{"rootless":true}}}' ;;
-ps|rm) ;;
+ps|rm|create) ;;
 volume) ;;
 inspect) printf 'true\n' ;;
-run)
+run|start)
   for arg do case "$arg" in --detach) exit 0;; esac; done
   exec /bin/sh -s ;;
 *) exit 1 ;;

@@ -40,7 +40,7 @@ func TestConfiguredStagingMergePreflight(t *testing.T) {
 			} else {
 				require.ErrorIs(t, err, staging.ErrMergeBudget)
 				// No chunks or secret box exist. Budget failure precedes I/O.
-				file, err := r.mergeRemoteStaging(t.Context(), key)
+				file, err := r.mergeRemoteStaging(t.Context(), key, false)
 				require.Nil(t, file)
 				require.ErrorIs(t, err, staging.ErrMergeBudget)
 			}

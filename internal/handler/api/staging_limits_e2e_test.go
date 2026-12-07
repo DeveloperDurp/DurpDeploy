@@ -49,8 +49,10 @@ func TestConfiguredStagingCaptureAPIWebE2E(t *testing.T) {
 			}
 			f := newStagingLimitsFixture(t, limits)
 			f.api(t, "POST", f.base()+"/steps", map[string]any{
-				"name": "Bounded context", "container_image": "harbor.durp.info/dockerhub/library/bash:5.2",
-				"approval_artifact_path": "plan", "approval_review_path": "review",
+				"name":                   "Bounded context",
+				"container_image":        "harbor.durp.info/dockerhub/library/bash:5.2",
+				"approval_artifact_path": "plan",
+				"approval_review_path":   "review",
 				"approval_review_format": "summary",
 				"script_body": `set -eu
 printf plan > "$DURPDEPLOY_STAGE_DIR/plan"
@@ -58,8 +60,9 @@ printf '{"create":0}' > "$DURPDEPLOY_STAGE_DIR/review"
 printf 12345678 > "$DURPDEPLOY_STAGE_DIR/extra"`,
 			}, 201)
 			f.api(t, "POST", f.base()+"/steps", map[string]any{
-				"name": "After context", "container_image": "harbor.durp.info/dockerhub/library/bash:5.2",
-				"script_body": "echo must-not-run",
+				"name":            "After context",
+				"container_image": "harbor.durp.info/dockerhub/library/bash:5.2",
+				"script_body":     "echo must-not-run",
 			}, 201)
 			release := verificationRelease(t, f, "staging-policy")
 			var deploymentID int64
@@ -112,14 +115,21 @@ func TestConfiguredStagingCapacityAPIE2E(t *testing.T) {
 			capacity := limits.PayloadBytes + limits.Entries*int64(
 				os.Getpagesize(),
 			)
+			const image = "harbor.durp.info/dockerhub/library/bash:5.2"
 			f.api(t, "POST", f.base()+"/steps", map[string]any{
-				"name": "Capacity probe", "container_image": "harbor.durp.info/dockerhub/library/bash:5.2",
-				"script_body": fmt.Sprintf(`set -eu
+				"name": "Capacity probe", "container_image": image,
+				"script_body": fmt.Sprintf(`set -euo pipefail
 stat -f -c '%%S %%b %%c' "$DURPDEPLOY_STAGE_DIR" | awk '{ if ($1 * $2 != %d || $3 != %d) exit 1 }'
 printf staged > "$DURPDEPLOY_STAGE_DIR/file"
 trap 'exit 0' USR1
 echo configured-stage-ready
 while :; do sleep 0.1; done`, capacity, 2*(limits.Entries+1)),
+			}, 201)
+			f.api(t, "POST", f.base()+"/steps", map[string]any{
+				"name": "Staging handoff", "container_image": image,
+				"script_body": `set -eu
+test "$(cat "$DURPDEPLOY_STAGE_DIR/file")" = staged
+echo configured-stage-retained`,
 			}, 201)
 			d := verificationDeploy(t, f, verificationRelease(t, f, "capacity"))
 			path := fmt.Sprintf("/api/v1/deployments/%d", d.ID)
@@ -129,53 +139,26 @@ while :; do sleep 0.1; done`, capacity, 2*(limits.Entries+1)),
 			)
 			engine := os.Getenv("DURPDEPLOY_CONTAINER_RUNTIME")
 			filter := "--filter=label=io.durpdeploy.namespace=" + engine + ":" + namespace
-			// The workload can log readiness before Docker publishes its state.
-			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-			defer cancel()
-			var ids []string
-			for ctx.Err() == nil {
-				ids = strings.Fields(stagingRuntimeCommand(
-					t, ctx, engine, "ps", "--quiet", filter,
-				))
-				if len(ids) >= 2 {
-					break
-				}
-				select {
-				case <-ctx.Done():
-				case <-time.After(100 * time.Millisecond):
-				}
-			}
-			cancel()
-			if len(ids) != 2 {
-				t.Fatalf(
-					"expected two running containers, got %d; all scoped containers:\n%s",
-					len(ids),
-					stagingRuntime(t, "ps", "--all", filter),
-				)
-			}
-			workload := ""
+			ids := waitStagingPolicyContainers(t, engine, filter)
+			keeper, workload := "", ""
 			for _, id := range ids {
 				name := stagingRuntime(t, "inspect", "--format={{.Name}}", id)
-				if strings.Contains(name, "-keeper") {
-					require.Equal(
-						t,
-						fmt.Sprint(
-							capacity+config.Defaults().Limits.Container.HelperMemoryOverheadBytes,
-						),
-						stagingRuntime(
-							t,
-							"inspect",
-							"--format={{.HostConfig.Memory}}",
-							id,
-						),
-					)
+				if strings.HasSuffix(name, "-keeper") {
+					keeper = id
 				} else {
 					workload = id
 				}
 			}
+			require.NotEmpty(t, keeper)
 			require.NotEmpty(t, workload)
+			memory := capacity + config.Defaults().Limits.Container.HelperMemoryOverheadBytes
+			require.Equal(t, fmt.Sprint(memory), stagingRuntime(
+				t, "inspect", "--format={{.HostConfig.Memory}}", keeper,
+			))
 			stagingRuntime(t, "kill", "--signal=USR1", workload)
 			waitVerificationStatus(t, f, d.ID, "succeeded")
+			require.Contains(t, string(f.api(t, "GET", path+"/logs", nil, 200)),
+				"configured-stage-retained")
 			var captured config.Limits
 			decodeLifecycleTest(
 				t,
@@ -186,6 +169,33 @@ while :; do sleep 0.1; done`, capacity, 2*(limits.Entries+1)),
 			assertStagingPolicyCleanup(t, f)
 		})
 	}
+}
+
+func waitStagingPolicyContainers(t *testing.T, engine, filter string) []string {
+	t.Helper()
+	// Workload output can arrive before the runtime publishes its state.
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	var ids []string
+	for ctx.Err() == nil {
+		ids = strings.Fields(stagingRuntimeCommand(
+			t, ctx, engine, "ps", "--quiet", filter,
+		))
+		if len(ids) >= 2 {
+			break
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	if len(ids) != 2 {
+		t.Fatalf(
+			"expected two running containers, got %d; scoped containers:\n%s",
+			len(ids), stagingRuntime(t, "ps", "--all", filter),
+		)
+	}
+	return ids
 }
 
 func TestConfiguredStagingRemoteAPIE2E(t *testing.T) {

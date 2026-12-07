@@ -45,6 +45,12 @@ UPDATE deployments SET status = CASE WHEN EXISTS (
     container_namespace = NULL, finished_at = COALESCE(finished_at, ?1)
 WHERE status IN ('running', 'publishing_artifact', 'cleanup_unconfirmed')
   AND container_namespace = ?2
+  AND NOT EXISTS (
+      SELECT 1 FROM container_create_intents i WHERE i.deployment_id = deployments.id
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM container_stage_claims s WHERE s.deployment_id = deployments.id
+  )
 RETURNING id, release_id, environment_id, status, started_at, finished_at, created_at, forced, note, assigned_agent_id, kind, container_namespace, cleanup_confirmed_at, environment_name_snapshot, ansible_check_mode, operation
 `
 

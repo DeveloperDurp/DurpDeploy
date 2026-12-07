@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sync"
 
 	"durpdeploy/internal/argocd"
 	"durpdeploy/internal/artifact"
@@ -18,10 +19,19 @@ type Repository struct {
 	DB               *sql.DB
 	Queries          *db.Queries
 	secrets          *secret.Box
-	remoteWorkReady  chan struct{}
+	remoteSignals    *remoteNotifications
+	queueReady       chan struct{}
 	ArtifactClient   *artifact.Client
 	stagingTransfers *stagingTransferState
 	startup          *config.Config
+}
+
+// Repository views share notifications with the repository that owns the DB.
+// Keep their synchronization state on a pointer so views can be copied safely.
+type remoteNotifications struct {
+	mu       sync.Mutex
+	work     map[string]map[chan struct{}]struct{}
+	stepDone sync.Map // deployment ID to buffered wake channel
 }
 
 // NewConfigured retains one immutable startup snapshot. Do not log or expose
@@ -51,22 +61,49 @@ func (r *Repository) ResourceLimits() config.Limits {
 
 func New(dbConn *sql.DB) *Repository {
 	return &Repository{
-		DB:               dbConn,
-		Queries:          db.New(dbConn),
-		remoteWorkReady:  make(chan struct{}, 1),
+		DB:         dbConn,
+		Queries:    db.New(dbConn),
+		queueReady: make(chan struct{}, 1),
+		remoteSignals: &remoteNotifications{
+			work: make(map[string]map[chan struct{}]struct{}),
+		},
 		ArtifactClient:   artifact.NewClient(),
 		stagingTransfers: &stagingTransferState{},
 	}
 }
 
-func (r *Repository) RemoteWorkReady() <-chan struct{} {
-	return r.remoteWorkReady
+// QueueReady wakes the local runner when admission promotes waiting work.
+func (r *Repository) QueueReady() <-chan struct{} { return r.queueReady }
+
+func (r *Repository) WatchRemoteWork(agentID string) (<-chan struct{}, func()) {
+	notifications := r.remoteSignals
+	wake := make(chan struct{}, 1)
+	notifications.mu.Lock()
+	if notifications.work[agentID] == nil {
+		notifications.work[agentID] = make(map[chan struct{}]struct{})
+	}
+	notifications.work[agentID][wake] = struct{}{}
+	notifications.mu.Unlock()
+	return wake, func() {
+		notifications.mu.Lock()
+		defer notifications.mu.Unlock()
+		watchers := notifications.work[agentID]
+		delete(watchers, wake)
+		if len(watchers) == 0 {
+			delete(notifications.work, agentID)
+		}
+	}
 }
 
-func (r *Repository) notifyRemoteWork() {
-	select {
-	case r.remoteWorkReady <- struct{}{}:
-	default:
+func (r *Repository) notifyRemoteWork(agentID string) {
+	notifications := r.remoteSignals
+	notifications.mu.Lock()
+	defer notifications.mu.Unlock()
+	for wake := range notifications.work[agentID] {
+		select {
+		case wake <- struct{}{}:
+		default:
+		}
 	}
 }
 

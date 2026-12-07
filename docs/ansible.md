@@ -226,7 +226,10 @@ New executions use replacement credentials while existing execution captures sta
 Each attempt receives a private tmpfs bundle mounted read-only at `/ansible`.
 The adapter passes file paths and validated options as an argument array.
 It does not place key values or extra-variable values in command arguments.
-It removes the workload before removing the private staging keeper and volume.
+A single-use Podman workload holds its own input volume.
+The runner initializes the workload and imports the private files before starting the playbook.
+Other workloads use a separate staging keeper.
+The runner removes the workload before it releases the private input volume.
 Unconfirmed cleanup blocks subsequent work.
 Cancellation does not undo changes already applied to an SSH target.
 

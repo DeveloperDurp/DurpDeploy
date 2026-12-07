@@ -238,8 +238,19 @@ func finishRemoteReceiptClaim(
 ) {
 	t.Helper()
 	if step {
+		wake, stopWatching := repo.WatchRemoteStep(
+			identity.DeploymentID,
+		)
+		defer stopWatching()
 		if _, _, err := repo.FinishRemoteStepWithLogs(t.Context(), identity, "succeeded", scrubber); err != nil {
 			t.Fatal(err)
+		}
+		select {
+		case <-wake:
+		default:
+			t.Fatal(
+				"committed terminal result did not wake the deployment runner",
+			)
 		}
 	} else {
 		if _, _, err := repo.FinishRemoteDeploymentWithLogs(t.Context(), identity, "succeeded", scrubber); err != nil {

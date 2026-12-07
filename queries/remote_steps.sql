@@ -166,6 +166,20 @@ WHERE remote_step_runs.deployment_id = sqlc.arg(deployment_id)
         AND EXISTS (SELECT 1 FROM agent_pairings p
             WHERE p.agent_id = a.id AND p.state = 'paired'));
 
+-- name: GetCurrentRemoteStepHeartbeat :one
+SELECT r.state FROM remote_step_runs r
+JOIN agents a ON a.id = r.agent_id
+JOIN agent_pairings p ON p.agent_id = a.id
+WHERE r.deployment_id = sqlc.arg(deployment_id)
+  AND r.agent_id = sqlc.arg(agent_id)
+  AND r.claim_token_hash = sqlc.arg(claim_token_hash)
+  AND r.state IN ('started', 'cancel_requested')
+  AND a.status = 'active' AND p.state = 'paired'
+  AND r.last_heartbeat_at = unixepoch()
+  AND r.updated_at = r.last_heartbeat_at
+  AND a.last_heartbeat_at = r.last_heartbeat_at
+  AND a.updated_at = r.last_heartbeat_at;
+
 -- name: HeartbeatRemoteStepRun :execrows
 UPDATE remote_step_runs SET last_heartbeat_at = sqlc.arg(now), updated_at = sqlc.arg(now)
 WHERE deployment_id = sqlc.arg(deployment_id)

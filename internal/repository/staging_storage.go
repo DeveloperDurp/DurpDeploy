@@ -70,7 +70,7 @@ func (r *Repository) SaveStaging(
 	defer func() {
 		result = artifact.SpoolCleanupError(ctx, result, encrypted.Close())
 	}()
-	buffer := make([]byte, gateChunkSize)
+	buffer := make([]byte, min(size, gateChunkSize))
 	for index, remaining := int64(0), size; remaining > 0; index++ {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -143,14 +143,22 @@ func (r *Repository) publishStaging(
 		return err
 	}
 	if err := q.CreateStagingSnapshot(ctx, db.CreateStagingSnapshotParams{
-		DeploymentID: key.DeploymentID, StepIndex: key.StepIndex, Producer: key.Producer, Sha256: checksum, Size: size,
+		DeploymentID: key.DeploymentID,
+		StepIndex:    key.StepIndex,
+		Producer:     key.Producer,
+		Sha256:       checksum,
+		Size:         size,
 	}); err != nil {
 		return err
 	}
-	if _, err := encrypted.Seek(0, io.SeekStart); err != nil {
+	end, err := encrypted.Seek(0, io.SeekEnd)
+	if err != nil {
 		return err
 	}
-	reader := bufio.NewReaderSize(encrypted, 2*gateChunkSize)
+	reader := bufio.NewReaderSize(
+		io.NewSectionReader(encrypted, 0, end),
+		int(min(end, 2*gateChunkSize)),
+	)
 	for index, remaining := int64(0), size; remaining > 0; index++ {
 		record, err := reader.ReadSlice('\n')
 		if err != nil {
@@ -161,7 +169,11 @@ func (r *Repository) publishStaging(
 		}
 		ciphertext := string(record[:len(record)-1])
 		if err := q.CreateStagingChunk(ctx, db.CreateStagingChunkParams{
-			DeploymentID: key.DeploymentID, StepIndex: key.StepIndex, Producer: key.Producer, ChunkIndex: index, Ciphertext: ciphertext,
+			DeploymentID: key.DeploymentID,
+			StepIndex:    key.StepIndex,
+			Producer:     key.Producer,
+			ChunkIndex:   index,
+			Ciphertext:   ciphertext,
 		}); err != nil {
 			return err
 		}
@@ -242,7 +254,10 @@ func (r *Repository) writeStaging(
 		ciphertext, err := r.Queries.GetStagingChunk(
 			ctx,
 			db.GetStagingChunkParams{
-				DeploymentID: key.DeploymentID, StepIndex: key.StepIndex, Producer: key.Producer, ChunkIndex: index,
+				DeploymentID: key.DeploymentID,
+				StepIndex:    key.StepIndex,
+				Producer:     key.Producer,
+				ChunkIndex:   index,
 			},
 		)
 		if err != nil || len(ciphertext) > 2*gateChunkSize {

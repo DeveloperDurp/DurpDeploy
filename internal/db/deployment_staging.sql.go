@@ -189,8 +189,8 @@ func (q *Queries) ListStagingSnapshots(ctx context.Context, deploymentID int64) 
 }
 
 const purgeTerminalStaging = `-- name: PurgeTerminalStaging :exec
-DELETE FROM deployment_staging_snapshots WHERE deployment_id IN (
-    SELECT id FROM deployments WHERE status NOT IN (
+DELETE FROM deployment_staging_snapshots WHERE EXISTS (
+    SELECT 1 FROM deployments WHERE id = deployment_staging_snapshots.deployment_id AND status NOT IN (
       'queued', 'pending', 'pending_approval', 'running', 'publishing_artifact', 'awaiting_artifact_approval'
     )
 )

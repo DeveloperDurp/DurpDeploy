@@ -184,7 +184,7 @@ func (r *Repository) approveDeployment(
 		return DeploymentResult{}, fmt.Errorf("approve deployment: %w", err)
 	}
 	if result.Mode == ExecutionRemote {
-		r.notifyRemoteWork()
+		r.notifyRemoteWork(result.Deployment.AssignedAgentID.String)
 	}
 	return result, nil
 }

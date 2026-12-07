@@ -70,8 +70,9 @@ func TestLocalCleanupFailureRetainsOverflowStatusAndTailOrdering(t *testing.T) {
 case "$3" in
 info) printf '{"host":{"security":{"rootless":true}}}';;
 ps) ;;
-run) `+output+`;;
+run|start) `+output+`;;
 rm) printf 'cleanup failed\n'; exit 7;;
+volume) if [ "$4" = rm ]; then printf 'cleanup failed\n'; exit 7; fi;;
 esac
 `)
 			project, err := repo.Queries.CreateProject(

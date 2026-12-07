@@ -809,6 +809,14 @@ func observeArgoDeploymentCompletion(
 	browser.evaluate(t, `
 window.argoCompletionRequests = new Set();
 document.querySelector('#argocd-sync-details').open = true;
+document.body.addEventListener('htmx:confirm', event => {
+  const id = event.detail.elt.id;
+  // Stop polls before HTMX can abort an in-flight completion refresh.
+  if ((id === 'status-badge' || id === 'argocd-operation') &&
+      !event.detail.triggeringEvent) {
+    event.preventDefault();
+  }
+});
 document.body.addEventListener('htmx:beforeRequest', event => {
   if (event.detail.requestConfig.triggeringEvent?.type === 'argocd-deployment-complete') {
     window.argoCompletionRequests.add(event.detail.elt.id);

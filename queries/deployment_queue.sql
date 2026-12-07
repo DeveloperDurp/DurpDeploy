@@ -1,5 +1,6 @@
 -- name: LockDeploymentEnvironment :execrows
-UPDATE environments SET name = name -- NOSONAR: serialize queue transactions
+-- An unindexed column takes the row lock without rewriting the name index.
+UPDATE environments SET description = description -- NOSONAR: serialize queue transactions
 WHERE id = ?;
 
 -- name: GetDeploymentSlot :one
@@ -19,9 +20,12 @@ DELETE FROM environment_deployment_slots WHERE deployment_id = ?;
 -- name: ListEnvironmentQueueProjects :many
 SELECT CAST(MIN(d.id) AS INTEGER) AS deployment_id FROM deployments d
 JOIN releases r ON r.id=d.release_id
-WHERE d.environment_id = ?
-AND (d.status IN ('queued','pending','running','publishing_artifact','awaiting_artifact_approval','cleanup_unconfirmed')
-    OR EXISTS (SELECT 1 FROM environment_deployment_slots s WHERE s.deployment_id=d.id))
+WHERE d.environment_id = sqlc.arg(environment_id) AND d.id IN (
+    SELECT active.id FROM deployments active WHERE active.environment_id = sqlc.arg(environment_id)
+    AND active.status IN ('queued','pending','running','publishing_artifact','awaiting_artifact_approval','cleanup_unconfirmed')
+    UNION ALL
+    SELECT slot.deployment_id FROM environment_deployment_slots slot
+)
 GROUP BY r.project_id ORDER BY r.project_id;
 
 -- name: ListDeploymentQueueEnvironments :many
@@ -49,14 +53,15 @@ WHERE scope.id = ? AND (
             WHERE c.deployment_id = d.id AND c.state = 'cleanup_unconfirmed')
         AND NOT EXISTS (SELECT 1 FROM remote_step_runs s
             WHERE s.deployment_id = d.id AND s.state = 'cleanup_unconfirmed'))))
-    OR EXISTS (SELECT 1 FROM remote_deployment_claims c WHERE c.deployment_id = d.id
-        AND c.state = 'cleanup_unconfirmed' AND c.cleanup_confirmed_at IS NULL)
-    OR EXISTS (SELECT 1 FROM remote_step_runs s WHERE s.deployment_id = d.id
-        AND s.state = 'cleanup_unconfirmed' AND s.cleanup_confirmed_at IS NULL)
-    OR EXISTS (SELECT 1 FROM remote_deployment_claims c WHERE c.deployment_id = d.id
-        AND c.state IN ('claimed', 'started', 'cancel_requested', 'lost', 'cancel_unconfirmed'))
-    OR EXISTS (SELECT 1 FROM remote_step_runs s WHERE s.deployment_id = d.id
-        AND s.state IN ('claimed', 'started', 'cancel_requested', 'lost', 'cancel_unconfirmed'))
+    OR d.id IN (
+        SELECT deployment_id FROM remote_deployment_claims
+        WHERE state IN ('claimed', 'started', 'cancel_requested', 'lost', 'cancel_unconfirmed')
+           OR (state = 'cleanup_unconfirmed' AND cleanup_confirmed_at IS NULL)
+        UNION ALL
+        SELECT deployment_id FROM remote_step_runs
+        WHERE state IN ('claimed', 'started', 'cancel_requested', 'lost', 'cancel_unconfirmed')
+           OR (state = 'cleanup_unconfirmed' AND cleanup_confirmed_at IS NULL)
+    )
 )
 ORDER BY d.created_at, d.id;
 

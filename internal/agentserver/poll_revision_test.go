@@ -96,6 +96,8 @@ type concurrentPollResult struct {
 	err    error
 }
 
+const concurrentPollGrace = 5 * time.Second
+
 type concurrentPollCall struct {
 	ctx            context.Context
 	body           string
@@ -129,8 +131,10 @@ func startConcurrentPoll(
 		)
 	}
 	done := make(chan concurrentPollResult, 1)
+	client := *f.client
+	client.Timeout = agentproto.PollInterval + concurrentPollGrace
 	go func() {
-		response, err := f.client.Do(request)
+		response, err := client.Do(request)
 		result := concurrentPollResult{err: err}
 		if response != nil {
 			result.status = response.StatusCode
@@ -143,12 +147,12 @@ func startConcurrentPoll(
 
 func waitPollVersion(t *testing.T, f agentFixture, version string) {
 	t.Helper()
-	deadline := time.NewTimer(time.Second)
-	defer deadline.Stop()
+	ctx, cancel := context.WithTimeout(t.Context(), concurrentPollGrace)
+	defer cancel()
 	tick := time.NewTicker(10 * time.Millisecond)
 	defer tick.Stop()
 	for {
-		agent, err := f.repo.Queries.GetAgent(t.Context(), "test-agent")
+		agent, err := f.repo.Queries.GetAgent(ctx, "test-agent")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -157,8 +161,9 @@ func waitPollVersion(t *testing.T, f agentFixture, version string) {
 		}
 		select {
 		case <-tick.C:
-		case <-deadline.C:
-			t.Fatalf("poll version %s was not recorded", version)
+		case <-ctx.Done():
+			t.Fatalf("poll version %q was not recorded (last version %q)",
+				version, agent.AgentVersion.String)
 		}
 	}
 }

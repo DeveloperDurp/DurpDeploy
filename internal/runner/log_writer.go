@@ -123,22 +123,36 @@ func (w *broadcastWriter) writeLine(line, state string) error {
 	return w.writeLines([]string{line}, state)
 }
 
+func (w *broadcastWriter) logParams(
+	state string,
+) db.CreateStepDeploymentLogParams {
+	return db.CreateStepDeploymentLogParams{
+		DeploymentID: w.deploymentID,
+		StepName:     sql.NullString{String: w.stepName, Valid: true},
+		StepIndex:    w.stepIndex,
+		StepState:    sql.NullString{String: state, Valid: state != ""},
+	}
+}
+
+// A complete diagnostic can share another writer's transaction. Leave partial
+// secrets, pending bytes and output-limit failures to Write and Flush.
+func (w *broadcastWriter) completeDiagnostic(raw string) (string, bool) {
+	if w.outputFailed || w.buf.Len() != 0 ||
+		int64(len(raw)) > w.repo.ResourceLimits().Logs.PendingBytes ||
+		w.scrubber.PendingBytes(raw) != 0 {
+		return "", false
+	}
+	line := strings.TrimSuffix(w.scrubber.Scrub(raw), "\n")
+	return line, !strings.Contains(line, "\n")
+}
+
 func (w *broadcastWriter) writeLines(lines []string, state string) error {
 	// ponytail: batch only available lines; add timed coalescing if small
 	// writes dominate. Single-line output still commits immediately.
 	for batch := range slices.Chunk(lines, 100) {
 		err := w.repo.CreateStepDeploymentLogs(
 			w.ctx,
-			db.CreateStepDeploymentLogParams{
-				DeploymentID: w.deploymentID,
-				StepName: sql.NullString{
-					String: w.stepName, Valid: true,
-				},
-				StepIndex: w.stepIndex,
-				StepState: sql.NullString{
-					String: state, Valid: state != "",
-				},
-			},
+			w.logParams(state),
 			batch,
 		)
 		if err != nil {

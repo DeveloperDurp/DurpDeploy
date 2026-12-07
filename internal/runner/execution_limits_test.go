@@ -67,7 +67,7 @@ func TestRunnerValidatesAllFrozenStepsAndCountsRetries(t *testing.T) {
 case "$3" in
 info) printf '{"host":{"security":{"rootless":true}}}';;
 ps) ;;
-run) cat >/dev/null; printf 'attempt\n' >> "$PODMAN_TRACE"; exit %d;;
+run|start) cat >/dev/null; printf 'attempt\n' >> "$PODMAN_TRACE"; exit %d;;
 esac
 `, tc.exit))
 			settings, err := config.Load()

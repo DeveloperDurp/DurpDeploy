@@ -21,8 +21,10 @@ func testArgoCDEnvironmentTargetUpgrade(
 ) {
 	t.Helper()
 	fixture.baselineVersion = 79
+	projectWriteVersion := int64(85)
 	if fixture.gooseDialect == "mssql" {
 		fixture.baselineVersion = 64
+		projectWriteVersion = 70
 	}
 	releaseID, environmentID := seedScriptDeploymentBeforeArgoCD(t, fixture)
 	targetEnvironmentID := seedLegacyArgoTarget(
@@ -104,17 +106,21 @@ func testArgoCDEnvironmentTargetUpgrade(
 		)
 	}
 	testSecondArgoTarget(t, q, release.ProjectID)
-	testAppProjectWriteRollback(t, connection, bundle, deployment.ID)
+	testAppProjectWriteRollback(
+		t, connection, bundle, deployment.ID, projectWriteVersion,
+	)
 }
 
 func testAppProjectWriteRollback(
 	t *testing.T,
 	conn *sql.DB,
 	bundle db.ArgocdPackageBundle,
-	deploymentID int64,
+	deploymentID, projectWriteVersion int64,
 ) {
 	t.Helper()
 	ctx := t.Context()
+	requireNoError(t, goose.DownToContext(ctx, conn, ".", projectWriteVersion),
+		"start rollback testing at the AppProject write migration")
 	const definition = `{"app_project":{"name":"application-dev"}}`
 	_, err := conn.ExecContext(
 		ctx,
@@ -127,6 +133,12 @@ func testAppProjectWriteRollback(
 		t.Fatal(
 			"downgrade accepted a pending AppProject rollout in ready phase",
 		)
+	}
+	version, err := goose.GetDBVersionContext(ctx, conn)
+	requireNoError(t, err, "read migration version after refused rollback")
+	if version != projectWriteVersion {
+		t.Fatalf("migration version after rollback refusal: got %d, want %d",
+			version, projectWriteVersion)
 	}
 	_, err = conn.ExecContext(
 		ctx,

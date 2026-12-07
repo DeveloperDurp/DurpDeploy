@@ -1,12 +1,14 @@
 package runner
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"time"
 
@@ -18,18 +20,32 @@ import (
 )
 
 var errContainerCleanup = errors.New("container cleanup unconfirmed")
+var errPendingSocketCreate = errors.New("missing Podman create receipt")
+
+type localStepProbes struct {
+	runtimeHost  <-chan string
+	imagePresent <-chan bool
+}
 
 type localStepAttempt struct {
-	deploymentID int64
-	step         deploymentStep
-	logWriter    *broadcastWriter
-	environment  map[string]string
-	attempt      int
-	artifact     artifactStage
-	verification bool
-	handoff      artifactStage
-	approved     artifactStage
-	ansible      ansibleAttempt
+	localStepProbes
+	deploymentID  int64
+	step          deploymentStep
+	logWriter     *broadcastWriter
+	environment   map[string]string
+	attempt       int
+	artifact      artifactStage
+	verification  bool
+	handoff       artifactStage
+	approved      artifactStage
+	ansible       ansibleAttempt
+	releaseKeeper bool
+	stageInput    *os.File
+}
+
+func (request localStepAttempt) prepareBeforeStart() bool {
+	return request.releaseKeeper ||
+		(request.handoff.volume != "" && request.handoff.keeper == "")
 }
 
 func (r *DeploymentRunner) runStepAttempt(
@@ -73,12 +89,15 @@ func (r *DeploymentRunner) runStepAttempt(
 			containerenv.StageVariable,
 		)
 	}
-	if err := r.checkLocalStepStaging(
-		runCtx, request.artifact, request.handoff, request.approved,
-	); err != nil {
-		return err
+	if !request.releaseKeeper {
+		if err := r.checkLocalStepStaging(
+			runCtx, request.artifact, request.handoff, request.approved,
+		); err != nil {
+			return err
+		}
 	}
-	if err := stepdefinition.Definition(request.step).ValidateKind(); err != nil {
+	if err := stepdefinition.Definition(request.step).
+		ValidateKind(); err != nil {
 		return err
 	}
 	selected := "ansible-playbook"
@@ -89,7 +108,16 @@ func (r *DeploymentRunner) runStepAttempt(
 			return err
 		}
 	}
-	host := r.engine.hostname(runCtx)
+	var host string
+	if request.runtimeHost == nil {
+		host = r.engine.hostname(runCtx)
+	} else {
+		select {
+		case host = <-request.runtimeHost:
+		case <-runCtx.Done():
+			return runCtx.Err()
+		}
+	}
 	limits := r.repo.ResourceLimits()
 	timeout := time.Duration(
 		limits.Execution.DefaultTimeoutSeconds,
@@ -114,9 +142,27 @@ func (r *DeploymentRunner) runStepAttempt(
 			return err
 		}
 	}
+	split := request.prepareBeforeStart()
+	if split && !request.hasImage(stepCtx, r.engine) {
+		// Resolve the image before starting the mutation. A registry failure
+		// cannot leave a deployment container behind.
+		pull := r.engine.command(
+			stepCtx, "pull", "--quiet",
+			request.step.ContainerImage,
+		)
+		pull.Stderr = request.logWriter
+		pull.WaitDelay = 2 * time.Second
+		if err := pull.Run(); err != nil {
+			return fmt.Errorf("prepare deployment image: %w", err)
+		}
+	}
 	if request.step.Kind == stepdefinition.AnsibleKind {
 		request.ansible, err = r.prepareAnsibleAttempt(stepCtx, request)
-		defer func() { result = errors.Join(result, r.cleanupAnsibleAttempt(request.ansible.stage)) }()
+		defer func() {
+			result = errors.Join(result, r.cleanupAnsibleAttempt(
+				request.deploymentID, request.ansible.stage,
+			))
+		}()
 		if err != nil {
 			_, logErr := fmt.Fprintf(
 				request.logWriter,
@@ -164,27 +210,23 @@ func (r *DeploymentRunner) runStepAttempt(
 	)); err != nil {
 		return fmt.Errorf("record execution location: %w", err)
 	}
-	cmd := r.engine.command(stepCtx, args...)
-	cmd.Env = append(cmd.Env, selectedEnv...)
-	if request.step.Kind != stepdefinition.AnsibleKind {
-		cmd.Stdin = strings.NewReader(request.step.ScriptBody)
+	if !split {
+		r.trackAttempt(request.deploymentID, name)
 	}
-	cmd.Stdout = request.logWriter
-	cmd.Stderr = request.logWriter
-	r.trackAttempt(request.deploymentID, name)
 	defer r.untrackAttempt(request.deploymentID)
 	defer func() {
+		if errors.Is(result, errPendingSocketCreate) {
+			// Keep the eventual container as the durable create receipt.
+			return
+		}
 		cleanupCtx, cleanupCancel := context.WithTimeout(
 			context.Background(),
 			10*time.Second,
 		)
 		defer cleanupCancel()
-		output, err := r.engine.command(
-			cleanupCtx, r.engine.removeArgs(name)...,
-		).
-			CombinedOutput()
+		output, err := r.engine.removeContainer(cleanupCtx, name)
 		request.logWriter.Flush()
-		if err = r.engine.removalError(output, err); err != nil {
+		if err != nil {
 			result = errors.Join(
 				result,
 				fmt.Errorf(
@@ -211,7 +253,76 @@ func (r *DeploymentRunner) runStepAttempt(
 			}
 		}
 	}()
-	err = cmd.Run()
+	if split {
+		args[0] = "create"
+		if err := r.prepareMountedWorkload(
+			stepCtx,
+			request,
+			name,
+			args,
+			selectedEnv,
+		); err != nil {
+			_, logErr := fmt.Fprintf(
+				request.logWriter,
+				"step %q: attempt %d could not start: %v\n",
+				request.step.Name,
+				request.attempt,
+				err,
+			)
+			return errors.Join(err, logErr)
+		}
+		if request.releaseKeeper {
+			// Confirm the keeper is still alive after the workload pins
+			// the mount. This prevents accepting a remounted empty tmpfs.
+			if err := r.checkLocalStepStaging(
+				stepCtx, request.artifact, request.handoff, request.approved,
+			); err != nil {
+				return err
+			}
+			// Join helper cleanup before recording the attempt's outcome.
+			released := make(chan error, 1)
+			go func() {
+				released <- r.releaseFinalKeeper(request.deploymentID, request.handoff)
+			}()
+			defer func() { result = errors.Join(result, <-released) }()
+		}
+		if request.ansible.input != nil {
+			if err := r.engine.importAnsibleInputs(
+				stepCtx,
+				request.ansible,
+			); err != nil {
+				return err
+			}
+		}
+		args = []string{"start", "--attach", "--interactive"}
+		if r.engine.url != "" {
+			// Podman Remote logs restart bookkeeping at error level.
+			// Attached workload output and command errors still reach the log.
+			args = append(args, "--log-level=fatal")
+		}
+		args = append(args, name)
+		selectedEnv = nil
+	}
+	if split && r.engine.url != "" && r.engine.podmanAPI != nil {
+		err = r.engine.startAttached(
+			stepCtx,
+			name,
+			request.step.ScriptBody,
+			request.logWriter,
+		)
+		if err == nil {
+			err = r.engine.checkPodmanExit(stepCtx, name)
+		}
+	} else {
+		cmd := r.engine.command(stepCtx, args...)
+		cmd.Env = append(cmd.Env, selectedEnv...)
+		if request.step.Kind != stepdefinition.AnsibleKind {
+			cmd.Stdin = strings.NewReader(request.step.ScriptBody)
+		}
+		cmd.Stdout = request.logWriter
+		cmd.Stderr = request.logWriter
+		err = cmd.Run()
+	}
 	if request.logWriter.outputFailed {
 		return errors.Join(errPendingLogLimit, err)
 	}
@@ -241,12 +352,175 @@ func (r *DeploymentRunner) runStepAttempt(
 	return err
 }
 
+func (r *DeploymentRunner) prepareMountedWorkload(
+	ctx context.Context, request localStepAttempt,
+	name string, args, environment []string,
+) (result error) {
+	if request.stageInput != nil {
+		// The final workload can be created and initialized while its
+		// keeper installs the previous agent's authenticated archive.
+		// Both operations must settle before the workload can start.
+		transferCtx, stop := context.WithCancel(ctx)
+		imported := make(chan error, 1)
+		go func() {
+			err := r.importRemoteStaging(
+				transferCtx,
+				request.handoff,
+				request.stageInput,
+			)
+			if err == nil {
+				err = r.replaceTransfer(request.deploymentID, nil)
+			}
+			imported <- err
+		}()
+		defer func() {
+			if result != nil {
+				stop()
+			}
+			if err := <-imported; err != nil {
+				result = errors.Join(
+					result,
+					fmt.Errorf("staging failed before execution: %w", err),
+				)
+			}
+			stop()
+		}()
+	}
+	if err := r.prepareSingleUseAttempt(
+		ctx,
+		request,
+		name,
+		args,
+		environment,
+	); err != nil {
+		return err
+	}
+	r.trackAttempt(request.deploymentID, name)
+	if request.releaseKeeper || request.ansible.input != nil {
+		if err := r.engine.initWorkload(ctx, name); err != nil {
+			return fmt.Errorf("initialize staging mounts: %w", err)
+		}
+	}
+	return nil
+}
+
+func (r *DeploymentRunner) prepareSingleUseAttempt(
+	ctx context.Context,
+	request localStepAttempt,
+	name string,
+	args, environment []string,
+) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	// The runtime can finish creating a container after losing its client.
+	// Let create settle before cancellation can remove the container and volume.
+	deadline, _ := ctx.Deadline()
+	setupCtx, finish := context.WithDeadline(
+		context.WithoutCancel(ctx),
+		deadline,
+	)
+	defer finish()
+	stop := context.AfterFunc(ctx, func() {
+		// Bound cancellation and shutdown even if a cold image pull is slow.
+		timer := time.AfterFunc(30*time.Second, finish)
+		<-setupCtx.Done()
+		timer.Stop()
+	})
+	defer stop()
+	intent, err := r.beginWorkloadCreate(setupCtx, request, name)
+	if err != nil {
+		return fmt.Errorf("record pending container create: %w", err)
+	}
+	var uncertain bool
+	var receipt bytes.Buffer
+	if intent.ObjectName != "" && r.engine.url != "" &&
+		r.engine.podmanAPI != nil {
+		uncertain, err = r.engine.runSocketCreate(
+			setupCtx, args, environment, &receipt, request.logWriter,
+		)
+	} else {
+		create := r.engine.command(setupCtx, args...)
+		create.WaitDelay = 2 * time.Second
+		create.Env = append(create.Env, environment...)
+		create.Stderr = request.logWriter
+		if intent.ObjectName != "" {
+			create.Stdout = &receipt
+		}
+		err = create.Run()
+		uncertain = create.Process != nil &&
+			(setupCtx.Err() != nil || r.engine.url != "")
+	}
+	if err == nil && intent.ObjectName != "" {
+		id, decodeErr := hex.DecodeString(strings.TrimSpace(receipt.String()))
+		if decodeErr != nil || len(id) != 32 {
+			err = errPendingSocketCreate
+			uncertain = true
+		}
+	}
+	if err != nil {
+		// A remote command failure can mean the Engine lost its response
+		// while creating the container and implicitly creating the volume.
+		if uncertain {
+			r.retainStagesForPendingCreate(request)
+			err = errors.Join(errContainerCleanup, setupCtx.Err(), err)
+			if intent.ObjectName != "" {
+				err = errors.Join(errPendingSocketCreate, err)
+			}
+		} else {
+			err = errors.Join(err, r.settleSocketCreate(setupCtx, intent))
+		}
+		return fmt.Errorf("create deployment container: %w", err)
+	}
+	if err := r.settleSocketCreate(setupCtx, intent); err != nil {
+		r.retainStagesForPendingCreate(request)
+		return errors.Join(errPendingSocketCreate, err)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return r.verifyAttemptStages(ctx, request)
+}
+
+func (r *DeploymentRunner) retainStagesForPendingCreate(
+	request localStepAttempt,
+) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for index, stage := range r.staging[request.deploymentID] {
+		switch stage.volume {
+		case request.handoff.volume, request.artifact.volume,
+			request.approved.volume, request.ansible.stage.volume:
+			stage.creationUnconfirmed = true
+			stage.keepForPendingCreate = true
+			r.staging[request.deploymentID][index] = stage
+		}
+	}
+}
+
 func (r *DeploymentRunner) checkLocalStepStaging(
 	ctx context.Context, stages ...artifactStage,
 ) error {
 	for _, stage := range stages {
-		if stage.volume == "" {
+		if stage.keeper == "" {
 			continue
+		}
+		var container struct {
+			Name   string
+			State  struct{ Running bool }
+			Config struct{ Labels map[string]string }
+		}
+		if r.engine.podmanRead(
+			ctx,
+			"containers/"+stage.keeper+"/json",
+			&container,
+		) {
+			if container.State.Running &&
+				strings.TrimPrefix(container.Name, "/") == stage.keeper &&
+				container.Config.Labels["io.durpdeploy.namespace"] == r.engine.scope() {
+				continue
+			}
+			return errors.New("staging container is unavailable")
 		}
 		output, err := r.engine.command(ctx, "inspect", "--format={{.State.Running}}", stage.keeper).
 			Output()
@@ -265,7 +539,11 @@ func (r *DeploymentRunner) localContainerArgs(
 	limits config.Limits,
 ) []string {
 	args := []string{"run"}
-	if r.engine.kind == "podman" {
+	// Older Podman Remote clients can report success after an attached
+	// nonzero exit. Keep that container until its exit status is confirmed.
+	confirmExit := r.engine.url != "" && r.engine.podmanAPI != nil &&
+		request.prepareBeforeStart()
+	if r.engine.kind == "podman" && !confirmExit {
 		args = append(args, "--rm")
 	}
 	timeoutFlag := "--stop-timeout="
@@ -286,8 +564,12 @@ func (r *DeploymentRunner) localContainerArgs(
 	if network == "" {
 		network = "none"
 	}
+	pullPolicy := "--pull=missing"
+	if request.prepareBeforeStart() {
+		pullPolicy = "--pull=never"
+	}
 	args = append(args,
-		"--interactive", "--pull=missing",
+		"--interactive", pullPolicy,
 		timeoutFlag+fmt.Sprint(int64(timeout/time.Second)),
 		"--log-driver=none",
 		"--name="+name, "--label=io.durpdeploy.attempt="+name,
@@ -310,9 +592,13 @@ func (r *DeploymentRunner) localContainerArgs(
 		)
 	}
 	if request.ansible.stage.volume != "" {
+		opts := ":ro,nocopy"
+		if request.ansible.input != nil {
+			opts += ",noexec,nosuid,nodev,z"
+		}
 		args = append(
 			args,
-			"--volume="+request.ansible.stage.volume+":"+ansibleMount+":ro,nocopy",
+			"--volume="+request.ansible.stage.volume+":"+ansibleMount+opts,
 		)
 	}
 	args = append(args, "--entrypoint="+selected, request.step.ContainerImage)

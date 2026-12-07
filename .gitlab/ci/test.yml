@@ -128,7 +128,7 @@ agent-rollout:
   script:
     - if [[ $ROLLOUT_SHARD == contracts-2 ]]; then make templ-generate swagger-ui-copy; fi
     - |
-      if [[ $ROLLOUT_SHARD == artifacts ]]; then
+      if [[ $ROLLOUT_SHARD == artifacts || $ROLLOUT_SHARD == contracts-3 ]]; then
         bash scripts/ci_fixture_images.sh staging docker
         bash scripts/ensure_fixture_image.sh harbor.durp.info/dockerhub/library/bash:5.2 docker
       fi

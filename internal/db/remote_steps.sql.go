@@ -348,6 +348,34 @@ func (q *Queries) FinishRemoteStepRun(ctx context.Context, arg FinishRemoteStepR
 	return result.RowsAffected()
 }
 
+const getCurrentRemoteStepHeartbeat = `-- name: GetCurrentRemoteStepHeartbeat :one
+SELECT r.state FROM remote_step_runs r
+JOIN agents a ON a.id = r.agent_id
+JOIN agent_pairings p ON p.agent_id = a.id
+WHERE r.deployment_id = ?1
+  AND r.agent_id = ?2
+  AND r.claim_token_hash = ?3
+  AND r.state IN ('started', 'cancel_requested')
+  AND a.status = 'active' AND p.state = 'paired'
+  AND r.last_heartbeat_at = unixepoch()
+  AND r.updated_at = r.last_heartbeat_at
+  AND a.last_heartbeat_at = r.last_heartbeat_at
+  AND a.updated_at = r.last_heartbeat_at
+`
+
+type GetCurrentRemoteStepHeartbeatParams struct {
+	DeploymentID   int64  `json:"deployment_id"`
+	AgentID        string `json:"agent_id"`
+	ClaimTokenHash []byte `json:"claim_token_hash"`
+}
+
+func (q *Queries) GetCurrentRemoteStepHeartbeat(ctx context.Context, arg GetCurrentRemoteStepHeartbeatParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, getCurrentRemoteStepHeartbeat, arg.DeploymentID, arg.AgentID, arg.ClaimTokenHash)
+	var state string
+	err := row.Scan(&state)
+	return state, err
+}
+
 const getLastRemoteStepLogSequence = `-- name: GetLastRemoteStepLogSequence :one
 SELECT CAST(COALESCE(MAX(sequence), -1) AS INTEGER) FROM remote_step_log_sequences
 WHERE deployment_id = ?1

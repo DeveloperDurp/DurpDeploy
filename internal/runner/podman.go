@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
@@ -19,10 +20,13 @@ import (
 )
 
 type containerEndpoint struct {
-	kind      string
-	binary    string
-	url       string
-	namespace string
+	kind            string
+	binary          string
+	url             string
+	namespace       string
+	podmanAPI       *http.Client
+	localPodman     bool
+	sessionlessExec bool
 }
 
 var podmanNamespace = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
@@ -94,9 +98,29 @@ func newContainerEndpointWithLookup(
 			)
 		}
 	}
-	return containerEndpoint{
+	endpoint := containerEndpoint{
 		kind: kind, binary: binary, url: raw, namespace: settings.Namespace,
-	}, nil
+	}
+	if kind == "podman" && raw != "" && binaryOverride == "" {
+		socket, _ := url.Parse(raw) // The container URL was validated above.
+		client := newPodmanAPIClient(socket.Path)
+		if supportsNativePodmanAPI(client) {
+			endpoint.podmanAPI = client
+		}
+	} else if kind == "podman" && raw == "" && binaryOverride == "" {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		info, err := endpoint.command(ctx, "info", "--format={{.Host.ServiceIsRemote}}").
+			Output()
+		endpoint.localPodman = err == nil &&
+			strings.TrimSpace(string(info)) == "false"
+		if endpoint.localPodman {
+			help, err := endpoint.command(ctx, "exec", "--help").Output()
+			endpoint.sessionlessExec = err == nil &&
+				strings.Contains(string(help), "--no-session ")
+		}
+	}
+	return endpoint, nil
 }
 
 // LoadContainerConfig validates application settings without contacting an
@@ -186,6 +210,9 @@ func (p containerEndpoint) command(
 ) *exec.Cmd {
 	clientArgs := []string{}
 	hostEnv := ""
+	if p.localPodman {
+		clientArgs = []string{"--remote=false"}
+	}
 	if p.url != "" {
 		clientArgs = []string{"--host=" + p.url}
 		hostEnv = "DOCKER_HOST=" + p.url
@@ -289,12 +316,23 @@ func (r *DeploymentRunner) reconcileAttempts() error {
 			strings.TrimSpace(string(output)),
 		)
 	}
+	pending, err := r.pendingSocketCreates(ctx)
+	if err != nil {
+		return fmt.Errorf("check outstanding runtime creates: %w", err)
+	}
 	output, err = r.engine.command(ctx, "ps", "--all", "--quiet",
 		"--filter=label=io.durpdeploy.namespace="+r.engine.scope()).Output()
 	if err != nil {
 		return fmt.Errorf("list orphaned attempts: %w", err)
 	}
 	for _, id := range strings.Fields(string(output)) {
+		protected, err := r.protectsContainer(ctx, id, pending)
+		if err != nil {
+			return err
+		}
+		if protected {
+			continue
+		}
 		if output, err := r.engine.command(ctx, r.engine.removeArgs(id)...).
 			CombinedOutput(); err != nil {
 			return fmt.Errorf(
@@ -305,7 +343,10 @@ func (r *DeploymentRunner) reconcileAttempts() error {
 			)
 		}
 	}
-	if err := r.reconcileArtifactVolumes(ctx); err != nil {
+	if err := r.reconcileStageClaims(ctx, pending); err != nil {
+		return err
+	}
+	if err := r.reconcileArtifactVolumes(ctx, pending); err != nil {
 		return err
 	}
 	if r.repo != nil {

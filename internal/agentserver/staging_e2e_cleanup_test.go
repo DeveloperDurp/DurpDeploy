@@ -25,7 +25,7 @@ func (s *stagingE2E) assertRuntimeStagingPurgedContext(
 ) {
 	t.Helper()
 	filters := []string{
-		"io.durpdeploy.namespace=" + os.Getenv(
+		"io.durpdeploy.namespace=podman:" + os.Getenv(
 			"DURPDEPLOY_CONTAINER_NAMESPACE",
 		),
 	}

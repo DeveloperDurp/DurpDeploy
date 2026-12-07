@@ -48,6 +48,8 @@ func testConfiguredContainerResources(t *testing.T, raised, approval bool) {
 		step["approval_review_path"] = "review"
 		step["approval_review_format"] = "summary"
 		wantTmpfs += config.Defaults().Limits.Artifact.DownloadBytes
+	} else {
+		step["max_retries"] = 1
 	}
 	step["script_body"] = fmt.Sprintf(containerFilesystemProbe, wantTmpfs)
 	f.api(t, "POST", f.base()+"/steps", step, 201)

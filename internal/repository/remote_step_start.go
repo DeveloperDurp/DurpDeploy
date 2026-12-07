@@ -78,5 +78,8 @@ func (r *Repository) StartRemoteStep(
 			inserted = append(inserted, log)
 			return nil
 		})
+	if err == nil && len(inserted) != 0 {
+		r.notifyRemoteStepChange(identity.DeploymentID)
+	}
 	return inserted, handled, err
 }

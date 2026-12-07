@@ -14,15 +14,75 @@ import (
 	agentproto "github.com/DeveloperDurp/durpdeploy-agent/protocol"
 )
 
+var errQueueStatement = errors.New(
+	"remote step queue transaction failed before commit",
+)
+
 func (r *Repository) QueueRemoteStepRuns(
 	ctx context.Context,
 	deploymentID, stepIndex int64,
 ) (int64, error) {
+	return r.queueRemoteStepRuns(ctx, deploymentID, stepIndex, nil)
+}
+
+// QueueRemoteStepWithLogs makes the waiting state and queue announcement
+// visible before an agent can claim the step. If the announcement needs
+// streaming log handling, the caller can write it normally after commit.
+func (r *Repository) QueueRemoteStepWithLogs(
+	ctx context.Context, waiting db.CreateStepDeploymentLogParams,
+	announce func(int64) (string, bool),
+) (count int64, rolledBack bool, err error) {
+	count, err = r.queueRemoteStepRuns(
+		ctx,
+		waiting.DeploymentID,
+		waiting.StepIndex.Int64,
+		func(ctx context.Context, q *db.Queries, count int64) error {
+			if err := lockDeploymentLogStream(
+				ctx,
+				q,
+				waiting.DeploymentID,
+			); err != nil {
+				return err
+			}
+			if _, err := q.CreateStepDeploymentLog(ctx, waiting); err != nil {
+				return err
+			}
+			if count == 0 {
+				return nil
+			}
+			line, ok := announce(count)
+			if !ok {
+				return nil
+			}
+			return q.AppendStepDeploymentOutput(
+				ctx,
+				db.AppendStepDeploymentOutputParams{
+					DeploymentID: waiting.DeploymentID,
+					StepName:     waiting.StepName,
+					StepIndex:    waiting.StepIndex,
+					Line:         line,
+				},
+			)
+		},
+	)
+	return count, errors.Is(err, errQueueStatement), err
+}
+
+func (r *Repository) queueRemoteStepRuns(
+	ctx context.Context, deploymentID, stepIndex int64,
+	logs func(context.Context, *db.Queries, int64) error,
+) (int64, error) {
 	var created int64
+	var runs []db.ListRemoteStepRunsForRunnerRow
 	err := r.WithDeploymentTx(
 		ctx,
 		deploymentID,
-		func(ctx context.Context, q *db.Queries) error {
+		func(ctx context.Context, q *db.Queries) (result error) {
+			defer func() {
+				if result != nil && logs != nil {
+					result = errors.Join(result, errQueueStatement)
+				}
+			}()
 			d, err := q.GetDeployment(ctx, deploymentID)
 			if err != nil {
 				return err
@@ -38,6 +98,21 @@ func (r *Repository) QueueRemoteStepRuns(
 				db.CreateRemoteStepRunsParams{
 					DeploymentID: deploymentID, StepIndex: stepIndex,
 				})
+			if err != nil {
+				return err
+			}
+			if logs != nil {
+				if err := logs(ctx, q, created); err != nil {
+					return err
+				}
+			}
+			if created == 0 {
+				return nil
+			}
+			runs, err = q.ListRemoteStepRunsForRunner(ctx,
+				db.ListRemoteStepRunsForRunnerParams{
+					DeploymentID: deploymentID, StepIndex: stepIndex,
+				})
 			return err
 		},
 	)
@@ -45,7 +120,9 @@ func (r *Repository) QueueRemoteStepRuns(
 		return 0, err
 	}
 	if created > 0 {
-		r.notifyRemoteWork()
+		for _, run := range runs {
+			r.notifyRemoteWork(run.AgentID)
+		}
 	}
 	return created, err
 }

@@ -5,10 +5,49 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/url"
 	"strings"
 
 	"durpdeploy/internal/repository"
 )
+
+func (p containerEndpoint) hasImage(ctx context.Context, image string) bool {
+	if p.podmanAPI != nil {
+		path := "http://runtime/v5.0.0/libpod/images/" +
+			url.PathEscape(image) + "/exists"
+		request, err := http.NewRequestWithContext(
+			ctx,
+			http.MethodGet,
+			path,
+			nil,
+		)
+		if err == nil {
+			response, err := p.podmanAPI.Do(request)
+			if err == nil {
+				_ = response.Body.Close()
+				if response.StatusCode == http.StatusNoContent {
+					return true
+				}
+			}
+		}
+	}
+	return p.command(ctx, "image", "exists", image).Run() == nil
+}
+
+func (request localStepAttempt) hasImage(
+	ctx context.Context, engine containerEndpoint,
+) bool {
+	if request.imagePresent == nil {
+		return engine.hasImage(ctx, request.step.ContainerImage)
+	}
+	select {
+	case ok := <-request.imagePresent:
+		return ok
+	case <-ctx.Done():
+		return false
+	}
+}
 
 func (step deploymentStep) validateLocalContainerImage() error {
 	if step.ContainerImage == "" {
@@ -75,7 +114,8 @@ func (r *DeploymentRunner) artifactGateImageID(
 	}
 	output, err := inspect()
 	if err != nil {
-		if _, err := r.engine.command(ctx, "pull", "--quiet", image).Output(); err != nil {
+		if _, err := r.engine.command(ctx, "pull", "--quiet", image).
+			Output(); err != nil {
 			return "", repository.ErrArtifactGate
 		}
 		output, err = inspect()

@@ -274,6 +274,19 @@ type AuditLog struct {
 	CreatedAt  int64          `json:"created_at"`
 }
 
+type ContainerCreateIntent struct {
+	DeploymentID int64  `json:"deployment_id"`
+	Namespace    string `json:"namespace"`
+	ObjectKind   string `json:"object_kind"`
+	ObjectName   string `json:"object_name"`
+}
+
+type ContainerStageClaim struct {
+	DeploymentID int64  `json:"deployment_id"`
+	Namespace    string `json:"namespace"`
+	VolumeName   string `json:"volume_name"`
+}
+
 type Deployment struct {
 	ID                      int64          `json:"id"`
 	ReleaseID               int64          `json:"release_id"`

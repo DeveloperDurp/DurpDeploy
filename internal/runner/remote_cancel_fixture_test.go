@@ -95,6 +95,7 @@ func startRemoteCancellationRun(t *testing.T) remoteCancellationHarness {
 	if err != nil {
 		t.Fatal(err)
 	}
+	wake := watchTestRemoteWork(t, repo, "agent")
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -103,7 +104,7 @@ func startRemoteCancellationRun(t *testing.T) remoteCancellationHarness {
 		)
 	}()
 	select {
-	case <-repo.RemoteWorkReady():
+	case <-wake:
 	case <-time.After(5 * time.Second):
 		t.Fatal("remote step was not queued")
 	}

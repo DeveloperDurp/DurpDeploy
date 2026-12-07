@@ -156,6 +156,40 @@ func TestEnvironmentQueueKeepsUnconfirmedCleanup(t *testing.T) {
 	}
 }
 
+func TestQueueWakesAfterCommittedPromotion(t *testing.T) {
+	repo, _ := openDeploymentCreationEngine(
+		t,
+		newDeploymentCreationEngine(t, "SQLite"),
+	)
+	ctx := t.Context()
+	params := db.CreateDeploymentParams{
+		ReleaseID: 1, EnvironmentID: 1, Status: "pending",
+	}
+	first, err := repo.CreateDeployment(ctx, params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := repo.CreateDeployment(ctx, params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-repo.QueueReady():
+		t.Fatal("woke before releasing the active slot")
+	default:
+	}
+	finishQueueFixture(t, repo, first.Deployment.ID, "succeeded")
+	select {
+	case <-repo.QueueReady():
+	default:
+		t.Fatal("promotion did not wake the queue runner")
+	}
+	row, err := repo.Queries.GetDeployment(ctx, next.Deployment.ID)
+	if err != nil || row.Status != "pending" {
+		t.Fatalf("promoted deployment at wake: %s, %v", row.Status, err)
+	}
+}
+
 func finishQueueFixture(
 	t *testing.T, repo *Repository, id int64, status string,
 ) {
@@ -203,6 +237,31 @@ func TestEnvironmentQueueAuditFailureDoesNotUndoState(t *testing.T) {
 			t.Fatalf("next=%+v error=%v", persisted, err)
 		}
 	})
+}
+
+func TestQueueAuditBatchKeepsAcceptedEntries(t *testing.T) {
+	repo, _ := openDeploymentCreationEngine(t,
+		newDeploymentCreationEngine(t, "SQLite"))
+	ctx := t.Context()
+	_, err := repo.DB.ExecContext(ctx, `CREATE TRIGGER reject_admission
+BEFORE INSERT ON audit_log WHEN NEW.action = 'deployment_queue_admitted'
+BEGIN SELECT RAISE(ABORT, 'admission audit rejected'); END`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := repo.CreateDeployment(ctx, db.CreateDeploymentParams{
+		ReleaseID: 1, EnvironmentID: 1, Status: "pending",
+	})
+	if err != nil || result.Deployment.Status != "pending" {
+		t.Fatalf("deployment=%+v error=%v", result.Deployment, err)
+	}
+	var count int
+	err = repo.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM audit_log
+WHERE entity_id = ? AND action = 'deployment_queue_created'`,
+		result.Deployment.ID).Scan(&count)
+	if err != nil || count != 1 {
+		t.Fatalf("creation audit entries=%d error=%v", count, err)
+	}
 }
 
 func verifyEnvironmentQueueRecovery(

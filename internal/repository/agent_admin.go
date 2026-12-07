@@ -43,7 +43,7 @@ func (r *Repository) SetAgentDraining(
 		return false, err
 	}
 	if changed != 0 && !draining {
-		r.notifyRemoteWork()
+		r.notifyRemoteWork(agentID)
 	}
 	return changed != 0, nil
 }

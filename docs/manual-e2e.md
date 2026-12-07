@@ -2493,6 +2493,33 @@ Use a viewer account and confirm that write controls remain hidden.
 
 ## Populated demo
 
+### Deployment speed benchmark
+
+The [Citadel baseline](deployment-benchmarks.md) lists the original and clean-store measurements for each deployment type.
+
+Start a populated demo and wait for the retained checks to finish.
+Use the same demo, images, releases, and runtime for each server build.
+Run this command before the first server refresh:
+
+```bash
+python3 scripts/deployment_benchmark.py /absolute/demo/path baseline.jsonl \
+  --ansible-image registry.example/ansible@sha256:REPLACE_WITH_DIGEST
+```
+
+Select a compatible Ansible image to include the local Ansible case.
+The benchmark includes the interpreters that the demo agent reports for host execution.
+The mixed case transfers files across server containers, agent host execution, and agent containers.
+Each case runs two warmups and eleven timed deployments by default.
+The script rotates the order of cases in each round.
+
+Refresh the server and run the command again with a new output path.
+The script reuses the saved release IDs and leaves the deployments available for inspection.
+To benchmark another paired agent, give it the `deployment-benchmark` label and pass `--agent UUID`.
+Use the same pairing for both agent builds.
+Time starts before the deployment request and ends when the API reports success.
+Compare the median elapsed time for each case.
+A 2× speedup requires the new median to be half the baseline median or less.
+
 ### Remote log receipt regression
 
 Run the synthetic receipt and existing split-secret checks from the worktree:

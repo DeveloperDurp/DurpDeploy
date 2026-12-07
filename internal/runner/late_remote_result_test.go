@@ -51,13 +51,14 @@ func TestLiveRunnerLateSuccessPreservesMaintenanceFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	wake := watchTestRemoteWork(t, repo, "a")
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		rnr.Run(t.Context(), created.Deployment.ID, release.ID, environment.ID)
 	}()
 	select {
-	case <-repo.RemoteWorkReady():
+	case <-wake:
 	case <-time.After(3 * time.Second):
 		t.Fatal("remote work was not queued")
 	}

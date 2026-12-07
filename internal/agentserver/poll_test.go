@@ -316,6 +316,8 @@ func TestLostPollResponseBlocksUntilExpiry(t *testing.T) {
 
 func TestPollRejectsPendingApproval(t *testing.T) {
 	fixture := newAgentFixture(t)
+	wake, stopWatching := fixture.repo.WatchRemoteWork("test-agent")
+	defer stopWatching()
 	deploymentID := seedPollPayload(
 		t,
 		fixture,
@@ -323,7 +325,7 @@ func TestPollRejectsPendingApproval(t *testing.T) {
 		"test-agent",
 	)
 	select {
-	case <-fixture.repo.RemoteWorkReady():
+	case <-wake:
 		t.Fatal("pending approval emitted remote-work notification")
 	default:
 	}

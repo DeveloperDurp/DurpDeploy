@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 
 	"durpdeploy/internal/artifact"
 	"durpdeploy/internal/db"
@@ -41,8 +42,8 @@ func (r *DeploymentRunner) replaceTransfer(id int64, next *os.File) error {
 func (r *DeploymentRunner) startKeeperTarExport(
 	ctx context.Context, keeper string,
 ) (io.Reader, func() error, error) {
-	command := r.engine.command(
-		ctx, "exec", keeper, "tar", "-cf", "-", "-C", deploymentStageMount, ".",
+	command := r.engine.keeperExec(
+		ctx, keeper, "tar", "-cf", "-", "-C", deploymentStageMount, ".",
 	)
 	stdout, err := command.StdoutPipe()
 	if err != nil {
@@ -55,6 +56,18 @@ func (r *DeploymentRunner) startKeeperTarExport(
 		closeErr := stdout.Close()
 		return errors.Join(closeErr, command.Wait())
 	}, nil
+}
+
+func (p containerEndpoint) keeperExec(
+	ctx context.Context, command ...string,
+) *exec.Cmd {
+	args := []string{"exec"}
+	// The runner tracks and removes the entire restricted keeper. The local
+	// runtime can return its attached command status without an exec DB row.
+	if p.sessionlessExec {
+		args = append(args, "--no-session")
+	}
+	return p.command(ctx, append(args, command...)...)
 }
 
 func (r *DeploymentRunner) prepareRemoteStaging(
@@ -76,7 +89,10 @@ func (r *DeploymentRunner) prepareRemoteStaging(
 				return err
 			}
 		} else {
-			stdout, finish, err := r.startKeeperTarExport(ctx, input.volume.keeper)
+			stdout, finish, err := r.startKeeperTarExport(
+				ctx,
+				input.volume.keeper,
+			)
 			if err != nil {
 				return err
 			}
@@ -99,6 +115,7 @@ func (r *DeploymentRunner) prepareRemoteStaging(
 func (r *DeploymentRunner) mergeRemoteStaging(
 	ctx context.Context,
 	key db.GetStagingSnapshotParams,
+	finalStep bool,
 ) (result *os.File, resultErr error) {
 	runs, err := r.stagingMergeInputs(ctx, key)
 	if err != nil {
@@ -108,6 +125,13 @@ func (r *DeploymentRunner) mergeRemoteStaging(
 	defer func() {
 		for _, file := range files {
 			resultErr = errors.Join(resultErr, file.Close())
+		}
+		// The terminal deployment transaction already purges its snapshots.
+		if resultErr == nil && !finalStep {
+			resultErr = r.repo.Queries.DeleteStepStaging(ctx,
+				db.DeleteStepStagingParams{
+					DeploymentID: key.DeploymentID, StepIndex: key.StepIndex,
+				})
 		}
 		if resultErr != nil && result != nil {
 			resultErr = errors.Join(resultErr, result.Close())
@@ -119,6 +143,21 @@ func (r *DeploymentRunner) mergeRemoteStaging(
 		return nil, err
 	}
 	files = append(files, baseFile)
+	if len(runs) == 1 {
+		// One complete output is the merged tree, including deletions.
+		// Reuse its authenticated canonical archive and charge the same visits.
+		key.Producer = runs[0].AgentID
+		var output staging.Snapshot
+		result, output, err = r.repo.LoadStagingSnapshot(ctx, key)
+		if err != nil {
+			return nil, err
+		}
+		visits := 2*int64(len(base.Entries)) + int64(len(output.Entries))
+		if visits > r.repo.ResourceLimits().Merge.EntryVisits {
+			return result, staging.ErrMergeBudget
+		}
+		return result, nil
+	}
 	content, err := artifact.OpenGateSpool(r.repo.ArtifactClient.TempDir)
 	if err != nil {
 		return nil, err
@@ -154,9 +193,6 @@ func (r *DeploymentRunner) mergeRemoteStaging(
 		return result, err
 	}
 	if _, err := result.Seek(0, io.SeekStart); err != nil {
-		return result, err
-	}
-	if err := r.repo.Queries.DeleteStepStaging(ctx, db.DeleteStepStagingParams{DeploymentID: key.DeploymentID, StepIndex: key.StepIndex}); err != nil {
 		return result, err
 	}
 	return result, nil
@@ -230,9 +266,8 @@ func (r *DeploymentRunner) importRemoteStaging(
 		return err
 	}
 	// Delete through find without following links written by a previous script.
-	command := r.engine.command(
+	command := r.engine.keeperExec(
 		ctx,
-		"exec",
 		"--interactive",
 		volume.keeper,
 		"sh",

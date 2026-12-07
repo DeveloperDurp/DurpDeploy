@@ -8,13 +8,12 @@ import (
 
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/repository"
-	"durpdeploy/internal/runner"
 	"durpdeploy/internal/secret"
 	"durpdeploy/internal/verification"
 )
 
 func startRemoteVerification(t *testing.T, legacy bool) (
-	*repository.Repository, *runner.DeploymentRunner, <-chan struct{}, db.Deployment,
+	*repository.Repository, <-chan struct{}, db.Deployment,
 ) {
 	t.Helper()
 	// Given: deployment selects an agent; private verification stays on the server.
@@ -75,9 +74,16 @@ func startRemoteVerification(t *testing.T, legacy bool) (
 			t.Fatal(err)
 		}
 	}
+	wake := watchTestRemoteWork(t, repo, "verification-a")
 	done := make(chan struct{})
 	go func() { defer close(done); rnr.Run(ctx, created.Deployment.ID, release.ID, environment.ID) }()
-	return repo, rnr, done, created.Deployment
+	awaitVerificationSignal(
+		t,
+		wake,
+		5*time.Second,
+		"remote step was not queued",
+	)
+	return repo, done, created.Deployment
 }
 
 func TestRemoteVerificationUsesTrustedLocalRuntime(t *testing.T) {
@@ -90,10 +96,8 @@ func TestRemoteVerificationUsesTrustedLocalRuntime(t *testing.T) {
 
 func checkRemoteVerificationIsolation(t *testing.T, legacy bool) {
 	t.Helper()
-	repo, _, done, created := startRemoteVerification(t, legacy)
+	repo, done, created := startRemoteVerification(t, legacy)
 	ctx := t.Context()
-	awaitVerificationSignal(t, repo.RemoteWorkReady(), 5*time.Second,
-		"remote step was not queued")
 	runs, err := repo.Queries.ListRemoteStepRuns(
 		ctx,
 		db.ListRemoteStepRunsParams{

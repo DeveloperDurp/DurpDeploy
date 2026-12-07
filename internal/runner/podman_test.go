@@ -71,7 +71,7 @@ func podmanFixture(
 	trace := filepath.Join(dir, "trace")
 	binary := filepath.Join(dir, "podman")
 	// Step-focused fixtures also provide the deployment's idle staging keeper.
-	cli := `#!/bin/sh
+	cli := "#!/bin/sh\n" + testutil.FakePodmanStageVolume + `
 case "$3" in
 inspect) printf 'true\n'; exit 0;;
 run) for arg do case "$arg" in --detach) exit 0;; esac; done;;

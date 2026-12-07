@@ -43,6 +43,8 @@ func (d *Dispatcher) Poll(
 	agentID agentproto.AgentID,
 	request PollRequest,
 ) (agentproto.PollResponse, bool, error) {
+	wake, stopWatching := d.repository.WatchRemoteWork(string(agentID))
+	defer stopWatching()
 	response, claimed, err := d.claim(ctx, agentID, request)
 	if errors.Is(err, errStaleAgentPoll) {
 		return agentproto.PollResponse{}, false, nil
@@ -58,7 +60,7 @@ func (d *Dispatcher) Poll(
 		select {
 		case <-ctx.Done():
 			return agentproto.PollResponse{}, false, ctx.Err()
-		case <-d.repository.RemoteWorkReady():
+		case <-wake:
 		case <-fallback.C:
 		case <-deadline.C:
 			response, claimed, err = d.claim(ctx, agentID, request)

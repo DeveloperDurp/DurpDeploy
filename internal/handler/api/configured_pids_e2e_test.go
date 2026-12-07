@@ -75,22 +75,31 @@ INSERT INTO agent_environment_labels(agent_id,environment_id) VALUES('policy-age
 func TestConfiguredContainerPIDsAPIE2E(t *testing.T) {
 	for _, limits := range [][2]int64{{8, 8}, {160, 48}} {
 		t.Run(fmt.Sprint(limits[0]), func(t *testing.T) {
-			testConfiguredContainerPIDBudget(t, limits)
+			testConfiguredContainerPIDBudget(t, limits, true)
 		})
 	}
+	t.Run("single-attempt", func(t *testing.T) {
+		testConfiguredContainerPIDBudget(t, [2]int64{8, 8}, false)
+	})
 }
 
-func testConfiguredContainerPIDBudget(t *testing.T, limits [2]int64) {
+func testConfiguredContainerPIDBudget(
+	t *testing.T, limits [2]int64, retries bool,
+) {
 	t.Helper()
 	container := config.Defaults().Limits.Container
 	container.PIDs, container.HelperPIDs = limits[0], limits[1]
 	f := newConfiguredArtifactE2E(t, &container)
 	ensureStagingFixtureImage(t, pythonFixtureImage)
-	f.api(t, "POST", f.base()+"/steps", map[string]any{
+	step := map[string]any{
 		"name": "PID budget", "interpreter": "python3",
 		"container_image": pythonFixtureImage,
 		"script_body":     fmt.Sprintf(pidBudgetScript, limits[0]),
-	}, 201)
+	}
+	if retries {
+		step["max_retries"] = 1
+	}
+	f.api(t, "POST", f.base()+"/steps", step, 201)
 	release := verificationRelease(t, f, "configured-pids")
 	deployment := verificationDeploy(t, f, release)
 	path := fmt.Sprintf("/api/v1/deployments/%d", deployment.ID)
@@ -99,8 +108,26 @@ func testConfiguredContainerPIDBudget(t *testing.T, limits [2]int64) {
 		"--filter=label=io.durpdeploy.namespace="+
 			os.Getenv("DURPDEPLOY_CONTAINER_RUNTIME")+":"+
 			os.Getenv("DURPDEPLOY_CONTAINER_NAMESPACE")))
-	if len(ids) != 2 {
-		t.Fatalf("expected workload and staging helper: %v", ids)
+	want := 1
+	if retries || os.Getenv("DURPDEPLOY_CONTAINER_RUNTIME") != "podman" {
+		want = 2
+	} else if os.Getenv("DURPDEPLOY_CONTAINER_URL") != "" {
+		version := stagingRuntime(
+			t,
+			"version",
+			"--format={{.Server.APIVersion}}",
+		)
+		major, _, _ := strings.Cut(strings.TrimSpace(version), ".")
+		v, err := strconv.Atoi(major)
+		if err != nil {
+			t.Fatalf("invalid Podman API version %q: %v", version, err)
+		}
+		if v < 5 {
+			want = 2
+		}
+	}
+	if len(ids) != want {
+		t.Fatalf("expected %d running containers, got %v", want, ids)
 	}
 	inspectConfiguredPIDContainers(t, ids, limits)
 	f.completion(t, deployment.ID, events.DeploymentSucceeded)
@@ -110,10 +137,12 @@ func testConfiguredContainerPIDBudget(t *testing.T, limits [2]int64) {
 			t.Fatalf("missing %s: %s", marker, logs)
 		}
 	}
-	if remaining := strings.TrimSpace(stagingRuntime(t, "ps", "--all", "--quiet",
-		"--filter=label=io.durpdeploy.namespace="+
-			os.Getenv("DURPDEPLOY_CONTAINER_RUNTIME")+":"+
-			os.Getenv("DURPDEPLOY_CONTAINER_NAMESPACE"))); remaining != "" {
+	if remaining := strings.TrimSpace(
+		stagingRuntime(t, "ps", "--all", "--quiet",
+			"--filter=label=io.durpdeploy.namespace="+
+				os.Getenv("DURPDEPLOY_CONTAINER_RUNTIME")+":"+
+				os.Getenv("DURPDEPLOY_CONTAINER_NAMESPACE")),
+	); remaining != "" {
 		t.Fatalf(
 			"containers remain after confirmed completion: %s",
 			remaining,

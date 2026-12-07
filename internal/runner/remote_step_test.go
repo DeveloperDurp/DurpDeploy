@@ -66,12 +66,27 @@ func seedAgentWithInterpreter(
 func TestRunnerMixedLocalAndAgentStepsSucceedInOrder(t *testing.T) {
 	for _, state := range []string{"succeeded", "cleanup_unconfirmed"} {
 		t.Run(state, func(t *testing.T) {
-			testRunnerMixedLocalAndAgentSteps(t, state)
+			testRunnerMixedLocalAndAgentSteps(t, state, false)
 		})
 	}
 }
 
-func testRunnerMixedLocalAndAgentSteps(t *testing.T, terminalState string) {
+func TestRunnerQueuesRemoteAfterDiagnosticWriteFailure(t *testing.T) {
+	testRunnerMixedLocalAndAgentSteps(t, "succeeded", true)
+}
+
+func watchTestRemoteWork(
+	t *testing.T, repo *repository.Repository, agentID string,
+) <-chan struct{} {
+	t.Helper()
+	wake, stopWatching := repo.WatchRemoteWork(agentID)
+	t.Cleanup(stopWatching)
+	return wake
+}
+
+func testRunnerMixedLocalAndAgentSteps(
+	t *testing.T, terminalState string, rejectAnnouncement bool,
+) {
 	ctx := context.Background()
 	repo, rnr, _ := setupRunnerHarness(t)
 	repo.DB.SetMaxOpenConns(1)
@@ -124,6 +139,16 @@ func testRunnerMixedLocalAndAgentSteps(t *testing.T, terminalState string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if rejectAnnouncement {
+		_, err := repo.DB.ExecContext(ctx, `
+CREATE TRIGGER reject_queue_diagnostic BEFORE INSERT ON deployment_logs
+WHEN NEW.line = 'step "remote": queued for 1 matching agent(s)'
+BEGIN SELECT RAISE(ABORT, 'test diagnostic write failure'); END`)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	wake := watchTestRemoteWork(t, repo, "agent-a")
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -131,9 +156,30 @@ func testRunnerMixedLocalAndAgentSteps(t *testing.T, terminalState string) {
 	}()
 
 	select {
-	case <-repo.RemoteWorkReady():
+	case <-wake:
 	case <-time.After(5 * time.Second):
 		t.Fatal("remote step was not queued after the local step")
+	}
+	// Both records must be durable when the agent wakes to claim its work.
+	logs, err := repo.Queries.ListDeploymentLogsByDeployment(
+		ctx,
+		created.Deployment.ID,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	for _, log := range logs {
+		if log.StepIndex.Valid && log.StepIndex.Int64 == 1 {
+			lines = append(lines, log.Line)
+		}
+	}
+	want := "Step waiting."
+	if !rejectAnnouncement {
+		want = `step "remote": queued for 1 matching agent(s)` + "\n" + want
+	}
+	if strings.Join(lines, "\n") != want {
+		t.Fatalf("remote queue logs at claim time = %q, want %q", lines, want)
 	}
 	contents, err := os.ReadFile(marker)
 	if err != nil {
@@ -158,7 +204,12 @@ func testRunnerMixedLocalAndAgentSteps(t *testing.T, terminalState string) {
 			t.Fatal(err)
 		}
 		if err := repo.SaveStaging(ctx, repository.StagingWrite{
-			Key: db.GetStagingSnapshotParams{DeploymentID: created.Deployment.ID, StepIndex: 1, Producer: "agent-a"}, Source: input,
+			Key: db.GetStagingSnapshotParams{
+				DeploymentID: created.Deployment.ID,
+				StepIndex:    1,
+				Producer:     "agent-a",
+			},
+			Source: input,
 		}); err != nil {
 			testutil.Close(t, input)
 			t.Fatal(err)
@@ -361,6 +412,7 @@ INSERT INTO agent_environment_labels(agent_id,environment_id) VALUES(?,?)`,
 	if err != nil {
 		t.Fatal(err)
 	}
+	wake := watchTestRemoteWork(t, repo, "agent-a")
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -368,7 +420,7 @@ INSERT INTO agent_environment_labels(agent_id,environment_id) VALUES(?,?)`,
 	}()
 
 	select {
-	case <-repo.RemoteWorkReady():
+	case <-wake:
 	case <-time.After(5 * time.Second):
 		t.Fatal("remote step was not queued")
 	}
@@ -400,7 +452,17 @@ INSERT INTO agent_environment_labels(agent_id,environment_id) VALUES(?,?)`,
 	}
 	defer testutil.Close(t, base)
 	for _, run := range runs {
-		if err := repo.SaveStaging(ctx, repository.StagingWrite{Key: db.GetStagingSnapshotParams{DeploymentID: created.Deployment.ID, StepIndex: 1, Producer: run.AgentID}, Source: base}); err != nil {
+		if err := repo.SaveStaging(
+			ctx,
+			repository.StagingWrite{
+				Key: db.GetStagingSnapshotParams{
+					DeploymentID: created.Deployment.ID,
+					StepIndex:    1,
+					Producer:     run.AgentID,
+				},
+				Source: base,
+			},
+		); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -503,13 +565,14 @@ func TestRunnerRequestsCancellationBeforeTimeoutFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	wake := watchTestRemoteWork(t, repo, "a")
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		rnr.Run(ctx, created.Deployment.ID, release.ID, environment.ID)
 	}()
 	select {
-	case <-repo.RemoteWorkReady():
+	case <-wake:
 	case <-time.After(5 * time.Second):
 		t.Fatal("remote step was not queued")
 	}
@@ -654,13 +717,14 @@ func TestRunnerRequestsCancellationBeforeTimeoutFailurePython3(
 	if err != nil {
 		t.Fatal(err)
 	}
+	wake := watchTestRemoteWork(t, repo, "a")
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		rnr.Run(ctx, created.Deployment.ID, release.ID, environment.ID)
 	}()
 	select {
-	case <-repo.RemoteWorkReady():
+	case <-wake:
 	case <-time.After(5 * time.Second):
 		t.Fatal("remote step was not queued")
 	}

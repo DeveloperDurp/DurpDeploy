@@ -12,7 +12,6 @@ import (
 
 func TestWaitingPollSurvivesResourcePolicyChange(t *testing.T) {
 	f := newAgentFixture(t)
-	f.client.Timeout = 27 * time.Second
 	advertisement, err := resourcepolicy.Defaults().Advertisement()
 	require.NoError(t, err)
 	limits := resourcepolicy.Defaults()

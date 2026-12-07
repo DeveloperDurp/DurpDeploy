@@ -44,6 +44,30 @@ func ansibleEnvironmentArgs(a *stepdefinition.Ansible) []string {
 type ansibleAttempt struct {
 	stage artifactStage
 	args  []string
+	input []byte
+}
+
+func (p containerEndpoint) importAnsibleInputs(
+	ctx context.Context,
+	prepared ansibleAttempt,
+) error {
+	fail := errors.New("stage Ansible inputs failed")
+	if p.podmanAPI == nil {
+		cmd := p.command(ctx, "volume", "import", prepared.stage.volume, "-")
+		cmd.Stdin = bytes.NewReader(prepared.input)
+		if err := cmd.Run(); err != nil {
+			return fail
+		}
+		return nil
+	}
+	if !p.podmanPost(
+		ctx,
+		"volumes/"+prepared.stage.volume+"/import",
+		bytes.NewReader(prepared.input),
+	) {
+		return fail
+	}
+	return nil
 }
 
 func (r *DeploymentRunner) prepareAnsibleAttempt(
@@ -51,7 +75,8 @@ func (r *DeploymentRunner) prepareAnsibleAttempt(
 	request localStepAttempt,
 ) (ansibleAttempt, error) {
 	var prepared ansibleAttempt
-	if err := stepdefinition.Definition(request.step).ValidateKind(); err != nil {
+	if err := stepdefinition.Definition(request.step).
+		ValidateKind(); err != nil {
 		return prepared, err
 	}
 	a := request.step.Ansible
@@ -80,29 +105,38 @@ func (r *DeploymentRunner) prepareAnsibleAttempt(
 	if err != nil {
 		return prepared, err
 	}
-	prepared.stage, err = r.createStagingVolume(
+	// A single-use Podman workload can pin both tmpfs mounts before its
+	// entrypoint starts. Its input bundle then needs no helper container.
+	workloadMount := request.handoff.volume != "" &&
+		request.handoff.keeper == ""
+	prepared.stage, err = r.createStage(
 		ctx,
 		request.deploymentID,
 		ansibleMount,
+		!workloadMount,
 	)
 	if err != nil {
 		return prepared, err
 	}
-	command := r.engine.command(
-		ctx,
-		"exec",
-		"--interactive",
-		prepared.stage.keeper,
-		"tar",
-		"-xf",
-		"-",
-		"-C",
-		ansibleMount,
-	)
-	command.Stdin = bytes.NewReader(archive)
-	// Helper diagnostics must not echo private input.
-	if err := command.Run(); err != nil {
-		return prepared, errors.New("stage Ansible inputs failed")
+	if workloadMount {
+		prepared.input = archive
+	} else {
+		command := r.engine.command(
+			ctx,
+			"exec",
+			"--interactive",
+			prepared.stage.keeper,
+			"tar",
+			"-xf",
+			"-",
+			"-C",
+			ansibleMount,
+		)
+		command.Stdin = bytes.NewReader(archive)
+		// Helper diagnostics must not echo private input.
+		if err := command.Run(); err != nil {
+			return prepared, errors.New("stage Ansible inputs failed")
+		}
 	}
 	targets, err := a.Targets()
 	if err != nil {
@@ -228,7 +262,15 @@ func ansibleArchive(files map[string]string) ([]byte, error) {
 				"ansible inputs exceed private staging capacity",
 			)
 		}
-		if err := writer.WriteHeader(&tar.Header{Name: name, Size: int64(len(body)), Mode: 0600, Uid: 65534, Gid: 65534}); err != nil {
+		if err := writer.WriteHeader(
+			&tar.Header{
+				Name: name,
+				Size: int64(len(body)),
+				Mode: 0600,
+				Uid:  65534,
+				Gid:  65534,
+			},
+		); err != nil {
 			return nil, err
 		}
 		if _, err := writer.Write([]byte(body)); err != nil {
@@ -243,16 +285,17 @@ func ansibleArchive(files map[string]string) ([]byte, error) {
 
 // The existing staging registry retains ownership for shutdown reconciliation.
 // Remove private inputs after each attempt, before retry or another step.
-func (r *DeploymentRunner) cleanupAnsibleAttempt(stage artifactStage) error {
+func (r *DeploymentRunner) cleanupAnsibleAttempt(
+	deploymentID int64, stage artifactStage,
+) error {
 	if stage.volume == "" {
 		return nil
 	}
 	r.mu.Lock()
-	for _, stages := range r.staging {
-		for _, owned := range stages {
-			if owned.volume == stage.volume && owned.creationUnconfirmed {
-				stage.creationUnconfirmed = true
-			}
+	for _, owned := range r.staging[deploymentID] {
+		if owned.volume == stage.volume && owned.creationUnconfirmed {
+			stage.creationUnconfirmed = true
+			break
 		}
 	}
 	r.mu.Unlock()
@@ -261,17 +304,15 @@ func (r *DeploymentRunner) cleanupAnsibleAttempt(stage artifactStage) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	output, err := r.engine.command(ctx, r.engine.removeArgs(stage.keeper)...).
-		CombinedOutput()
-	if r.engine.removalError(output, err) != nil {
-		return errContainerCleanup
+	if stage.keeper != "" {
+		if _, err := r.engine.removeContainer(ctx, stage.keeper); err != nil {
+			return errContainerCleanup
+		}
 	}
-	output, err = r.engine.command(ctx, "volume", "rm", stage.volume).
-		CombinedOutput()
-	if err != nil &&
-		!strings.Contains(strings.ToLower(string(output)), "no such volume") {
-		return errContainerCleanup
+	if err := r.engine.removeStageVolume(ctx, stage.volume); err != nil {
+		return errors.Join(errContainerCleanup, err)
 	}
+	r.forgetStagingVolume(deploymentID, stage.volume)
 	return nil
 }
 

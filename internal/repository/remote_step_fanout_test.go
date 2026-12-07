@@ -34,12 +34,33 @@ func TestRemoteStepFanoutTargetsEveryMatchingEnvironmentAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	a, stopA := r.WatchRemoteWork("a")
+	defer stopA()
+	b, stopB := r.WatchRemoteWork("b")
+	defer stopB()
+	c, stopC := r.WatchRemoteWork("untargeted-agent")
+	defer stopC()
 	created, err := r.QueueRemoteStepRuns(ctx, 3, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if created != 2 {
 		t.Fatalf("created runs = %d, want 2", created)
+	}
+	for agentID, wake := range map[string]<-chan struct{}{"a": a, "b": b} {
+		select {
+		case <-wake:
+		default:
+			t.Fatalf(
+				"agent %s did not receive the committed work notification",
+				agentID,
+			)
+		}
+	}
+	select {
+	case <-c:
+		t.Fatal("unrelated agent received the work notification")
+	default:
 	}
 	runs, err := r.Queries.ListRemoteStepRuns(
 		ctx,

@@ -12,9 +12,26 @@ func (r *Repository) HeartbeatRemoteStep(
 	ctx context.Context,
 	identity RemoteLifecycleClaim,
 ) (RemoteHeartbeatResult, bool, error) {
+	// Start and poll often persisted both timestamps in this database second.
+	// Validate the claim and read cancellation in one snapshot before replying.
+	state, err := r.Queries.GetCurrentRemoteStepHeartbeat(
+		ctx,
+		db.GetCurrentRemoteStepHeartbeatParams{
+			DeploymentID: identity.DeploymentID, AgentID: identity.AgentID,
+			ClaimTokenHash: identity.ClaimTokenHash,
+		},
+	)
+	if err == nil {
+		return RemoteHeartbeatResult{
+			CancelRequested: state == "cancel_requested",
+		}, true, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return RemoteHeartbeatResult{}, false, err
+	}
 	result := RemoteHeartbeatResult{}
 	handled := false
-	err := r.WithTx(ctx, func(queries *db.Queries) error {
+	err = r.WithTx(ctx, func(queries *db.Queries) error {
 		run, err := remoteStepRun(ctx, queries, identity)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil

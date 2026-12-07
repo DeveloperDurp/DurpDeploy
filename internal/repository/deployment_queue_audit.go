@@ -24,6 +24,47 @@ func (r *Repository) withQueueTx(
 	}); err != nil {
 		return err
 	}
+	// A newly submitted deployment already has a launcher. Wake the runner
+	// when releasing a slot lets an earlier submission run.
+	released := false
+	for _, entry := range entries {
+		switch entry.Action {
+		case "deployment_queue_released":
+			released = true
+		case "deployment_queue_admitted":
+			if released {
+				select {
+				case r.queueReady <- struct{}{}:
+				default:
+				}
+			}
+		}
+	}
+	if len(entries) > 1 {
+		// Creation and admission commonly produce two ordered audit entries.
+		// Commit them together after the deployment transaction succeeds.
+		var insertErr error
+		var began bool
+		err := r.WithTx(ctx, func(q *db.Queries) error {
+			began = true
+			for _, entry := range entries {
+				_, insertErr = q.CreateAuditLog(ctx, entry)
+				if insertErr != nil {
+					return insertErr
+				}
+			}
+			return nil
+		})
+		if err == nil {
+			return nil
+		}
+		if began && insertErr == nil {
+			// Commit may have succeeded. Do not duplicate its audit entries.
+			slog.Warn("queue audit transaction failed", "err", err)
+			return nil
+		}
+		// No batch committed. Retry the independent best-effort writes.
+	}
 	for _, entry := range entries {
 		if _, err := r.Queries.CreateAuditLog(ctx, entry); err != nil {
 			slog.Warn("queue audit insert failed", "action", entry.Action,
