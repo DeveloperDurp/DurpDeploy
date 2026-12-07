@@ -22,4 +22,5 @@ sudo /usr/bin/install -o root -g root -m 0755 \
     /usr/local/libexec/durpdeploy-demo-firewall
 sudo /usr/bin/install -o root -g root -m 0440 \
     "$directory/sudoers" /etc/sudoers.d/durpdeploy-demo
-printf 'Installed demo firewall helper for %s. Future make demo runs manage temporary access.\n' "$account"
+printf 'Installed demo firewall helper for %s. Demos started with a LAN hostname manage temporary access.\n' \
+    "$account"

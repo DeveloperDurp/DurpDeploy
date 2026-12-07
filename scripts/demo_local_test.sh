@@ -57,21 +57,31 @@ case "$1" in
         elif [[ ${3:-} == '{{.Host.RemoteSocket.Path}}' ]]; then
             printf '%s\n' "$DEMO_TEST_STATE/missing.sock"
         fi ;;
+    context) printf '%s\n' "unix://$DEMO_TEST_STATE/missing.sock" ;;
+    network) printf '%s\n' 172.17.0.1 ;;
     port) printf '%s\n' 127.0.0.1:34567 ;;
     run) cp "$DEMO_TEST_STATE"/tmp/demo.*/tls/Caddyfile "$DEMO_TEST_STATE/bootstrap.Caddyfile" ;;
     exec) cp "$DEMO_TEST_STATE"/tmp/demo.*/tls/Caddyfile "$DEMO_TEST_STATE/final.Caddyfile" ;;
 esac
 PODMAN
+ln -s podman "$fixture/tools/docker"
 for tool in make curl sqlite3; do
     printf '#!/usr/bin/env bash\nexit 0\n' >"$fixture/tools/$tool"
 done
 chmod 0700 "$fixture/server" "$fixture/tools/"*
 
 launch() {
-    if PATH="$fixture/tools:$PATH" DURPDEPLOY_CONTAINER_RUNTIME="$2" \
+    if env -u DOCKER_HOST PATH="$fixture/tools:$PATH" DURPDEPLOY_CONTAINER_RUNTIME="$2" \
         DEMO_LOCAL_ONLY="$1" bash "$fixture/scripts/demo.sh" \
         >"$fixture/output" 2>&1; then
         echo 'FAIL: mock launcher unexpectedly completed' >&2; exit 1
+    fi
+}
+
+assert_no_hsts() {
+    if grep -Fq Strict-Transport-Security "$fixture/final.Caddyfile"; then
+        echo 'FAIL: loopback demo enabled HSTS' >&2
+        exit 1
     fi
 }
 
@@ -79,6 +89,11 @@ launch() {
 for invalid in invalid ''; do
     launch "$invalid" podman
     grep -q 'DEMO_LOCAL_ONLY must be 0 or 1' "$fixture/output"
+    [[ ! -e "$fixture/commands" && ! -e "$fixture/tmp" ]]
+done
+for invalid in '' 'https://demo.test' 'demo.test:12345' 'demo.test/path' '127.0.0.1' 0x7f000001; do
+    DEMO_HOSTNAME="$invalid" launch 0 docker
+    grep -q 'DEMO_HOSTNAME must be a DNS hostname' "$fixture/output"
     [[ ! -e "$fixture/commands" && ! -e "$fixture/tmp" ]]
 done
 launch 1 docker
@@ -98,21 +113,42 @@ grep -Fxq url=https://127.0.0.1:34567 "$fixture/settings"
 [[ ! -e "$fixture/firewall-called" ]]
 grep -Fq 'header -Alt-Svc' "$fixture/bootstrap.Caddyfile"
 grep -Fq 'h3=\":34567\"' "$fixture/final.Caddyfile"
-! grep -Fq Strict-Transport-Security "$fixture/final.Caddyfile"
+assert_no_hsts
 certificate=("$fixture"/tmp/demo.*/tls/cert.pem)
 openssl x509 -in "${certificate[0]}" -noout -checkip 127.0.0.1 \
     | grep -q 'does match certificate'
 
-# The normal launcher must still publish to the LAN and call the watcher.
+# The default Docker launcher uses a localhost certificate and loopback HTTPS.
 rm -rf "$fixture/tmp"
 rm "$fixture/commands"
-launch 0 podman
+env -u DEMO_HOSTNAME -u DEMO_LOCAL_ONLY -u DOCKER_HOST \
+    PATH="$fixture/tools:$PATH" DURPDEPLOY_CONTAINER_RUNTIME=docker \
+    bash "$fixture/scripts/demo.sh" >"$fixture/output" 2>&1 && exit 1
+grep -q 'Start the selected local runtime socket' "$fixture/output"
+grep -q -- '--publish 127.0.0.1::8443' "$fixture/commands"
+grep -Fxq http=172.17.0.1:0 "$fixture/settings"
+grep -Eq '^agent=0\.0\.0\.0:[0-9]+$' "$fixture/settings"
+grep -Fxq url=https://localhost:34567 "$fixture/settings"
+[[ ! -e "$fixture/firewall-called" ]]
+assert_no_hsts
+certificate=("$fixture"/tmp/demo.*/tls/cert.pem)
+openssl x509 -in "${certificate[0]}" -noout -checkhost localhost \
+    | grep -q 'does match certificate'
+
+# The certificate SAN accepts long DNS names and digit-leading labels.
+rm -rf "$fixture/tmp"
+rm "$fixture/commands"
+lan_hostname=$(printf '%063d.demo.3office' 1)
+DEMO_HOSTNAME="$lan_hostname" launch 0 podman
 grep -q 'Start the selected local runtime socket' "$fixture/output"
 grep -q -- '--publish :8443' "$fixture/commands"
 grep -Eq '^agent=0\.0\.0\.0:[0-9]+$' "$fixture/settings"
-grep -Fxq url=https://citadel.durp.loc:34567 "$fixture/settings"
+grep -Fxq "url=https://$lan_hostname:34567" "$fixture/settings"
 [[ -e "$fixture/firewall-called" ]]
 grep -Fq 'header -Alt-Svc' "$fixture/bootstrap.Caddyfile"
 grep -Fq 'h3=\":34567\"' "$fixture/final.Caddyfile"
 grep -Fq 'Strict-Transport-Security "max-age=86400"' "$fixture/final.Caddyfile"
+certificate=("$fixture"/tmp/demo.*/tls/cert.pem)
+openssl x509 -in "${certificate[0]}" -noout -checkhost "$lan_hostname" \
+    | grep -q 'does match certificate'
 printf 'Demo loopback launcher checks: PASS\n'

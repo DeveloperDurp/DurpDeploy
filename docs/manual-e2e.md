@@ -2548,19 +2548,16 @@ Older binaries reject retained version 2 buffers and restore the vulnerability.
 
 ### Launch the populated demo
 
-For a complete local demo, run `make demo` (or ask a coding agent to run it).
-The launcher builds the server, serves `https://citadel.durp.loc:<random-port>`
-through Caddy with a certificate for that hostname, pairs a
-separate containerized agent, verifies a remote deployment, and runs
-`make e2e-test` against the same server. It then exits while the app and agent
-remain running. Sign in as `admin@durp.info` with the generated `demo-…`
-password printed by the launcher. The login details are also in the private
-`login.txt` in its printed data directory.
+Run `make demo` to start a populated demo.
+The launcher serves `https://localhost:<random-port>` through Caddy with a certificate for `localhost`.
+It pairs a containerized agent and verifies a remote deployment.
+It runs `make e2e-test` against the same server and leaves the app and agent running.
+Sign in as `admin@durp.info` with the generated password.
+Find the login details in the private `login.txt` in the printed data directory.
 
 Each invocation uses its own database, server identity, encryption key, agent
 state volume and container names, so multiple demos can run together. The
-HTTPS port listens on the computer's network interfaces; `citadel.durp.loc`
-must resolve to this computer. The plaintext backend stays on loopback
+browser HTTPS port listens on IPv4 loopback. The plaintext backend stays on loopback
 (Podman) or Docker's private bridge. The agent's authenticated TLS listener
 also has a random port and is reachable by the local container runtime.
 The exact HTTPS origin configures secure cookies and passkeys; TOTP and
@@ -2574,10 +2571,19 @@ Python 3, SQLite CLI, curl, and working local Podman or Docker. The existing dev
 image is pulled by `make dev-agent`; Caddy uses the existing development
 proxy image `harbor.durp.info/dockerhub/library/caddy:2-alpine@sha256:eb4d35b7452d1ab6171fbdbe8d9275b2301dad6dad92115d91e19fb9b24d510f`.
 
+### LAN demo
+
+To allow LAN access, set `DEMO_HOSTNAME` to a DNS name that resolves to the demo computer.
+Run `DEMO_HOSTNAME=demo.example.test make demo` with your DNS name.
+The launcher uses that name in the HTTPS URL and certificate.
+It publishes the HTTPS port on the computer's network interfaces.
+It starts the firewall watcher when its helper is installed.
+Set the same `DEMO_HOSTNAME` when you run `make demo-refresh-full`.
+
 ### Loopback-only demo
 
 Start the rootless Podman socket before launch.
-Run `DEMO_LOCAL_ONLY=1 DURPDEPLOY_CONTAINER_RUNTIME=podman make demo` for access from this computer only.
+Run `DEMO_LOCAL_ONLY=1 DURPDEPLOY_CONTAINER_RUNTIME=podman make demo` to bind the agent listener to loopback.
 The HTTPS URL uses `https://127.0.0.1:<random-port>`.
 The HTTPS proxy, HTTP backend, and agent listeners bind to loopback.
 The certificate includes the `127.0.0.1` IP address and `localhost` name.
@@ -2651,10 +2657,15 @@ that executable through a passwordless sudoers entry for your account. Run
 `bash scripts/install-demo-firewall.sh` once as your regular account; it asks
 for sudo authentication and validates its sudoers file before installing it.
 To undo authorization, remove `/etc/sudoers.d/durpdeploy-demo` with sudo;
-existing leases expire within 120 seconds when renewal fails. Future
-`make demo` runs automatically start an unprivileged watcher. For an existing
-demo, run `nohup setsid bash scripts/demo-firewall-watch.sh DEMO_DIRECTORY
->DEMO_DIRECTORY/firewall.log 2>&1 </dev/null &`. The helper grants TCP ports
+existing leases expire within 120 seconds when renewal fails.
+If you set `DEMO_HOSTNAME` for LAN access, the launcher starts an unprivileged watcher.
+For an existing LAN demo, start the watcher with this command.
+
+```bash
+nohup setsid bash scripts/demo-firewall-watch.sh DEMO_DIRECTORY >DEMO_DIRECTORY/firewall.log 2>&1 </dev/null &
+```
+
+The helper grants TCP ports
 32768-60999 in the `public` zone using a tagged runtime rich rule. It removes
 only that tagged rule before renewing its fixed 120-second lease every 30
 seconds; this briefly interrupts permission for new connections during renewal.
@@ -3588,20 +3599,20 @@ bash scripts/go_test.sh -tags=e2e -race -count=1 -timeout=5m \
 ```
 
 The demo and development proxies use `scripts/https_proxy_config.sh`.
-Public demos send `Strict-Transport-Security: max-age=86400` without subdomain coverage or preload registration.
+LAN demos send `Strict-Transport-Security: max-age=86400` without subdomain coverage or preload registration.
 Loopback demos and development proxies omit this header.
 The bootstrap proxy suppresses `Alt-Svc` until the launcher discovers the published port.
 The final proxy advertises that public port, while its internal listener remains `:8443`.
 The override preserves HTTP/3 configuration and existing port publications.
 Run `make demo-test` for bootstrap, final configuration, and loopback policy checks.
 Run `TestDemoProxyHeadersAPIWebE2E` with the `e2e` tag for real-proxy HTTP/1.1 and HTTP/2 header checks.
-Start an owned populated demo for public-port mapping verification.
+Set `DEMO_HOSTNAME` and run `make demo` to verify the LAN port mapping.
 Use its certificate with `curl --cacert` to inspect `/login`, authenticated `/projects`, and authenticated `/api/v1/projects`.
 Expect one HSTS header and one `Alt-Svc` header containing the published HTTPS port.
 Compare the final `tls/Caddyfile` with the running Caddy configuration and the runtime port mapping.
 Keep schedules disabled and retain the demo examples after verification.
 Read [browser security](security.md#browser-framing) before testing HSTS or replacing certificates.
-If a demo is running, use `make demo-refresh-full DEMO_DIR=/absolute/demo/path` to replace its proxy.
+Set the same `DEMO_HOSTNAME` when you replace the proxy with `make demo-refresh-full DEMO_DIR=/absolute/demo/path`.
 Restart the development server to load changed proxy settings.
 The transport waits one second for a backend continue response before sending a body with `Expect: 100-continue`.
 This permits early backend rejections without an upload race.

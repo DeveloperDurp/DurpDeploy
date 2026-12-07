@@ -64,6 +64,31 @@ local_only=${DEMO_LOCAL_ONLY-0}
     exit 2
 }
 
+public_host=127.0.0.1
+certificate_san=IP:127.0.0.1,DNS:localhost
+https_publish=127.0.0.1::8443
+control_host=127.0.0.1
+lan_access=0
+if [[ "$local_only" == 0 ]]; then
+    public_host=${DEMO_HOSTNAME-localhost}
+    dns_label='[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?'
+    dns_name="^($dns_label\.)*$dns_label$"
+    # Browsers interpret numeric final labels as IPv4 address components.
+    ipv4_label='^([0-9]+|0[xX][0-9a-fA-F]*)$'
+    if [[ ! "$public_host" =~ $dns_name || ${#public_host} -gt 253 ||
+        "${public_host##*.}" =~ $ipv4_label ]]; then
+        echo 'DEMO_HOSTNAME must be a DNS hostname without a port.' >&2
+        exit 2
+    fi
+    public_host=${public_host,,}
+    certificate_san=DNS:$public_host
+    control_host=0.0.0.0
+    if [[ "$public_host" != localhost ]]; then
+        https_publish=:8443
+        lan_access=1
+    fi
+fi
+
 for tool in go make npm openssl python3 sqlite3 curl nohup setsid; do
     command -v "$tool" >/dev/null || { echo "Missing prerequisite: $tool" >&2; exit 1; }
 done
@@ -89,17 +114,6 @@ engine=$(command -v "$runtime")
 if [[ "$local_only" == 1 && $("$engine" info --format '{{.Host.Security.Rootless}}') != true ]]; then
     echo 'DEMO_LOCAL_ONLY=1 requires rootless Podman.' >&2
     exit 1
-fi
-
-public_host=citadel.durp.loc
-certificate_san=DNS:citadel.durp.loc
-https_publish=:8443
-control_host=0.0.0.0
-if [[ "$local_only" == 1 ]]; then
-    public_host=127.0.0.1
-    certificate_san=IP:127.0.0.1,DNS:localhost
-    https_publish=127.0.0.1::8443
-    control_host=127.0.0.1
 fi
 
 # Never inherit a production database, encryption key, identity or SSO settings.
@@ -165,7 +179,7 @@ printf 'Email: admin@durp.info\nPassword: %s\n' "$password" >"$directory/login.t
 # cookies and WebAuthn use the exact public origin from the first request.
 mkdir "$directory/tls"
 openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 7 \
-    -subj "/CN=$public_host" -addext "subjectAltName=$certificate_san" \
+    -subj '/CN=DurpDeploy demo' -addext "subjectAltName=$certificate_san" \
     -keyout "$directory/tls/key.pem" -out "$directory/tls/cert.pem" \
     >>"$directory/bootstrap.log" 2>&1
 printf ':8443 {\n tls /demo/cert.pem /demo/key.pem\n header -Alt-Svc\n respond "Demo starting" 503\n}\n' \
@@ -233,7 +247,7 @@ with open(sys.argv[1]) as log:
 http_port=${address##*:}
 bash "$ROOT/scripts/https_proxy_config.sh" :8443 /demo/cert.pem /demo/key.pem \
     "host.containers.internal:$http_port" "${https_address##*:}" \
-    "$((1 - local_only))" >"$directory/tls/Caddyfile"
+    "$lan_access" >"$directory/tls/Caddyfile"
 "$engine" exec "$proxy" caddy reload --config /demo/Caddyfile --adapter caddyfile \
     >>"$directory/proxy.log" 2>&1
 export DURPDEPLOY_BASE_URL="$DURPDEPLOY_URL"
@@ -242,7 +256,7 @@ curl --cacert "$directory/tls/cert.pem" -fsS --max-time 5 \
     "$DURPDEPLOY_BASE_URL/healthz" >/dev/null
 
 # Optional one-time administrator setup enables passwordless expiring access.
-if [[ "$local_only" == 0 && -x /usr/local/libexec/durpdeploy-demo-firewall ]]; then
+if [[ "$lan_access" == 1 && -x /usr/local/libexec/durpdeploy-demo-firewall ]]; then
     nohup setsid bash "$ROOT/scripts/demo-firewall-watch.sh" "$directory" \
         >"$directory/firewall.log" 2>&1 </dev/null &
     firewall_pid=$!
