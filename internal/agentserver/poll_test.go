@@ -273,7 +273,7 @@ UPDATE agents SET agent_protocol = 'agent/2' WHERE id = 'test-agent';`, deployme
 }
 
 func TestLostPollResponseBlocksUntilExpiry(t *testing.T) {
-	fixture := newAgentFixture(t)
+	fixture := newAgentFixtureWithPollInterval(t, shortPollInterval)
 	firstID := seedPollPayload(t, fixture, "pending", "test-agent")
 	secondID := seedPollPayload(t, fixture, "pending", "test-agent")
 
@@ -282,7 +282,6 @@ func TestLostPollResponseBlocksUntilExpiry(t *testing.T) {
 		t.Fatalf("first status=%d", first.StatusCode)
 	}
 	first.Body.Close()
-	fixture.client.Timeout = 27 * time.Second
 	second := postAgent(t, fixture, agentproto.PollPath, pollBody)
 	if second.StatusCode != http.StatusNoContent {
 		t.Fatalf("second status=%d want=204", second.StatusCode)
@@ -369,7 +368,8 @@ func TestPollNoWorkReturnsWithinDeadline(t *testing.T) {
 	started := time.Now()
 	response := postAgent(t, fixture, agentproto.PollPath, pollBody)
 	elapsed := time.Since(started)
-	if response.StatusCode != http.StatusNoContent || elapsed > 26*time.Second {
+	if response.StatusCode != http.StatusNoContent ||
+		elapsed < agentproto.PollInterval || elapsed > 26*time.Second {
 		t.Fatalf("status=%d elapsed=%s", response.StatusCode, elapsed)
 	}
 }

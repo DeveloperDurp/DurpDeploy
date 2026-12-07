@@ -7,43 +7,21 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/testcontainers/testcontainers-go/modules/postgres"
-
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/testutil"
 )
 
 func TestPostgres_OIDCSchemaParity(t *testing.T) {
 	// Given: a disposable PostgreSQL database.
-	ctx := context.Background()
-	container, err := postgres.Run(
-		ctx,
-		"harbor.durp.info/dockerhub/library/postgres:16-alpine",
-		postgres.WithDatabase("durpdeploy"),
-		postgres.WithUsername("durpdeploy"),
-		postgres.WithPassword("postgres"),
-		postgres.BasicWaitStrategies(),
-	)
-	testutil.CleanupContainer(t, container)
-	if err != nil {
-		t.Skipf("PostgreSQL container unavailable: %v", err)
-	}
-	dsn, err := container.ConnectionString(ctx, "sslmode=disable")
-	if err != nil {
-		t.Fatalf("PostgreSQL DSN: %v", err)
-	}
-	conn, err := Run(dsn)
-	if err != nil {
-		t.Fatalf("migrate PostgreSQL: %v", err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
+	ctx := t.Context()
+	conn := newPostgresTestDB(t)
 
 	// When: identity and one-time transaction persistence are exercised.
 	assertOIDCSchemaParity(t, conn, "public")
 
 	// Then: the expiry index is present for transaction cleanup.
 	var count int
-	err = conn.QueryRowContext(ctx, `
+	err := conn.QueryRowContext(ctx, `
 		SELECT COUNT(*) FROM pg_indexes
 		WHERE schemaname = 'public' AND tablename = 'oidc_transactions'
 		AND indexname = 'idx_oidc_transactions_expires_at'`,

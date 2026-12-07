@@ -16,16 +16,16 @@ argo=harbor.durp.info/quay/argoproj/argocd:v3.6.1@sha256:296e3d74f449b2ce4526561
 redis=harbor.durp.info/dockerhub/library/redis:8.6.4-alpine@sha256:2cc044fc5a07c9b701f8f1255a309ae9ad7856e694ac03513bf3648c01e40763
 argo_tag=${argo%@*}
 redis_tag=${redis%@*}
-clusters=()
+cluster=
 
 cleanup() {
-  local status=$? cluster
+  local status=$?
   trap - EXIT
-  for cluster in "${clusters[@]}"; do
+  if [[ -n $cluster ]]; then
     if ! "$kind" delete cluster --name "$cluster" --kubeconfig "$work/$cluster.conf"; then
       status=1
     fi
-  done
+  fi
   rm -rf -- "$work"
   exit "$status"
 }
@@ -72,21 +72,6 @@ if [[ $runtime == podman ]]; then
   driver=(podman unshare --rootless-netns "${driver[@]}")
 fi
 
-# Use local images when present and load both controller images into each node.
-for image in "$node" "$argo" "$redis"; do
-  if ! "$runtime" image inspect --format '{{json .RepoDigests}}' "${image%@*}" 2>/dev/null | \
-    grep -Fq -- "@${image##*@}"; then
-    "$runtime" pull "$image"
-  fi
-done
-"$runtime" tag "$argo" "$argo_tag"
-"$runtime" tag "$redis" "$redis_tag"
-if [[ $runtime == podman ]]; then
-  podman save --multi-image-archive -o "$work/controllers.tar" "$argo_tag" "$redis_tag"
-else
-  docker save -o "$work/controllers.tar" "$argo_tag" "$redis_tag"
-fi
-
 cat > "$work/kind.yaml" <<EOF
 kind: Cluster
 apiVersion: kind.x-k8s.io/v1alpha4
@@ -101,20 +86,51 @@ nodes:
     image: $node
 EOF
 
+phase_started=$SECONDS
+if ! "$runtime" image inspect --format '{{json .RepoDigests}}' "${node%@*}" 2>/dev/null | \
+  grep -Fq -- "@${node##*@}"; then
+  "$runtime" pull "$node"
+fi
+cluster=dd-stock-$(basename "$work" | tr '[:upper:].' '[:lower:]-')
+kubeconfig=$work/$cluster.conf
+"${kind_create[@]}" create cluster --name "$cluster" --config "$work/kind.yaml" \
+  --kubeconfig "$kubeconfig" --wait 120s
+"$runtime" inspect "$cluster-control-plane" > "$work/$cluster.inspect.json"
+gateway=$(python3 -c 'import json, sys; print(json.load(sys.stdin)[0]["NetworkSettings"]["Networks"]["kind"]["Gateway"])' \
+  < "$work/$cluster.inspect.json")
+timeout 30s openssl req -new -x509 -newkey rsa:2048 -nodes -days 1 \
+  -subj "/CN=$gateway" -addext "subjectAltName=IP:$gateway" \
+  -keyout "$work/fixture.key" -out "$work/fixture.pem" 2> "$work/certificate.log" || {
+  echo 'Could not generate the ArgoCD fixture certificate.' >&2
+  exit 1
+}
+tls_host=${gateway//./\\.}
+printf 'CI_TIMING stock_phase=cluster seconds=%d\n' "$((SECONDS - phase_started))"
+
+# Each release has its own API and credentials. They share the CRDs and node image cache.
+install_crds=true
 for instance in a b; do
-  cluster=dd-stock-$(basename "$work" | tr '[:upper:].' '[:lower:]-')-$instance
-  clusters+=("$cluster")
-  kubeconfig=$work/$cluster.conf
-  "${kind_create[@]}" create cluster --name "$cluster" --config "$work/kind.yaml" \
-    --kubeconfig "$kubeconfig" --wait 120s
-  "$kind" load image-archive "$work/controllers.tar" --name "$cluster"
-  helm upgrade --install argocd "$chart" --namespace argocd --create-namespace \
+  phase_started=$SECONDS
+  namespace=argocd-$instance
+  helm upgrade --install "$namespace" "$chart" --namespace "$namespace" --create-namespace \
     --kubeconfig "$kubeconfig" --wait --timeout 5m \
-    --set-string "global.image.repository=${argo_tag%:*}" --set-string global.image.tag=v3.6.1 \
+    --set "crds.install=$install_crds" \
+    --set-string "global.image.repository=${argo_tag%:*}" \
+    --set-string "global.image.tag=${argo#"${argo_tag%:*}:"}" \
     --set global.image.imagePullPolicy=IfNotPresent --set redis.image.imagePullPolicy=IfNotPresent \
-    --set-string "redis.image.repository=${redis_tag%:*}" --set-string redis.image.tag=8.6.4-alpine \
+    --set-string "redis.image.repository=${redis_tag%:*}" \
+    --set-string "redis.image.tag=${redis#"${redis_tag%:*}:"}" \
+    --set-string "configs.cm.installationID=$namespace" \
+    --set-string 'configs.cm.accounts\.dd-stock=apiKey' \
+    --set-file "configs.tls.certificates.$tls_host=$work/fixture.pem" \
+    --set server.certificateSecret.enabled=true \
+    --set-file "server.certificateSecret.crt=$work/fixture.pem" \
+    --set-file "server.certificateSecret.key=$work/fixture.key" \
     --set dex.enabled=false --set notifications.enabled=false
-  "$runtime" inspect "$cluster-control-plane" > "$work/$cluster.inspect.json"
+  install_crds=false
+  printf 'CI_TIMING stock_phase=instance-%s seconds=%d\n' "$instance" "$((SECONDS - phase_started))"
 done
 
-"${driver[@]}" "$work" "$binary" "$kubectl" "${clusters[@]}" 2>&1 | tee "$report"
+phase_started=$SECONDS
+"${driver[@]}" "$work" "$binary" "$kubectl" "$cluster" 2>&1 | tee "$report"
+printf 'CI_TIMING stock_phase=deployments seconds=%d\n' "$((SECONDS - phase_started))"

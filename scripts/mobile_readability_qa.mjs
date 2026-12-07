@@ -374,7 +374,7 @@ async function inspectBrowser(context) {
     const page = await context.newPage();
     await page.setViewportSize(viewport);
     for (const target of targets) {
-      const response = await page.goto(`${config.baseURL}${target.path}`, { waitUntil: "networkidle" });
+      const response = await page.goto(`${config.baseURL}${target.path}`);
       if (!response || response.status() !== 200) {
         throw new Error(`${target.path} returned ${response?.status() ?? "no response"}`);
       }
@@ -404,6 +404,9 @@ async function inspectBrowser(context) {
         );
       }
       await rowLocator.waitFor({ state: "visible" });
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+      });
 		const disclosure = await assertDisclosure(
 			page,
 			mobileLayout && target.mobileDisclosure
@@ -844,7 +847,6 @@ async function mobileInteractionFailure(page, target, viewport) {
 			}
 			if (action === "variable") await openIndividualVariableMenu(row);
 			await edit.click();
-			await page.waitForLoadState("networkidle");
 			const editor = page.locator(`${rowSelector} form`);
 			await editor.waitFor({ state: "visible", timeout: 2_000 });
 			return null;
@@ -894,7 +896,6 @@ async function mobileInteractionFailure(page, target, viewport) {
 			}
 			if (action === "variable") await openIndividualVariableMenu(record);
 			await edit.click();
-			await page.waitForLoadState("networkidle");
 			const editor = record.locator(`[data-mobile-${action}-edit] form`);
 			await editor.waitFor({ state: "visible", timeout: 2_000 });
 			return null;

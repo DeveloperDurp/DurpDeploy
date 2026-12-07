@@ -7,41 +7,14 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/testcontainers/testcontainers-go/modules/postgres"
-
 	generated "durpdeploy/internal/db"
 	"durpdeploy/internal/testutil"
 )
 
-// TestPostgres_MigrationsRun verifies migrations apply cleanly against a
-// real PostgreSQL instance, spun up on demand via testcontainers-go. It is
-// skipped automatically (via testcontainers-go's own Docker/Podman
-// detection) when no container runtime is available, e.g. in CI.
+// TestPostgres_MigrationsRun verifies queries against a migrated PostgreSQL database.
 func TestPostgres_MigrationsRun(t *testing.T) {
-	ctx := context.Background()
-	ctr, err := postgres.Run(
-		ctx,
-		"harbor.durp.info/dockerhub/library/postgres:16-alpine",
-		postgres.WithDatabase("durpdeploy"),
-		postgres.WithUsername("durpdeploy"),
-		postgres.WithPassword("postgres"),
-		postgres.BasicWaitStrategies(),
-	)
-	testutil.CleanupContainer(t, ctr)
-	if err != nil {
-		t.Skipf("could not start postgres container: %v", err)
-	}
-
-	dsn, err := ctr.ConnectionString(ctx, "sslmode=disable")
-	if err != nil {
-		t.Fatalf("connection string: %v", err)
-	}
-
-	db, err := Run(dsn)
-	if err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
-	defer testutil.Close(t, db)
+	ctx := t.Context()
+	db := migrateTestDB(t, migrationPostgres.DSN(t, "PostgreSQL"))
 	testProjectTokenQueries(t, db)
 
 	rows, err := db.Query(

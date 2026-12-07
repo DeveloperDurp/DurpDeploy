@@ -17,8 +17,24 @@ cat > "$test_dir/bin/make" <<'MAKE'
 #!/bin/sh
 printf 'make called\n'
 MAKE
+cat > "$test_dir/bin/go" <<'GO'
+#!/bin/sh
+set -eu
+if [ "$*" = 'run scripts/go_test_cleanup.go --host' ]; then
+    printf '%s\n' "${DOCKER_HOST:-unix:///discovered/runtime.sock}"
+    exit 0
+fi
+[ "$#" -eq 5 ] && [ "$1" = build ] && [ "$2" = -race ] &&
+    [ "$3" = -o ] && [ "$5" = ./cmd/server ] || exit 64
+printf 'build=%s\n' "$4"
+: > "$4"
+chmod +x "$4"
+GO
 cat > "$test_dir/bin/bash" <<'BASH'
 #!/bin/sh
+set -e
+[ -x "$DURPDEPLOY_RESTORE_SERVER_BINARY" ]
+printf 'server=%s\n' "$DURPDEPLOY_RESTORE_SERVER_BINARY"
 printf 'runtime=%s provider=%s\n' "$DURPDEPLOY_CONTAINER_URL" "$DOCKER_HOST"
 printf 'backend=%s\n' "$DURPDEPLOY_RESTORE_BACKEND"
 printf '%s\n' "$@"
@@ -44,9 +60,15 @@ RESTORE_TEST_OS=Linux RESTORE_TEST_ARCH=x86_64 \
     DURPDEPLOY_CONTAINER_URL=unix:///configured/runtime.sock \
     DOCKER_HOST=unix:///other/runtime.sock PATH="$test_dir/bin:$PATH" \
     /usr/bin/bash "$root/scripts/test-backup-restore.sh" > "$test_dir/output" 2>&1
-grep -q '^make called$' "$test_dir/output"
+[[ $(sed -n '1p' "$test_dir/output") == "$make_marker" ]]
 [[ $(grep -c '^runtime=unix:///configured/runtime.sock provider=unix:///configured/runtime.sock$' "$test_dir/output") == 2 ]]
 echo 'Recovery platform rejection and selected runtime: PASS'
+[[ $(grep -c '^build=' "$test_dir/output") == 1 ]]
+binary=$(sed -n 's/^build=//p' "$test_dir/output")
+[[ $binary == /* ]]
+[[ $(grep -Fxc -- "server=$binary" "$test_dir/output") == 2 ]]
+[[ ! -e ${binary%/*} ]]
+echo 'One recovery server is shared and removed: PASS'
 
 for backend in sqlite postgres mssql; do
     RESTORE_TEST_OS=Linux RESTORE_TEST_ARCH=x86_64 \
@@ -101,17 +123,13 @@ for script in test-backup-restore.sh test-backup-restore-cleanup.sh; do
     fi
 done
 
-cat > "$test_dir/bin/go" <<'GO'
-#!/bin/sh
-printf '%s\n' "${DOCKER_HOST:-unix:///discovered/runtime.sock}"
-GO
 cat > "$test_dir/bin/podman" <<'PODMAN'
 #!/bin/sh
 printf 'provider=%s application=%s\n' "$DOCKER_HOST" "$DURPDEPLOY_CONTAINER_URL" > "$RESTORE_TEST_ENGINE_LOG"
 printf '%s\n' "$@" >> "$RESTORE_TEST_ENGINE_LOG"
 exit 64
 PODMAN
-chmod +x "$test_dir/bin/go" "$test_dir/bin/podman"
+chmod +x "$test_dir/bin/podman"
 cp "$test_dir/bin/podman" "$test_dir/bin/docker"
 
 for selection in configured provider discovered; do
@@ -152,3 +170,64 @@ if grep -Fxq -- '--remote' "$test_dir/engine"; then
     exit 1
 fi
 echo 'Cleanup runtime selection and SDK discovery: PASS'
+
+cat > "$test_dir/bin/bash" <<'BASH'
+#!/usr/bin/bash
+set -eu
+for arg in "$@"; do
+    if [[ $arg == -timeout=* ]]; then timeout=${arg#-timeout=}; fi
+done
+printf '%s\n' "$timeout" >> "$RESTORE_TEST_ENGINE_LOG/attempts"
+trap 'exit 143' TERM
+printf '%s\n' 'restore-interrupt-timing startup=40s'
+printf 'restore-interrupt-ready pid=%s namespace=fixture session=%s startup_seconds=40\n' "$$" "$timeout"
+deadline=$((SECONDS + 30))
+while ((SECONDS < deadline)); do
+    if [[ $timeout != 240s && -f $RESTORE_TEST_ENGINE_LOG/$timeout ]]; then
+        printf 'panic: test timed out after %s\n' "$timeout"
+        exit 1
+    fi
+    sleep 0.1
+done
+exit 64
+BASH
+cat > "$test_dir/bin/docker" <<'DOCKER'
+#!/usr/bin/bash
+set -eu
+shift # SDK host option.
+case "$*" in
+    'run '*) echo unrelated ;;
+    'ps --all --quiet --filter label=org.testcontainers.sessionId='*)
+        session=${5##*=}
+        marker=$RESTORE_TEST_ENGINE_LOG/$session
+        if [[ ! -f $marker ]]; then
+            echo database
+            touch "$marker"
+        fi
+        ;;
+    'inspect '*database) echo database-volume ;;
+    'inspect '*unrelated) echo true ;;
+    'ps --all --quiet --filter label=io.durpdeploy.namespace=fixture'|\
+    'volume ls --quiet --filter label=io.durpdeploy.namespace=fixture'|\
+    "volume ls --format {{.Name}}"|\
+    'rm --force unrelated') ;;
+    *) exit 64 ;;
+esac
+DOCKER
+
+for term_only in 1 0 ''; do
+    rm -rf -- "$test_dir/cleanup"
+    mkdir "$test_dir/cleanup"
+    DURPDEPLOY_RESTORE_BACKEND=postgres DURPDEPLOY_RESTORE_CLEANUP_TERM_ONLY=$term_only \
+        DURPDEPLOY_CONTAINER_RUNTIME=docker DURPDEPLOY_CONTAINER_URL=unix:///docker/runtime.sock \
+        RESTORE_TEST_ENGINE_LOG="$test_dir/cleanup" PATH="$test_dir/bin:$PATH" \
+        /usr/bin/bash "$root/scripts/test-backup-restore-cleanup.sh" > "$test_dir/output" 2>&1
+    grep -Fxq 'Backup restore TERM cleanup: PASS' "$test_dir/output"
+    expected_attempts=240s
+    if [[ $term_only != 1 ]]; then
+        grep -Fxq 'Backup restore timeout cleanup: PASS' "$test_dir/output"
+        expected_attempts=$'240s\n85s'
+    fi
+    [[ $(cat "$test_dir/cleanup/attempts") == "$expected_attempts" ]]
+done
+echo 'Cleanup TERM-only selection and adaptive default timeout: PASS'

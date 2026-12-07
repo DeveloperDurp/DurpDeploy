@@ -1,18 +1,11 @@
 package migrate
 
 import (
-	"context"
 	"database/sql"
-	"fmt"
-	"net/url"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/pressly/goose/v3"
-	"github.com/testcontainers/testcontainers-go"
-	"github.com/testcontainers/testcontainers-go/modules/postgres"
-	"github.com/testcontainers/testcontainers-go/wait"
 
 	"durpdeploy/internal/testutil"
 	"durpdeploy/migrations"
@@ -49,56 +42,13 @@ func newRemoteClaimTestDB(t *testing.T, name string) remoteClaimTestDB {
 			driverName: "sqlite", gooseDialect: "sqlite3", baselineVersion: 27,
 		}
 	case "PostgreSQL":
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-		defer cancel()
-		container, err := postgres.Run(
-			ctx,
-			"harbor.durp.info/dockerhub/library/postgres:16-alpine",
-			postgres.WithDatabase("claims"),
-			postgres.WithUsername("claims"),
-			postgres.WithPassword("fixture-only"),
-			postgres.BasicWaitStrategies(),
-		)
-		testutil.CleanupContainer(t, container)
-		requireNoError(t, err, "start required PostgreSQL backend")
-		dsn, err := container.ConnectionString(ctx, "sslmode=disable")
-		requireNoError(t, err, "PostgreSQL connection string")
 		return remoteClaimTestDB{
-			name: name, dsn: dsn, driverName: "pgx-qmark",
+			name: name, dsn: migrationPostgres.DSN(t, name),
+			driverName:   "pgx-qmark",
 			gooseDialect: "postgres", baselineVersion: 27,
 		}
 	case "SQLServer":
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-		defer cancel()
-		const password = "ClaimFixtureOnly!123"
-		container, err := testcontainers.GenericContainer(
-			ctx,
-			testcontainers.GenericContainerRequest{
-				ContainerRequest: testcontainers.ContainerRequest{
-					Image:        "harbor.durp.info/microsoft/mssql/server:2022-latest",
-					ExposedPorts: []string{"1433/tcp"},
-					Env: map[string]string{
-						"ACCEPT_EULA":       "Y",
-						"MSSQL_SA_PASSWORD": password,
-					},
-					WaitingFor: wait.ForLog(
-						"SQL Server is now ready for client connections",
-					).WithStartupTimeout(3 * time.Minute),
-				},
-				Started: true,
-			},
-		)
-		testutil.CleanupContainer(t, container)
-		requireNoError(t, err, "start required SQL Server backend")
-		host, err := container.Host(ctx)
-		requireNoError(t, err, "SQL Server host")
-		port, err := container.MappedPort(ctx, "1433/tcp")
-		requireNoError(t, err, "SQL Server port")
-		dsn := (&url.URL{
-			Scheme: "sqlserver",
-			User:   url.UserPassword("sa", password),
-			Host:   fmt.Sprintf("%s:%s", host, port.Port()),
-		}).String() + "?database=master&encrypt=false&trustservercertificate=true"
+		dsn := migrationSQLServer.DSN(t, name)
 		config, err := migrationConfig(dsn)
 		requireNoError(t, err, "SQL Server migration config")
 		return remoteClaimTestDB{
@@ -115,18 +65,8 @@ func (fixture remoteClaimTestDB) openBaseline(t *testing.T) *sql.DB {
 	t.Helper()
 	conn, err := sql.Open(fixture.driverName, fixture.dsn)
 	requireNoError(t, err, "open "+fixture.name)
-	if fixture.gooseDialect == "mssql" {
-		for attempt := 0; attempt < 15; attempt++ {
-			err = conn.Ping()
-			if err == nil {
-				break
-			}
-			time.Sleep(2 * time.Second)
-		}
-	} else {
-		err = conn.Ping()
-	}
-	requireNoError(t, err, "ping "+fixture.name)
+	t.Cleanup(func() { testutil.Close(t, conn) })
+	requireNoError(t, conn.PingContext(t.Context()), "ping "+fixture.name)
 	if fixture.gooseDialect == "mssql" {
 		config, configErr := migrationConfig(fixture.dsn)
 		requireNoError(t, configErr, "SQL Server migration config")

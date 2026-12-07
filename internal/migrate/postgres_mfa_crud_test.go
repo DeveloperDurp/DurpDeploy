@@ -2,41 +2,17 @@ package migrate
 
 import (
 	"bytes"
-	"context"
 	"testing"
 
-	"github.com/testcontainers/testcontainers-go/modules/postgres"
-
 	generated "durpdeploy/internal/db"
-	"durpdeploy/internal/testutil"
 )
 
 func TestPostgres_WebAuthnCredentialCRUD(t *testing.T) {
-	ctx := context.Background()
-	ctr, err := postgres.Run(
-		ctx,
-		"harbor.durp.info/dockerhub/library/postgres:16-alpine",
-		postgres.WithDatabase("durpdeploy"),
-		postgres.WithUsername("durpdeploy"),
-		postgres.WithPassword("postgres"),
-		postgres.BasicWaitStrategies(),
-	)
-	testutil.CleanupContainer(t, ctr)
-	if err != nil {
-		t.Skipf("could not start postgres container: %v", err)
-	}
-	dsn, err := ctr.ConnectionString(ctx, "sslmode=disable")
-	if err != nil {
-		t.Fatalf("connection string: %v", err)
-	}
-	conn, err := Run(dsn)
-	if err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
+	ctx := t.Context()
+	conn := newPostgresTestDB(t)
 	queries := generated.New(conn)
 	var userID int64
-	err = conn.QueryRow("INSERT INTO users (email, password_hash, name, role) VALUES (?, ?, ?, ?) RETURNING id", "postgres-mfa-crud@example.com", "hash", "MFA CRUD", "admin").
+	err := conn.QueryRow("INSERT INTO users (email, password_hash, name, role) VALUES (?, ?, ?, ?) RETURNING id", "postgres-mfa-crud@example.com", "hash", "MFA CRUD", "admin").
 		Scan(&userID)
 	if err != nil {
 		t.Fatalf("create user: %v", err)

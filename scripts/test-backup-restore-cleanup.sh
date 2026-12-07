@@ -4,8 +4,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export DURPDEPLOY_RESTORE_BACKEND=${DURPDEPLOY_RESTORE_BACKEND:-sqlite}
 case $DURPDEPLOY_RESTORE_BACKEND in
-    sqlite) test_timeout=2m; setup_seconds=240 ;;
-    postgres|mssql) test_timeout=4m; setup_seconds=540 ;;
+    sqlite) timeout_limit=120; setup_seconds=240 ;;
+    postgres|mssql) timeout_limit=240; setup_seconds=540 ;;
     *) echo 'ERROR: set DURPDEPLOY_RESTORE_BACKEND to sqlite, postgres, or mssql.' >&2; exit 1 ;;
 esac
 if [[ -n ${DURPDEPLOY_CONTAINER_URL:-} ]]; then
@@ -54,38 +54,77 @@ unrelated=$(engine run --detach --network=none \
     --label "io.durpdeploy.namespace=restore-unrelated-${work_dir##*/}" \
     harbor.durp.info/dockerhub/library/bash:5.2 bash -c 'while :; do sleep 3600; done')
 
-for mode in timeout TERM; do
+test_timeout=$timeout_limit
+term_only=${DURPDEPLOY_RESTORE_CLEANUP_TERM_ONLY:-0}
+test_dir=$PWD
+runner=(bash "$PWD/scripts/go_test.sh" -tags=e2e,backuprestore -race -count=1)
+package=(./internal/handler/api)
+prefix=-
+if [[ -n ${DURPDEPLOY_CI_API_TEST_BINARY:-} ]]; then
+    test_dir=$PWD/internal/handler/api
+    runner=(bash "$PWD/scripts/go_test.sh" --binary "$DURPDEPLOY_CI_API_TEST_BINARY" \
+        -test.paniconexit0 -test.count=1)
+    package=()
+    prefix=-test.
+fi
+# Exit after the requested checks pass. Repeat a timeout only after an adaptive setup failure.
+for mode in TERM timeout timeout; do
     log_file="$work_dir/$mode.log"
     : >"$log_file"
     setup_deadline=$((SECONDS + setup_seconds))
-    DURPDEPLOY_RESTORE_INTERRUPT_FIXTURE=1 \
-        DURPDEPLOY_GO_TEST_DIRECTORY="$work_dir" \
-        bash scripts/go_test.sh -tags=e2e,backuprestore -race -count=1 \
-        "-timeout=$test_timeout" -v -run '^TestBackupRestoreInterruptFixture$' \
-        ./internal/handler/api >"$log_file" 2>&1 &
+    (
+        cd "$test_dir"
+        export DURPDEPLOY_RESTORE_INTERRUPT_FIXTURE=1 DURPDEPLOY_GO_TEST_DIRECTORY="$work_dir"
+        exec "${runner[@]}" "${prefix}timeout=${test_timeout}s" "${prefix}v" \
+            "${prefix}run" '^TestBackupRestoreInterruptFixture$' "${package[@]}"
+    ) >"$log_file" 2>&1 &
     runner_pid=$!
     ready=
     # This shell deadline also covers compilation before Go starts its timer.
     # The fixture requires 30 seconds of native timeout headroom at readiness.
     while ((SECONDS < setup_deadline)); do
-        ready=$(sed -n 's/.*restore-interrupt-ready pid=\([0-9]*\) namespace=\([^ ]*\) session=\([^ ]*\).*/\1 \2 \3/p' "$log_file")
+        ready=$(sed -n 's/.*restore-interrupt-ready pid=\([0-9]*\) namespace=\([^ ]*\) session=\([^ ]*\) startup_seconds=\([0-9][0-9]*\).*/\1 \2 \3 \4/p' "$log_file")
         if [[ -n $ready ]]; then break; fi
         if ! kill -0 "$runner_pid" 2>/dev/null; then break; fi
         sleep 0.1
     done
     if [[ -z $ready ]]; then
+        if [[ $mode == timeout ]] && ((test_timeout < timeout_limit)) &&
+            ! kill -0 "$runner_pid" 2>/dev/null; then
+            status=0
+            wait "$runner_pid" || status=$?
+            runner_pid=
+            if ((status != 0)) &&
+                grep -Eq '^panic: test timed out after |interruption fixture requires 30 seconds of timeout headroom' "$log_file" &&
+                ! grep -Eq '^test container (cleanup|provider unavailable):' "$log_file"; then
+                test_timeout=$timeout_limit
+                printf 'Retrying restore timeout fixture with %s seconds after setup exceeded the adaptive budget.\n' "$test_timeout"
+                continue
+            fi
+        fi
         cat "$log_file" >&2
         echo "ERROR: $mode cleanup fixture did not become ready." >&2
         exit 1
     fi
-    read -r server_pid namespace session <<< "$ready"
+    read -r server_pid namespace session startup_seconds <<< "$ready"
     grep 'restore-interrupt-timing ' "$log_file"
+    if [[ $mode == TERM && $term_only != 1 ]]; then
+        # The Go timer starts after compilation. Use only fixture startup time.
+        next_timeout=$((startup_seconds + 45))
+        if ((next_timeout < 60)); then next_timeout=60; fi
+        if ((next_timeout < test_timeout)); then test_timeout=$next_timeout; fi
+        printf 'Backup restore timeout budget: %s seconds\n' "$test_timeout"
+    fi
     database_containers=$(engine ps --all --quiet --filter "label=org.testcontainers.sessionId=$session")
     database_volumes=
     for id in $database_containers; do
         mounts=$(engine inspect --format '{{range .Mounts}}{{if eq .Type "volume"}}{{println .Name}}{{end}}{{end}}' "$id")
-        database_volumes+=" $mounts"
+        if [[ -n $mounts ]]; then database_volumes+=" $mounts"; fi
     done
+    if [[ $DURPDEPLOY_RESTORE_BACKEND == postgres && -z $database_volumes ]]; then
+        echo "ERROR: $mode fixture has no session-owned database volume to check." >&2
+        exit 1
+    fi
     if [[ $mode == TERM ]]; then kill -TERM "$runner_pid"; fi
     status=0
     wait "$runner_pid" || status=$?
@@ -122,4 +161,5 @@ for mode in timeout TERM; do
     unrelated_running=$(engine inspect --format '{{.State.Running}}' "$unrelated")
     [[ $unrelated_running == true ]]
     printf 'Backup restore %s cleanup: PASS\n' "$mode"
+    if [[ $mode == timeout || $term_only == 1 ]]; then break; fi
 done

@@ -29,7 +29,6 @@ func TestLifecycleVariableDuplicateHTTPDatabaseParity(t *testing.T) {
 func verifyLifecycleVariableDuplicateHTTP(t *testing.T, backend string) {
 	t.Helper()
 	conn := lifecycleVariablesParityDB(t, backend)
-	t.Cleanup(func() { requireNoError(t, conn.Close(), "close DB") })
 	repo := repository.New(conn)
 	lc, err := repo.Queries.CreateLifecycle(t.Context(),
 		db.CreateLifecycleParams{Name: "HTTP duplicates"})

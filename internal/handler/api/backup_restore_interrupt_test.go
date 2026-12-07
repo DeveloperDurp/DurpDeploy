@@ -66,17 +66,19 @@ func TestBackupRestoreInterruptFixture(t *testing.T) {
 	if !ok || time.Until(deadline) < 30*time.Second {
 		t.Fatal("interruption fixture requires 30 seconds of timeout headroom")
 	}
+	startup := time.Since(started)
 	t.Logf("restore-interrupt-timing startup=%s headroom=%s",
-		time.Since(started).Round(time.Millisecond),
+		startup.Round(time.Millisecond),
 		time.Until(deadline).Round(time.Millisecond))
 	t.Logf(
-		"restore-interrupt-ready pid=%d namespace=%s:%s session=%s",
+		"restore-interrupt-ready pid=%d namespace=%s:%s session=%s startup_seconds=%d",
 		p.command.Process.Pid,
 		os.Getenv(
 			"DURPDEPLOY_CONTAINER_RUNTIME",
 		),
 		os.Getenv("DURPDEPLOY_CONTAINER_NAMESPACE"),
 		os.Getenv("TESTCONTAINERS_SESSION_ID"),
+		(startup+time.Second-1)/time.Second,
 	)
 	<-t.Context().Done()
 }

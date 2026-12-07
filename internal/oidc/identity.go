@@ -53,7 +53,7 @@ func resolveIdentity(
 	identity ClaimIdentity,
 ) (db.User, error) {
 	var resolved db.User
-	if err := repo.WithTx(ctx, func(queries *db.Queries) error {
+	if err := repo.WithCreationTx(ctx, func(queries *db.Queries) error {
 		identityRow, err := queries.GetOIDCIdentity(
 			ctx,
 			db.GetOIDCIdentityParams{

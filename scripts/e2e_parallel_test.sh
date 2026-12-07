@@ -191,6 +191,14 @@ done
 for lane in 1 2; do
 	grep -q 'api file handoff, retry, and deployment isolation: OK' "$tmp/$lane.log"
 	grep -q 'web file handoff, retry, and deployment isolation: OK' "$tmp/$lane.log"
+	grep -q 'Step cannot reach service state, engine socket, or control plane: OK' "$tmp/$lane.log"
+	namespace=$(awk '/^E2E instance:/ {sub(/^namespace=/, "", $4); print $4}' "$tmp/$lane.log")
+	[[ $namespace =~ ^e2e_[a-zA-Z0-9_]+$ ]]
+	remaining=$("${engine[@]}" ps -aq --filter "label=io.durpdeploy.namespace=$runtime:$namespace")
+	if [[ -n $remaining ]]; then
+		printf 'E2E namespace %s has surviving containers\n%s\n' "$namespace" "$remaining" >&2
+		exit 1
+	fi
 done
 [[ $("${engine[@]}" inspect --format '{{.State.Running}}' "$scope") == true ]]
 printf 'Concurrent agent E2E isolation: PASS\n'

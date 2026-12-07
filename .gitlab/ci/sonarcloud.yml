@@ -1,72 +1,271 @@
-coverage:
-  extends: .mr-test
-  rules:
+# Queue the longest coverage prerequisites before the API matrix.
+coverage-repository:
+  extends: .test
+  stage: validate
+  rules: &coverage_rules
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_LABELS =~ /(^|,)full-ci(,|$)/'
+      variables: { CI_COVERAGE_FULL: "true" }
+    - if: '$CI_FULL_TESTS == "true" && ($CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "schedule")'
+      variables: { CI_COVERAGE_FULL: "true" }
+    - if: '$COVERAGE_SHARD =~ /^(api-[3-6]|handlers-2|repository-2|core-server)$/'
+      when: never
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PROJECT_PATH == "durfy/apps/durpdeploy"'
+  needs:
+    - job: coverage-test-binaries
+      artifacts: true
+    - job: lint
+      artifacts: false
+  cache: []
   timeout: 45 minutes
   parallel:
     matrix:
-      - COVERAGE_SHARD: [api-1, api-2, handlers, repository, migrations, core]
+      - COVERAGE_SHARD: [repository, repository-2]
   script:
-    - make templ-generate swagger-ui-copy
+    - &coverage_database_fixtures bash scripts/ci_fixture_images.sh database docker
     - |-
       mkdir -p artifacts/coverage
-      package_shard=$COVERAGE_SHARD
-      selection=()
-      if [[ $COVERAGE_SHARD == api-* ]]; then
-        package_shard=api
-        tests=$(bash scripts/ci_coverage_tests.sh "${COVERAGE_SHARD##*-}")
-        expression=${tests//$'\n'/|}
-        selection=(-run "^($expression)$")
+      binary="$CI_PROJECT_DIR/artifacts/coverage-bin/repository.test"
+      report="$CI_PROJECT_DIR/artifacts/coverage/$COVERAGE_SHARD.out"
+      chmod u+x "$binary"
+      shard_index=1
+      shard_total=
+      if [[ ${CI_COVERAGE_FULL:-} == true ]]; then
+        shard_total=2
+        if [[ $COVERAGE_SHARD == repository-2 ]]; then shard_index=2; fi
       fi
-      package_list=$(bash scripts/ci_coverage_packages.sh "$package_shard")
-      test -n "$package_list"
-      mapfile -t packages <<< "$package_list"
-      bash scripts/go_test.sh -tags=e2e -count=1 -timeout=30m \
-        -covermode=atomic -coverpkg=./... \
-        -coverprofile="artifacts/coverage/$COVERAGE_SHARD.out" "${selection[@]}" "${packages[@]}"
-    - if [[ $COVERAGE_SHARD == core ]]; then bash scripts/build_version_test.sh; fi
-  after_script:
+      cd "$CI_PROJECT_DIR/internal/repository"
+      CI_COVERAGE_SHARD_INDEX=$shard_index CI_COVERAGE_SHARD_TOTAL=$shard_total \
+        timeout --signal=TERM --kill-after=2m 33m \
+          bash "$CI_PROJECT_DIR/scripts/go_test.sh" --binary "$binary" \
+          -test.paniconexit0 -test.count=1 -test.timeout=30m \
+          -test.coverprofile="$report"
+      test -s "$report"
+  after_script: &coverage_failure_diagnostics
     - |-
       if [[ ${CI_JOB_STATUS:-} == failed ]]; then
         if ! timeout --kill-after=2s 8s bash scripts/ci_build_diagnostics.sh failure; then
           echo 'CI build diagnostics unavailable' >&2
         fi
       fi
-  artifacts:
+  artifacts: &coverage_evidence
     when: always
     expire_in: 4 hours
     paths: [artifacts/coverage/, artifacts/ci-build-diagnostics/]
 
-sonarcloud:
-  stage: verify
+coverage:
+  extends: .test
+  stage: validate
+  rules: *coverage_rules
+  timeout: 45 minutes
+  parallel:
+    matrix:
+      - COVERAGE_SHARD: [core, core-server]
+  script:
+    - *coverage_database_fixtures
+    - make templ-generate swagger-ui-copy
+    - |-
+      mkdir -p artifacts/coverage
+      package_list=$(bash scripts/ci_coverage_packages.sh "$COVERAGE_SHARD")
+      test -n "$package_list"
+      mapfile -t packages <<< "$package_list"
+      bash scripts/go_test.sh -tags=e2e -count=1 -timeout=30m \
+          -covermode=set -coverpkg=./... \
+          -coverprofile="artifacts/coverage/$COVERAGE_SHARD.out" "${packages[@]}"
+    - if [[ $COVERAGE_SHARD == core && $CI_PIPELINE_SOURCE == push ]]; then bash scripts/build_version_test.sh; fi
+  after_script: *coverage_failure_diagnostics
+  artifacts: *coverage_evidence
+
+coverage-api:
+  extends: .test
+  stage: validate
+  rules: *coverage_rules
+  needs:
+    - job: coverage-test-binaries
+      artifacts: true
+    - ansible-test-image
+    - job: lint
+      artifacts: false
+  cache: []
+  timeout: 45 minutes
   variables:
+    CI_COVERAGE_SHARD_PROFILE: api
+  parallel:
+    matrix:
+      - COVERAGE_SHARD: [api-1, api-2, api-3, api-4, api-5, api-6]
+  script:
+    - bash scripts/ci_fixture_images.sh staging docker
+    - bash scripts/ci_fixture_images.sh verification docker
+    - |-
+      if [[ ${CI_COVERAGE_FULL:-} == true && $COVERAGE_SHARD == api-3 ]]; then
+        bash scripts/ci_fixture_images.sh database docker
+      else
+        bash scripts/ci_fixture_images.sh reaper docker
+      fi
+    - (cd artifacts/ansible-test-image && sha256sum -c image.sha256)
+    - docker load --input artifacts/ansible-test-image/image.tar
+    - export DURPDEPLOY_TEST_ANSIBLE_IMAGE="localhost:5000/durpdeploy-ansible-e2e:gitlab-$CI_PIPELINE_ID"
+    - |-
+      mkdir -p artifacts/coverage
+      binary="$CI_PROJECT_DIR/artifacts/coverage-bin/api.test"
+      report="$CI_PROJECT_DIR/artifacts/coverage/$COVERAGE_SHARD.out"
+      chmod u+x "$binary"
+      shard_total=2
+      test_flags=()
+      if [[ ${CI_COVERAGE_FULL:-} == true ]]; then
+        shard_total=6
+        test_flags+=(-test.v)
+      fi
+      cd "$CI_PROJECT_DIR/internal/handler/api"
+      CI_COVERAGE_SHARD_INDEX=${COVERAGE_SHARD#api-} CI_COVERAGE_SHARD_TOTAL=$shard_total \
+        timeout --signal=TERM --kill-after=2m 33m \
+          bash "$CI_PROJECT_DIR/scripts/go_test.sh" --binary "$binary" \
+          -test.paniconexit0 -test.count=1 -test.timeout=30m \
+          -test.coverprofile="$report" "${test_flags[@]}"
+      test -s "$report"
+  after_script: *coverage_failure_diagnostics
+  artifacts: *coverage_evidence
+
+ansible-test-image:
+  stage: prepare
+  needs: []
+  rules: *coverage_rules
+  script:
+    - mkdir -p artifacts/ansible-test-image
+    - image="localhost:5000/durpdeploy-ansible-e2e:gitlab-$CI_PIPELINE_ID"
+    - docker build --tag "$image" testdata/ansible
+    - docker save --output artifacts/ansible-test-image/image.tar "$image"
+    - (cd artifacts/ansible-test-image && sha256sum image.tar > image.sha256)
+  artifacts:
+    when: on_success
+    expire_in: 4 hours
+    paths: [artifacts/ansible-test-image/]
+
+coverage-handler-binaries:
+  stage: prepare
+  needs: []
+  rules: *coverage_rules
+  variables:
+    CI_RUNTIME: none
+  script:
+    - make templ-generate swagger-ui-copy
+    - mkdir -p artifacts/handler-coverage-bin
+    - >-
+      go test -c -tags=e2e -covermode=set -coverpkg=./...
+      -o artifacts/handler-coverage-bin/ ./internal/handler ./internal/agentserver ./internal/migrate
+  artifacts:
+    when: on_success
+    expire_in: 4 hours
+    paths: [artifacts/handler-coverage-bin/]
+
+coverage-handlers:
+  extends: .test
+  stage: validate
+  rules: *coverage_rules
+  needs:
+    - coverage-handler-binaries
+    - job: lint
+      artifacts: false
+  timeout: 45 minutes
+  parallel:
+    matrix:
+      - COVERAGE_SHARD: [handlers, handlers-2]
+  script:
+    - *coverage_database_fixtures
+    - bash scripts/ci_handler_coverage.sh "$COVERAGE_SHARD"
+  after_script: *coverage_failure_diagnostics
+  artifacts: *coverage_evidence
+
+coverage-migrations:
+  extends: .test
+  stage: validate
+  rules: *coverage_rules
+  needs:
+    - coverage-handler-binaries
+    - job: lint
+      artifacts: false
+  timeout: 45 minutes
+  parallel:
+    matrix:
+      - COVERAGE_SHARD: [migrations]
+  script:
+    - *coverage_database_fixtures
+    - |-
+      mkdir -p artifacts/coverage
+      binary="$CI_PROJECT_DIR/artifacts/handler-coverage-bin/migrate.test"
+      report="$CI_PROJECT_DIR/artifacts/coverage/migrations.out"
+      chmod u+x "$binary"
+      cd "$CI_PROJECT_DIR/internal/migrate"
+      timeout --signal=TERM --kill-after=2m 33m \
+        bash "$CI_PROJECT_DIR/scripts/go_test.sh" --binary "$binary" \
+        -test.paniconexit0 -test.count=1 -test.timeout=30m -test.coverprofile="$report"
+      test -s "$report"
+  after_script: *coverage_failure_diagnostics
+  artifacts: *coverage_evidence
+
+sonarcloud:
+  stage: validate
+  variables:
+    GIT_DEPTH: "0"
+    FF_USE_FASTZIP: "true"
+    CACHE_COMPRESSION_LEVEL: fast
     KUBERNETES_MEMORY_REQUEST: "2Gi"
     KUBERNETES_MEMORY_LIMIT: "6Gi"
+    SONAR_USER_HOME: $CI_PROJECT_DIR/.cache/sonar
     # Keep room for the JVM and native allocations outside the analysis heap.
     SONAR_SCANNER_JAVA_OPTS: "-Xmx2g"
   image:
     name: harbor.durp.info/dockerhub/sonarsource/sonar-scanner-cli@sha256:8bb84373f00346f9a579adb7ccb2999f8cd050ab7167fa9ae08a16069de03c84
     entrypoint: [""]
-  needs: [coverage]
+  needs:
+    # The scanner still fails if any report expected for this pipeline is absent.
+    - job: coverage
+      optional: true
+    - job: coverage-handlers
+      optional: true
+    - job: coverage-migrations
+      optional: true
+    - job: coverage-api
+      optional: true
+    - job: coverage-repository
+      optional: true
   artifacts:
     paths: []
   before_script:
     - unset GHCR_TOKEN GHCR_USER
-  cache: []
+  cache:
+    key:
+      prefix: sonar-v1-$CI_PROJECT_ID-source-$CI_MERGE_REQUEST_SOURCE_PROJECT_ID-mr-$CI_MERGE_REQUEST_IID-ref-$CI_COMMIT_REF_SLUG-protected-$CI_COMMIT_REF_PROTECTED
+      files: [sonar-project.properties]
+    paths: [.cache/sonar/cache/]
+    when: on_success
   timeout: 25 minutes
   environment:
     name: sonar
     action: prepare
   rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_SOURCE_PROJECT_ID == $CI_PROJECT_ID && $CI_MERGE_REQUEST_LABELS =~ /(^|,)full-ci(,|$)/'
+      variables: { CI_COVERAGE_FULL: "true" }
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_SOURCE_PROJECT_ID == $CI_PROJECT_ID'
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PROJECT_PATH == "durfy/apps/durpdeploy"'
   script:
     - test -n "$SONAR_TOKEN"
     - |-
-      for shard in api-1 api-2 handlers repository migrations core; do
-        test -s "artifacts/coverage/$shard.out"
+      shards=(api-1 api-2 handlers repository migrations core)
+      if [[ ${CI_COVERAGE_FULL:-} == true ]]; then
+        shards+=(api-3 api-4 api-5 api-6 handlers-2 repository-2 core-server)
+      fi
+      reports=()
+      for shard in "${shards[@]}"; do
+        report="artifacts/coverage/$shard.out"
+        test -s "$report"
+        reports+=("$report")
       done
+      # The scanner user may have only read access to downloaded artifacts.
+      scratch=$(CDPATH= cd -- "${TMPDIR:-/tmp}" && pwd -P)
+      merged_report=$(mktemp "$scratch/durpdeploy-coverage.XXXXXXXX")
+      trap 'rm -f -- "$merged_report"' EXIT
+      LC_ALL=C awk -f scripts/ci_merge_coverage.awk "${reports[@]}" > "$merged_report"
       if [[ $CI_PIPELINE_SOURCE == merge_request_event ]]; then
         # Keep unchanged Go files available for package-level type resolution.
         analysis=(
@@ -79,5 +278,5 @@ sonarcloud:
         analysis=(-Dsonar.branch.name="$CI_COMMIT_BRANCH")
       fi
       sonar-scanner -Dsonar.qualitygate.wait=true \
-        -Dsonar.go.coverage.reportPaths=artifacts/coverage/api-1.out,artifacts/coverage/api-2.out,artifacts/coverage/handlers.out,artifacts/coverage/repository.out,artifacts/coverage/migrations.out,artifacts/coverage/core.out \
+        -Dsonar.go.coverage.reportPaths="$merged_report" \
         "${analysis[@]}"

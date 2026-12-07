@@ -144,19 +144,20 @@ func (b *restorePostgresBackup) recover(t *testing.T) {
 	t.Helper()
 	restoreTerminate(t, b.fixture.native.container)
 	b.fixture.recoverKey(t)
-	for _, path := range []string{"", restoreTruncatedArchive(t, b.archive)} {
-		failed := restorePostgres(t)
-		archive := "/tmp/absent.dump"
-		if path != "" {
-			archive = "/tmp/recovery.dump"
-			restoreUpload(t, failed.container, [2]string{path, archive})
-		}
-		if restorePostgresArchive(t, failed, archive) == 0 {
-			t.Fatal("pg_restore accepted a missing or truncated archive")
-		}
-		restoreTerminate(t, failed.container)
-	}
 	target := restorePostgres(t)
+	if restorePostgresArchive(t, target, "/tmp/absent.dump") == 0 {
+		t.Fatal("pg_restore accepted a missing archive")
+	}
+	truncated := restoreTruncatedArchive(t, b.archive)
+	restoreUpload(
+		t,
+		target.container,
+		[2]string{truncated, "/tmp/recovery.dump"},
+	)
+	if restorePostgresArchive(t, target, "/tmp/recovery.dump") == 0 {
+		t.Fatal("pg_restore accepted a truncated archive")
+	}
+	// pg_restore rolls back the failed attempt in its single transaction.
 	restoreUpload(
 		t,
 		target.container,

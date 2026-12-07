@@ -19,14 +19,25 @@ import (
 	"durpdeploy/internal/repository"
 	"durpdeploy/internal/runner"
 	"durpdeploy/internal/secret"
+	"durpdeploy/internal/testutil/sqlitefixture"
 )
+
+const serverTestPragmas = "_pragma=foreign_keys(1)&" +
+	"_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)"
 
 // tempDSN returns a SQLite file DSN pointing inside t.TempDir() with the same
 // pragmas the server uses. Each test gets an isolated database.
 func tempDSN(t *testing.T) string {
 	t.Helper()
-	return filepath.Join(t.TempDir(), "durpdeploy-test.db") +
-		"?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)"
+	return filepath.Join(t.TempDir(), "durpdeploy-test.db") + "?" +
+		serverTestPragmas
+}
+
+func migratedServerDSN(t *testing.T) string {
+	t.Helper()
+	return sqlitefixture.DSN(
+		t, filepath.Join(t.TempDir(), "durpdeploy-test.db"), serverTestPragmas,
+	)
 }
 
 func TestLoadDSN_defaultsToLocalDev(t *testing.T) {
@@ -223,13 +234,24 @@ func TestRunAdminCreate_shortPasswordWarnsButSucceeds(t *testing.T) {
 // changes shape.
 var _ = db.CreateUserParams{}
 
-func createTestAdmin(t *testing.T, email, password string) {
+func newTokenCLIFixture(t *testing.T, emails ...string) *sql.DB {
 	t.Helper()
-	if code := runAdmin(
-		[]string{"create", "--email", email, "--password", password},
-	); code != 0 {
-		t.Fatalf("createTestAdmin %q exit code = %d, want 0", email, code)
+	dsn := migratedServerDSN(t)
+	t.Setenv("DURPDEPLOY_DB", dsn)
+	conn, err := migrate.Run(dsn)
+	if err != nil {
+		t.Fatal(err)
 	}
+	t.Cleanup(func() { testutil.Close(t, conn) })
+	queries := db.New(conn)
+	for _, email := range emails {
+		if _, err := queries.CreateUser(t.Context(), db.CreateUserParams{
+			Email: email, PasswordHash: "unused", Name: email, Role: "admin",
+		}); err != nil {
+			t.Fatalf("seed token owner %q: %v", email, err)
+		}
+	}
+	return conn
 }
 
 func captureStdout(t *testing.T, fn func()) string {
@@ -251,10 +273,8 @@ func captureStdout(t *testing.T, fn func()) string {
 }
 
 func TestRunTokensCreate_success(t *testing.T) {
-	dsn := tempDSN(t)
-	t.Setenv("DURPDEPLOY_DB", dsn)
 	email := "tokens@example.com"
-	createTestAdmin(t, email, "supersecret123")
+	conn := newTokenCLIFixture(t, email)
 
 	out := captureStdout(t, func() {
 		if code := runTokens(
@@ -268,11 +288,6 @@ func TestRunTokensCreate_success(t *testing.T) {
 		t.Fatalf("token plaintext does not start with ddp_pat_: %q", out)
 	}
 
-	conn, err := migrate.Run(dsn)
-	if err != nil {
-		t.Fatalf("reopen db: %v", err)
-	}
-	defer testutil.Close(t, conn)
 	repo := repository.New(conn)
 	ctx := context.Background()
 
@@ -292,13 +307,7 @@ func TestRunTokensCreate_success(t *testing.T) {
 }
 
 func TestRunTokensCreateRoleCeiling(t *testing.T) {
-	dsn := tempDSN(t)
-	t.Setenv("DURPDEPLOY_DB", dsn)
-	conn, err := migrate.Run(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer testutil.Close(t, conn)
+	conn := newTokenCLIFixture(t)
 	repo := repository.New(conn)
 	user, err := repo.Queries.CreateUser(t.Context(), db.CreateUserParams{
 		Email: "mint-cli@example.test", Name: "Mint", PasswordHash: "unused",
@@ -346,7 +355,7 @@ func TestRunTokensCreate_missingFlags(t *testing.T) {
 }
 
 func TestRunTokensCreate_userNotFound(t *testing.T) {
-	t.Setenv("DURPDEPLOY_DB", tempDSN(t))
+	newTokenCLIFixture(t)
 	code := runTokens(
 		[]string{
 			"create",
@@ -362,10 +371,7 @@ func TestRunTokensCreate_userNotFound(t *testing.T) {
 }
 
 func TestRunTokensList_allAndByUser(t *testing.T) {
-	dsn := tempDSN(t)
-	t.Setenv("DURPDEPLOY_DB", dsn)
-	createTestAdmin(t, "alice@example.com", "supersecret123")
-	createTestAdmin(t, "bob@example.com", "supersecret123")
+	newTokenCLIFixture(t, "alice@example.com", "bob@example.com")
 
 	if code := runTokens(
 		[]string{
@@ -419,10 +425,8 @@ func TestRunTokensList_allAndByUser(t *testing.T) {
 }
 
 func TestRunTokensRevoke_successAndNoMatch(t *testing.T) {
-	dsn := tempDSN(t)
-	t.Setenv("DURPDEPLOY_DB", dsn)
 	email := "revoke@example.com"
-	createTestAdmin(t, email, "supersecret123")
+	conn := newTokenCLIFixture(t, email)
 
 	var prefix string
 	captureStdout(t, func() {
@@ -433,11 +437,6 @@ func TestRunTokensRevoke_successAndNoMatch(t *testing.T) {
 		}
 	})
 
-	conn, err := migrate.Run(dsn)
-	if err != nil {
-		t.Fatalf("reopen db: %v", err)
-	}
-	defer testutil.Close(t, conn)
 	repo := repository.New(conn)
 	ctx := context.Background()
 
@@ -474,7 +473,7 @@ func TestRecoverPendingDeployments_launchesRunnerForOrphanedDeployment(
 	// the HTTP handler launched died with a previous process start.
 	// This is the failure mode a container restart, OOM kill, or panic
 	// leaves behind.
-	dsn := tempDSN(t)
+	dsn := migratedServerDSN(t)
 	conn, err := migrate.Run(dsn)
 	if err != nil {
 		t.Fatalf("migrate: %v", err)
@@ -559,7 +558,7 @@ func TestRecoverPendingDeployments_launchesRunnerForOrphanedDeployment(
 }
 
 func TestRecoverPendingDeploymentsFailsOrphanedRunningDeployment(t *testing.T) {
-	conn, err := migrate.Run(tempDSN(t))
+	conn, err := migrate.Run(migratedServerDSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -632,7 +631,7 @@ esac
 		"unix:///run/podman/podman.sock",
 	)
 	t.Setenv("DURPDEPLOY_CONTAINER_NAMESPACE", "test-suite")
-	conn, err := migrate.Run(tempDSN(t))
+	conn, err := migrate.Run(migratedServerDSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -817,7 +816,7 @@ esac
 func TestRecoverPendingDeploymentsCancelsActiveRemoteStepBeforeFailure(
 	t *testing.T,
 ) {
-	conn, err := migrate.Run(tempDSN(t))
+	conn, err := migrate.Run(migratedServerDSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -962,7 +961,7 @@ func assertRemoteStepRecoveryMarkers(
 func TestRunSecretKeyRotate_reencryptsAllRowsWithoutDataLoss(t *testing.T) {
 	// Given: a DB with a variable and a release variable, both encrypted
 	// with an "old" key.
-	dsn := tempDSN(t)
+	dsn := migratedServerDSN(t)
 	oldKey := make([]byte, 32)
 	t.Setenv("DURPDEPLOY_DB", dsn)
 	t.Setenv(secret.KeyEnvVar, base64.StdEncoding.EncodeToString(oldKey))
@@ -1130,7 +1129,7 @@ func TestPruneAuditLogs_preservesLiveDeploymentAndReleaseRows(t *testing.T) {
 	// Given: a live deployment and release, plus three audit rows backdated
 	// well past the prune cutoff — two tied to live entities (must survive)
 	// and one tied to a dead project ID (must be deleted).
-	dsn := tempDSN(t)
+	dsn := migratedServerDSN(t)
 	conn, err := migrate.Run(dsn)
 	if err != nil {
 		t.Fatalf("migrate: %v", err)
@@ -1260,7 +1259,7 @@ func TestPruneAuditLogs_preservesLiveDeploymentAndReleaseRows(t *testing.T) {
 
 func TestRecoverPendingDeployments_noopWhenNonePending(t *testing.T) {
 	// Given: a fresh DB with no deployments.
-	dsn := tempDSN(t)
+	dsn := migratedServerDSN(t)
 	conn, err := migrate.Run(dsn)
 	if err != nil {
 		t.Fatalf("migrate: %v", err)

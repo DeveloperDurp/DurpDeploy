@@ -24,7 +24,8 @@ import (
 )
 
 func TestTemplateLibrarySQLServerCaseConflictE2E(t *testing.T) {
-	conn, err := migrate.Run(testutil.SQLServerDSN(t))
+	dsn := apiSQLServer.MigratedDSN(t, "SQLServer", migrate.Run)
+	conn, err := migrate.Run(dsn)
 	if err != nil {
 		t.Fatal(err)
 	}

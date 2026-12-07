@@ -1,7 +1,6 @@
 package agentserver_test
 
 import (
-	"durpdeploy/internal/testutil"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -11,6 +10,8 @@ import (
 	"durpdeploy/internal/dispatch"
 	"durpdeploy/internal/migrate"
 	"durpdeploy/internal/repository"
+	"durpdeploy/internal/testutil"
+	"durpdeploy/internal/testutil/sqlitefixture"
 
 	agentproto "github.com/DeveloperDurp/durpdeploy-agent/protocol"
 )
@@ -58,8 +59,7 @@ func verifyDurableAgentRestartOutcome(
 ) {
 	t.Helper()
 	// Given a started container claim whose agent stops responding.
-	dsn := filepath.Join(t.TempDir(), "recovery.db") +
-		"?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)"
+	dsn := sqlitefixture.DSN(t, filepath.Join(t.TempDir(), "recovery.db"), "")
 	f := newAgentFixtureWithDSN(t, dsn, nil)
 	var id int64
 	var claim, table string

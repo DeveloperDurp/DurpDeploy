@@ -4,36 +4,35 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
 	"durpdeploy/internal/auth"
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/mfa"
-	"durpdeploy/internal/migrate"
 	"durpdeploy/internal/repository"
+	"durpdeploy/internal/testutil/sqlitefixture"
 )
 
 func newSessionRepository(t *testing.T) *repository.Repository {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "sessions.db")
-	conn, err := migrate.Run(
-		fmt.Sprintf("file:%s?_pragma=foreign_keys(1)", path),
+	return repository.New(
+		sqlitefixture.Open(t, path, "_pragma=foreign_keys(1)"),
 	)
-	if err != nil {
-		t.Fatalf("migrate database: %v", err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
-	return repository.New(conn)
 }
+
+var sessionFixturePasswordHash = sync.OnceValues(func() (string, error) {
+	return auth.HashPassword("test-password")
+})
 
 func seedSessionUser(t *testing.T, repo *repository.Repository) db.User {
 	t.Helper()
-	hash, err := auth.HashPassword("test-password")
+	hash, err := sessionFixturePasswordHash()
 	if err != nil {
 		t.Fatalf("hash password: %v", err)
 	}

@@ -1,7 +1,8 @@
 version:
   stage: prepare
-  needs: [ci-runtime]
+  needs: []
   variables:
+    GIT_DEPTH: "0"
     CI_RUNTIME: none
   script:
     - mkdir -p artifacts
@@ -12,31 +13,32 @@ version:
     reports:
       dotenv: artifacts/build.env
 
-go-test-cache:
+coverage-test-binaries:
   stage: prepare
-  needs: [ci-runtime]
+  needs: []
   timeout: 20 minutes
   variables:
     CI_RUNTIME: none
-    CI_GO_CACHE_ENABLED: "true"
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PROJECT_PATH == "durfy/apps/durpdeploy"'
-  cache:
-    key: go-v1-linux-amd64-$CI_PROJECT_ID-source-$CI_MERGE_REQUEST_SOURCE_PROJECT_ID-mr-$CI_MERGE_REQUEST_IID-ref-$CI_COMMIT_REF_SLUG-protected-$CI_COMMIT_REF_PROTECTED
-    paths: [.cache/ci-go/]
-    policy: pull-push
-    when: on_success
+    - if: '$CI_FULL_TESTS == "true" && ($CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "schedule")'
   script:
-    - python3 scripts/ci_go_cache_test.py
-    - bash scripts/ci_go_cache_prime.sh
+    - make templ-generate swagger-ui-copy
+    - mkdir -p artifacts/coverage-bin
+    - >-
+      go test -c -tags=e2e -covermode=set -coverpkg=./...
+      -o artifacts/coverage-bin/ ./internal/handler/api ./internal/repository
   artifacts:
-    paths: []
+    when: on_success
+    expire_in: 4 hours
+    paths: [artifacts/coverage-bin/api.test, artifacts/coverage-bin/repository.test]
 
 lint:
   stage: lint
-  needs: [ci-runtime]
+  needs: []
   variables:
+    GIT_DEPTH: "0"
     CI_RUNTIME: none
     GOLANGCI_LINT_CACHE: $CI_PROJECT_DIR/.cache/golangci-lint
   cache:
@@ -47,7 +49,7 @@ lint:
     policy: pull-push
     when: on_success
   script:
-    - make templ-generate swagger-ui-copy lint
+    - make lint
     - go vet ./...
     - test -z "$(git ls-files -z '*.go' | xargs -0 gofmt -l)"
     - make golines-check
@@ -55,8 +57,14 @@ lint:
 
 images:
   stage: prepare
-  needs: [ci-runtime, version]
+  needs: []
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - when: on_success
+      needs: [version]
   timeout: 30 minutes
+  variables:
+    GIT_DEPTH: "0"
   script:
     - bash scripts/ci_image.sh
   artifacts:
@@ -69,9 +77,11 @@ images:
 # Keep the handoff short and retain successful images for prompt publication.
 retain-image:
   stage: verify
-  needs: [ci-runtime, images]
+  needs: [images]
   rules:
     - if: '$HTTPS_SECURITY_ONLY == "true"'
+      when: never
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_FULL_TESTS == "true"'
       when: never
     - if: '$CI_COMMIT_REF_PROTECTED == "true" && ($CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "web") && ($CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH || $CI_COMMIT_TAG)'
   variables:
@@ -89,7 +99,6 @@ retain-image:
 publish-images:
   extends: .publish
   needs:
-    - ci-runtime
     - version
     - job: lint
       artifacts: false
@@ -105,7 +114,6 @@ publish-images:
 publish-chart:
   extends: .publish
   needs:
-    - ci-runtime
     - version
     - job: lint
       artifacts: false
@@ -121,7 +129,7 @@ publish-chart:
 
 release-page:
   stage: release
-  dependencies: [ci-runtime, version]
+  dependencies: [version]
   interruptible: false
   resource_group: release-publication
   variables:

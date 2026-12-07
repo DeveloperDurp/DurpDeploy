@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -20,12 +19,7 @@ func TestWaitingLegacyPollCannotClaimNewV3Capabilities(t *testing.T) {
 	for _, protocol := range []string{"agent/1", "agent/2", "agent/3"} {
 		t.Run(protocol, func(t *testing.T) {
 			// Given an authenticated legacy poll waiting for work.
-			f := newAgentFixtureWithDSN(
-				t,
-				filepath.Join(t.TempDir(), "poll.db")+
-					"?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)",
-				nil,
-			)
+			f := newAgentFixture(t)
 			capabilities := ""
 			if protocol != "agent/1" {
 				capabilities = `,"supported_interpreters":["bash"]`

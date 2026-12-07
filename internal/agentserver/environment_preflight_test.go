@@ -3,7 +3,6 @@ package agentserver_test
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -50,14 +49,11 @@ func checkLegacyEnvironmentPoll(
 		t.Fatal(err)
 	}
 	recordFixturePoll(t, f, request)
-	ctx, cancel := context.WithTimeout(
-		t.Context(),
-		2*time.Second,
-	)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	_, claimed, err := dispatch.New(f.repo).
+	_, claimed, err := dispatch.NewWithPollInterval(f.repo, time.Millisecond).
 		Poll(ctx, "test-agent", dispatch.PollRequest{PollRequest: request})
-	if claimed || !errors.Is(err, context.DeadlineExceeded) {
+	if claimed || err != nil {
 		t.Fatalf("claim=%t error=%v", claimed, err)
 	}
 	assertLegacyEnvironmentClaim(t, f, id, whole)

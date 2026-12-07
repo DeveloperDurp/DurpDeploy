@@ -13,7 +13,6 @@ func TestRemoteDeploymentClaimMigrationBaseline(t *testing.T) {
 		t,
 		func(t *testing.T, fixture remoteClaimTestDB) {
 			conn := fixture.openBaseline(t)
-			defer testutil.Close(t, conn)
 			fixture.seedRemoteClaimPrerequisites(t, conn, true)
 
 			var count int

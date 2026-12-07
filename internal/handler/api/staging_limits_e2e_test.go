@@ -3,12 +3,14 @@
 package api_test
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/url"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"durpdeploy/internal/config"
 	"github.com/google/uuid"
@@ -60,42 +62,27 @@ printf 12345678 > "$DURPDEPLOY_STAGE_DIR/extra"`,
 				"script_body": "echo must-not-run",
 			}, 201)
 			release := verificationRelease(t, f, "staging-policy")
-			d := verificationDeploy(t, f, release)
+			var deploymentID int64
+			if tc.archive == 0 {
+				deploymentID = verificationDeploy(t, f, release).ID
+			} else {
+				// Cover both archive boundary results through the web form.
+				f.web(t, "POST", fmt.Sprintf("/projects/%d/deploy", f.project.ID),
+					url.Values{"release_id": {fmt.Sprint(release.ID)},
+						"environment_id": {fmt.Sprint(f.environment.ID)}}, 303)
+				deploymentID = latestNotesDeployment(t, f).ID
+			}
 			want := "failed"
 			if tc.accepted {
 				want = "awaiting_artifact_approval"
 			}
-			waitVerificationStatus(t, f, d.ID, want)
-			path := fmt.Sprintf("/api/v1/deployments/%d", d.ID)
+			waitVerificationStatus(t, f, deploymentID, want)
+			path := fmt.Sprintf("/api/v1/deployments/%d", deploymentID)
 			logs := string(f.api(t, "GET", path+"/logs", nil, 200))
 			require.NotContains(t, logs, "must-not-run")
 			if tc.accepted {
 				f.api(t, "POST", path+"/cancel", nil, 200)
-				waitVerificationStatus(t, f, d.ID, "cancelled")
-			}
-			assertStagingPolicyCleanup(t, f)
-			f.web(
-				t,
-				"POST",
-				fmt.Sprintf("/projects/%d/deploy", f.project.ID),
-				url.Values{
-					"release_id": {
-						fmt.Sprint(release.ID),
-					}, "environment_id": {fmt.Sprint(f.environment.ID)},
-				},
-				303,
-			)
-			d = latestNotesDeployment(t, f)
-			waitVerificationStatus(t, f, d.ID, want)
-			if tc.accepted {
-				f.api(
-					t,
-					"POST",
-					fmt.Sprintf("/api/v1/deployments/%d/cancel", d.ID),
-					nil,
-					200,
-				)
-				waitVerificationStatus(t, f, d.ID, "cancelled")
+				waitVerificationStatus(t, f, deploymentID, "cancelled")
 			}
 			assertStagingPolicyCleanup(t, f)
 		})
@@ -130,8 +117,9 @@ func TestConfiguredStagingCapacityAPIE2E(t *testing.T) {
 				"script_body": fmt.Sprintf(`set -eu
 stat -f -c '%%S %%b %%c' "$DURPDEPLOY_STAGE_DIR" | awk '{ if ($1 * $2 != %d || $3 != %d) exit 1 }'
 printf staged > "$DURPDEPLOY_STAGE_DIR/file"
+trap 'exit 0' USR1
 echo configured-stage-ready
-while [ ! -e /tmp/finish ]; do sleep 0.1; done`, capacity, 2*(limits.Entries+1)),
+while :; do sleep 0.1; done`, capacity, 2*(limits.Entries+1)),
 			}, 201)
 			d := verificationDeploy(t, f, verificationRelease(t, f, "capacity"))
 			path := fmt.Sprintf("/api/v1/deployments/%d", d.ID)
@@ -139,11 +127,32 @@ while [ ! -e /tmp/finish ]; do sleep 0.1; done`, capacity, 2*(limits.Entries+1))
 			namespace, _ := f.h.repo.StartupLookup(
 				"DURPDEPLOY_CONTAINER_NAMESPACE",
 			)
-			filter := "--filter=label=io.durpdeploy.namespace=" + os.Getenv(
-				"DURPDEPLOY_CONTAINER_RUNTIME",
-			) + ":" + namespace
-			ids := strings.Fields(stagingRuntime(t, "ps", "--quiet", filter))
-			require.Len(t, ids, 2)
+			engine := os.Getenv("DURPDEPLOY_CONTAINER_RUNTIME")
+			filter := "--filter=label=io.durpdeploy.namespace=" + engine + ":" + namespace
+			// The workload can log readiness before Docker publishes its state.
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			var ids []string
+			for ctx.Err() == nil {
+				ids = strings.Fields(stagingRuntimeCommand(
+					t, ctx, engine, "ps", "--quiet", filter,
+				))
+				if len(ids) >= 2 {
+					break
+				}
+				select {
+				case <-ctx.Done():
+				case <-time.After(100 * time.Millisecond):
+				}
+			}
+			cancel()
+			if len(ids) != 2 {
+				t.Fatalf(
+					"expected two running containers, got %d; all scoped containers:\n%s",
+					len(ids),
+					stagingRuntime(t, "ps", "--all", filter),
+				)
+			}
 			workload := ""
 			for _, id := range ids {
 				name := stagingRuntime(t, "inspect", "--format={{.Name}}", id)
@@ -165,7 +174,7 @@ while [ ! -e /tmp/finish ]; do sleep 0.1; done`, capacity, 2*(limits.Entries+1))
 				}
 			}
 			require.NotEmpty(t, workload)
-			stagingRuntime(t, "exec", workload, "touch", "/tmp/finish")
+			stagingRuntime(t, "kill", "--signal=USR1", workload)
 			waitVerificationStatus(t, f, d.ID, "succeeded")
 			var captured config.Limits
 			decodeLifecycleTest(

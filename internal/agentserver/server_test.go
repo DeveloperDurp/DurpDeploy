@@ -4,12 +4,13 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/tls"
-	"durpdeploy/internal/testutil"
+	"database/sql"
 	"encoding/json"
 	"encoding/pem"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -22,6 +23,8 @@ import (
 	"durpdeploy/internal/repository"
 	"durpdeploy/internal/runner"
 	"durpdeploy/internal/server"
+	"durpdeploy/internal/testutil"
+	"durpdeploy/internal/testutil/sqlitefixture"
 
 	agentproto "github.com/DeveloperDurp/durpdeploy-agent/protocol"
 	agenttls "github.com/DeveloperDurp/durpdeploy-agent/transport"
@@ -39,12 +42,20 @@ type agentFixture struct {
 	bus            *events.Bus
 }
 
+const shortPollInterval = 2 * time.Second
+
 func newAgentFixture(t *testing.T) agentFixture {
-	return newAgentFixtureWithDSN(
-		t,
-		":memory:?_pragma=foreign_keys(1)",
-		nil,
-	)
+	t.Helper()
+	return newAgentFixtureWithPollInterval(t, 0)
+}
+
+func newAgentFixtureWithPollInterval(
+	t *testing.T,
+	interval time.Duration,
+) agentFixture {
+	t.Helper()
+	conn := sqlitefixture.Open(t, filepath.Join(t.TempDir(), "agent.db"), "")
+	return buildAgentFixture(t, conn, interval, nil)
 }
 
 func newAgentFixtureWithDSN(
@@ -54,11 +65,35 @@ func newAgentFixtureWithDSN(
 	settings ...config.Config,
 ) agentFixture {
 	t.Helper()
+	return newAgentFixtureWithDSNAndPollInterval(
+		t, dsn, 0, requestStarted, settings...,
+	)
+}
+
+func newAgentFixtureWithDSNAndPollInterval(
+	t *testing.T,
+	dsn string,
+	interval time.Duration,
+	requestStarted func(*http.Request),
+	settings ...config.Config,
+) agentFixture {
+	t.Helper()
 	conn, err := migrate.Run(dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { testutil.Close(t, conn) })
+	return buildAgentFixture(t, conn, interval, requestStarted, settings...)
+}
+
+func buildAgentFixture(
+	t *testing.T,
+	conn *sql.DB,
+	interval time.Duration,
+	requestStarted func(*http.Request),
+	settings ...config.Config,
+) agentFixture {
+	t.Helper()
 	repo := repository.New(conn)
 	if len(settings) > 0 {
 		repo = repository.NewConfigured(conn, settings[0])
@@ -109,10 +144,16 @@ func newAgentFixtureWithDSN(
 		(agent_id,interpreter) VALUES('test-agent','bash')`); err != nil {
 		t.Fatal(err)
 	}
+	var dispatcher *dispatch.Dispatcher
+	if interval == 0 {
+		dispatcher = dispatch.New(repo)
+	} else {
+		dispatcher = dispatch.NewWithPollInterval(repo, interval)
+	}
 	agents, err := agentserver.New(
 		agentserver.Config{
 			Repository: repo,
-			Dispatcher: dispatch.New(repo),
+			Dispatcher: dispatcher,
 			Identity:   identity,
 			Broker:     broker,
 			EventBus:   bus,
@@ -146,7 +187,7 @@ func newAgentFixtureWithDSN(
 	t.Cleanup(transport.CloseIdleConnections)
 	return agentFixture{
 		repo: repo, agents: agents, server: srv,
-		client:   &http.Client{Transport: transport, Timeout: 3 * time.Second},
+		client:   &http.Client{Transport: transport, Timeout: 10 * time.Second},
 		identity: peer, identityDir: identityDir,
 		serverIdentity: identity, broker: broker, bus: bus,
 	}

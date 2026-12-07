@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"durpdeploy/internal/artifact"
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/events"
 )
@@ -192,42 +193,32 @@ func TestArtifactGatePublicationAllowsWritesDuringPreparationE2E(t *testing.T) {
 }
 
 func TestArtifactGateMalformedSummaryE2E(t *testing.T) {
-	for _, review := range []string{"null", "{}", `{"creates":5}`, `{"create":null}`} {
-		t.Run(review, func(t *testing.T) {
-			f := newArtifactE2E(t)
-			f.api(t, "POST", f.base()+"/steps", map[string]string{
-				"name":                   "Generate",
-				"container_image":        "harbor.durp.info/dockerhub/library/bash:5.2",
-				"approval_artifact_path": "plan",
-				"approval_review_path":   "review",
-				"approval_review_format": "summary",
-				"script_body": fmt.Sprintf(
-					"printf plan > \"$DURPDEPLOY_STAGE_DIR/plan\"; printf '%%s' '%s' > \"$DURPDEPLOY_STAGE_DIR/review\"",
-					review,
-				),
-			}, 201)
-			f.api(t, "POST", f.base()+"/steps", map[string]string{
-				"name": "Apply", "script_body": "exit 9",
-				"container_image": "harbor.durp.info/dockerhub/library/bash:5.2",
-			}, 201)
-			d := verificationDeploy(
-				t,
-				f,
-				verificationRelease(t, f, "invalid-review"),
-			)
-			f.completion(t, d.ID, events.DeploymentFailed)
-			if body := f.api(
-				t,
-				"GET",
-				gateAPIPath(d.ID),
-				nil,
-				200,
-			); strings.TrimSpace(
-				string(body),
-			) != "[]" {
-				t.Fatalf("malformed review published: %s", body)
-			}
-		})
+	// The artifact parser tests exercise the other malformed summaries.
+	f := newArtifactE2E(t)
+	f.api(t, "POST", f.base()+"/steps", map[string]string{
+		"name":                   "Generate",
+		"container_image":        "harbor.durp.info/dockerhub/library/bash:5.2",
+		"approval_artifact_path": "plan",
+		"approval_review_path":   "review",
+		"approval_review_format": "summary",
+		"script_body": `printf plan > "$DURPDEPLOY_STAGE_DIR/plan"
+printf '%s' '{"create":null}' > "$DURPDEPLOY_STAGE_DIR/review"`,
+	}, 201)
+	f.api(t, "POST", f.base()+"/steps", map[string]string{
+		"name": "Apply", "script_body": "exit 9",
+		"container_image": "harbor.durp.info/dockerhub/library/bash:5.2",
+	}, 201)
+	d := verificationDeploy(t, f, verificationRelease(t, f, "invalid-review"))
+	f.completion(t, d.ID, events.DeploymentFailed)
+	logPath := fmt.Sprintf("/api/v1/deployments/%d/logs", d.ID)
+	logs := f.api(t, "GET", logPath, nil, 200)
+	if !bytes.Contains(logs, []byte(artifact.ErrGateConfig.Error())) {
+		t.Fatalf("deployment did not reject the malformed review: %s", logs)
+	}
+	if body := f.api(t, "GET", gateAPIPath(d.ID), nil, 200); strings.TrimSpace(
+		string(body),
+	) != "[]" {
+		t.Fatalf("malformed review published: %s", body)
 	}
 }
 

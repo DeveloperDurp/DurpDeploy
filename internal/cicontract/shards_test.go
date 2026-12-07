@@ -31,6 +31,20 @@ func TestAgentCIContractFollowsDispatcher(t *testing.T) {
 }
 
 func TestCoveragePartitionsEveryPackageOnce(t *testing.T) {
+	t.Setenv("CI_COVERAGE_FULL", "true")
+	checkPackagePartition(
+		t,
+		"ci_coverage_packages.sh",
+		[]string{
+			"api",
+			"handlers",
+			"repository",
+			"migrations",
+			"core",
+			"core-server",
+		},
+	)
+	t.Setenv("CI_COVERAGE_FULL", "false")
 	checkPackagePartition(t, "ci_coverage_packages.sh",
 		[]string{"api", "handlers", "repository", "migrations", "core"})
 }
@@ -83,6 +97,8 @@ func checkPackagePartition(t *testing.T, script string, shards []string) {
 		"durpdeploy/internal/repository",
 		"durpdeploy/internal/migrate",
 		"durpdeploy/cmd/server",
+		"durpdeploy/internal/dispatch",
+		"durpdeploy/internal/runner",
 		"durpdeploy/internal/newpackage",
 	}
 	path := fixtureCommand(t, "go", `
@@ -137,12 +153,14 @@ func TestTestShardsPropagateFailure(t *testing.T) {
 	path = fixtureCommand(t, "make", "exit 9\n") + ":" + path
 	for _, shard := range []string{
 		"rollout-contracts", "rollout-contracts-1", "rollout-contracts-2",
-		"rollout-artifacts-1", "rollout-artifacts-2", "rollout-verification",
-		"browser-navigation", "browser-resources", "browser-permissions", "browser-execution",
-		"browser-argocd", "browser-agents", "unknown",
+		"rollout-contracts-3", "rollout-artifacts", "rollout-verification",
+		"browser-navigation", "browser-settings", "browser-resources",
+		"browser-permissions", "browser-execution", "browser-agents",
+		"browser-argocd", "unknown",
 	} {
 		cmd := exec.Command("bash", "../../scripts/ci_test_shard.sh", shard)
-		cmd.Env = append(os.Environ(), "PATH="+path+":"+os.Getenv("PATH"))
+		cmd.Env = append(os.Environ(),
+			"PATH="+path+":"+os.Getenv("PATH"), "GITLAB_CI=false")
 		output, err := cmd.CombinedOutput()
 		want := 9
 		if shard == "unknown" {
@@ -155,9 +173,62 @@ func TestTestShardsPropagateFailure(t *testing.T) {
 	}
 }
 
+func TestBrowserShardRunsCompiledBinaryInPackageDirectory(t *testing.T) {
+	dir := t.TempDir()
+	pkg := filepath.Join(dir, "internal", "handler", "api")
+	binary := filepath.Join(dir, "artifacts", "browser-bin", "api.test")
+	for _, path := range []string{pkg, filepath.Dir(binary)} {
+		if err := os.MkdirAll(path, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	script, err := filepath.Abs("../../scripts/ci_test_shard.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := fixtureCommand(t, "timeout", "printf '%s\n' \"$PWD\" \"$@\"\n")
+	run := func() ([]byte, error) {
+		cmd := exec.Command("bash", script, "browser-settings")
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(),
+			"PATH="+path+":"+os.Getenv("PATH"), "GITLAB_CI=true")
+		return cmd.CombinedOutput()
+	}
+	if output, err := run(); err == nil ||
+		!strings.Contains(
+			string(output),
+			"Missing package browser test binary",
+		) {
+		t.Fatalf("missing binary accepted: %v: %s", err, output)
+	}
+	if err := os.WriteFile(binary, []byte("fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	output, err := run()
+	if err != nil {
+		t.Fatalf("%v: %s", err, output)
+	}
+	info, err := os.Stat(binary)
+	if err != nil || info.Mode().Perm()&0o100 == 0 {
+		t.Fatalf("binary is not executable: %v", err)
+	}
+	args := strings.Split(strings.TrimSpace(string(output)), "\n")
+	prefix := []string{
+		pkg, "--signal=TERM", "--kill-after=2m", "22m", "bash",
+		filepath.Join(dir, "scripts", "go_test.sh"), "--binary", binary,
+		"-test.paniconexit0", "-test.count=1", "-test.timeout=20m",
+		"-test.v", "-test.run",
+	}
+	if len(args) != len(prefix)+2 ||
+		!slices.Equal(args[:len(prefix)], prefix) ||
+		!strings.Contains(args[len(prefix)], "^TestSelfPasswordChange") {
+		t.Fatalf("unexpected compiled-browser invocation: %q", args)
+	}
+}
+
 func TestRolloutContractsPreserveEveryCommandAndFlag(t *testing.T) {
 	t.Setenv("DURPDEPLOY_CONTAINER_URL", "")
-	// Preserve the original commands and explicit fixture preparation.
+	// Keep the grouped race checks and their required-test assertions.
 	data, err := os.ReadFile("testdata/rollout_contract_commands.jsonl")
 	if err != nil {
 		t.Fatal(err)
@@ -176,7 +247,7 @@ func TestRolloutContractsPreserveEveryCommandAndFlag(t *testing.T) {
 		want = append(want, fmt.Sprintf("%s %s|runtime=%s",
 			call.Command, strings.Join(call.Args, " "), call.Runtime))
 	}
-	if len(want) != 19 {
+	if len(want) != 6 {
 		t.Fatalf("contract inventory has %d commands", len(want))
 	}
 	body := `printf '%s %s|runtime=%s\n' "${0##*/}" "$*" "${DURPDEPLOY_CONTAINER_RUNTIME:-}" >> "$FIXTURE_COMMANDS"`
@@ -190,7 +261,15 @@ func TestRolloutContractsPreserveEveryCommandAndFlag(t *testing.T) {
 		body,
 	)
 	commands := filepath.Join(t.TempDir(), "commands")
-	shards := pipeline(t)["agent-rollout"].Parallel.Matrix[0]["ROLLOUT_SHARD"]
+	jobs := pipeline(t)
+	gate := jobs["agent-rollout-gate"]
+	if gate.allowsFailure() || !gate.needs("lint") ||
+		gate.needs("browser-test-binary") || !slices.Contains(gate.Script,
+		"bash scripts/ci_test_shard.sh rollout-contracts-1") {
+		t.Fatal("rollout gate must run independently after lint")
+	}
+	shards := append([]string{"contracts-1"},
+		jobs["agent-rollout"].Parallel.Matrix[0]["ROLLOUT_SHARD"]...)
 	count := 0
 	for _, shard := range shards {
 		if !strings.HasPrefix(shard, "contracts-") {
@@ -208,8 +287,8 @@ func TestRolloutContractsPreserveEveryCommandAndFlag(t *testing.T) {
 			t.Fatalf("%s: %v: %s", shard, err, output)
 		}
 	}
-	if count != 2 {
-		t.Fatalf("want two contract groups, got %d", count)
+	if count != 3 {
+		t.Fatalf("want three contract groups, got %d", count)
 	}
 	data, err = os.ReadFile(commands)
 	if err != nil {
@@ -224,42 +303,65 @@ func TestRolloutContractsPreserveEveryCommandAndFlag(t *testing.T) {
 }
 
 func TestSonarRequiresEveryCoverageReport(t *testing.T) {
-	shards := []string{
-		"api-1",
-		"api-2",
-		"handlers",
-		"repository",
-		"migrations",
-		"core",
-	}
-	script := strings.Join(pipeline(t)["sonarcloud"].Script, "\n")
-	path := fixtureCommand(t, "sonar-scanner",
-		"printf '%s\\n' \"$@\" > \"$SCANNER_ARGS\"\n")
-	for _, source := range []string{"push", "merge_request_event"} {
+	jobs := pipeline(t)
+	script := strings.Join(jobs["sonarcloud"].Script, "\n")
+	path := fixtureCommand(t, "sonar-scanner", `
+printf '%s\n' "$@" > "$SCANNER_ARGS"
+for arg; do
+  case "$arg" in
+    -Dsonar.go.coverage.reportPaths=*)
+      cat -- "${arg#*=}" > "$SCANNER_ARGS.profile"
+      ;;
+  esac
+done
+`)
+	for _, mode := range []struct{ source, full string }{
+		{"push", "false"}, {"merge_request_event", "false"},
+		{"merge_request_event", "true"},
+	} {
+		shards := coverageFixtureShards(t, jobs, mode.full == "true")
 		for _, missing := range append([]string{""}, shards...) {
-			t.Run(source+"/missing="+missing, func(t *testing.T) {
-				dir := t.TempDir()
-				coverageReportFixture(t, dir, shards, missing)
-				args := filepath.Join(dir, "scanner-args")
-				cmd := exec.Command("bash", "-euo", "pipefail", "-c", script)
-				cmd.Dir = dir
-				cmd.Env = append(
-					metadataEnvironment(),
-					"PATH="+path+":"+os.Getenv("PATH"),
-					"SCANNER_ARGS="+args,
-					"SONAR_TOKEN=cicontract-fixture",
-					"CI_PIPELINE_SOURCE="+source,
-					"CI_COMMIT_BRANCH=main",
-					"CI_MERGE_REQUEST_IID=64",
-					"CI_MERGE_REQUEST_SOURCE_BRANCH_NAME=improvement/gitlab-ci",
-					"CI_MERGE_REQUEST_TARGET_BRANCH_NAME=main",
-				)
-				output, err := cmd.CombinedOutput()
-				checkSonarReportResult(t, missing, args, output, err, shards)
-				if missing == "" {
-					checkSonarAnalysisMode(t, source, args)
-				}
-			})
+			t.Run(
+				mode.source+"/full="+mode.full+"/missing="+missing,
+				func(t *testing.T) {
+					dir := t.TempDir()
+					coverageReportFixture(t, dir, shards, missing)
+					args := filepath.Join(dir, "scanner-args")
+					cmd := exec.Command(
+						"bash",
+						"-euo",
+						"pipefail",
+						"-c",
+						script,
+					)
+					cmd.Dir = dir
+					cmd.Env = append(
+						metadataEnvironment(),
+						"PATH="+path+":"+os.Getenv("PATH"),
+						"SCANNER_ARGS="+args,
+						"TMPDIR=.",
+						"SONAR_TOKEN=cicontract-fixture",
+						"CI_PIPELINE_SOURCE="+mode.source,
+						"CI_COVERAGE_FULL="+mode.full,
+						"CI_COMMIT_BRANCH=main",
+						"CI_MERGE_REQUEST_IID=64",
+						"CI_MERGE_REQUEST_SOURCE_BRANCH_NAME=improvement/gitlab-ci",
+						"CI_MERGE_REQUEST_TARGET_BRANCH_NAME=main",
+					)
+					output, err := cmd.CombinedOutput()
+					checkSonarReportResult(
+						t,
+						missing,
+						args,
+						output,
+						err,
+						shards,
+					)
+					if missing == "" {
+						checkSonarAnalysisMode(t, mode.source, args)
+					}
+				},
+			)
 		}
 	}
 }
@@ -302,15 +404,40 @@ func coverageReportFixture(
 	if err := os.MkdirAll(coverage, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	program, err := os.ReadFile("../../scripts/ci_merge_coverage.awk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	scripts := filepath.Join(dir, "scripts")
+	if err := os.MkdirAll(scripts, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(
+		filepath.Join(scripts, "ci_merge_coverage.awk"), program, 0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
 	for _, shard := range shards {
 		if shard == missing {
 			continue
 		}
 		if err := os.WriteFile(filepath.Join(coverage, shard+".out"),
-			[]byte("mode: atomic\n"), 0o600); err != nil {
+			[]byte("mode: set\n"+coverageFixtureBlock(shard)), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
+	if err := os.Chmod(coverage, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chmod(coverage, 0o700); err != nil {
+			t.Error(err)
+		}
+	})
+}
+
+func coverageFixtureBlock(shard string) string {
+	return "durpdeploy/fixture/" + shard + ".go:1.1,2.2 1 1\n"
 }
 
 func checkSonarReportResult(
@@ -340,9 +467,46 @@ func checkSonarReportResult(
 	if !strings.Contains(string(data), "-Dsonar.qualitygate.wait=true") {
 		t.Fatal("scanner does not wait for its quality gate")
 	}
-	for _, shard := range shards {
-		if !strings.Contains(string(data), "artifacts/coverage/"+shard+".out") {
-			t.Fatalf("scanner omits %s", shard)
+	const coverageOption = "-Dsonar.go.coverage.reportPaths="
+	var profiles []string
+	for _, arg := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		if strings.HasPrefix(arg, coverageOption) {
+			profiles = append(profiles, strings.TrimPrefix(arg, coverageOption))
 		}
+	}
+	if len(profiles) != 1 {
+		t.Fatalf("scanner received %d coverage options", len(profiles))
+	}
+	scratch, err := filepath.EvalSymlinks(filepath.Dir(args))
+	if err != nil {
+		t.Fatal(err)
+	}
+	merged := profiles[0]
+	if !filepath.IsAbs(merged) || filepath.Dir(merged) != scratch {
+		t.Fatalf("scanner received unexpected coverage path %q", merged)
+	}
+	if _, err := os.Stat(merged); !os.IsNotExist(err) {
+		t.Fatalf("temporary coverage profile was not removed: %v", err)
+	}
+	profile, err := os.ReadFile(args + ".profile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mode, body, ok := strings.Cut(string(profile), "\n")
+	if !ok || mode != "mode: set" {
+		t.Fatalf("merged profile has invalid mode %q", mode)
+	}
+	got := strings.Split(strings.TrimSuffix(body, "\n"), "\n")
+	want := make([]string, 0, len(shards))
+	for _, shard := range shards {
+		want = append(
+			want,
+			strings.TrimSuffix(coverageFixtureBlock(shard), "\n"),
+		)
+	}
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Fatalf("merged profile got %q, want %q", got, want)
 	}
 }

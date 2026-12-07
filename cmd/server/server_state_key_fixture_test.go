@@ -11,6 +11,7 @@ import (
 	"durpdeploy/internal/migrate"
 	"durpdeploy/internal/repository"
 	"durpdeploy/internal/secret"
+	"durpdeploy/internal/testutil/sqlitefixture"
 )
 
 type serverStateKeyFixture struct {
@@ -22,7 +23,7 @@ func newServerStateKeyFixture(t *testing.T) serverStateKeyFixture {
 	t.Helper()
 	return newServerStateKeyFixtureDSN(
 		t,
-		filepath.Join(t.TempDir(), "rotation.db"),
+		sqlitefixture.DSN(t, filepath.Join(t.TempDir(), "rotation.db"), ""),
 	)
 }
 

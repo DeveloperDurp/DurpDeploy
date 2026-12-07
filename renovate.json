@@ -13,11 +13,11 @@
     {
       "matchFileNames": ["Dockerfile.transport-security"],
       "matchDatasources": ["deb"],
-      "matchPackageNames": ["busybox-static"],
+      "matchPackageNames": ["busybox-static", "procps"],
       "registryUrls": [
-        "https://archive.ubuntu.com/ubuntu?suite=resolute&components=main&binaryArch=amd64",
-        "https://archive.ubuntu.com/ubuntu?suite=resolute-updates&components=main&binaryArch=amd64",
-        "https://security.ubuntu.com/ubuntu?suite=resolute-security&components=main&binaryArch=amd64"
+        "https://deb.debian.org/debian?suite=trixie&components=main&binaryArch=amd64",
+        "https://deb.debian.org/debian?suite=trixie-updates&components=main&binaryArch=amd64",
+        "https://deb.debian.org/debian-security?suite=trixie-security&components=main&binaryArch=amd64"
       ]
     }
   ]

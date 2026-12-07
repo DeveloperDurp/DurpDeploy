@@ -7,14 +7,13 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/testcontainers/testcontainers-go/modules/postgres"
-
 	"durpdeploy/internal/auth"
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/handler"
 	"durpdeploy/internal/migrate"
 	"durpdeploy/internal/repository"
 	"durpdeploy/internal/testutil"
+	"durpdeploy/internal/testutil/sqlitefixture"
 )
 
 func TestProjectUpdateLifecyclePermissionRace(t *testing.T) {
@@ -37,8 +36,13 @@ func TestProjectUpdateLifecyclePermissionRace(t *testing.T) {
 				t.Fatal(err)
 			}
 			if err := repo.Queries.SetProjectLifecycle(t.Context(),
-				db.SetProjectLifecycleParams{ID: project.ID,
-					LifecycleID: sql.NullInt64{Int64: lifecycle.ID, Valid: true}},
+				db.SetProjectLifecycleParams{
+					ID: project.ID,
+					LifecycleID: sql.NullInt64{
+						Int64: lifecycle.ID,
+						Valid: true,
+					},
+				},
 			); err != nil {
 				t.Fatal(err)
 			}
@@ -55,7 +59,10 @@ func TestProjectUpdateLifecyclePermissionRace(t *testing.T) {
 			member := db.AddProjectMemberParams{
 				ProjectID: project.ID, UserID: user.ID, Role: "admin",
 			}
-			if err := repo.Queries.AddProjectMember(t.Context(), member); err != nil {
+			if err := repo.Queries.AddProjectMember(
+				t.Context(),
+				member,
+			); err != nil {
 				t.Fatal(err)
 			}
 			ctx := auth.SetUser(httptest.NewRequest("PUT", "/", nil), &user).
@@ -109,31 +116,16 @@ func projectUpdateDSN(t *testing.T, backend string) string {
 	t.Helper()
 	switch backend {
 	case "SQLite":
-		return "file:" + filepath.Join(t.TempDir(), "project.db") +
-			"?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)" +
-			"&_pragma=busy_timeout(5000)"
-	case "PostgreSQL":
-		container, err := postgres.Run(
-			t.Context(),
-			"harbor.durp.info/dockerhub/library/postgres:16-alpine",
-			postgres.WithDatabase("project"),
-			postgres.WithUsername("project"),
-			postgres.WithPassword(
-				"fixture-only",
-			),
-			postgres.BasicWaitStrategies(),
+		return sqlitefixture.DSN(
+			t,
+			filepath.Join(t.TempDir(), "fixture.db"),
+			"_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&"+
+				"_pragma=busy_timeout(5000)",
 		)
-		testutil.CleanupContainer(t, container)
-		if err != nil {
-			t.Fatal(err)
-		}
-		dsn, err := container.ConnectionString(t.Context(), "sslmode=disable")
-		if err != nil {
-			t.Fatal(err)
-		}
-		return dsn
+	case "PostgreSQL":
+		return handlerPostgres.MigratedDSN(t, backend, migrate.Run)
 	case "SQLServer":
-		return testutil.SQLServerDSN(t)
+		return handlerSQLServer.MigratedDSN(t, backend, migrate.Run)
 	default:
 		t.Fatalf("unknown backend %q", backend)
 		return ""

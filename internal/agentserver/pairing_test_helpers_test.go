@@ -5,12 +5,13 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"path/filepath"
 	"testing"
 	"time"
 
-	"durpdeploy/internal/migrate"
 	"durpdeploy/internal/repository"
 	"durpdeploy/internal/secret"
+	"durpdeploy/internal/testutil/sqlitefixture"
 
 	agentproto "github.com/DeveloperDurp/durpdeploy-agent/protocol"
 	agenttls "github.com/DeveloperDurp/durpdeploy-agent/transport"
@@ -53,11 +54,8 @@ func (c *fakePairingConnection) Close() error { return nil }
 
 func newPairingFixture(t *testing.T) *pairingFixture {
 	t.Helper()
-	conn, err := migrate.Run(":memory:?_pragma=foreign_keys(1)")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
+	conn := sqlitefixture.Open(t, filepath.Join(t.TempDir(), "pairing.db"),
+		"_pragma=foreign_keys(1)")
 	repo := repository.New(conn)
 	box, err := secret.NewBox(bytes.Repeat([]byte{7}, 32))
 	if err != nil {

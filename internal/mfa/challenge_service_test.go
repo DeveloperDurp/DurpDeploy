@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -13,8 +14,8 @@ import (
 	"github.com/go-webauthn/webauthn/webauthn"
 
 	"durpdeploy/internal/db"
-	"durpdeploy/internal/migrate"
 	"durpdeploy/internal/repository"
+	"durpdeploy/internal/testutil/sqlitefixture"
 )
 
 func TestChallenge_ConsumeInvokesOneCallbackWhenConcurrent(t *testing.T) {
@@ -274,13 +275,10 @@ func newChallengeServiceForTest(
 	t *testing.T,
 ) (*ChallengeService, ChallengeBinding, *sql.DB) {
 	t.Helper()
-	conn, err := migrate.Run(
-		"file:" + t.TempDir() + "/mfa.db?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)",
+	conn := sqlitefixture.Open(
+		t, filepath.Join(t.TempDir(), "mfa.db"),
+		"_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)",
 	)
-	if err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
 	conn.SetMaxOpenConns(1)
 	repo := repository.New(conn)
 	ctx := context.Background()

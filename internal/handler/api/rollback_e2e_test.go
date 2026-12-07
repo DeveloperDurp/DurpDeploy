@@ -46,6 +46,7 @@ func TestRollbackAPIWebContainerE2E(t *testing.T) {
 	// Given: v1 succeeded with a pinned package and snapshotted variables;
 	// v2 failed after project scripts and variables changed.
 	f := newArtifactE2E(t)
+	ensureStagingFixtureImage(t, artifactWorkloadImage)
 	var variable struct{ ID int64 }
 	if err := json.Unmarshal(f.api(t, "POST", f.base()+"/variables",
 		map[string]string{"name": "VERSION_LABEL", "value": "original"}, 201),
@@ -71,7 +72,7 @@ func TestRollbackAPIWebContainerE2E(t *testing.T) {
 		map[string]any{
 			"name":            "Deploy",
 			"script_body":     "echo changed-release; exit 23",
-			"container_image": "harbor.durp.info/dockerhub/library/bash:5.2",
+			"container_image": artifactWorkloadImage,
 			"sort_order":      1,
 		},
 		200,

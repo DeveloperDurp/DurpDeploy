@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
@@ -44,8 +43,7 @@ func assertSplitCredentialIngress(
 	credential string,
 ) {
 	t.Helper()
-	f := newAgentFixtureWithDSN(t, filepath.Join(t.TempDir(), "logs.db")+
-		"?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)", nil)
+	f := newAgentFixture(t)
 	var id int64
 	var claim string
 	if legacy {

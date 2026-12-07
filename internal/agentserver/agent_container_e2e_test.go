@@ -12,7 +12,6 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
@@ -46,8 +45,7 @@ func TestAgentContainerAPIE2E(t *testing.T) {
 		"DURPDEPLOY_CONTAINER_NAMESPACE",
 		fmt.Sprintf("issue99-api-%d", os.Getpid()),
 	)
-	f := newAgentFixtureWithDSN(t, filepath.Join(t.TempDir(), "agent.db")+
-		"?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)", nil)
+	f := newAgentFixture(t)
 	box, err := secret.NewBox(make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)

@@ -19,12 +19,18 @@ export CONTAINERS_STORAGE_CONF="$XDG_RUNTIME_DIR/storage.conf"
 export CONTAINERS_CONF="$XDG_RUNTIME_DIR/containers.conf"
 cgroup_parent=$(python3 "$(dirname "${BASH_SOURCE[0]}")/ci_rootless_cgroup.py")
 printf '[containers]\ncgroup_parent = "%s"\n[engine]\ncgroup_manager = "cgroupfs"\nevents_logger = "file"\n' "$cgroup_parent" > "$CONTAINERS_CONF"
+build_volume=$(realpath -e -- "${CI_BUILDS_DIR:?}")
+[[ -d $build_volume && $build_volume != / ]]
+graphroot=$(mktemp -d "$build_volume/.durpdeploy-ci-podman.XXXXXXXX")
+chown pwuser:pwuser "$graphroot"
+# Keep VFS layer copies on the ephemeral build volume outside the checkout.
+graphroot_toml=$(python3 -c 'import json, sys; print(json.dumps(sys.argv[1]))' "$graphroot")
 cat > "$CONTAINERS_STORAGE_CONF" <<'TOML'
 [storage]
 driver = "vfs"
 runroot = "/tmp/durpdeploy-ci-podman/runroot"
-graphroot = "/tmp/durpdeploy-ci-podman/graphroot"
 TOML
+printf 'graphroot = %s\n' "$graphroot_toml" >> "$CONTAINERS_STORAGE_CONF"
 chown pwuser:pwuser "$CONTAINERS_STORAGE_CONF" "$CONTAINERS_CONF"
 printf '%s\n' "$$" > "/sys/fs/cgroup$cgroup_parent/processes/cgroup.procs"
 exec runuser -u pwuser -- bash -euo pipefail -c '
@@ -43,6 +49,7 @@ exec runuser -u pwuser -- bash -euo pipefail -c '
   podman --version
   podman info --format "{{.Host.Security.Rootless}}" | grep -qx true
   podman info --format "rootless={{.Host.Security.Rootless}} cgroup_manager={{.Host.CgroupManager}} controllers={{json .Host.CgroupControllers}}"
+  podman info --format "storage={{.Store.GraphDriverName}} graphroot={{.Store.GraphRoot}}"
   printf "Rootless CI process cgroup:\n"
   cat /proc/self/cgroup
   findmnt -n -o TARGET,FSROOT,FSTYPE,OPTIONS /sys/fs/cgroup

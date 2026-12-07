@@ -247,19 +247,31 @@ func TestArgoConnectionBrowserE2E(t *testing.T) {
 func TestArgoStatusActionsBrowserE2E(t *testing.T) {
 	const refresh = `document.querySelector('[data-argo-refresh]').focus();
 document.querySelector('[data-argo-refresh]').click()`
+	const refreshReady = `window.argoStatusRefreshReady?.()`
 	f := newArtifactE2E(t)
 	upstream := argocdtest.New(t)
 	saveArgoFixture(t, f, upstream)
 	browser := startPackageBrowser(t)
+	// A rendered button can still be waiting for HTMX to bind its click handler.
+	browser.call(t, "Page.addScriptToEvaluateOnNewDocument", map[string]any{
+		"source": `(() => {
+  const processed = new WeakSet();
+  document.addEventListener('htmx:afterProcessNode', event => {
+    if (event.target.matches?.('[data-argo-refresh]')) processed.add(event.target);
+  });
+  window.argoStatusRefreshReady = () => processed.has(document.querySelector('[data-argo-refresh]'));
+})()`,
+	}, &struct{}{})
+	refreshStatus := func() {
+		browser.wait(t, refreshReady)
+		browser.evaluate(t, refresh)
+	}
 	browser.setBackTestSession(t, f.baseURL, f.session)
 	web := fmt.Sprintf("/projects/%d/argocd", f.project.ID)
 	browser.call(t, "Page.navigate", map[string]string{
 		"url": f.baseURL + web,
 	}, &struct{}{})
-	browser.wait(
-		t,
-		`!!window.htmx && !!document.querySelector('[data-argo-refresh]')`,
-	)
+	browser.wait(t, refreshReady)
 	for _, state := range []struct{ health, label, sync, configuration string }{
 		{"Healthy", "Healthy", "Synced", "Up to date"},
 		{"Progressing", "Starting", "OutOfSync", "Changes pending"},
@@ -294,7 +306,7 @@ document.querySelector('[data-argo-refresh]').click()`
 				},
 				&struct{}{},
 			)
-			browser.evaluate(t, refresh)
+			refreshStatus()
 			browser.wait(t, fmt.Sprintf(`location.pathname===%q &&
 document.querySelector('[data-argo-sync]')?.innerText.trim()===%q &&
 document.querySelector('[data-argo-health]')?.innerText.trim()===%q &&
@@ -338,13 +350,13 @@ document.documentElement.scrollWidth<=innerWidth`, web, state.configuration, sta
 		!document.querySelector('.page-header a[href$="/deploy"], .page-header a[href*="/deploy?"]')`,
 	)
 	upstream.SetMode("unavailable")
-	browser.evaluate(t, refresh)
+	refreshStatus()
 	browser.wait(
 		t,
 		`document.querySelector('[data-argo-health]')?.innerText.trim()==='Not reported' && document.querySelector('[data-argo-refresh-result]')?.innerText.includes('could not reach') && !document.querySelector('.htmx-request,.htmx-settling')`,
 	)
 	upstream.SetMode("succeed")
-	browser.evaluate(t, refresh)
+	refreshStatus()
 	browser.wait(
 		t,
 		`document.body.innerText.includes('Connected') && document.querySelector('[data-argo-refresh-result]')?.innerText.trim()==='Status refreshed' && !document.querySelector('.htmx-request,.htmx-settling')`,

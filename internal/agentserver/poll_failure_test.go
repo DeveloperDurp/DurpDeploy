@@ -3,7 +3,6 @@ package agentserver_test
 import (
 	"net/http"
 	"testing"
-	"time"
 
 	agentproto "github.com/DeveloperDurp/durpdeploy-agent/protocol"
 )
@@ -27,8 +26,7 @@ func TestPollSealFailureLeavesWaiting(t *testing.T) {
 }
 
 func TestPollWrongAgentGetsNoWork(t *testing.T) {
-	fixture := newAgentFixture(t)
-	fixture.client.Timeout = 27 * time.Second
+	fixture := newAgentFixtureWithPollInterval(t, shortPollInterval)
 	if _, err := fixture.repo.DB.Exec(`INSERT INTO agents
 		(id,name,endpoint,status) VALUES ('other-agent','other','https://other','pending')`); err != nil {
 		t.Fatal(err)

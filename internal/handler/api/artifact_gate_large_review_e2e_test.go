@@ -15,14 +15,7 @@ import (
 )
 
 func TestArtifactGateLargeTerraformReviewE2E(t *testing.T) {
-	t.Run(
-		"large review",
-		func(t *testing.T) { artifactGateLargeReview(t, false) },
-	)
-	t.Run(
-		"large bundle",
-		func(t *testing.T) { artifactGateLargeReview(t, true) },
-	)
+	artifactGateLargeReview(t, false)
 }
 
 func artifactGateLargeReview(t *testing.T, largeBundle bool) {

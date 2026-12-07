@@ -1,15 +1,18 @@
 # Mobile browser CI
 
-`mobile-browser` is a merge request test job in `.gitlab/ci/test.yml`.
-The pipeline builds its helper image from `Dockerfile.mobile-browser` and `Dockerfile.ci`.
+`mobile-browser` runs in extended pipelines.
+See [pipeline events](gitlab-ci.md#pipeline-events) for the selection rules.
+It pulls the shared CI image pinned in `.gitlab-ci.yml`.
 The job runs the shared `scripts/mobile-browser-container.sh` entrypoint.
 The ordinary lint and Go test jobs do not run this suite.
 
 The image uses `harbor.durp.info/microsoft/playwright:v1.61.1-noble`, which matches Playwright 1.61.1 in `package-lock.json`.
-It copies Go 1.26.11 and builds templ from `go.mod` and `go.sum` with `-mod=readonly`.
+It copies Go 1.26.11 and supplies the templ build cache.
 It installs Node dependencies with `npm ci --ignore-scripts`.
 It supplies the locked Chromium and its OS dependencies.
+In CI, the job uses the checkout's Go and npm locks to prepare the browser and assets.
 When you change Playwright, keep the image and lockfile versions aligned.
+Run the local container path below to test changes to the bundled browser before the image refresh.
 
 ## Run the tagged test on the host
 
@@ -73,16 +76,14 @@ The container supplies a run-specific receipt name, then copies it on exit to
 `/artifacts/<run-id>/mobile-readability-<run-id>.json`. The harness also writes
 its JSON reports and PNG screenshots below that run directory. Local Docker
 runs export it as `artifacts/mobile/<run-id>/`. CI writes `artifacts/mobile/` and
-retains that directory with `when: always` for seven days. The container
+retains that directory with `when: always` for one day. The container
 does not copy source or evidence into an image layer.
 
 ## CI runner Docker
 
 `mobile-browser` runs inside a privileged Kubernetes job pod on the AMD64 runner.
 The job image already supplies the pinned browser and Go tooling.
-It starts a private Docker daemon for adjacent runtime checks.
 The mobile entrypoint runs directly in the job container and writes evidence into the checkout artifact directory.
-Pod cleanup removes the private daemon and its containers.
 See [GitLab CI](gitlab-ci.md) for runner and helper image details.
 
 ## Static contract check

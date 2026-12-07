@@ -29,7 +29,9 @@ func TestProjectNamesBrowserE2E(t *testing.T) {
 })()`)
 		b.wait(
 			t,
-			`window.projectStatus === 422 && document.querySelector('[data-form-error]')?.textContent.includes('255 UTF-16 code units')`,
+			`window.projectStatus === 422 &&
+document.querySelector('[data-form-error]')?.textContent.includes('255 UTF-16 code units') &&
+!document.querySelector('.htmx-request, .htmx-settling')`,
 		)
 		if string(
 			b.evaluate(

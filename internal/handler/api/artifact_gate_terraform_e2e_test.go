@@ -22,15 +22,7 @@ import (
 )
 
 func TestArtifactGateTerraformNetworkE2E(t *testing.T) {
-	t.Run("apply", func(t *testing.T) { terraformGateNetwork(t, false) })
-	t.Run("stale state", func(t *testing.T) { terraformGateNetwork(t, true) })
-}
-
-func terraformGateNetwork(t *testing.T, stale bool) {
-	t.Helper()
-	// Given: real Terraform, a networked HTTP state backend with locking,
-	// and two API-created immutable plan/apply steps.
-	f := newArtifactE2E(t)
+	setArtifactRuntime(t)
 	image := "localhost/durpdeploy-gate-terraform:" + uuid.NewString()
 	stagingRuntime(
 		t,
@@ -49,17 +41,19 @@ func terraformGateNetwork(t *testing.T, stale bool) {
 		filepath.Join("..", "..", ".."),
 	)
 	t.Cleanup(func() {
-		ids := stagingRuntime(t, "ps", "--all", "--quiet",
-			"--filter=label=io.durpdeploy.namespace="+
-				os.Getenv("DURPDEPLOY_CONTAINER_RUNTIME")+":"+
-				os.Getenv("DURPDEPLOY_CONTAINER_NAMESPACE")+":gate-images",
-			"--filter=ancestor="+image)
-		if ids != "" {
-			stagingRuntime(t, append([]string{"rm", "--force", "--volumes"},
-				strings.Fields(ids)...)...)
-		}
 		stagingRuntime(t, "image", "rm", image)
 	})
+	t.Run("apply", func(t *testing.T) { terraformGateNetwork(t, image, false) })
+	t.Run("stale state", func(t *testing.T) {
+		terraformGateNetwork(t, image, true)
+	})
+}
+
+func terraformGateNetwork(t *testing.T, image string, stale bool) {
+	t.Helper()
+	// Given: real Terraform, a networked HTTP state backend with locking,
+	// and two API-created immutable plan/apply steps.
+	f := newArtifactE2E(t)
 	var backendState terraformGateBackendState
 	backend := verificationUpstream(t, http.HandlerFunc(backendState.serveHTTP))
 	if os.Getenv("DURPDEPLOY_CONTAINER_RUNTIME") == "podman" {

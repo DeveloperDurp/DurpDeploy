@@ -13,7 +13,8 @@ import (
 )
 
 func TestAgentFleetDrainPausesRunnerTimeoutE2E(t *testing.T) {
-	// Given: a real API deployment with two one-second remote steps.
+	// Give the sequence of TLS requests time to complete on a busy runner.
+	const stepTimeoutSeconds = 5
 	f := newAgentFixture(t)
 	box, err := secret.NewBox(make([]byte, 32))
 	if err != nil {
@@ -43,7 +44,10 @@ func TestAgentFleetDrainPausesRunnerTimeoutE2E(t *testing.T) {
 		db.CreateReleaseParams{
 			ProjectID: project.ID,
 			Version:   "v1",
-			StepsJson: `[{"name":"first","script_body":"echo first","execution_target":"agent","timeout_seconds":1},{"name":"second","script_body":"echo second","execution_target":"agent","timeout_seconds":1}]`,
+			StepsJson: fmt.Sprintf(`[
+				{"name":"first","script_body":"echo first","execution_target":"agent","timeout_seconds":%d},
+				{"name":"second","script_body":"echo second","execution_target":"agent","timeout_seconds":%d}
+			]`, stepTimeoutSeconds, stepTimeoutSeconds),
 		},
 	)
 	if err != nil {
@@ -83,7 +87,7 @@ func TestAgentFleetDrainPausesRunnerTimeoutE2E(t *testing.T) {
 	for step := range 2 {
 		waitFleetRunnerQueued(t, srv)
 		// When: maintenance lasts beyond the configured execution timeout.
-		time.Sleep(1500 * time.Millisecond)
+		time.Sleep(stepTimeoutSeconds*time.Second + 500*time.Millisecond)
 		if state := fleetAgentState(t, srv); state.Agent.Queued != 1 ||
 			state.Agent.AdministrativeStatus != "drained" {
 			t.Fatalf("maintenance consumed step %d timeout: %+v", step, state)

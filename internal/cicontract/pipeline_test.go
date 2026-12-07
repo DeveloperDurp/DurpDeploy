@@ -13,8 +13,10 @@ import (
 )
 
 type rule struct {
-	If   string `yaml:"if"`
-	When string `yaml:"when"`
+	If           string  `yaml:"if"`
+	When         string  `yaml:"when"`
+	Needs        *[]need `yaml:"needs"`
+	AllowFailure *bool   `yaml:"allow_failure"`
 }
 
 type need struct {
@@ -54,6 +56,7 @@ type job struct {
 		Paths    []string `yaml:"paths"`
 		Exclude  []string `yaml:"exclude"`
 	} `yaml:"artifacts"`
+	Variables map[string]string `yaml:"variables"`
 }
 
 func (j job) needs(name string) bool {
@@ -158,6 +161,51 @@ func inheritJobFields(current, parent job) job {
 	return current
 }
 
+func TestMergeRequestGitDepthPreservesHistoryDependentJobs(t *testing.T) {
+	data, err := os.ReadFile("../../.gitlab-ci.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type workflowRule struct {
+		If        string
+		Variables map[string]string
+	}
+	var config struct {
+		Variables map[string]string
+		Workflow  struct{ Rules []workflowRule }
+	}
+	if err := yaml.Unmarshal(data, &config); err != nil {
+		t.Fatal(err)
+	}
+	if config.Variables["GIT_DEPTH"] != "0" {
+		t.Fatal("default pipelines must fetch full history")
+	}
+	mrRule := slices.IndexFunc(
+		config.Workflow.Rules,
+		func(r workflowRule) bool {
+			return r.If == `$CI_PIPELINE_SOURCE == "merge_request_event"`
+		},
+	)
+	if mrRule < 0 ||
+		config.Workflow.Rules[mrRule].Variables["GIT_DEPTH"] != "1" {
+		t.Fatal("merge request jobs must default to depth one")
+	}
+	for i, r := range config.Workflow.Rules {
+		if _, set := r.Variables["GIT_DEPTH"]; i != mrRule && set {
+			t.Errorf("unexpected Git depth override for %s", r.If)
+		}
+	}
+	jobs := pipeline(t)
+	for _, name := range []string{
+		"version", "images", "lint", "native-server", "security-scan",
+		"sonarcloud", "agent-container-docker", "agent-container-podman",
+	} {
+		if jobs[name].Variables["GIT_DEPTH"] != "0" {
+			t.Errorf("%s needs full Git history", name)
+		}
+	}
+}
+
 func TestPublishersRequireSameCommitSecurityAndScannedImages(t *testing.T) {
 	jobs := pipeline(t)
 	for _, name := range []string{"publish-images", "publish-chart"} {
@@ -175,14 +223,18 @@ func TestPublishersRequireSameCommitSecurityAndScannedImages(t *testing.T) {
 			current.ResourceGroup != "release-publication" {
 			t.Errorf("%s violates the protected publication boundary", name)
 		}
-		if len(current.Rules) != 2 ||
+		if len(current.Rules) != 3 ||
 			current.Rules[0] != (rule{
 				If: `$HTTPS_SECURITY_ONLY == "true"`, When: "never",
 			}) ||
-			!strings.Contains(current.Rules[1].If,
+			current.Rules[1] != (rule{
+				If:   `$CI_PIPELINE_SOURCE == "web" && $CI_FULL_TESTS == "true"`,
+				When: "never",
+			}) ||
+			!strings.Contains(current.Rules[2].If,
 				`CI_COMMIT_REF_PROTECTED == "true"`) ||
-			strings.Contains(current.Rules[1].If, "merge_request_event") ||
-			strings.Contains(current.Rules[1].If, "schedule") {
+			strings.Contains(current.Rules[2].If, "merge_request_event") ||
+			strings.Contains(current.Rules[2].If, "schedule") {
 			t.Errorf("%s can publish from an untrusted event", name)
 		}
 	}
@@ -212,8 +264,8 @@ func TestReleasePageWaitsForPublicationOnProtectedMainPushes(t *testing.T) {
 			"release pages must wait for publication without production secrets",
 		)
 	}
-	if !slices.Equal(current.Dependencies, []string{"ci-runtime", "version"}) {
-		t.Fatal("release pages must download only runtime and version metadata")
+	if !slices.Equal(current.Dependencies, []string{"version"}) {
+		t.Fatal("release pages must download only version metadata")
 	}
 	if len(current.Rules) != 1 || current.Rules[0].If !=
 		`$CI_PIPELINE_SOURCE == "push" && `+
@@ -252,35 +304,38 @@ func TestReleasePageWaitsForPublicationOnProtectedMainPushes(t *testing.T) {
 
 func TestMergeRequestJobsBlockPipeline(t *testing.T) {
 	jobs := pipeline(t)
-	for name, current := range jobs {
-		if strings.HasPrefix(name, ".") {
-			continue
-		}
-		parent := current.Extends
-		for parent != "" && parent != ".mr-test" {
-			parent = jobs[parent].Extends
-		}
-		if parent == "" {
-			continue
-		}
-		checkMergeRequestJob(t, name, current)
+	if len(jobs["e2e"].Rules) != 2 || jobs["e2e"].Rules[0] != (rule{
+		If: `$CI_PIPELINE_SOURCE == "merge_request_event"`,
+	}) {
+		t.Fatal("every MR must run the built-app E2E test")
 	}
-}
-
-func checkMergeRequestJob(t *testing.T, name string, current job) {
-	t.Helper()
-	if name == "coverage" {
-		if current.allowsFailure() || !current.needs("lint") {
-			t.Fatal("coverage must block pipeline success after lint")
-		}
-		return
+	extended := []rule{
+		{If: `$CI_PIPELINE_SOURCE == "merge_request_event" && ` +
+			`$CI_MERGE_REQUEST_LABELS =~ /(^|,)full-ci(,|$)/`},
+		{If: `$CI_FULL_TESTS == "true" && ` +
+			`($CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "schedule")`},
 	}
-	if (name != "agent-container-podman" && current.allowsFailure()) ||
-		len(current.Rules) != 1 ||
-		current.Rules[0].If !=
-			`$CI_PIPELINE_SOURCE == "merge_request_event"` ||
-		!current.needs("lint") {
-		t.Errorf("%s must be a blocking MR test after lint", name)
+	for _, name := range []string{
+		"dev-stacks", "existing-server-e2e", "backup-restore", "database-tls",
+		"agent-rollout", "agent-rollout-gate", "package-browser",
+		"package-browser-agents",
+		"package-browser-resources", "browser-test-binary",
+		"artifact-stress", "artifact-stress-large-bundle", "mobile-browser",
+		"backup-restore-server",
+		"agent-test-binaries",
+		"auth-mfa-sqlite", "agent-smoke", "agent-image", "agent-container-docker",
+		"agent-container-podman",
+	} {
+		if !slices.Equal(jobs[name].Rules, extended) {
+			t.Errorf("%s must run only in an extended test pipeline", name)
+		}
+	}
+	for _, name := range []string{
+		"e2e", "coverage", "coverage-handlers", "pre-commit",
+	} {
+		if jobs[name].allowsFailure() || !jobs[name].needs("lint") {
+			t.Errorf("%s must be a blocking test after lint", name)
+		}
 	}
 }
 
@@ -320,7 +375,8 @@ func TestServerE2EScenariosRunOnceAcrossJobs(t *testing.T) {
 		`bash (?:\./)?scripts/e2e_server_containers\.sh` +
 		`(?:[ \t]+([a-z-]+))?[ \t]*$`)
 	owners := map[string]string{}
-	for name, current := range pipeline(t) {
+	jobs := pipeline(t)
+	for name, current := range jobs {
 		scenarios := command.FindAllStringSubmatch(
 			strings.Join(current.Script, "\n"), -1,
 		)
@@ -336,10 +392,15 @@ func TestServerE2EScenariosRunOnceAcrossJobs(t *testing.T) {
 			owners[scenario] = name
 		}
 	}
-	for _, scenario := range []string{"existing-server", "host", "container"} {
+	for _, scenario := range []string{"existing-server", "container"} {
 		if _, ok := owners[scenario]; !ok {
 			t.Errorf("missing server E2E scenario %s", scenario)
 		}
+	}
+	if !slices.Contains(
+		jobs["dev-stacks"].Script, "bash scripts/e2e_parallel_test.sh",
+	) {
+		t.Fatal("development stacks must verify native server isolation")
 	}
 }
 
@@ -348,16 +409,24 @@ func checkServerE2EScenario(
 ) {
 	t.Helper()
 	if !slices.Contains([]string{
-		"existing-server", "host", "container",
+		"existing-server", "container",
 	}, scenario) {
 		t.Fatalf("%s runs an unknown or combined scenario %q", name, scenario)
 	}
-	if !current.needs("images") || current.allowsFailure() {
-		t.Errorf("%s must use the scanned image and block failures", name)
+	if current.allowsFailure() {
+		t.Errorf("%s must block failures", name)
 	}
-	if scenario != "existing-server" && !strings.Contains(
-		command, "DURPDEPLOY_RUNBOOK_BROWSER_E2E=1",
-	) {
+	if scenario == "existing-server" {
+		if !current.needs("native-server") ||
+			!current.needs("browser-test-binary") {
+			t.Errorf("%s must use the shared native and browser binaries", name)
+		}
+		return
+	}
+	if !current.needs("images") {
+		t.Errorf("%s must use the scanned image", name)
+	}
+	if !strings.Contains(command, "DURPDEPLOY_RUNBOOK_BROWSER_E2E=1") {
 		t.Errorf("%s omits the runbook browser checks", name)
 	}
 }
@@ -386,12 +455,18 @@ func TestEvidenceRetentionAndAMD64Coverage(t *testing.T) {
 		"container-security": "7 days",
 	} {
 		current := jobs[name]
-		rulesValid := len(current.Rules) == 0
-		if name != "images" {
-			rulesValid = slices.Equal(current.Rules, []rule{
-				{If: `$HTTPS_SECURITY_ONLY == "true"`, When: "never"},
-				{When: "on_success"},
-			})
+		rulesValid := slices.Equal(current.Rules, []rule{
+			{If: `$HTTPS_SECURITY_ONLY == "true"`, When: "never"},
+			{When: "on_success"},
+		})
+		if name == "images" {
+			rules := current.Rules
+			rulesValid = len(rules) == 2 &&
+				current.Needs != nil && len(current.Needs) == 0 &&
+				rules[0] == (rule{If: `$CI_PIPELINE_SOURCE == "merge_request_event"`}) &&
+				rules[1].If == "" && rules[1].When == "on_success" &&
+				rules[1].AllowFailure == nil && rules[1].Needs != nil &&
+				slices.Equal(*rules[1].Needs, []need{{Job: "version"}})
 		}
 		if current.allowsFailure() || current.Artifacts.When != "always" ||
 			current.Artifacts.ExpireIn != expiry || !rulesValid {
@@ -417,25 +492,45 @@ func TestEvidenceRetentionAndAMD64Coverage(t *testing.T) {
 }
 
 func TestArtifactDownloadsOnlyReachConsumers(t *testing.T) {
+	const browserBinary = "browser-test-binary"
+	const nativeBinary = "native-server"
 	jobs := pipeline(t)
 	consumers := map[string][]string{
-		".mr-built-app":          {"version", "images"},
+		".built-app-test":        {"version", "images"},
+		".native-app-test":       {nativeBinary},
 		"e2e":                    {"version", "images"},
-		"auth-mfa-sqlite":        {"version", "images"},
+		"auth-mfa-sqlite":        {nativeBinary},
 		"dev-stacks":             {"version", "images"},
-		"argocd-stock":           {"version", "images"},
-		"agent-container-docker": {"agent-image"},
-		"agent-container-podman": {"agent-image"},
-		"images":                 {"version"},
+		"argocd-stock":           {nativeBinary},
+		"existing-server-e2e":    {nativeBinary, browserBinary},
+		"backup-restore":         {browserBinary, "backup-restore-server"},
+		"database-tls":           {browserBinary},
+		"artifact-stress":        {browserBinary},
+		"agent-container-docker": {"agent-image", "agent-test-binaries"},
+		"agent-container-podman": {"agent-image", "agent-test-binaries"},
+		"agent-rollout":          {browserBinary},
+		"agent-smoke":            {nativeBinary, "agent-image"},
 		"retain-image":           {"images"},
 		"publish-images":         {"version", "retain-image"},
 		"publish-chart":          {"version"},
-		"sonarcloud":             {"coverage"},
+		"coverage-api": {
+			"coverage-test-binaries",
+			"ansible-test-image",
+		},
+		"coverage-repository":       {"coverage-test-binaries"},
+		"coverage-handlers":         {"coverage-handler-binaries"},
+		"coverage-migrations":       {"coverage-handler-binaries"},
+		".package-browser":          {browserBinary},
+		"package-browser":           {browserBinary},
+		"package-browser-resources": {browserBinary, "ansible-test-image"},
+		"sonarcloud": {
+			"coverage", "coverage-api", "coverage-handlers", "coverage-repository",
+			"coverage-migrations",
+		},
 	}
 	for name, current := range jobs {
 		for _, dependency := range current.Needs {
-			want := dependency.Job == "ci-runtime" ||
-				slices.Contains(consumers[name], dependency.Job)
+			want := slices.Contains(consumers[name], dependency.Job)
 			actual := dependency.Artifacts == nil || *dependency.Artifacts
 			if actual != want {
 				t.Errorf("%s downloads %s: got %t, want %t",
@@ -445,43 +540,78 @@ func TestArtifactDownloadsOnlyReachConsumers(t *testing.T) {
 	}
 }
 
-type goBuildCache struct {
-	Key    string   `yaml:"key"`
-	Policy string   `yaml:"policy"`
-	Paths  []string `yaml:"paths"`
-}
-
-func TestGoCacheHasOneWriterAndPullOnlyConsumers(t *testing.T) {
+func TestCoverageBuildPublishesOnlyTestBinaries(t *testing.T) {
 	jobs := pipeline(t)
-	producer := jobs["go-test-cache"]
-	var cache goBuildCache
-	if err := producer.Cache.Decode(&cache); err != nil {
-		t.Fatal(err)
-	}
-	for _, variable := range []string{
-		"$CI_PROJECT_ID", "$CI_MERGE_REQUEST_SOURCE_PROJECT_ID",
-		"$CI_MERGE_REQUEST_IID",
-		"$CI_COMMIT_REF_SLUG", "$CI_COMMIT_REF_PROTECTED",
-	} {
-		if !strings.Contains(cache.Key, variable) {
-			t.Errorf("cache key does not isolate %s", variable)
-		}
-	}
-	if cache.Policy != "pull-push" || producer.allowsFailure() ||
-		len(producer.Artifacts.Paths) != 0 ||
-		!slices.Equal(cache.Paths, []string{".cache/ci-go/"}) {
-		t.Fatal("Go cache producer must use cache storage without artifacts")
+	producer := jobs["coverage-test-binaries"]
+	if producer.Stage != "prepare" || len(producer.Needs) != 0 ||
+		producer.Cache.Kind != 0 || producer.allowsFailure() ||
+		producer.Artifacts.When != "on_success" ||
+		producer.Artifacts.ExpireIn != "4 hours" ||
+		!slices.Equal(producer.Artifacts.Paths, []string{
+			"artifacts/coverage-bin/api.test",
+			"artifacts/coverage-bin/repository.test",
+		}) {
+		t.Fatal(
+			"coverage preparation must publish only short-lived test binaries",
+		)
 	}
 	for name, current := range jobs {
-		if name != "go-test-cache" && name != "lint" &&
+		if name != "fuzz" && name != "lint" && name != "sonarcloud" &&
 			current.Cache.Kind == yaml.MappingNode {
-			checkGoCacheConsumer(t, name, current, cache)
+			t.Errorf("%s must use the CI image's Go dependency cache", name)
 		}
-		if current.needs("lint") && len(current.Rules) == 1 &&
-			current.Rules[0].If == `$CI_PIPELINE_SOURCE == "merge_request_event"` &&
-			!current.needs("go-test-cache") {
-			t.Errorf("%s can start without the compiled test handoff", name)
+	}
+}
+
+func TestPackageBrowserShardsDownloadBinariesAndKeepEvidence(t *testing.T) {
+	jobs := pipeline(t)
+	producer := jobs["browser-test-binary"]
+	if producer.Stage != "prepare" || len(producer.Needs) != 0 ||
+		producer.Cache.Kind != 0 || producer.allowsFailure() ||
+		producer.Artifacts.When != "on_success" ||
+		producer.Artifacts.ExpireIn != "4 hours" ||
+		!slices.Equal(
+			producer.Artifacts.Paths,
+			[]string{"artifacts/browser-bin/api.test"},
+		) {
+		t.Fatal(
+			"browser preparation must publish only its short-lived test binary",
+		)
+	}
+	for _, name := range []string{"package-browser", "package-browser-resources"} {
+		browser := jobs[name]
+		if browser.allowsFailure() || !browser.needs("lint") ||
+			!browser.needs("browser-test-binary") ||
+			browser.Cache.Kind != yaml.SequenceNode ||
+			len(browser.Cache.Content) != 0 {
+			t.Errorf("%s must load the binary and skip cache restore", name)
 		}
+	}
+	if !jobs["package-browser-resources"].needs("ansible-test-image") {
+		t.Fatal("the resources browser job must load the shared Ansible image")
+	}
+	evidence := jobs[".package-browser"].Artifacts
+	if evidence.When != "always" ||
+		!slices.Equal(evidence.Paths, []string{"artifacts/"}) ||
+		!slices.Equal(evidence.Exclude, []string{
+			"artifacts/browser-bin/**/*",
+			"artifacts/ansible-test-image/**/*",
+		}) {
+		t.Fatal(
+			"package browser shards must keep evidence without copying binaries",
+		)
+	}
+	agents := jobs["package-browser-agents"]
+	if agents.allowsFailure() || !agents.needs("lint") ||
+		agents.needs("coverage-test-binaries") || agents.Cache.Kind != 0 ||
+		len(agents.Parallel.Matrix) != 0 ||
+		!slices.Contains(
+			agents.Script,
+			"bash scripts/ci_browser_shard.sh browser-agents",
+		) {
+		t.Fatal(
+			"a single job must run agent browser checks without the Go cache archive",
+		)
 	}
 }
 
@@ -510,7 +640,7 @@ func TestLintCacheIsIsolatedFromTestAndProtectedCaches(t *testing.T) {
 	}
 	if !slices.Equal(cache.Paths, []string{".cache/golangci-lint/"}) ||
 		cache.Policy != "pull-push" || cache.When != "on_success" ||
-		lint.needs("go-test-cache") {
+		lint.needs("coverage-test-binaries") {
 		t.Fatal(
 			"lint must own a separate cache without waiting for test builds",
 		)
@@ -519,21 +649,6 @@ func TestLintCacheIsIsolatedFromTestAndProtectedCaches(t *testing.T) {
 		"scripts/install_golangci_lint.sh", ".golangci.yml",
 	}) {
 		t.Fatal("lint cache must invalidate on tool and configuration changes")
-	}
-}
-
-func checkGoCacheConsumer(
-	t *testing.T, name string, current job, expected goBuildCache,
-) {
-	t.Helper()
-	var consumer goBuildCache
-	if err := current.Cache.Decode(&consumer); err != nil {
-		t.Fatal(err)
-	}
-	if consumer.Policy != "pull" || consumer.Key != expected.Key ||
-		!slices.Equal(consumer.Paths, expected.Paths) ||
-		!current.needs("go-test-cache") {
-		t.Errorf("%s must only pull its cache after the producer", name)
 	}
 }
 
@@ -550,7 +665,7 @@ func TestConsumersDoNotUploadDownloadedArchives(t *testing.T) {
 	}
 	for _, path := range []string{
 		"artifacts/built-image-amd64/**/*", "artifacts/agent-build/**/*",
-		"artifacts/runtime.env", "artifacts/runtime-timing.json",
+		"artifacts/native-test-bin/**/*", "artifacts/browser-bin/**/*",
 		"artifacts/build.env", "artifacts/image.env",
 	} {
 		if !slices.Contains(root.Default.Artifacts.Exclude, path) {

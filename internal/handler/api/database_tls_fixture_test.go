@@ -34,7 +34,9 @@ func databaseTLSContainer(
 ) string {
 	t.Helper()
 	backend := os.Getenv("DURPDEPLOY_TLS_BACKEND")
-	password := "TLS!" + rand.Text()
+	// Guarantee SQL Server's password character classes even without digits
+	// in the random suffix.
+	password := "TLS-fixture1!" + rand.Text()
 	request := testcontainers.ContainerRequest{
 		Files: []testcontainers.ContainerFile{
 			{

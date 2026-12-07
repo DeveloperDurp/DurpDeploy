@@ -1,46 +1,31 @@
 package repository
 
 import (
-	"context"
-	"crypto/rand"
-	"database/sql"
 	"fmt"
-	"net/url"
 	"os"
-	"strings"
-	"sync"
+	"path/filepath"
 	"testing"
-	"time"
 
+	"durpdeploy/internal/migrate"
 	"durpdeploy/internal/testenv"
-	"durpdeploy/internal/testutil"
-
-	"github.com/testcontainers/testcontainers-go"
-	"github.com/testcontainers/testcontainers-go/modules/postgres"
+	"durpdeploy/internal/testutil/dbfixture"
+	"durpdeploy/internal/testutil/sqlitefixture"
 )
 
-type repositoryDatabaseServer struct {
-	once      sync.Once
-	container testcontainers.Container
-	admin     *sql.DB
-	dsn       string
-	err       error
-}
+var repositoryPostgres, repositorySQLServer dbfixture.Server
 
-var repositoryPostgres, repositorySQLServer repositoryDatabaseServer
+const repositorySQLitePragmas = "_pragma=foreign_keys(1)&" +
+	"_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"
+
+const repositoryFixturePragmas = repositorySQLitePragmas +
+	"&_pragma=synchronous(NORMAL)"
 
 func TestMain(m *testing.M) {
 	status := testenv.Run(m)
-	for _, server := range []*repositoryDatabaseServer{
+	for _, server := range []*dbfixture.Server{
 		&repositoryPostgres, &repositorySQLServer,
 	} {
-		if server.admin != nil {
-			if err := server.admin.Close(); err != nil {
-				fmt.Fprintln(os.Stderr, "close repository fixture admin:", err)
-				status = 1
-			}
-		}
-		if err := testutil.TerminateContainer(server.container); err != nil {
+		if err := server.Close(); err != nil {
 			fmt.Fprintln(os.Stderr, "remove repository fixture server:", err)
 			status = 1
 		}
@@ -48,87 +33,28 @@ func TestMain(m *testing.M) {
 	os.Exit(status)
 }
 
-func (server *repositoryDatabaseServer) start(name string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-	defer cancel()
-	driver := "sqlserver"
-	var err error
-	if name == "PostgreSQL" {
-		driver = "pgx"
-		var pg *postgres.PostgresContainer
-		pg, err = postgres.Run(ctx,
-			"harbor.durp.info/dockerhub/library/postgres:16-alpine",
-			postgres.WithDatabase("postgres"),
-			postgres.WithUsername("repository"),
-			postgres.WithPassword(rand.Text()),
-			postgres.BasicWaitStrategies(),
-		)
-		server.container = pg
-		if err == nil {
-			server.dsn, err = pg.ConnectionString(ctx, "sslmode=disable")
-		}
-	} else {
-		_, server.dsn, err = testutil.StartSQLServer(ctx,
-			"harbor.durp.info/microsoft/mssql/server:2022-latest",
-			func(c testcontainers.Container) { server.container = c },
-		)
-	}
-	if err != nil {
-		return err
-	}
-	server.admin, err = sql.Open(driver, server.dsn)
-	if err != nil {
-		return err
-	}
-	// Serialize database administration without limiting test connections.
-	server.admin.SetMaxOpenConns(1)
-	return server.admin.PingContext(ctx)
-}
-
-// RepositoryDatabaseDSN gives each case an empty database on its package server.
-// It is exported only in the test build for the external repository tests.
+// RepositoryDatabaseDSN returns a migrated database for repository tests.
 func RepositoryDatabaseDSN(t *testing.T, engine string) string {
 	t.Helper()
-	server := &repositoryPostgres
-	switch engine {
-	case "PostgreSQL":
-	case "SQLServer":
-		server = &repositorySQLServer
-	default:
-		t.Fatalf("unknown shared database engine %q", engine)
+	if engine == "SQLite" {
+		return sqlitefixture.DSN(t, filepath.Join(t.TempDir(), "repository.db"),
+			repositoryFixturePragmas)
 	}
-	server.once.Do(func() { server.err = server.start(engine) })
-	if server.err != nil {
-		t.Fatalf("start shared %s fixture: %v", engine, server.err)
+	return repositoryDatabaseServer(engine).MigratedDSN(t, engine, migrate.Run)
+}
+
+func blankRepositoryDatabaseDSN(t *testing.T, engine string) string {
+	t.Helper()
+	if engine == "SQLite" {
+		return "file:" + filepath.Join(t.TempDir(), "repository.db") +
+			"?" + repositorySQLitePragmas
 	}
-	database := "repo_" + strings.ToLower(rand.Text())
-	quoted := `"` + database + `"`
+	return repositoryDatabaseServer(engine).DSN(t, engine)
+}
+
+func repositoryDatabaseServer(engine string) *dbfixture.Server {
 	if engine == "SQLServer" {
-		quoted = "[" + database + "]"
+		return &repositorySQLServer
 	}
-	// Register before CREATE so an interrupted setup also removes its database.
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-		defer cancel()
-		if _, err := server.admin.ExecContext(ctx,
-			"DROP DATABASE IF EXISTS "+quoted); err != nil {
-			t.Errorf("remove %s fixture database: %v", engine, err)
-		}
-	})
-	if _, err := server.admin.ExecContext(t.Context(),
-		"CREATE DATABASE "+quoted); err != nil {
-		t.Fatalf("create %s fixture database: %v", engine, err)
-	}
-	dsn, err := url.Parse(server.dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if engine == "PostgreSQL" {
-		dsn.Path = "/" + database
-	} else {
-		query := dsn.Query()
-		query.Set("database", database)
-		dsn.RawQuery = query.Encode()
-	}
-	return dsn.String()
+	return &repositoryPostgres
 }

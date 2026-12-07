@@ -197,12 +197,6 @@ require_text Makefile 'docker build -f Dockerfile.mobile-browser' \
 	'Make does not build the shared browser image'
 require_text Makefile 'mobile-browser-container' \
 	'Make does not invoke the shared browser entrypoint'
-require_text scripts/ci_build_runtime.sh 'build_image browser Dockerfile.mobile-browser' \
-	'CI does not build the shared browser image'
-require_text scripts/ci_build_runtime.sh 'docker buildx build --pull --platform linux/amd64 --push' \
-	'CI does not build and push the shared AMD64 browser image'
-require_text scripts/ci_build_runtime.sh '--build-arg "BROWSER_IMAGE=$browser_digest"' \
-	'CI helper does not use the pushed browser digest'
 require_text "$ci" 'scripts/mobile-browser-container.sh' \
 	'CI does not invoke the shared browser entrypoint'
 require_text "$ci" 'mobile-readability-*.json' \
@@ -212,9 +206,13 @@ require_text "$ci" 'head -c 32768' \
 require_text .gitlab-ci.yml 'bash scripts/ci_prepare.sh' \
 	'CI does not isolate the runtime in the job pod'
 
-if sed -n '/^[[:space:]]*mobile-browser:/,/^[[:space:]]*auth-mfa-sqlite:/p' \
-	"$root/$ci" | \
-	grep -Eq 'docker start -a.*\|\| true|docker run.*\|\| true'; then
+mobile_job=$(awk '
+	/^mobile-browser:[[:space:]]*$/ { found = 1; next }
+	found && /^[[:alnum:]_.-]+:/ { exit }
+	found { print }
+	END { if (!found) exit 1 }
+' "$root/$ci")
+if grep -Eq 'docker start -a.*\|\| true|docker run.*\|\| true' <<< "$mobile_job"; then
 	echo 'mobile browser contract: CI main test command must not be failure-masked' >&2
 	exit 1
 fi
@@ -244,9 +242,7 @@ for file in \
 		"legacy mobile browser mode remains in $file"
 done
 
-if sed -n '/^[[:space:]]*mobile-browser:/,/^[[:space:]]*auth-mfa-sqlite:/p' \
-	"$root/$ci" | \
-	grep -Eq 'apt-get|npm ci|playwright install|templ generate'; then
+if grep -Eq 'apt-get|npm ci|playwright install|templ generate' <<< "$mobile_job"; then
 	echo 'mobile browser contract: CI duplicates container provisioning' >&2
 	exit 1
 fi

@@ -3,10 +3,14 @@ package auth_test
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	mssql "github.com/microsoft/go-mssqldb"
 
 	"durpdeploy/internal/auth"
 	"durpdeploy/internal/db"
@@ -60,17 +64,78 @@ func TestApiTokenMiddlewareLookupErrors(t *testing.T) {
 				request = request.WithContext(ctx)
 				status, message = 503, "internal server error"
 			}
-			response := httptest.NewRecorder()
-			next := http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
-				t.Fatal("failed authentication reached protected handler")
-			})
-			auth.ApiTokenMiddleware(repo)(next).ServeHTTP(response, request)
-			if response.Code != status ||
-				response.Body.String() != "{\"error\":\""+message+"\"}\n" {
-				t.Fatalf("response=%d %s", response.Code, response.Body)
+			check := func(t *testing.T, status int, message string) {
+				t.Helper()
+				response := httptest.NewRecorder()
+				next := http.HandlerFunc(
+					func(http.ResponseWriter, *http.Request) {
+						t.Fatal(
+							"failed authentication reached protected handler",
+						)
+					},
+				)
+				auth.ApiTokenMiddleware(repo)(next).ServeHTTP(response, request)
+				if response.Code != status ||
+					response.Body.String() != "{\"error\":\""+message+"\"}\n" {
+					t.Fatalf("response=%d %s", response.Code, response.Body)
+				}
+			}
+			check(t, status, message)
+			if scenario == "revoked" {
+				t.Run("deadlock-then-revoked", func(t *testing.T) {
+					injectTokenLookupDeadlocks(t, repo, 1)
+					check(t, status, message)
+				})
+				t.Run("deadlock-exhausted", func(t *testing.T) {
+					injectTokenLookupDeadlocks(t, repo, 3)
+					check(t, 503, "internal server error")
+				})
 			}
 		})
 	}
+}
+
+func injectTokenLookupDeadlocks(
+	t *testing.T, repo *repository.Repository, count int,
+) {
+	t.Helper()
+	failure := sql.OpenDB(deadlockedTokenConnector{})
+	t.Cleanup(func() { testutil.Close(t, failure) })
+	lookup := &deadlockedTokenLookup{
+		DBTX: repo.DB, failure: failure, remaining: count,
+	}
+	queries := repo.Queries
+	repo.Queries = db.New(lookup)
+	t.Cleanup(func() {
+		repo.Queries = queries
+		if lookup.remaining != 0 {
+			t.Errorf("unused deadlock responses: %d", lookup.remaining)
+		}
+	})
+}
+
+type deadlockedTokenLookup struct {
+	db.DBTX
+	failure   *sql.DB
+	remaining int
+}
+
+func (lookup *deadlockedTokenLookup) QueryRowContext(
+	ctx context.Context, query string, args ...any,
+) *sql.Row {
+	if lookup.remaining > 0 {
+		lookup.remaining--
+		return lookup.failure.QueryRowContext(ctx, query, args...)
+	}
+	return lookup.DBTX.QueryRowContext(ctx, query, args...)
+}
+
+type deadlockedTokenConnector struct{}
+
+func (deadlockedTokenConnector) Driver() driver.Driver { return nil }
+
+func (deadlockedTokenConnector) Connect(context.Context) (driver.Conn, error) {
+	return nil, fmt.Errorf("read token: %w", mssql.Error{Number: 1205})
 }
 
 func seedLookupErrorToken(

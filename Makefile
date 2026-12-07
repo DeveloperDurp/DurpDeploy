@@ -282,6 +282,12 @@ swagger-ui-copy: npm-install
 npm-install:
 	bash scripts/npm_install.sh
 
+.PHONY: ci-browser-prepare
+ci-browser-prepare: npm-install
+	@if ! test -x "$$(node -p 'require("playwright").chromium.executablePath()')"; then \
+		node node_modules/playwright/cli.js install chromium; \
+	fi
+
 tailwind-build: npm-install
 	npx @tailwindcss/cli -i static/css/input.css -o static/css/tailwind.min.css --minify
 	cat node_modules/tailwindcss/LICENSE node_modules/daisyui/LICENSE > static/css/tailwind.licenses.txt

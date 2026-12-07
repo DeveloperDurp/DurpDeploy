@@ -2,11 +2,33 @@
 # Sourced by e2e_db_test.sh. All writes target this run's own fixtures.
 RUNNING_JSON_ID='import sys,json; print(json.load(sys.stdin)["id"])'
 
-source "$SCRIPT_DIR/request_body_e2e.sh"
+run_live_browser_tests() (
+    local selected=$1
+    local -a command
+    if [[ -n ${DURPDEPLOY_E2E_BROWSER_BINARY:-} ]]; then
+        cd "$SCRIPT_DIR/../internal/handler/api"
+        command=(bash "$SCRIPT_DIR/go_test.sh" --binary "$DURPDEPLOY_E2E_BROWSER_BINARY"
+            -test.paniconexit0 -test.count=1 -test.timeout=5m -test.v -test.run "$selected")
+    else
+        cd "$SCRIPT_DIR/.."
+        command=(bash "$SCRIPT_DIR/go_test.sh" -tags=e2e,packagebrowser -count=1
+            -timeout=5m -v -run "$selected" ./internal/handler/api)
+    fi
+    if [[ ${GITLAB_CI:-} == true && -z ${DURPDEPLOY_TEST_BROWSER_ENDPOINT:-} ]]; then
+        command=(bash "$SCRIPT_DIR/ci_browser_shard.sh" -- "${command[@]}")
+    fi
+    "${command[@]}"
+)
+
+if [[ ${DURPDEPLOY_E2E_SKIP_REPEATED:-0} != 1 ]]; then
+    source "$SCRIPT_DIR/request_body_e2e.sh"
+fi
 source "$SCRIPT_DIR/project_members_e2e.sh"
 source "$SCRIPT_DIR/token_mint_e2e.sh"
 source "$SCRIPT_DIR/project_groups_e2e.sh"
-source "$SCRIPT_DIR/deployment_list_e2e.sh"
+if [[ ${DURPDEPLOY_E2E_SKIP_REPEATED:-0} != 1 ]]; then
+    source "$SCRIPT_DIR/deployment_list_e2e.sh"
+fi
 source "$SCRIPT_DIR/provenance_e2e.sh"
 
 echo "=== Software build identity ==="
@@ -90,23 +112,6 @@ VERIFY_ENV=$(echo "$VERIFY_ENV_RESTORE" | python3 -c 'import json,sys; d=json.lo
 api_put "$VERIFY_ENV" "$BASE/api/v1/environments/$VERIFY_ENV_ID" >/dev/null
 VERIFY_STEP=$(api_post "{\"name\":\"verify-step\",\"script_body\":\"printf release-v1\",\"container_image\":\"$BASH_IMAGE\"}" "$BASE/api/v1/projects/$VERIFY_PROJECT_ID/steps")
 VERIFY_STEP_ID=$(echo "$VERIFY_STEP" | python3 -c "$RUNNING_JSON_ID")
-
-wait_running_deployment() {
-    local id=$1 wanted=$2 status
-    for i in {1..600}; do
-        status=$(api_get "$BASE/api/v1/deployments/$id/status" | python3 -c 'import sys,json; print(json.load(sys.stdin)["status"])')
-        [[ "$status" =~ ^(succeeded|failed|cancelled|cleanup_unconfirmed)$ ]] && break
-        sleep 0.1
-    done
-    [[ "$status" == "$wanted" ]] || {
-        echo "=== Deployment #$id: redacted log export ===" >&2
-        api_get --fail --show-error --max-time 10 \
-            "$BASE/api/v1/deployments/$id/logs.txt" >&2 || \
-            echo "WARN: deployment log export unavailable" >&2
-        echo "FAIL: deployment $id=$status, want $wanted"
-        exit 1
-    }
-}
 
 source "$SCRIPT_DIR/step_variables_e2e.sh"
 VERIFY_RELEASE=$(api_post '{"version":"verified-v1"}' "$BASE/api/v1/projects/$VERIFY_PROJECT_ID/releases")
@@ -197,12 +202,8 @@ source "$SCRIPT_DIR/project_tokens_e2e.sh"
 source "$SCRIPT_DIR/project_templates_e2e.sh"
 source "$SCRIPT_DIR/template_library_e2e.sh"
 source "$SCRIPT_DIR/permission_roles_e2e.sh"
-browser_command=(bash "$SCRIPT_DIR/go_test.sh" -tags=e2e,packagebrowser -count=1 -timeout=5m
-    -v -run '^(Test(RunningServer|RunbookDeletion|ProjectTokens|LogFollowing|ForeignKeyFeedback)BrowserE2E|TestForeignKeyValidationAPIWebE2E)$' ./internal/handler/api)
-if [[ ${GITLAB_CI:-} == true ]]; then
-    browser_command=(bash "$SCRIPT_DIR/ci_browser_shard.sh" -- "${browser_command[@]}")
-fi
 DURPDEPLOY_LIVE_BASE="$BASE" \
+DURPDEPLOY_LIVE_CONTAINER_NAMESPACE="${DURPDEPLOY_CONTAINER_NAMESPACE:-}" \
 DURPDEPLOY_LIVE_TOKEN_PROJECTS="$PROJECT_TOKEN_BROWSER_IDS" \
 DURPDEPLOY_LIVE_LIFECYCLE="/lifecycles/$SHARED_LC_ID" \
 DURPDEPLOY_LIVE_INHERITED="/projects/${SHARED_PROJECT_IDS[0]}/variables" \
@@ -214,7 +215,7 @@ DURPDEPLOY_LIVE_RUNBOOK_EDITOR="/projects/$API_PROJECT_ID/runbooks/$RUNBOOK_ID/e
 DURPDEPLOY_LIVE_RUNBOOK_DELETE="$RUNBOOK_DELETE_BROWSER_PATH" \
 DURPDEPLOY_LIVE_RUNBOOK_DELETE_HISTORY="$RUNBOOK_DELETE_BROWSER_HISTORY" \
 SSL_CERT_FILE="${DURPDEPLOY_E2E_CA_FILE:-${SSL_CERT_FILE:-}}" \
-    "${browser_command[@]}"
+    run_live_browser_tests '^(Test(RunningServer|RunbookDeletion|ProjectTokens|LogFollowing|ForeignKeyFeedback)BrowserE2E|TestForeignKeyValidationAPIWebE2E)$'
 
 CODE=$(api_get_code "$BASE/api/v1$RUNBOOK_DELETE_BROWSER_PATH")
 [[ "$CODE" == 404 ]] || { echo "FAIL: browser runbook deletion=$CODE"; exit 1; }

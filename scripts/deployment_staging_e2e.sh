@@ -3,6 +3,11 @@
 deployment_staging_e2e() {
     local project env release variable producer consumer payload code dep path state logs
     local -r json_id='import json,sys; print(json.load(sys.stdin)["id"])'
+    local -r payload_mib=${DURPDEPLOY_E2E_STAGING_MIB:-512}
+    if [[ ! $payload_mib =~ ^[1-9][0-9]{0,2}$ ]] || ((payload_mib > 512)); then
+        echo 'FAIL: staging fixture size must be 1 to 512 MiB.' >&2
+        return 2
+    fi
     local prefix="stage-handoff-$(date +%s)-$$"
     [[ -z "${E2E_RUN_ID:-}" ]] || prefix=stage-handoff
     echo "=== Deployment file handoff ==="
@@ -33,7 +38,7 @@ test "$DURPDEPLOY_STAGE_DIR" = /stage
 test ! -e /tmp/attempt-marker
 touch /tmp/attempt-marker
 mkdir -p "$DURPDEPLOY_STAGE_DIR/nested folder"
-dd if=/dev/zero of="$DURPDEPLOY_STAGE_DIR/bulk" bs=1M count=512 status=none
+dd if=/dev/zero of="$DURPDEPLOY_STAGE_DIR/bulk" bs=1M count="$payload_mib" status=none
 if ! test -e "$DURPDEPLOY_STAGE_DIR/retry-marker"; then
     test ! -e "$DURPDEPLOY_STAGE_DIR/nested folder/payload"
     printf partial > "$DURPDEPLOY_STAGE_DIR/nested folder/payload"
@@ -44,6 +49,7 @@ printf 'hello\nworld\n' > "$DURPDEPLOY_STAGE_DIR/nested folder/payload.tmp"
 mv "$DURPDEPLOY_STAGE_DIR/nested folder/payload.tmp" "$DURPDEPLOY_STAGE_DIR/nested folder/payload"
 SCRIPT
 )
+    producer="payload_mib=$payload_mib"$'\n'"$producer"
     consumer=$(cat <<'SCRIPT'
 set -eu
 test "$DURPDEPLOY_STAGE_DIR" = /stage
@@ -52,11 +58,12 @@ test ! -e /tmp/attempt-marker
 file="$DURPDEPLOY_STAGE_DIR/nested folder/payload"
 test "$(cat "$file")" = "$(printf 'hello\nworld')"
 test "$(wc -c < "$file")" -eq 12
-test "$(wc -c < "$DURPDEPLOY_STAGE_DIR/bulk")" -eq 536870912
+test "$(wc -c < "$DURPDEPLOY_STAGE_DIR/bulk")" -eq "$payload_bytes"
 awk '$5 == "/stage" { if ($6 !~ /rw/ || $6 !~ /noexec/ || $6 !~ /nosuid/ || $6 !~ /nodev/) exit 1; found=1 } END { exit !found }' /proc/self/mountinfo
 printf 'stage-handoff-content-and-size-ok\n'
 SCRIPT
 )
+    consumer="payload_bytes=$((payload_mib * 1024 * 1024))"$'\n'"$consumer"
     payload=$(python3 -c 'import json,sys; print(json.dumps({"name":"producer","script_body":sys.argv[1],"container_image":sys.argv[2],"max_retries":1}))' "$producer" "$BASH_IMAGE")
     api_post "$payload" "$BASE/api/v1/projects/$project/steps" >/dev/null
     payload=$(python3 -c 'import json,sys; print(json.dumps({"name":"consumer","script_body":sys.argv[1],"container_image":sys.argv[2],"variable_names":["LIMITED"]}))' "$consumer" "$BASH_IMAGE")

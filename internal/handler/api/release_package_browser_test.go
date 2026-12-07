@@ -3,7 +3,6 @@
 package api_test
 
 import (
-	"encoding/json"
 	"fmt"
 	"testing"
 )
@@ -16,6 +15,14 @@ func TestReleaseDeferredPackageBrowserE2E(t *testing.T) {
 	}, 200)
 	f.changePackage("missing")
 	browser := startPackageBrowser(t)
+	// Observe the current form after HTMX binds its submit handler.
+	browser.call(t, "Page.addScriptToEvaluateOnNewDocument", map[string]any{
+		"source": `document.addEventListener('htmx:afterProcessNode', event => {
+  if (event.target.matches?.('form[action$="/refresh"]')) {
+    window.releaseRefreshForm = event.target;
+  }
+});`,
+	}, &struct{}{})
 	var cookie struct{ Success bool }
 	browser.call(t, "Network.setCookie", map[string]any{
 		"name": "session", "value": f.session,
@@ -82,24 +89,26 @@ func TestReleaseDeferredPackageBrowserE2E(t *testing.T) {
 	)
 	browser.wait(
 		t,
-		"document.querySelector('[data-package-pending][role=status]') !== null",
+		`document.querySelector('[data-package-pending][role=status]') &&
+window.releaseRefreshForm === document.querySelector('form[action$="/refresh"]')`,
 	)
 	captureReleaseState(t, browser, "release-deferred-detail")
 	f.changePackage("package")
-	browser.evaluate(
-		t,
-		"window.confirm = message => { window.refreshConfirmation = message; return true; }; document.querySelector('form[action$=\"/refresh\"] button').click(); true",
-	)
+	if string(browser.evaluate(t, `(() => {
+  let confirmed = false;
+  window.confirm = message => {
+    confirmed = message.includes('replace its checksum');
+    return true;
+  };
+  document.querySelector('form[action$="/refresh"] button').click();
+  return confirmed;
+})()`)) != "true" {
+		t.Fatal("checksum replacement confirmation missing")
+	}
 	browser.wait(
 		t,
 		"document.querySelector('[data-package-pending]') === null && document.body.textContent.includes('Pinned ZIP package')",
 	)
-	var confirmed bool
-	if err := json.Unmarshal(browser.evaluate(t,
-		"window.refreshConfirmation.includes('replace its checksum')"),
-		&confirmed); err != nil || !confirmed {
-		t.Fatalf("checksum replacement confirmation missing: %v", err)
-	}
 	captureReleaseState(t, browser, "release-pinned-detail")
 }
 

@@ -5,7 +5,6 @@ import (
 	"durpdeploy/internal/testutil"
 	"errors"
 	"testing"
-	"time"
 
 	"durpdeploy/internal/db"
 )
@@ -13,7 +12,7 @@ import (
 func TestReleaseDeleteSerializesCreationAcrossDatabases(t *testing.T) {
 	forEachDeploymentCreationEngine(t, func(t *testing.T, name string) {
 		first, second := openDeploymentCreationEngine(
-			t, newDeploymentCreationEngine(t, name),
+			t, newDeploymentCreationLockEngine(t, name),
 		)
 		t.Run("creation first", func(t *testing.T) {
 			verifyReleaseDeletionWaitsForCreation(t, first, second)
@@ -43,7 +42,7 @@ func verifyReleaseDeletionWaitsForCreation(
 			}
 			blocked, cancel := context.WithTimeout(
 				ctx,
-				150*time.Millisecond,
+				repositoryLockTestDeadline,
 			)
 			defer cancel()
 			if err := second.DeleteRelease(blocked, 1, 1); err == nil {
@@ -88,7 +87,7 @@ func verifyReleaseCreationWaitsForDeletion(
 	); err != nil {
 		t.Fatal(err)
 	}
-	blocked, cancel := context.WithTimeout(ctx, 150*time.Millisecond)
+	blocked, cancel := context.WithTimeout(ctx, repositoryLockTestDeadline)
 	defer cancel()
 	_, err = second.CreateDeployment(blocked,
 		db.CreateDeploymentParams{
@@ -117,7 +116,7 @@ func verifyReleaseCreationWaitsForDeletion(
 	} {
 		blocked, cancel := context.WithTimeout(
 			ctx,
-			150*time.Millisecond,
+			repositoryLockTestDeadline,
 		)
 		err := write(blocked)
 		cancel()

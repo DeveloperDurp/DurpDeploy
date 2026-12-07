@@ -21,6 +21,7 @@ import (
 	"durpdeploy/internal/runner"
 	"durpdeploy/internal/secret"
 	"durpdeploy/internal/server"
+	"durpdeploy/internal/testutil/sqlitefixture"
 
 	agentstate "github.com/DeveloperDurp/durpdeploy-agent/state"
 	agenttls "github.com/DeveloperDurp/durpdeploy-agent/transport"
@@ -92,15 +93,8 @@ func newStagingE2EConfigured(
 		}
 		settings = append(settings, captured)
 	}
-	f := newAgentFixtureWithDSN(
-		t,
-		filepath.Join(
-			t.TempDir(),
-			"stage.db",
-		)+"?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)",
-		nil,
-		settings...,
-	)
+	conn := sqlitefixture.Open(t, filepath.Join(t.TempDir(), "stage.db"), "")
+	f := buildAgentFixture(t, conn, 0, nil, settings...)
 	box, err := secret.NewBox(make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)

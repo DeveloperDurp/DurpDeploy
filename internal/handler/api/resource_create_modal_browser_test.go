@@ -10,6 +10,39 @@ import (
 const environmentSearchPreserved = `new URLSearchParams(location.search).get('q') === 'environments' &&
  document.querySelector('#environments-content input[name=q]')?.value === 'environments'`
 
+const resourceModalClosed = `!document.querySelector('#project-edit-dialog').open &&
+ !document.querySelector('#project-edit-content').firstElementChild`
+
+const resourceModalIdle = `!document.querySelector('.htmx-settling, .htmx-request')`
+
+func submitResourceNameConflict(t *testing.T, b *packageBrowser, name string) {
+	t.Helper()
+	b.wait(t, resourceModalIdle)
+	b.evaluate(t, fmt.Sprintf(`(() => {
+ const save = document.querySelector('#project-edit-content button[form]');
+ const form = save.form;
+ form.elements.name.value = %q;
+ form.querySelector('textarea:enabled').value = 'retained';
+ const image = form.elements.container_image;
+ if (image && !image.value) {
+  image.value = 'harbor.durp.info/dockerhub/library/alpine:3.20';
+ }
+ window.resourceValidationStatus = null;
+ form.addEventListener('htmx:afterRequest', e => {
+  window.resourceValidationStatus = e.detail.xhr.status;
+ }, {once: true});
+ form.requestSubmit(save);
+ return true;
+})()`, name))
+	b.wait(t, `Number.isInteger(window.resourceValidationStatus) && `+
+		resourceModalIdle)
+	status := string(b.evaluate(t, `window.resourceValidationStatus`))
+	if status != "422" {
+		t.Fatalf("validation response = %s, want 422", status)
+	}
+	assertSingleModalError(t, b, "#project-edit-dialog", "already exists")
+}
+
 func TestResourceCreateModalBrowserE2E(t *testing.T) {
 	f := newArtifactE2E(t)
 	b := startPackageBrowser(t)
@@ -44,7 +77,7 @@ func verifyResourceCreateModal(
 	open := func() {
 		b.wait(
 			t,
-			`!document.querySelector('.htmx-settling, .htmx-request')`,
+			resourceModalIdle,
 		)
 		b.evaluate(
 			t,
@@ -86,9 +119,11 @@ func verifyResourceCreateModal(
 	)
 	b.wait(
 		t,
-		`!document.querySelector('#project-edit-dialog').open && (document.activeElement?.hasAttribute('hx-get') || document.activeElement?.matches('[data-template-create-menu] > summary'))`,
+		resourceModalClosed+` && (document.activeElement?.hasAttribute('hx-get') || document.activeElement?.matches('[data-template-create-menu] > summary'))`,
 	)
 	open()
+	b.wait(t, `document.querySelector('#project-edit-dialog')
+ .getAnimations({subtree: true}).every(a => a.playState !== 'running')`)
 	for _, kind := range []string{"mousePressed", "mouseReleased"} {
 		b.call(
 			t,
@@ -103,29 +138,9 @@ func verifyResourceCreateModal(
 			&struct{}{},
 		)
 	}
-	b.wait(t, `!document.querySelector('#project-edit-dialog').open`)
+	b.wait(t, resourceModalClosed)
 	open()
-	b.wait(
-		t,
-		`!document.querySelector('.htmx-settling, .htmx-request')`,
-	)
-	b.evaluate(
-		t,
-		fmt.Sprintf(
-			`const form = document.querySelector('#project-edit-content'); form.querySelector('[name="name"]').value = %q; const desc = form.querySelector('[name="description"]'); if (desc) desc.value = 'retained'; const image = form.querySelector('[name="container_image"]'); if (image) image.value = 'harbor.durp.info/dockerhub/library/alpine:3.20'; const script = form.querySelector('[name="script_body"]'); if (script) script.value = 'echo retained'; form.querySelector('button[form]').click(); true`,
-			payload["name"],
-		),
-	)
-	b.wait(
-		t,
-		`document.querySelector('#project-edit-dialog').open && document.querySelector('#project-edit-content .text-error')?.textContent.includes('already exists')`,
-	)
-	assertSingleModalError(
-		t,
-		b,
-		"#project-edit-dialog",
-		"already exists",
-	)
+	submitResourceNameConflict(t, b, payload["name"])
 	if string(
 		b.evaluate(
 			t,
@@ -134,10 +149,7 @@ func verifyResourceCreateModal(
 	) != "true" {
 		t.Fatal("validation discarded submitted fields")
 	}
-	b.wait(
-		t,
-		`!document.querySelector('.htmx-settling, .htmx-request')`,
-	)
+	b.wait(t, resourceModalIdle)
 	name := "modal-created-" + resource
 	b.evaluate(
 		t,
@@ -228,7 +240,7 @@ func verifyResourceEditModal(
 	open := func() {
 		b.wait(
 			t,
-			`!document.querySelector('.htmx-settling, .htmx-request')`,
+			resourceModalIdle,
 		)
 		b.evaluate(
 			t,
@@ -265,7 +277,7 @@ func verifyResourceEditModal(
 	)
 	b.wait(
 		t,
-		`!document.querySelector('#project-edit-dialog').open && document.activeElement?.closest('[data-resource-card]')`,
+		resourceModalClosed+` && document.activeElement?.closest('[data-resource-card]')`,
 	)
 	var saved struct {
 		Name      string
@@ -277,31 +289,7 @@ func verifyResourceEditModal(
 		t.Fatal("canceling persisted an edit")
 	}
 	open()
-	b.wait(
-		t,
-		`!document.querySelector('.htmx-settling, .htmx-request')`,
-	)
-	b.wait(
-		t,
-		`!document.querySelector('.htmx-settling, .htmx-request')`,
-	)
-	b.evaluate(
-		t,
-		fmt.Sprintf(
-			`const content = document.querySelector('#project-edit-content'); content.querySelector('[name="name"]').value = %q; content.querySelector('textarea:enabled').value = 'retained'; content.querySelector('button[form]').click(); true`,
-			payload["name"],
-		),
-	)
-	b.wait(
-		t,
-		`document.querySelector('#project-edit-dialog').open && document.querySelector('#project-edit-content .text-error')?.textContent.includes('already exists')`,
-	)
-	assertSingleModalError(
-		t,
-		b,
-		"#project-edit-dialog",
-		"already exists",
-	)
+	submitResourceNameConflict(t, b, payload["name"])
 	if string(
 		b.evaluate(
 			t,
@@ -310,10 +298,7 @@ func verifyResourceEditModal(
 	) != "true" {
 		t.Fatal("validation discarded submitted fields")
 	}
-	b.wait(
-		t,
-		`!document.querySelector('.htmx-settling, .htmx-request')`,
-	)
+	b.wait(t, resourceModalIdle)
 	name := "modal-saved-" + resource
 	b.evaluate(
 		t,
@@ -348,10 +333,7 @@ func verifyResourceEditModal(
 		b.wait(t, environmentSearchPreserved)
 	}
 	open()
-	b.wait(
-		t,
-		`!document.querySelector('.htmx-settling, .htmx-request')`,
-	)
+	b.wait(t, resourceModalIdle)
 	const deletion = `document.querySelector('#project-edit-content button[hx-delete]')`
 	b.evaluate(
 		t,

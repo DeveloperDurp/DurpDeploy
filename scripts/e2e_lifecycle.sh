@@ -78,26 +78,30 @@ else
         exit 1
     fi
 
-    # Resolve cold images before deployment execution deadlines start.
-    e2e_runtime=${DURPDEPLOY_CONTAINER_RUNTIME:-}
-    if [[ -z $e2e_runtime ]]; then
-        for e2e_runtime in docker podman; do
-            command -v "$e2e_runtime" >/dev/null 2>&1 && \
-                "$e2e_runtime" info >/dev/null 2>&1 && break
+    # The auth/MFA matrix exits early when the running-server suite is disabled.
+    if [[ ${DURPDEPLOY_AUTH_MFA_HTTP_MATRIX:-0} != 1 ||
+          ${DURPDEPLOY_E2E_RUNNING_SUITE:-0} == 1 ]]; then
+        # Resolve cold images before deployment execution deadlines start.
+        e2e_runtime=${DURPDEPLOY_CONTAINER_RUNTIME:-}
+        if [[ -z $e2e_runtime ]]; then
+            for e2e_runtime in docker podman; do
+                command -v "$e2e_runtime" >/dev/null 2>&1 && \
+                    "$e2e_runtime" info >/dev/null 2>&1 && break
+            done
+        fi
+        export DURPDEPLOY_CONTAINER_RUNTIME=$e2e_runtime
+        e2e_engine=("$e2e_runtime")
+        if [[ -n ${DURPDEPLOY_CONTAINER_URL:-} ]]; then
+            if [[ $e2e_runtime == podman ]]; then
+                e2e_engine+=(--remote "--url=$DURPDEPLOY_CONTAINER_URL")
+            else
+                e2e_engine+=("--host=$DURPDEPLOY_CONTAINER_URL")
+            fi
+        fi
+        for e2e_image in "$BASH_IMAGE" "$PYTHON_IMAGE" "$PWSH_IMAGE"; do
+            bash "$ROOT_DIR/scripts/ensure_fixture_image.sh" "$e2e_image" "${e2e_engine[@]}"
         done
     fi
-    export DURPDEPLOY_CONTAINER_RUNTIME=$e2e_runtime
-    e2e_engine=("$e2e_runtime")
-    if [[ -n ${DURPDEPLOY_CONTAINER_URL:-} ]]; then
-        if [[ $e2e_runtime == podman ]]; then
-            e2e_engine+=(--remote "--url=$DURPDEPLOY_CONTAINER_URL")
-        else
-            e2e_engine+=("--host=$DURPDEPLOY_CONTAINER_URL")
-        fi
-    fi
-    for e2e_image in "$BASH_IMAGE" "$PYTHON_IMAGE" "$PWSH_IMAGE"; do
-        bash "$ROOT_DIR/scripts/ensure_fixture_image.sh" "$e2e_image" "${e2e_engine[@]}"
-    done
     DURPDEPLOY_SECRET_KEY=$(openssl rand -base64 32)
     export DURPDEPLOY_SECRET_KEY
 

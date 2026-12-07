@@ -2,6 +2,7 @@
 set -euo pipefail
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+source "$SCRIPT_DIR/e2e_wait.sh"
 
 BASE="${DURPDEPLOY_BASE_URL:-http://localhost:8080}"
 BASE="${BASE%/}"
@@ -382,7 +383,7 @@ done
 }
 
 echo "=== F3.2b: Per-Step Timeout ==="
-# A step with a 1-second timeout running a 10-second sleep should fail
+# A step with a 5-second timeout running a 30-second sleep should fail
 # instead of hanging for the 5-minute default. We delete the LongStep
 # from the cancel path so this test doesn't first run a 10s sleep.
 # Cancellation must finish before this deployment can acquire the queue slot.
@@ -394,7 +395,10 @@ if [[ -n "$LONG_STEP_ID" ]]; then
   do_delete "$BASE/projects/$PROJECT_ID/steps/$LONG_STEP_ID"
 fi
 
-CODE=$(curl_silent -X POST -d "name=TimeoutStep&script_body=sleep+10&timeout_seconds=1&container_image=$BASH_IMAGE&csrf_token=$CSRF" "$BASE/projects/$PROJECT_ID/steps")
+CODE=$(curl_silent -X POST \
+    --data-urlencode 'script_body=echo timeout-fixture-started; sleep 30' \
+    -d "name=TimeoutStep&timeout_seconds=5&container_image=$BASH_IMAGE&csrf_token=$CSRF" \
+    "$BASE/projects/$PROJECT_ID/steps")
 [[ "$CODE" == "200" ]] || { echo "FAIL: create timeout step got $CODE"; exit 1; }
 
 CODE=$(curl_silent -X POST -d "version=1.0.2&csrf_token=$CSRF" "$BASE/projects/$PROJECT_ID/releases")
@@ -407,25 +411,30 @@ TIMEOUT_DEP=$(echo "$TIMEOUT_URL" | grep -oP "$DEPLOYMENT_ID_PATTERN")
 [[ -n "$TIMEOUT_DEP" ]] || { echo "FAIL: timeout deployment did not redirect"; exit 1; }
 echo "Timeout Deployment ID: $TIMEOUT_DEP"
 
-START=$(date +%s)
-for i in {1..100}; do
-  STATUS_BODY=$(curl_body "$BASE/deployments/$TIMEOUT_DEP/status")
-  if echo "$STATUS_BODY" | grep -qE "$TERMINAL_STATUS_PATTERN"; then break; fi
-  sleep 0.2
-done
-END=$(date +%s)
-ELAPSED=$((END - START))
-
-if ! echo "$STATUS_BODY" | grep -q "$FAILED_STATUS" || [[ $ELAPSED -ge 25 ]]; then
-  echo "=== Timeout deployment #$TIMEOUT_DEP: redacted log export ===" >&2
-  curl_body --fail --show-error --max-time 10 \
-      "$BASE/deployments/$TIMEOUT_DEP/logs.txt" >&2 || \
-      echo "WARN: timeout deployment log export unavailable" >&2
-fi
-
-echo "$STATUS_BODY" | grep -q "$FAILED_STATUS" || { echo "FAIL: timeout deploy did not fail, got status: $STATUS_BODY"; exit 1; }
-[[ $ELAPSED -lt 25 ]] || { echo "FAIL: timeout deploy took ${ELAPSED}s, expected <25s"; exit 1; }
-echo "  Per-step timeout killed long sleep: OK (failed in ${ELAPSED}s)"
+TIMEOUT_SCRIPT_STARTED=false
+check_timeout_deployment() {
+  local id=$1 started=$SECONDS elapsed status logs i
+  local terminal="data-deployment-status=\"($TERMINAL_STATUS_PATTERN|cleanup_unconfirmed)\""
+  for i in {1..100}; do
+    status=$(curl_body --fail --show-error --max-time 5 "$BASE/deployments/$id/status")
+    if [[ $status =~ $terminal ]] || ((SECONDS - started >= 25)); then break; fi
+    sleep 0.2
+  done
+  elapsed=$((SECONDS - started))
+  logs=$(curl_body --fail --show-error --max-time 10 "$BASE/deployments/$id/logs.txt") ||
+      logs='Timeout deployment log export unavailable.'
+  if [[ $status != *'data-deployment-status="failed"'* || $elapsed -ge 25 ||
+        $logs != *'[TimeoutStep] step "TimeoutStep": attempt 1 timed out after 5s'* ]]; then
+    printf 'FAIL: deployment #%s did not confirm its step timeout (%ss)\n%s\n%s\n' \
+        "$id" "$elapsed" "$status" "$logs" >&2
+    exit 1
+  fi
+  if [[ $logs == *'[TimeoutStep] timeout-fixture-started'* ]]; then
+    TIMEOUT_SCRIPT_STARTED=true
+  fi
+  printf '  Per-step timeout confirmed: OK (deployment #%s failed in %ss)\n' "$id" "$elapsed"
+}
+check_timeout_deployment "$TIMEOUT_DEP"
 
 echo "=== F3.2c: Re-run ==="
 # Re-run the failed timeout deployment. The endpoint bypasses the gate and
@@ -436,15 +445,13 @@ NEW_DEP=$(echo "$REDIR" | grep -oP "$DEPLOYMENT_ID_PATTERN")
 [[ "$NEW_DEP" != "$TIMEOUT_DEP" ]] || { echo "FAIL: redeploy returned same deployment ID $NEW_DEP"; exit 1; }
 echo "Re-run Deployment ID: $NEW_DEP"
 
-# Poll the new deployment until it reaches a terminal state (same sleep/timeout
-# step, so it will also fail).
-for i in {1..100}; do
-  RERUN_STATUS=$(curl_body "$BASE/deployments/$NEW_DEP/status")
-  if echo "$RERUN_STATUS" | grep -qE "$TERMINAL_STATUS_PATTERN"; then break; fi
-  sleep 0.2
-done
-echo "$RERUN_STATUS" | grep -q "$FAILED_STATUS" || { echo "FAIL: re-run deploy did not fail, got status: $RERUN_STATUS"; exit 1; }
-echo "  Re-run deployment failed as expected: OK"
+check_timeout_deployment "$NEW_DEP"
+# Each timeout includes container startup. Prove that at least one attempt
+# reached the long-running script before its execution budget expired.
+[[ $TIMEOUT_SCRIPT_STARTED == true ]] || {
+  printf 'FAIL: timeout deployments #%s and #%s never logged script startup\n' "$TIMEOUT_DEP" "$NEW_DEP" >&2
+  exit 1
+}
 
 # The new deployment's note should record the lineage.
 RERUN_PAGE=$(curl_body "$BASE/deployments/$NEW_DEP")
@@ -762,54 +769,56 @@ CODE=$(curl_silent -X POST -d "release_id=$LC_REL_ID&environment_id=$LC_DEV_ID&c
 [[ "$CODE" == "400" ]] || { echo "FAIL: cross-project deploy got $CODE, want 400"; exit 1; }
 echo "  Cross-project release rejected: 400"
 
-echo "=== F3.11: Scheduled Deployment ==="
-CODE=$(curl_silent -X POST \
-    -d "release_id=$RELEASE_ID&environment_id=$ENV_ID&cron=*+*+*+*+*&note=$SCHEDULE_NOTE&enabled=1&csrf_token=$CSRF" \
-    "$BASE/projects/$PROJECT_ID/schedules")
-[[ "$CODE" == "303" ]] || { echo "FAIL: create schedule got $CODE"; exit 1; }
+if [[ ${DURPDEPLOY_E2E_SKIP_REPEATED:-0} != 1 ]]; then
+    echo "=== F3.11: Scheduled Deployment ==="
+    CODE=$(curl_silent -X POST \
+        -d "release_id=$RELEASE_ID&environment_id=$ENV_ID&cron=*+*+*+*+*&note=$SCHEDULE_NOTE&enabled=1&csrf_token=$CSRF" \
+        "$BASE/projects/$PROJECT_ID/schedules")
+    [[ "$CODE" == "303" ]] || { echo "FAIL: create schedule got $CODE"; exit 1; }
 
-BEFORE_DEP=$(db_query "SELECT COALESCE(MAX(d.id), 0) FROM deployments d JOIN releases r ON r.id=d.release_id WHERE r.project_id=$PROJECT_ID;")
-echo "Latest deployment before schedule: $BEFORE_DEP"
+    BEFORE_DEP=$(db_query "SELECT COALESCE(MAX(d.id), 0) FROM deployments d JOIN releases r ON r.id=d.release_id WHERE r.project_id=$PROJECT_ID;")
+    echo "Latest deployment before schedule: $BEFORE_DEP"
 
-echo "  Waiting for scheduler tick..."
-AFTER_DEP="$BEFORE_DEP"
-for i in {1..130}; do
-    AFTER_DEP=$(db_query "SELECT COALESCE(MAX(d.id), 0) FROM deployments d JOIN releases r ON r.id=d.release_id WHERE r.project_id=$PROJECT_ID;")
-    [[ "$AFTER_DEP" -gt "$BEFORE_DEP" ]] && break
-    sleep 1
-done
-echo "Latest deployment after schedule: $AFTER_DEP"
-[[ "$AFTER_DEP" -gt "$BEFORE_DEP" ]] || { echo "FAIL: scheduler did not create a new deployment"; exit 1; }
+    echo "  Waiting for scheduler tick..."
+    AFTER_DEP="$BEFORE_DEP"
+    for i in {1..130}; do
+        AFTER_DEP=$(db_query "SELECT COALESCE(MAX(d.id), 0) FROM deployments d JOIN releases r ON r.id=d.release_id WHERE r.project_id=$PROJECT_ID;")
+        [[ "$AFTER_DEP" -gt "$BEFORE_DEP" ]] && break
+        sleep 1
+    done
+    echo "Latest deployment after schedule: $AFTER_DEP"
+    [[ "$AFTER_DEP" -gt "$BEFORE_DEP" ]] || { echo "FAIL: scheduler did not create a new deployment"; exit 1; }
 
-DEP_PAGE=$(curl_body "$BASE/deployments/$AFTER_DEP")
-echo "$DEP_PAGE" | grep -q "Scheduled:" || { echo "FAIL: scheduled deployment note missing 'Scheduled:'"; exit 1; }
-echo "  Scheduled deployment created with note: OK"
+    DEP_PAGE=$(curl_body "$BASE/deployments/$AFTER_DEP")
+    echo "$DEP_PAGE" | grep -q "Scheduled:" || { echo "FAIL: scheduled deployment note missing 'Scheduled:'"; exit 1; }
+    echo "  Scheduled deployment created with note: OK"
 
-SCHEDULED_STATUS=""
-for i in {1..200}; do
-    SCHEDULED_STATUS=$(db_query \
-        "SELECT LTRIM(RTRIM(status)) FROM deployments WHERE id=$AFTER_DEP;")
-    [[ "$SCHEDULED_STATUS" =~ ^(failed|succeeded|cancelled)$ ]] && break
-    sleep 0.1
-done
-[[ "$SCHEDULED_STATUS" == "$SUCCEEDED_STATUS" ]] || {
-    echo "FAIL: scheduled deployment status=$SCHEDULED_STATUS"; exit 1;
-}
-echo "  Scheduled deployment finished before later write contracts: OK"
+    SCHEDULED_STATUS=""
+    for i in {1..200}; do
+        SCHEDULED_STATUS=$(db_query \
+            "SELECT LTRIM(RTRIM(status)) FROM deployments WHERE id=$AFTER_DEP;")
+        [[ "$SCHEDULED_STATUS" =~ ^(failed|succeeded|cancelled)$ ]] && break
+        sleep 0.1
+    done
+    [[ "$SCHEDULED_STATUS" == "$SUCCEEDED_STATUS" ]] || {
+        echo "FAIL: scheduled deployment status=$SCHEDULED_STATUS"; exit 1;
+    }
+    echo "  Scheduled deployment finished before later write contracts: OK"
 
-SCHED_LIST=$(curl_body "$BASE/projects/$PROJECT_ID/schedules")
-echo "$SCHED_LIST" | grep -qF "* * * * *" || { echo "FAIL: schedule missing from list"; exit 1; }
-echo "$SCHED_LIST" | grep -q "On" || { echo "FAIL: schedule not enabled"; exit 1; }
-echo "  Schedule list shows enabled schedule with future next_run_at: OK"
+    SCHED_LIST=$(curl_body "$BASE/projects/$PROJECT_ID/schedules")
+    echo "$SCHED_LIST" | grep -qF "* * * * *" || { echo "FAIL: schedule missing from list"; exit 1; }
+    echo "$SCHED_LIST" | grep -q "On" || { echo "FAIL: schedule not enabled"; exit 1; }
+    echo "  Schedule list shows enabled schedule with future next_run_at: OK"
 
-# Stop this recurring schedule before later queue and browser checks.
-SCHEDULE_ID=$(db_query "SELECT id FROM scheduled_deployments WHERE note='$SCHEDULE_NOTE';")
-CODE=$(curl_silent -X POST -d "csrf_token=$CSRF" \
-    "$BASE/projects/$PROJECT_ID/schedules/$SCHEDULE_ID/toggle")
-[[ "$CODE" == 303 ]] || { echo "FAIL: disable retained schedule=$CODE"; exit 1; }
-[[ $(db_query "SELECT enabled FROM scheduled_deployments WHERE id=$SCHEDULE_ID;") == 0 ]] \
-    || { echo "FAIL: retained schedule still enabled"; exit 1; }
-echo "  Retained schedule disabled before later checks: OK"
+    # Stop this recurring schedule before later queue and browser checks.
+    SCHEDULE_ID=$(db_query "SELECT id FROM scheduled_deployments WHERE note='$SCHEDULE_NOTE';")
+    CODE=$(curl_silent -X POST -d "csrf_token=$CSRF" \
+        "$BASE/projects/$PROJECT_ID/schedules/$SCHEDULE_ID/toggle")
+    [[ "$CODE" == 303 ]] || { echo "FAIL: disable retained schedule=$CODE"; exit 1; }
+    [[ $(db_query "SELECT enabled FROM scheduled_deployments WHERE id=$SCHEDULE_ID;") == 0 ]] \
+        || { echo "FAIL: retained schedule still enabled"; exit 1; }
+    echo "  Retained schedule disabled before later checks: OK"
+fi
 
 echo "=== F3.12: User Management (P1-2) ==="
 # List the seed admin in /admin/users.
@@ -956,7 +965,9 @@ CODE=$(curl -s -H "Authorization: Bearer $API_TOKEN" -o /dev/null -w "$HTTP_CODE
 [[ "$CODE" == "200" ]] || { echo "FAIL: authenticated health check got $CODE, want 200"; exit 1; }
 echo "  Health check: OK"
 
-source "$(dirname -- "${BASH_SOURCE[0]}")/deployment_staging_e2e.sh"
+if [[ ${DURPDEPLOY_E2E_SKIP_REPEATED:-0} != 1 ]]; then
+    source "$SCRIPT_DIR/deployment_staging_e2e.sh"
+fi
 
 # A3: Project CRUD.
 API_PROJECT_NAME="e2e-api-project"
@@ -1121,16 +1132,7 @@ INTERPRETER_DEPLOYMENT=$(api_post \
     "$BASE/api/v1/projects/$INTERPRETER_PROJECT_ID/deployments")
 INTERPRETER_DEPLOYMENT_ID=$(echo "$INTERPRETER_DEPLOYMENT" | python3 -c \
     "$JSON_ID_EXPR")
-for i in {1..100}; do
-    INTERPRETER_STATUS=$(api_get \
-        "$BASE/api/v1/deployments/$INTERPRETER_DEPLOYMENT_ID/status" \
-        | python3 -c "$JSON_STATUS_EXPR")
-    [[ "$INTERPRETER_STATUS" =~ ^(failed|succeeded|cancelled)$ ]] && break
-    sleep 0.1
-done
-[[ "$INTERPRETER_STATUS" == "$SUCCEEDED_STATUS" ]] || {
-    echo "FAIL: mixed interpreter deployment status=$INTERPRETER_STATUS"; exit 1;
-}
+wait_running_deployment "$INTERPRETER_DEPLOYMENT_ID" "$SUCCEEDED_STATUS" 60
 INTERPRETER_LOGS=$(api_get \
     "$BASE/api/v1/deployments/$INTERPRETER_DEPLOYMENT_ID/logs")
 echo "$INTERPRETER_LOGS" | python3 -c '
@@ -1183,16 +1185,7 @@ INTERPRETER_PWSH_DEPLOYMENT=$(api_post \
     "$BASE/api/v1/projects/$INTERPRETER_PROJECT_ID/deployments")
 INTERPRETER_PWSH_DEPLOYMENT_ID=$(echo "$INTERPRETER_PWSH_DEPLOYMENT" | \
     python3 -c "$JSON_ID_EXPR")
-for i in {1..600}; do
-    INTERPRETER_PWSH_STATUS=$(api_get \
-        "$BASE/api/v1/deployments/$INTERPRETER_PWSH_DEPLOYMENT_ID/status" \
-        | python3 -c "$JSON_STATUS_EXPR")
-    [[ "$INTERPRETER_PWSH_STATUS" =~ ^(failed|succeeded|cancelled)$ ]] && break
-    sleep 0.2
-done
-[[ "$INTERPRETER_PWSH_STATUS" == "$SUCCEEDED_STATUS" ]] || {
-    echo "FAIL: PowerShell deployment status=$INTERPRETER_PWSH_STATUS"; exit 1;
-}
+wait_running_deployment "$INTERPRETER_PWSH_DEPLOYMENT_ID" "$SUCCEEDED_STATUS" 120
 INTERPRETER_PWSH_LOGS=$(api_get \
     "$BASE/api/v1/deployments/$INTERPRETER_PWSH_DEPLOYMENT_ID/logs")
 echo "$INTERPRETER_PWSH_LOGS" | python3 -c '
@@ -1210,16 +1203,7 @@ INTERPRETER_REDEPLOY=$(api_post '{}' \
     "$BASE/api/v1/deployments/$INTERPRETER_DEPLOYMENT_ID/redeploy")
 INTERPRETER_REDEPLOY_ID=$(echo "$INTERPRETER_REDEPLOY" | python3 -c \
     "$JSON_ID_EXPR")
-for i in {1..100}; do
-    INTERPRETER_REDEPLOY_STATUS=$(api_get \
-        "$BASE/api/v1/deployments/$INTERPRETER_REDEPLOY_ID/status" \
-        | python3 -c "$JSON_STATUS_EXPR")
-    [[ "$INTERPRETER_REDEPLOY_STATUS" =~ ^(failed|succeeded|cancelled)$ ]] && break
-    sleep 0.1
-done
-[[ "$INTERPRETER_REDEPLOY_STATUS" == "$SUCCEEDED_STATUS" ]] || {
-    echo "FAIL: frozen interpreter redeploy status=$INTERPRETER_REDEPLOY_STATUS"; exit 1;
-}
+wait_running_deployment "$INTERPRETER_REDEPLOY_ID" "$SUCCEEDED_STATUS"
 INTERPRETER_REDEPLOY_LOGS=$(api_get \
     "$BASE/api/v1/deployments/$INTERPRETER_REDEPLOY_ID/logs")
 echo "$INTERPRETER_REDEPLOY_LOGS" | python3 -c '

@@ -35,16 +35,19 @@ func checkRepositoryDatabaseIsolation(t *testing.T, engine string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := &repositoryPostgres
 	database := strings.TrimPrefix(dsn.Path, "/")
+	dsn.Path = "/postgres"
 	query := "SELECT COUNT(*) FROM pg_database WHERE datname=$1"
 	if engine == "SQLServer" {
-		server, database = &repositorySQLServer, dsn.Query().
-			Get("database")
+		params := dsn.Query()
+		database = params.Get("database")
+		params.Set("database", "master")
+		dsn.RawQuery = params.Encode()
 		query = "SELECT COUNT(*) FROM sys.databases WHERE name=@p1"
 	}
+	admin := openFixtureProbe(t, engine, dsn.String())
 	var count int
-	if err := server.admin.QueryRowContext(t.Context(), query,
+	if err := admin.QueryRowContext(t.Context(), query,
 		database).Scan(&count); err != nil {
 		t.Fatal(err)
 	}
@@ -86,6 +89,18 @@ func checkIndependentFixture(t *testing.T, engine, first string) string {
 	}
 	other := openFixtureProbe(t, engine, second)
 	var count int
+	if err := other.QueryRowContext(t.Context(),
+		"SELECT COUNT(*) FROM projects").Scan(&count); err != nil || count != 0 {
+		t.Fatalf(
+			"fixture is not an empty migrated database: %d, %v",
+			count,
+			err,
+		)
+	}
+	if err := other.QueryRowContext(t.Context(),
+		"SELECT COUNT(*) FROM goose_db_version").Scan(&count); err != nil || count <= 1 {
+		t.Fatalf("fixture did not copy migration history: %d, %v", count, err)
+	}
 	if err := other.QueryRowContext(t.Context(),
 		`SELECT COUNT(*) FROM information_schema.tables
 WHERE table_name='fixture_probe'`).Scan(&count); err != nil {

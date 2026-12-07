@@ -11,7 +11,7 @@ import (
 
 func TestSQLServer_MigrationsAndQueries(t *testing.T) {
 	ctx := context.Background()
-	dbConn := newSQLServerTestDB(t)
+	dbConn := migrateTestDB(t, migrationSQLServer.DSN(t, "SQLServer"))
 	queries := db.New(dbConn)
 	project, user := verifyMSSQLProjectAndUserQueries(t, ctx, queries)
 

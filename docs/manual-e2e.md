@@ -890,6 +890,7 @@ The regression checks authenticated API and browser access through verified HTTP
 It checks hostname validation, separate cookies, separate keys, and separate agent identities.
 It checks deployment containers and staging volumes while another stack restarts.
 It removes stack A while stack B runs a deployment.
+The test releases B's waiting workload after it verifies A's removal.
 It checks successful deployment in B after removal.
 It checks partial startup failure, interrupted startup, and rejected foreign ownership.
 It also checks inspection errors after cleanup starts and while an app is stopped.
@@ -911,7 +912,7 @@ Use separate cookie jars for CLI checks.
 Do not enable schedules for this test.
 
 Repeat the health check with the resolver and CA arguments in [development](development.md#isolated-development-stacks).
-Open B's retained project and release through its API or browser.
+Open B's retained project and the `stack-v1` release through its API or browser.
 Deploy the retained release to the retained environment.
 Expect `succeeded` and `stack-deployment-ok` in its logs.
 
@@ -2762,7 +2763,7 @@ Use only the disposable E2E examples for edits and deletion checks.
 | Deployment notes (F3.1b) | Inspect the original and `smoke-test-audit` deployments; submit another `1.0.0` deployment with a note. | Only the deployment given a note shows it. |
 | Dashboard deployment navigation | Open `/`. Click a status or date in any deployment entry, then return and use Tab and Enter. Repeat on a phone and resize the page. | Phone entries are separate rounded cards with all fields visible. Desktop entries use the existing table. The whole card or row opens its deployment; hover and keyboard focus highlight it. Text stays plain, with no added buttons. |
 | Cancel (F3.2) | Deploy `TestProject` release `1.0.1`; click Cancel while running. | Cancelled; the retained snapshot still contains `LongStep`. |
-| Timeout and rerun (F3.2b/c) | Deploy release `1.0.2`, then use Re-run on the failed deployment. | Both fail from the one-second timeout within 25 seconds; rerun note identifies the original deployment. |
+| Timeout and rerun (F3.2b/c) | Deploy release `1.0.2`. Use Re-run on the failed deployment. | Both fail within 25 seconds and log the five-second step timeout. At least one logs `timeout-fixture-started`. The rerun note identifies the original deployment. |
 | Retry (F3.2d) | Deploy release `1.0.4`. | Fails after retries; logs show `attempt 1` and `retrying`. |
 | Step execution limits (#95) | Open project step and runbook step editors. Save 10 retries and 86400 timeout seconds. Try 11 and 86401. Repeat through the API. Submit `9223372036854775807` for each field through the API. | Accepted maxima remain in releases and runbook versions. Forms block excessive values. Bypassed forms return 422. Step API writes return 400. Runbook API writes return 422. Rejected writes leave existing data unchanged. Zero retries permits one attempt. Zero timeout uses five minutes. Invalid persisted snapshots fail before execution or dispatch. |
 | Empty project validation (F3.3) | Submit an empty name on New Project (edit the request if browser validation blocks it). | Web response 422; no project created. |
@@ -3075,7 +3076,8 @@ Set `DURPDEPLOY_AGENT_E2E_BINARY` to the pinned agent binary before that test.
 Set `AGENT_TEST_SOCKET` to the selected runtime socket before that test.
 Provide Bash, Python, and PowerShell on the test host.
 The matrix covers all three interpreters on server containers, agent hosts, and agent containers.
-It also covers promotion, automatic retries, renaming, legacy conflicts, and literal shell metacharacters.
+It also covers automatic retries, renaming, legacy conflicts, and literal shell metacharacters.
+The running-server suite verifies promotion with the same release in different environments.
 
 Repeat these editor checks in **Add Step**, **Edit**, and fullscreen script mode:
 

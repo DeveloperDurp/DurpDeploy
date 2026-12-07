@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"fmt"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -14,10 +13,10 @@ import (
 	"time"
 
 	"durpdeploy/internal/db"
-	"durpdeploy/internal/migrate"
 	"durpdeploy/internal/repository"
 	"durpdeploy/internal/runner"
 	"durpdeploy/internal/scheduler"
+	"durpdeploy/internal/testutil/sqlitefixture"
 )
 
 // testFixture holds a real SQLite-backed repo, a real runner, and a scheduler
@@ -41,22 +40,11 @@ type runCall struct {
 func newFixture(t *testing.T) *testFixture {
 	t.Helper()
 
-	// ponytail: file-backed SQLite, not :memory:, because the runner spawns
-	// goroutines that need their own DB connection.
-	dir := t.TempDir()
-	dbPath := filepath.Join(dir, "test.db")
-	dsn := fmt.Sprintf(
-		"file:%s?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)",
-		dbPath,
+	// Use a file so runner goroutines can open separate connections.
+	conn := sqlitefixture.Open(
+		t, filepath.Join(t.TempDir(), "test.db"),
+		"_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)",
 	)
-	conn, err := migrate.Run(dsn)
-	if err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
-	t.Cleanup(func() {
-		_ = conn.Close()
-		_ = os.RemoveAll(dir)
-	})
 
 	repo := repository.New(conn)
 	broker := runner.NewLogBroker()

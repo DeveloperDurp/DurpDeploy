@@ -3,7 +3,6 @@ package agentserver_test
 import (
 	"context"
 	"net/http"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -12,8 +11,7 @@ import (
 )
 
 func TestWaitingPollSurvivesResourcePolicyChange(t *testing.T) {
-	f := newAgentFixtureWithDSN(t, filepath.Join(t.TempDir(), "policy.db")+
-		"?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)", nil)
+	f := newAgentFixture(t)
 	f.client.Timeout = 27 * time.Second
 	advertisement, err := resourcepolicy.Defaults().Advertisement()
 	require.NoError(t, err)

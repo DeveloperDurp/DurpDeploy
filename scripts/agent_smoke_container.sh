@@ -1,12 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-export NODE_PATH=/opt/mobile-browser/node_modules
-if [[ ! -e node_modules && ! -L node_modules ]]; then
-	ln -s /opt/mobile-browser/node_modules node_modules
+if [[ -z ${DURPDEPLOY_E2E_BINARY:-} ]]; then
+	make templ-generate swagger-ui-copy
+else
+	make ci-browser-prepare
 fi
-templ generate
-sh scripts/copy_swagger_ui.sh \
-	/opt/mobile-browser/node_modules/swagger-ui-dist static/swagger-ui
-
 exec make agent-smoke-test

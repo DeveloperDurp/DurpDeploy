@@ -3,23 +3,20 @@ package mfa
 import (
 	"context"
 	"database/sql"
+	"path/filepath"
 	"sync"
 	"testing"
 
 	"durpdeploy/internal/db"
-	"durpdeploy/internal/migrate"
+	"durpdeploy/internal/testutil/sqlitefixture"
 )
 
 func TestChallenge_GuardedConsumeAllowsOneWinnerWhenConcurrent(t *testing.T) {
 	// Given: one bound challenge and two guarded consumers released together.
 	ctx := context.Background()
-	conn, err := migrate.Run(
-		"file:" + t.TempDir() + "/mfa.db?_pragma=foreign_keys(1)",
+	conn := sqlitefixture.Open(
+		t, filepath.Join(t.TempDir(), "mfa.db"), "_pragma=foreign_keys(1)",
 	)
-	if err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
 	conn.SetMaxOpenConns(1)
 	queries := db.New(conn)
 	user, err := queries.CreateUser(ctx, db.CreateUserParams{

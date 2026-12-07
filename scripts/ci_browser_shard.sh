@@ -1,22 +1,31 @@
 #!/usr/bin/env bash
 # Share one Chromium process while each test owns an isolated browser context.
 set -euo pipefail
+if [[ ${GITLAB_CI:-} == true ]]; then
+  export DURPDEPLOY_TEST_BROWSER_SCREENSHOTS=${DURPDEPLOY_TEST_BROWSER_SCREENSHOTS:-off}
+fi
 engine=${DURPDEPLOY_CONTAINER_RUNTIME:-docker}
-# Private-process fixtures still use a container and need a separate pull budget.
 case ${1:?browser shard is required} in
-  browser-navigation|browser-permissions)
-    bash scripts/ensure_fixture_image.sh \
-      harbor.durp.info/microsoft/playwright:v1.61.1-noble "$engine"
+  browser-navigation)
+    if [[ ${GITLAB_CI:-} == true ]]; then
+      bash scripts/ensure_fixture_image.sh harbor.durp.info/dockerhub/library/caddy:2-alpine "$engine"
+    fi
+    ;;
+  browser-execution)
+    if [[ ${GITLAB_CI:-} == true ]]; then
+      bash scripts/ci_fixture_images.sh staging "$engine"
+    fi
     ;;
   *) : ;;
 esac
 name="durpdeploy-browser-${CI_JOB_ID:-local}-$$"
-directory=$(mktemp -d)
+# Chromium creates Unix sockets under TMPDIR. Keep its private paths short.
+directory=$(mktemp -d /tmp/durpdeploy-browser.XXXXXXXX)
 browser_pid=
 container_started=0
 cleanup() {
   local status=$? cleanup_status=0
-  trap - EXIT HUP INT TERM
+  trap - EXIT HUP INT TERM PIPE
   if [[ -n $browser_pid ]]; then
     # Also stop the child if startup failed before setsid created its group.
     kill -TERM "$browser_pid" 2>/dev/null || true
@@ -38,20 +47,30 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 143' HUP INT TERM
+trap 'exit 141' PIPE
 if [[ $1 == browser-argocd ]]; then
   bash scripts/install_helm_renderer.sh "$directory/helm"
   export PATH="$directory/helm:$PATH"
   export DURPDEPLOY_REQUIRE_HELM=1
 fi
-executable=$(node -e 'try { process.stdout.write(require("playwright").chromium.executablePath()); } catch { process.exit(1); }' 2>/dev/null) || executable=
+if [[ $1 == --private ]]; then
+  executable=${DURPDEPLOY_TEST_BROWSER_EXECUTABLE:?}
+  [[ -x $executable ]]
+else
+  executable=$(node -e 'try { process.stdout.write(require("playwright").chromium.executablePath()); } catch { process.exit(1); }' 2>/dev/null) || executable=
+fi
 if [[ -x $executable ]]; then
+  export DURPDEPLOY_TEST_BROWSER_EXECUTABLE=$executable
   : > "$directory/browser.log"
-  setsid "$executable" --headless --no-sandbox --disable-dev-shm-usage \
+  TMPDIR="$directory" setsid "$executable" --headless --no-sandbox --disable-dev-shm-usage \
     --remote-debugging-address=127.0.0.1 --remote-debugging-port=0 \
     "--user-data-dir=$directory/profile" about:blank > "$directory/browser.log" 2>&1 &
   browser_pid=$!
 else
   # Local callers without the helper image retain the container runtime.
+  unset DURPDEPLOY_TEST_BROWSER_EXECUTABLE
+  bash "$(dirname -- "${BASH_SOURCE[0]}")/ensure_fixture_image.sh" \
+    harbor.durp.info/microsoft/playwright:v1.61.1-noble "$engine"
   "$engine" run --detach --rm --pull=missing --name "$name" \
     --network=host --cap-drop=ALL --security-opt=no-new-privileges \
     --shm-size=256m --entrypoint=/bin/bash \
@@ -76,7 +95,11 @@ done
   echo 'Shared test browser did not become ready' >&2
   exit 1
 }
-if [[ $1 == -- ]]; then
+if [[ $1 == --private ]]; then
+  printf 'DevTools listening on %s\n' "$DURPDEPLOY_TEST_BROWSER_ENDPOINT" >&2
+  # The test owns this process through its stdin pipe. EOF runs cleanup.
+  read -r _ || true
+elif [[ $1 == -- ]]; then
   shift
   (($#)) || { echo 'A browser command is required.' >&2; exit 2; }
   "$@"

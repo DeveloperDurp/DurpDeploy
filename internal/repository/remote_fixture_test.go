@@ -4,12 +4,10 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"durpdeploy/internal/db"
-	"durpdeploy/internal/migrate"
 	"durpdeploy/internal/repository"
 )
 
@@ -23,21 +21,7 @@ func ns(
 
 func remoteFixture(t *testing.T) *repository.Repository {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "remote.db")
-	conn, err := migrate.Run(path +
-		"?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := conn.Close(); err != nil {
-			t.Error(err)
-		}
-		t.Log(
-			"cleanup: fixture connection closed; t.TempDir removes database/WAL/SHM",
-		)
-	})
-	r := repository.New(conn)
+	r := newTestRepo(t)
 	seedRemoteFixture(t, r)
 	return r
 }

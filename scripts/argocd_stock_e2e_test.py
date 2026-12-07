@@ -1,7 +1,7 @@
-"""Run approved package deployments with a scoped account in test-owned Kind clusters."""
+"""Run approved package deployments in two stock ArgoCD installations."""
 
 import base64
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
 import html
 import http.client
 import http.cookiejar
@@ -13,6 +13,7 @@ from pathlib import Path
 import re
 import secrets
 import socket
+import sqlite3
 import ssl
 import subprocess
 import sys
@@ -94,8 +95,8 @@ class HTTP:
 
 
 def patch_data(cluster, resource, name, changes):
-    cluster.kube(
-        "-n", "argocd", "patch", resource, name, "--type=merge", "-p",
+    cluster.control(
+        "patch", resource, name, "--type=merge", "-p",
         json.dumps({"data": changes}),
     )
 
@@ -111,36 +112,52 @@ def apply_object(cluster, document):
 
 
 class StockArgo:
-    def __init__(self, work, kubectl, name):
-        inspect = json.loads((work / f"{name}.inspect.json").read_text())[0]
+    def __init__(self, work, kubectl, cluster, namespace, destinations):
+        inspect = json.loads((work / f"{cluster}.inspect.json").read_text())[0]
         network = inspect["NetworkSettings"]["Networks"]["kind"]
         self.host = network["IPAddress"]
         self.gateway = network["Gateway"]
-        self.forward_log = work / f"{name}-forward.log"
+        self.namespace = namespace
+        self.destinations = destinations
+        self.forward_log = work / f"{namespace}-forward.log"
         self.kube_args = [
-            kubectl, "--kubeconfig", str(work / f"{name}.conf"),
+            kubectl, "--kubeconfig", str(work / f"{cluster}.conf"),
             "--server", f"https://{self.host}:6443", "--tls-server-name", "localhost",
             "--request-timeout=20s",
         ]
-        assert self.kube("get", "node", name + "-control-plane", "-o", "name").strip()
+        assert self.kube("get", "node", cluster + "-control-plane", "-o", "name").strip()
 
     def kube(self, *args):
         return run(*self.kube_args, *args)
 
+    def control(self, *args):
+        return self.kube("-n", self.namespace, *args)
+
     def absent(self, target):
         for kind, name in (("appproject", APP_PROJECT), ("application", target)):
-            assert not self.kube("-n", "argocd", "get", kind, name, "--ignore-not-found", "-o", "name")
-        repos = self.kube(
-            "-n", "argocd", "get", "secrets", "-l", "argocd.argoproj.io/secret-type=repository",
+            assert not self.control("get", kind, name, "--ignore-not-found", "-o", "name")
+        repos = self.control(
+            "get", "secrets", "-l", "argocd.argoproj.io/secret-type=repository",
             "-o", "name",
         )
         assert not repos, "ArgoCD contains a repository after a read-only operation"
+        assert not self.kube(
+            "-n", self.destinations[target], "get", "cm", "sync-proof",
+            "--ignore-not-found", "-o", "name",
+        ), "The destination already contains a workload"
+
+    def verify_workload(self, application, version):
+        config = json.loads(self.kube(
+            "-n", self.destinations[application], "get", "cm", "sync-proof", "-o", "json",
+        ))
+        assert config["data"]["version"] == version
+        assert config["metadata"]["annotations"]["argocd.argoproj.io/installation-id"] == self.namespace
 
     def api_origin(self, cleanup):
         with self.forward_log.open("w") as log:
             process = subprocess.Popen(
                 self.kube_args + [
-                    "-n", "argocd", "port-forward", "svc/argocd-server", ":443",
+                    "-n", self.namespace, "port-forward", f"svc/{self.namespace}-server", ":443",
                     f"--address={self.gateway}", "--pod-running-timeout=45s",
                 ],
                 stdout=log, stderr=log,
@@ -161,21 +178,12 @@ class StockArgo:
 
         return eventually(listening, "ArgoCD test port-forward did not listen on the Kind bridge", 60)
 
-    def prepare(self, cert, key, cleanup):
-        # Bootstrap only these ephemeral Kind clusters with test TLS and a non-admin account.
-        workload_namespaces = (*NAMESPACES.values(), EXTERNAL_NAMESPACE)
-        apply_object(self, {
-            "apiVersion": "v1", "kind": "Secret",
-            "metadata": {"name": "argocd-server-tls", "namespace": "argocd"},
-            "type": "kubernetes.io/tls",
-            "stringData": {"tls.crt": cert.read_text(), "tls.key": key.read_text()},
-        })
-        patch_data(self, "cm", "argocd-tls-certs-cm", {self.gateway: cert.read_text()})
-        patch_data(self, "cm", "argocd-cm", {f"accounts.{ACCOUNT}": "apiKey"})
+    def prepare(self, cert, cleanup):
+        workload_namespaces = self.destinations.values()
         apply_object(self, {
             "apiVersion": "v1", "kind": "Secret",
             "metadata": {
-                "name": "stock-scoped-cluster", "namespace": "argocd",
+                "name": "stock-scoped-cluster", "namespace": self.namespace,
                 "labels": {"argocd.argoproj.io/secret-type": "cluster"},
             },
             "type": "Opaque",
@@ -187,10 +195,6 @@ class StockArgo:
         })
         for namespace in workload_namespaces:
             self.kube("create", "namespace", namespace)
-        services = ("deploy/argocd-server", "deploy/argocd-repo-server")
-        self.kube("-n", "argocd", "rollout", "restart", *services)
-        for service in services:
-            self.kube("-n", "argocd", "rollout", "status", service, "--timeout=75s")
         self.http = HTTP(self.api_origin(cleanup), ssl.create_default_context(cafile=str(cert)))
 
         def server_version():
@@ -201,7 +205,7 @@ class StockArgo:
 
         version = eventually(server_version, "ArgoCD's test API did not start with the scoped TLS certificate")
         assert version.startswith("v3.6.1"), version
-        raw = self.kube("-n", "argocd", "get", "secret", "argocd-initial-admin-secret", "-o", "json")
+        raw = self.control("get", "secret", "argocd-initial-admin-secret", "-o", "json")
         password = base64.b64decode(json.loads(raw)["data"]["password"]).decode()
         admin = self.http.json("POST", "/api/v1/session", {"username": "admin", "password": password})
         self.token = self.http.json(
@@ -210,10 +214,13 @@ class StockArgo:
         )["token"]
         user = self.http.json("GET", "/api/v1/session/userinfo", token=self.token)
         assert user["loggedIn"] and user["username"] in (ACCOUNT, f"{ACCOUNT}:apiKey"), user
+        settings = self.http.json("GET", "/api/v1/settings", token=self.token)
+        assert settings["controllerNamespace"] == self.namespace
+        assert settings["installationID"] == self.namespace
         def has_trust():
             result = subprocess.run(
                 self.kube_args + [
-                    "-n", "argocd", "exec", "deploy/argocd-repo-server",
+                    "-n", self.namespace, "exec", f"deploy/{self.namespace}-repo-server",
                     "--", "cat", f"/app/config/tls/{self.gateway}",
                 ],
                 text=True, capture_output=True, timeout=30,
@@ -225,8 +232,10 @@ class StockArgo:
 
     def policy(
         self, origin, sources=(), deny_sync=False, *, project=APP_PROJECT,
-        applications=tuple(NAMESPACES.values()), project_actions=("get", "create", "update"),
+        applications=None, project_actions=("get", "create", "update"),
     ):
+        if applications is None:
+            applications = tuple(self.destinations)
         subject = "role:dd-stock"
         rules = [f"g, {ACCOUNT}, {subject}"]
 
@@ -379,9 +388,10 @@ def verify(binary, work, backend, proxy, cert, argos):
     client = HTTP(origin, tls)
     email = "argocd-stock@example.test"
     password = secrets.token_urlsafe(32)
+    database = work / "e2e.db"
     env = {key: os.environ[key] for key in ("PATH", "HOME") if key in os.environ}
     env.update(
-        DURPDEPLOY_DB=str(work / "e2e.db"),
+        DURPDEPLOY_DB=str(database),
         DURPDEPLOY_URL=origin,
         DURPDEPLOY_ADDR=f"127.0.0.1:{backend}",
         DURPDEPLOY_SECRET_KEY=base64.b64encode(secrets.token_bytes(32)).decode(),
@@ -421,21 +431,24 @@ def verify(binary, work, backend, proxy, cert, argos):
                 connection.close()
 
         eventually(healthy, "DurpDeploy did not start", 45)
-        verify_deployments(api, client, token, cert, argos, origin, tls, email, password)
+        with closing(sqlite3.connect(
+            f"{database.as_uri()}?mode=rw", uri=True, isolation_level=None,
+        )) as fixture_db:
+            verify_deployments(api, client, token, cert, argos, origin, tls, email, password, fixture_db)
     finally:
         server.terminate()
         server.wait(timeout=30)
 
 
-def save_package_target(api, base, environment, instance, app_project, namespace, revision=None):
+def save_package_target(api, base, environment, instance, argo, app_project, application, revision=None):
     instance_id, credential = instance
     body = {
         "environment_id": environment, "manifest_path": "manifests",
         "new_target": {
             "instance_id": instance_id, "credential_id": credential,
             "application": {
-                "project": app_project, "name": namespace,
-                "destination": {"name": "in-cluster", "namespace": namespace},
+                "project": app_project, "name": application, "namespace": argo.namespace,
+                "destination": {"name": "in-cluster", "namespace": argo.destinations[application]},
             },
         },
     }
@@ -451,12 +464,23 @@ def submit(api, base, plan):
     return f"/deployments/{deployment['id']}"
 
 
-def approve_and_wait(api, path, want):
+def approve_and_wait(api, path, want, *, fixture_db=None):
     api("POST", path + "/approve", {})
     terminal = ("succeeded", "failed", "cancelled", "rejected", "cleanup_unconfirmed")
+    deployment_id = int(path.rsplit("/", 1)[1])
 
     def settled():
         status = api("GET", path)["status"]
+        if fixture_db is not None and status == "running":
+            # Accelerate observation after confirmed submission in the test database.
+            # Preserve the default intervals for setup and policy cache convergence.
+            fixture_db.execute(
+                "UPDATE argocd_sync_requests SET last_checked_at = 0 "
+                "WHERE deployment_id = ? AND state != 'finished' AND last_checked_at BETWEEN 1 AND ? "
+                "AND EXISTS (SELECT 1 FROM argocd_package_operations AS op "
+                "WHERE op.deployment_id = argocd_sync_requests.deployment_id AND op.phase = 'observing')",
+                (deployment_id, int(time.time()) - 2),
+            )
         return status if status in terminal else None
 
     status = eventually(settled, f"{path} did not reach a terminal status", 180)
@@ -466,7 +490,7 @@ def approve_and_wait(api, path, want):
         raise AssertionError(f"{path} ended as {status}, expected {want}")
 
 
-def verify_deployments(api, client, token, cert, argos, origin, tls, email, password):
+def verify_deployments(api, client, token, cert, argos, origin, tls, email, password, fixture_db):
     instances = []
     for index, argo in enumerate(argos):
         argo.policy(origin)
@@ -494,13 +518,13 @@ def verify_deployments(api, client, token, cert, argos, origin, tls, email, pass
 
     def target(stage, index, revision=None):
         return save_package_target(
-            api, base, environments[stage], instances[index], APP_PROJECT, NAMESPACES[stage], revision,
+            api, base, environments[stage], instances[index], argos[index], APP_PROJECT, NAMESPACES[stage], revision,
         )
 
     def plan_data(release, stage):
         return {"release_id": release, "environment_id": environments[stage]}
 
-    def deploy(release, version, stage, index, change=""):
+    def deploy(release, version, stage, index, change="", *, normal_polling=False):
         plan = api("POST", base + "/argocd/application-plan", plan_data(release, stage))
         assert not plan["create_namespace"], "The test cluster only authorizes existing namespaces"
         assert plan.get("app_project_to_create", "") == (APP_PROJECT if change == "create" else ""), plan
@@ -508,9 +532,8 @@ def verify_deployments(api, client, token, cert, argos, origin, tls, email, pass
         deployment = submit(api, base, plan)
         if change == "create":
             argos[index].absent(NAMESPACES[stage])
-        approve_and_wait(api, deployment, "succeeded")
-        config = json.loads(argos[index].kube("-n", NAMESPACES[stage], "get", "cm", "sync-proof", "-o", "json"))
-        assert config["data"]["version"] == version
+        approve_and_wait(api, deployment, "succeeded", fixture_db=None if normal_polling else fixture_db)
+        argos[index].verify_workload(NAMESPACES[stage], version)
         print(f"{deployment} deployed release {version} to {stage} on stock instance {index + 1}.")
 
     first = api("POST", base + "/releases", {"version": VERSIONS[0]}, 201)["id"]
@@ -545,10 +568,10 @@ def verify_deployments(api, client, token, cert, argos, origin, tls, email, pass
     assert no_sync_permission(messages.encode()), "The deployment did not fail on the removed permission"
     print("Pre-sync auth denial failed terminally before any writes. Retrying through the same queue.")
     argo.policy(origin, first_sources)
-    deploy(first, VERSIONS[0], "dev", 0, "create")
+    deploy(first, VERSIONS[0], "dev", 0, "create", normal_polling=True)
     deploy(second, VERSIONS[1], "dev", 0)
     deploy(second, VERSIONS[1], "tst", 0, "update")
-    shared = json.loads(argo.kube("-n", "argocd", "get", "appproject", APP_PROJECT, "-o", "json"))
+    shared = json.loads(argo.control("get", "appproject", APP_PROJECT, "-o", "json"))
     assert not shared["spec"].get("clusterResourceWhitelist")
     assert set(shared["spec"]["sourceRepos"]) == set(first_sources)
     actual = {(item["server"], item["namespace"]) for item in shared["spec"]["destinations"]}
@@ -561,14 +584,15 @@ def verify_deployments(api, client, token, cert, argos, origin, tls, email, pass
     argo.policy(origin, (moved["source_url"],))
     argo.confirm_repository_absence(moved["source_url"])
     deploy(second, VERSIONS[1], "dev", 1, "create")
+    argos[0].verify_workload(NAMESPACES["dev"], VERSIONS[1])
     print("Moving dev deployed the selected release to the other clean ArgoCD instance.")
-    verify_external_project(api, argo, instances[1], origin, lifecycle, environments["dev"])
+    verify_external_project(api, argo, instances[1], origin, lifecycle, environments["dev"], fixture_db)
 
 
-def verify_external_project(api, argo, instance, origin, lifecycle, environment):
+def verify_external_project(api, argo, instance, origin, lifecycle, environment, fixture_db):
     apply_object(argo, {
         "apiVersion": "argoproj.io/v1alpha1", "kind": "AppProject",
-        "metadata": {"name": EXTERNAL_PROJECT, "namespace": "argocd"},
+        "metadata": {"name": EXTERNAL_PROJECT, "namespace": argo.namespace},
         "spec": {
             "sourceRepos": [],
             "destinations": [{"server": CLUSTER_SERVER, "namespace": EXTERNAL_NAMESPACE}],
@@ -578,7 +602,7 @@ def verify_external_project(api, argo, instance, origin, lifecycle, environment)
     })
 
     def app_project():
-        project = json.loads(argo.kube("-n", "argocd", "get", "appproject", EXTERNAL_PROJECT, "-o", "json"))
+        project = json.loads(argo.control("get", "appproject", EXTERNAL_PROJECT, "-o", "json"))
         return project["metadata"]["resourceVersion"], project["spec"]
 
     before = app_project()
@@ -596,7 +620,7 @@ def verify_external_project(api, argo, instance, origin, lifecycle, environment)
     api("PUT", base + "/package-repository", {
         "url_template": origin + "/test-package/{version}.zip", "auth_type": "noauth",
     })
-    source = save_package_target(api, base, environment, instance, EXTERNAL_PROJECT, EXTERNAL_NAMESPACE)["source_url"]
+    source = save_package_target(api, base, environment, instance, argo, EXTERNAL_PROJECT, EXTERNAL_NAMESPACE)["source_url"]
     releases = [api("POST", base + "/releases", {"version": version}, 201)["id"] for version in VERSIONS]
 
     def prepare(release):
@@ -623,10 +647,9 @@ def verify_external_project(api, argo, instance, origin, lifecycle, environment)
         deployment = submit(api, base, plan)
         if not actions:
             argo.confirm_repository_absence(source, EXTERNAL_PROJECT)
-            assert not argo.kube("-n", "argocd", "get", "application", EXTERNAL_NAMESPACE, "--ignore-not-found", "-o", "name")
-        approve_and_wait(api, deployment, "succeeded")
-        config = json.loads(argo.kube("-n", EXTERNAL_NAMESPACE, "get", "cm", "sync-proof", "-o", "json"))
-        assert config["data"]["version"] == version
+            assert not argo.control("get", "application", EXTERNAL_NAMESPACE, "--ignore-not-found", "-o", "name")
+        approve_and_wait(api, deployment, "succeeded", fixture_db=fixture_db)
+        argo.verify_workload(EXTERNAL_NAMESPACE, version)
         assert app_project() == before, "Deployment modified the external AppProject"
         permission = "with" if actions else "without"
         print(f"{deployment} deployed release {version} using the external AppProject {permission} projects,get.")
@@ -634,21 +657,22 @@ def verify_external_project(api, argo, instance, origin, lifecycle, environment)
 
 def main():
     os.umask(0o077)
-    directory, binary, kubectl, *names = sys.argv[1:]
+    directory, binary, kubectl, cluster = sys.argv[1:]
     work = Path(directory)
-    argos = [StockArgo(work, kubectl, name) for name in names]
+    argos = [
+        StockArgo(work, kubectl, cluster, "argocd-a", {name: name for name in NAMESPACES.values()}),
+        StockArgo(work, kubectl, cluster, "argocd-b", {
+            NAMESPACES["dev"]: "dd-stock-b-dev", EXTERNAL_NAMESPACE: EXTERNAL_NAMESPACE,
+        }),
+    ]
     gateway = argos[0].gateway
-    assert all(argo.gateway == gateway for argo in argos)
     cert, key = work / "fixture.pem", work / "fixture.key"
-    sans = f"IP:{gateway}"
-    subprocess.run([
-        "openssl", "req", "-new", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
-        "-subj", f"/CN={gateway}", "-addext", "subjectAltName=" + sans,
-        "-keyout", key, "-out", cert,
-    ], capture_output=True, check=True, timeout=30)
     with ExitStack() as cleanup:
         for argo in argos:
-            argo.prepare(cert, key, cleanup)
+            argo.prepare(cert, cleanup)
+        assert argos[0].http.origin != argos[1].http.origin
+        for argo, other in (argos, argos[::-1]):
+            argo.http.json("GET", "/api/v1/clusters", token=other.token, expected=401)
         backend = local_port()
         proxy = tls_proxy(gateway, backend, cert, key)
         cleanup.callback(proxy.server_close)

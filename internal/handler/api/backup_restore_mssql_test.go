@@ -78,18 +78,20 @@ func (b *restoreMSSQLBackup) recover(t *testing.T) {
 	t.Helper()
 	restoreTerminate(t, b.fixture.native.container)
 	b.fixture.recoverKey(t)
-	for _, path := range []string{"", restoreTruncatedArchive(t, b.archive)} {
-		failed := restoreMSSQL(t, false)
-		if err := restoreMSSQLArchive(t, failed, path); err == nil {
-			t.Fatal("SQL Server accepted a missing or truncated archive")
-		}
-		restoreTerminate(t, failed.container)
-	}
 	target := restoreMSSQL(t, false)
+	if err := restoreMSSQLArchive(t, target, ""); err == nil {
+		t.Fatal("SQL Server accepted a missing archive")
+	}
+	truncated := restoreTruncatedArchive(t, b.archive)
+	if err := restoreMSSQLArchive(t, target, truncated); err == nil {
+		t.Fatal("SQL Server accepted a truncated archive")
+	}
+	// Discard any partial database left by a failed restore.
+	admin := restoreOpen(t, mssqldriver.DriverName, target.adminDSN)
+	restoreSQL(t, admin, "DROP DATABASE IF EXISTS restore_app")
 	if err := restoreMSSQLArchive(t, target, b.archive); err != nil {
 		t.Fatalf("native SQL Server restore failed: %v", err)
 	}
-	admin := restoreOpen(t, mssqldriver.DriverName, target.adminDSN)
 	restoreSQL(
 		t,
 		admin,

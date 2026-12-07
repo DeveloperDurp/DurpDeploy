@@ -37,13 +37,11 @@ func testConfiguredContainerResources(t *testing.T, raised, approval bool) {
 		limits.HelperMemoryOverheadBytes = 256 << 20
 	}
 	f := newConfiguredArtifactE2E(t, &limits)
-	if stagingRuntime(t, "images", "--quiet", configuredPIDImage) == "" {
-		stagingRuntime(t, "pull", "--quiet", configuredPIDImage)
-	}
+	ensureStagingFixtureImage(t, pythonFixtureImage)
 	wantTmpfs := limits.TmpfsBytes
 	step := map[string]any{
 		"name": "Container resource probe", "interpreter": "python3",
-		"container_image": configuredPIDImage,
+		"container_image": pythonFixtureImage,
 	}
 	if approval {
 		step["approval_artifact_path"] = "plan"
@@ -56,7 +54,7 @@ func testConfiguredContainerResources(t *testing.T, raised, approval bool) {
 	if approval {
 		f.api(t, "POST", f.base()+"/steps", map[string]any{
 			"name": "Apply after approval", "script_body": "print('must-not-run')",
-			"interpreter": "python3", "container_image": configuredPIDImage,
+			"interpreter": "python3", "container_image": pythonFixtureImage,
 		}, 201)
 	}
 	release := verificationRelease(t, f, "container-resources")

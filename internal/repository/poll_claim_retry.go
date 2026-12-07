@@ -2,10 +2,8 @@ package repository
 
 import (
 	"context"
-	"errors"
-	"time"
 
-	mssql "github.com/microsoft/go-mssqldb"
+	"durpdeploy/internal/mssqldriver"
 )
 
 func withPollClaimRetry(ctx context.Context, operation func() error) error {
@@ -20,26 +18,11 @@ func withPollClaimRetry(ctx context.Context, operation func() error) error {
 func withPollClaimRetryValue[T any](
 	ctx context.Context, operation func() (T, error),
 ) (T, error) {
-	var zero T
-	for attempt := 0; ; attempt++ {
-		if err := ctx.Err(); err != nil {
-			return zero, err
-		}
-		result, err := withSQLiteBusyRetryValue(ctx, operation)
-		if err == nil {
-			return result, nil
-		}
-		var deadlock mssql.Error
-		if attempt >= 2 || !errors.As(err, &deadlock) ||
-			deadlock.Number != 1205 {
-			return zero, err
-		}
-		timer := time.NewTimer(time.Duration(attempt+1) * 50 * time.Millisecond)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return zero, ctx.Err()
-		case <-timer.C:
-		}
-	}
+	var result T
+	err := mssqldriver.RetryDeadlock(ctx, func() error {
+		var err error
+		result, err = withSQLiteBusyRetryValue(ctx, operation)
+		return err
+	})
+	return result, err
 }

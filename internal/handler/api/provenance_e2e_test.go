@@ -26,40 +26,27 @@ import (
 	"durpdeploy/internal/runner"
 	"durpdeploy/internal/server"
 	"durpdeploy/internal/testutil"
+	"durpdeploy/internal/testutil/sqlitefixture"
 	"github.com/robfig/cron/v3"
-	"github.com/testcontainers/testcontainers-go/modules/postgres"
 )
 
 func provenanceDSN(t *testing.T, backend string) string {
 	t.Helper()
 	switch backend {
 	case "SQLite":
-		return "file:" + filepath.Join(t.TempDir(), "provenance.db") +
-			"?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"
-	case "SQLServer":
-		return testutil.SQLServerDSN(t)
-	default:
-		container, err := postgres.Run(
-			t.Context(),
-			"harbor.durp.info/dockerhub/library/postgres:16-alpine",
-			postgres.WithDatabase(
-				"provenance",
-			),
-			postgres.WithUsername("provenance"),
-			postgres.WithPassword(
-				"fixture-only",
-			),
-			postgres.BasicWaitStrategies(),
+		return sqlitefixture.DSN(
+			t,
+			filepath.Join(t.TempDir(), "provenance.db"),
+			"_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&"+
+				"_pragma=journal_mode(WAL)",
 		)
-		testutil.CleanupContainer(t, container)
-		if err != nil {
-			t.Fatal(err)
-		}
-		dsn, err := container.ConnectionString(t.Context(), "sslmode=disable")
-		if err != nil {
-			t.Fatal(err)
-		}
-		return dsn
+	case "PostgreSQL":
+		return apiPostgres.MigratedDSN(t, backend, migrate.Run)
+	case "SQLServer":
+		return apiSQLServer.MigratedDSN(t, backend, migrate.Run)
+	default:
+		t.Fatalf("unknown provenance database backend %q", backend)
+		return ""
 	}
 }
 
@@ -157,6 +144,18 @@ func newProvenanceE2E(t *testing.T, dsn string) (*artifactE2E, func()) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var srv *httptest.Server
+	closeFixture := func() {
+		if srv != nil {
+			srv.Close()
+			srv = nil
+		}
+		if conn != nil {
+			testutil.Close(t, conn)
+			conn = nil
+		}
+	}
+	t.Cleanup(closeFixture)
 	repo := repository.New(conn)
 	user := seedAPIUser(t, repo, "provenance@example.test", "admin")
 	_, token := seedAPIToken(t, repo, user.ID)
@@ -167,7 +166,6 @@ func newProvenanceE2E(t *testing.T, dsn string) (*artifactE2E, func()) {
 		}}
 	f.session = memberRoleSession(t, f.h, user.ID)
 	f.project, f.environment = seedProject(t, repo), seedEnv(t, repo)
-	var srv *httptest.Server
 	start := func() {
 		repo = repository.New(conn)
 		rnr := runner.New(repo, runner.NewLogBroker())
@@ -178,10 +176,8 @@ func newProvenanceE2E(t *testing.T, dsn string) (*artifactE2E, func()) {
 		f.server, f.baseURL = srv, srv.URL
 	}
 	start()
-	t.Cleanup(func() { srv.Close(); testutil.Close(t, conn) })
 	return f, func() {
-		srv.Close()
-		testutil.Close(t, conn)
+		closeFixture()
 		// Open through migration dispatch, as an actual server restart does.
 		conn, err = migrate.Run(dsn)
 		if err != nil {

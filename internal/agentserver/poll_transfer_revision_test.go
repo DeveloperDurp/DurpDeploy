@@ -3,7 +3,6 @@ package agentserver_test
 import (
 	"context"
 	"net/http"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -30,12 +29,7 @@ func testWaitingPollCannotBorrowTransferCapability(
 	t *testing.T,
 	packaged, withdraw bool,
 ) {
-	f := newAgentFixtureWithDSN(
-		t,
-		filepath.Join(t.TempDir(), "staging-poll.db")+
-			"?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)",
-		nil,
-	)
+	f := newAgentFixture(t)
 	old := startConcurrentPoll(
 		t,
 		f,

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -24,18 +23,17 @@ func lifecycleReorderFixture(
 	positions ...int64,
 ) (*repository.Repository, int64, []db.LifecycleStage) {
 	t.Helper()
-	dsn := "file:" + filepath.Join(t.TempDir(), "reorder.db") +
-		"?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)" +
-		"&_pragma=busy_timeout(5000)"
-	if backend != "SQLite" {
-		dsn = repository.RepositoryDatabaseDSN(t, backend)
+	var repo *repository.Repository
+	if backend == "SQLite" {
+		repo = newTestRepo(t)
+	} else {
+		conn, err := migrate.Run(repository.RepositoryDatabaseDSN(t, backend))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { testutil.Close(t, conn) })
+		repo = repository.New(conn)
 	}
-	conn, err := migrate.Run(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { testutil.Close(t, conn) })
-	repo := repository.New(conn)
 	lc, err := repo.Queries.CreateLifecycle(t.Context(),
 		db.CreateLifecycleParams{Name: "reorder"})
 	if err != nil {

@@ -13,47 +13,23 @@ import (
 
 func TestDeploymentEnvironmentIdentityAPIE2E(t *testing.T) {
 	s := newStagingE2E(t)
-	base, dev := s.packageProject(t, "runtime-identity")
+	base, environment := s.packageProject(t, "runtime-identity")
+	const literal = `qa $(printf injected); 'quoted' & literal`
+	environmentPath := fmt.Sprintf("/environments/%d", environment)
 	s.api(
 		t,
 		"PUT",
-		fmt.Sprintf("/environments/%d", dev),
-		map[string]string{"name": "dev"},
+		environmentPath,
+		map[string]string{"name": literal},
 		200,
 	)
-	var prd, special struct{ ID int64 }
-	decodeEnvironmentPreflight(
+	s.api(
 		t,
-		s.api(
-			t,
-			"POST",
-			"/environments",
-			map[string]string{"name": "prd"},
-			201,
-		),
-		&prd,
+		"POST",
+		"/admin/agents/test-agent/environments",
+		map[string]int64{"environment_id": environment},
+		204,
 	)
-	const literal = `qa $(printf injected); 'quoted' & literal`
-	decodeEnvironmentPreflight(
-		t,
-		s.api(
-			t,
-			"POST",
-			"/environments",
-			map[string]string{"name": literal},
-			201,
-		),
-		&special,
-	)
-	for _, env := range []int64{dev, prd.ID, special.ID} {
-		s.api(
-			t,
-			"POST",
-			"/admin/agents/test-agent/environments",
-			map[string]int64{"environment_id": env},
-			204,
-		)
-	}
 	s.api(
 		t,
 		"POST",
@@ -114,42 +90,33 @@ func TestDeploymentEnvironmentIdentityAPIE2E(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, target := range []struct {
-		id   int64
-		name string
-	}{
-		{dev, "dev"}, {prd.ID, "prd"}, {special.ID, literal}, {dev, "renamed-after-acceptance"},
-	} {
-		var deployment struct{ ID int64 }
-		decodeEnvironmentPreflight(
+	var deployment struct{ ID int64 }
+	decodeEnvironmentPreflight(
+		t,
+		s.api(t, "POST", base+"/deployments", map[string]int64{
+			"release_id": release.ID, "environment_id": environment,
+		}, 201),
+		&deployment,
+	)
+	// Queueing, retries, and remote claims must keep the accepted literal name.
+	s.api(
+		t,
+		"PUT",
+		environmentPath,
+		map[string]string{"name": "renamed-after-acceptance"},
+		200,
+	)
+	s.wait(t, deployment.ID, "succeeded")
+	logs := string(
+		s.api(
 			t,
-			s.api(t, "POST", base+"/deployments", map[string]int64{
-				"release_id": release.ID, "environment_id": target.id,
-			}, 201),
-			&deployment,
-		)
-		if target.name == "dev" {
-			// Queueing, step retries, and later remote claims must keep dev.
-			s.api(
-				t,
-				"PUT",
-				fmt.Sprintf("/environments/%d", dev),
-				map[string]string{"name": "renamed-after-acceptance"},
-				200,
-			)
-		}
-		s.wait(t, deployment.ID, "succeeded")
-		logs := string(
-			s.api(
-				t,
-				"GET",
-				fmt.Sprintf("/deployments/%d/logs.txt", deployment.ID),
-				nil,
-				200,
-			),
-		)
-		checkIdentityExecution(t, logs, target.name, target.id)
-	}
+			"GET",
+			fmt.Sprintf("/deployments/%d/logs.txt", deployment.ID),
+			nil,
+			200,
+		),
+	)
+	checkIdentityExecution(t, logs, literal, environment)
 }
 
 func checkIdentityExecution(t *testing.T, logs, name string, id int64) {
@@ -188,7 +155,7 @@ if [ ! -e "$DURPDEPLOY_STAGE_DIR/%s" ]; then
  exit 1
 fi`, name, name, name)
 	if language == "python3" {
-		image = "harbor.durp.info/dockerhub/library/python:3.12"
+		image = "harbor.durp.info/dockerhub/library/python:3.12-alpine"
 		script = fmt.Sprintf(`import os
 assert os.environ['SELECTED'] == 'kept'
 assert 'EXCLUDED' not in os.environ

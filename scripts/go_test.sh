@@ -89,6 +89,15 @@ bash -c '
         sleep 0.05
         attempts=$((attempts + 1))
     done
+    if [[ ${1:-} == --binary ]]; then
+        shift
+        binary=${1:?missing compiled Go test binary}
+        if [[ ! -f $binary || ! -x $binary ]]; then
+            printf "Compiled Go test binary is not executable: %s\n" "$binary" >&2
+            exit 1
+        fi
+        exec bash "$exec_script" "$@"
+    fi
     exec go test -exec "bash \"$exec_script\"" "$@"
 ' bash "$$" "$script_dir/go_test_exec.sh" "$@" &
 test_pid=$!

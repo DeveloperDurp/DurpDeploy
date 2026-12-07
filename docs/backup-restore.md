@@ -160,8 +160,12 @@ Both server listeners and the SMTP receiver bind to loopback.
 The drill uses generated test credentials and excludes operator application settings.
 Archive files and matching keys stay inside the runner-owned private directory.
 
-SQLite interruption checks allow four minutes for setup and use a five-minute global test timeout.
-Native database interruption checks allow nine minutes for setup and use a ten-minute global test timeout.
+SQLite interruption checks allow four minutes for setup, including compilation.
+Native database interruption checks allow nine minutes for setup, including compilation.
+The Go timeout starts at two minutes for SQLite and four minutes for PostgreSQL and SQL Server.
+The timeout fixture uses twice the TERM fixture's observed startup time plus 30 seconds, within those limits.
+The timeout fixture always gets at least one minute.
+If setup exhausts this budget, the drill retries once with the original Go timeout.
 The active workload has a thirty-minute timeout.
 They check application namespace labels and Testcontainers session labels after interruption.
 They also check removal of owned anonymous database volumes.
@@ -189,8 +193,9 @@ The drill checks these recovery results:
 - Test timeout and interruption remove owned processes, containers, volumes, and temporary data.
 - Cleanup preserves an unrelated container.
 
-PR CI runs the same command in three independent jobs.
-Their names are `Backup restore`, `Backup restore (PostgreSQL)`, and `Backup restore (SQL Server)`.
+PR CI runs `make backup-restore-test` in a separate job for each backend.
+Each job checks cleanup after TERM.
+The PostgreSQL job also checks cleanup after a native Go timeout with a session-owned database volume.
 The drill removes its temporary data, processes, and containers after completion.
 It does not use production backup storage or external notification services.
 Continue the monthly isolated drill to verify actual backup access and deployment settings.

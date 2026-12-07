@@ -4,14 +4,15 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
 
 	"durpdeploy/internal/db"
-	"durpdeploy/internal/migrate"
 	"durpdeploy/internal/repository"
 	"durpdeploy/internal/secret"
+	"durpdeploy/internal/testutil/sqlitefixture"
 )
 
 func TestFactorStore_ActivateTOTP_persistsCiphertextAndHashOnlyRows(
@@ -141,13 +142,10 @@ func newFactorStoreFixture(
 	t *testing.T,
 ) (*db.Queries, *repository.Repository, *sql.DB, db.User) {
 	t.Helper()
-	conn, err := migrate.Run(
-		"file:" + t.TempDir() + "/factor.db?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)",
+	conn := sqlitefixture.Open(
+		t, filepath.Join(t.TempDir(), "factor.db"),
+		"_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)",
 	)
-	if err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
 	queries := db.New(conn)
 	user, err := queries.CreateUser(context.Background(), db.CreateUserParams{
 		Email: "factor@example.com", PasswordHash: "hash", Name: "Factor", Role: "admin",

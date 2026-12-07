@@ -368,17 +368,17 @@ func TestGate_UpperStage_PriorSucceeded_Allowed(t *testing.T) {
 func TestGate_UpperStage_PriorFailed_Blocked(t *testing.T) {
 	h := newHarness(t)
 	hc := h.setupProjectWithLifecycle(t, []string{"Alpha", "Beta"})
-	rel := hc.makeRelease(t, "1.0.0", "exit 1") // fails
-
-	if got := hc.postDeploy(
-		t,
-		rel.ID,
-		hc.envs["Alpha"].ID,
-		false,
-	); got != http.StatusSeeOther {
-		t.Fatalf("Alpha deploy: got %d, want 303", got)
+	rel := hc.makeRelease(t, "1.0.0", "exit 1")
+	if _, err := h.repo.Queries.CreateDeployment(
+		t.Context(),
+		db.CreateDeploymentParams{
+			ReleaseID:     rel.ID,
+			EnvironmentID: hc.envs["Alpha"].ID,
+			Status:        "failed",
+		},
+	); err != nil {
+		t.Fatalf("create failed Alpha deployment: %v", err)
 	}
-	hc.waitForDeploymentStatus(t, rel.ID, hc.envs["Alpha"].ID, "failed")
 
 	if got := hc.postDeploy(
 		t,

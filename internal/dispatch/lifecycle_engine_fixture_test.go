@@ -2,14 +2,12 @@ package dispatch
 
 import (
 	"bytes"
-	"context"
 	"database/sql"
 	"fmt"
-	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/migrate"
@@ -17,11 +15,23 @@ import (
 	"durpdeploy/internal/pgdriver"
 	"durpdeploy/internal/repository"
 	"durpdeploy/internal/testutil"
-
-	"github.com/testcontainers/testcontainers-go"
-	"github.com/testcontainers/testcontainers-go/modules/postgres"
-	"github.com/testcontainers/testcontainers-go/wait"
+	"durpdeploy/internal/testutil/dbfixture"
 )
+
+var lifecyclePostgres, lifecycleSQLServer dbfixture.Server
+
+func TestMain(m *testing.M) {
+	status := m.Run()
+	for _, server := range []*dbfixture.Server{
+		&lifecyclePostgres, &lifecycleSQLServer,
+	} {
+		if err := server.Close(); err != nil {
+			fmt.Fprintln(os.Stderr, "remove dispatch fixture server:", err)
+			status = 1
+		}
+	}
+	os.Exit(status)
+}
 
 type lifecycleEngine struct {
 	name   string
@@ -41,85 +51,21 @@ func provisionLifecycleEngine(t *testing.T, name string) lifecycleEngine {
 			driver: "sqlite",
 		}
 	case "PostgreSQL":
-		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
-		defer cancel()
-		container, err := postgres.Run(
-			ctx,
-			"harbor.durp.info/dockerhub/library/postgres:16-alpine",
-			postgres.WithDatabase("lifecycle"),
-			postgres.WithUsername("lifecycle"),
-			postgres.WithPassword("fixture-only"),
-			postgres.BasicWaitStrategies(),
-		)
-		testutil.CleanupContainer(t, container)
-		if err != nil {
-			t.Fatalf("start required PostgreSQL backend: %v", err)
+		return lifecycleEngine{
+			name:   name,
+			dsn:    lifecyclePostgres.MigratedDSN(t, name, migrate.Run),
+			driver: pgdriver.DriverName,
 		}
-		dsn, err := container.ConnectionString(ctx, "sslmode=disable")
-		if err != nil {
-			t.Fatal(err)
-		}
-		return lifecycleEngine{name, dsn, pgdriver.DriverName}
 	case "SQLServer":
-		return provisionSQLServerLifecycleEngine(t)
+		return lifecycleEngine{
+			name:   name,
+			dsn:    lifecycleSQLServer.MigratedDSN(t, name, migrate.Run),
+			driver: mssqldriver.DriverName,
+		}
 	default:
 		t.Fatalf("unknown lifecycle engine %q", name)
 		return lifecycleEngine{}
 	}
-}
-
-func provisionSQLServerLifecycleEngine(t *testing.T) lifecycleEngine {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
-	defer cancel()
-	const password = "LifecycleFixtureOnly!123"
-	container, err := testcontainers.GenericContainer(ctx,
-		testcontainers.GenericContainerRequest{
-			ContainerRequest: testcontainers.ContainerRequest{
-				Image:        "harbor.durp.info/microsoft/mssql/server:2022-latest",
-				ExposedPorts: []string{"1433/tcp"},
-				Env: map[string]string{
-					"ACCEPT_EULA": "Y", "MSSQL_SA_PASSWORD": password,
-				},
-				WaitingFor: wait.ForLog(
-					"SQL Server is now ready for client connections",
-				).WithStartupTimeout(3 * time.Minute),
-			},
-			Started: true,
-		})
-	testutil.CleanupContainer(t, container)
-	if err != nil {
-		t.Fatalf("start required SQL Server backend: %v", err)
-	}
-	host, err := container.Host(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	port, err := container.MappedPort(ctx, "1433/tcp")
-	if err != nil {
-		t.Fatal(err)
-	}
-	dsn := (&url.URL{
-		Scheme: "sqlserver",
-		User:   url.UserPassword("sa", password),
-		Host:   fmt.Sprintf("%s:%s", host, port.Port()),
-	}).String() + "?database=master&encrypt=false&trustservercertificate=true"
-	probe, err := sql.Open(mssqldriver.DriverName, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer testutil.Close(t, probe)
-	for {
-		if err := probe.PingContext(ctx); err == nil {
-			break
-		}
-		select {
-		case <-ctx.Done():
-			t.Fatalf("wait for SQL Server login: %v", ctx.Err())
-		case <-time.After(250 * time.Millisecond):
-		}
-	}
-	return lifecycleEngine{"SQLServer", dsn, mssqldriver.DriverName}
 }
 
 func openLifecycleEngine(
@@ -127,26 +73,27 @@ func openLifecycleEngine(
 	engine lifecycleEngine,
 ) (*repository.Repository, *repository.Repository) {
 	t.Helper()
-	primary, err := migrate.Run(engine.dsn)
-	if err != nil {
-		t.Fatalf("migrate %s: %v", engine.name, err)
-	}
-	secondary, err := sql.Open(engine.driver, engine.dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := secondary.Ping(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := secondary.Close(); err != nil {
-			t.Error(err)
+	openConnection := func() *sql.DB {
+		t.Helper()
+		conn, err := sql.Open(engine.driver, engine.dsn)
+		if err != nil {
+			t.Fatalf("open %s connection: %v", engine.name, err)
 		}
-		if err := primary.Close(); err != nil {
-			t.Error(err)
+		t.Cleanup(func() { testutil.Close(t, conn) })
+		if err := conn.PingContext(t.Context()); err != nil {
+			t.Fatalf("ping %s connection: %v", engine.name, err)
 		}
-	})
-	return repository.New(primary), repository.New(secondary)
+		return conn
+	}
+	if engine.name == "SQLite" {
+		primary, err := migrate.Run(engine.dsn)
+		if err != nil {
+			t.Fatalf("migrate %s: %v", engine.name, err)
+		}
+		t.Cleanup(func() { testutil.Close(t, primary) })
+		return repository.New(primary), repository.New(openConnection())
+	}
+	return repository.New(openConnection()), repository.New(openConnection())
 }
 
 func seedExactDeadlineClaim(t *testing.T, repo *repository.Repository) {

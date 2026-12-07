@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -23,14 +24,13 @@ func TestDeploymentStagingPackageAPIE2E(t *testing.T) {
 func (s *stagingE2E) checkPackageScenario(t *testing.T, scenario string) {
 	t.Helper()
 	base, environmentID := s.packageProject(t, scenario)
-	workspace := s.packageSource(
-		t,
-		packageSourceConfig{base: base, scenario: scenario},
-	)
-	s.addPackageScenarioSteps(
-		t,
-		packageSourceConfig{base: base, scenario: scenario},
-	)
+	var fetches atomic.Int64
+	config := packageSourceConfig{
+		base: base, scenario: scenario,
+		onFetch: func() { fetches.Add(1) },
+	}
+	workspace := s.packageSource(t, config)
+	s.addPackageScenarioSteps(t, config)
 	var release, deployment struct{ ID int64 }
 	if err := json.Unmarshal(
 		s.api(
@@ -61,6 +61,9 @@ func (s *stagingE2E) checkPackageScenario(t *testing.T, scenario string) {
 		want = "cancelled"
 	}
 	s.wait(t, deployment.ID, want)
+	if scenario == "slow-package" && fetches.Load() < 2 {
+		t.Fatal("deployment did not fetch the slow package")
+	}
 	logs := string(
 		s.api(
 			t,

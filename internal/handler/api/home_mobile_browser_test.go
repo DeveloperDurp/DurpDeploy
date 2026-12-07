@@ -254,6 +254,13 @@ func TestHomeRunningPollBrowserE2E(t *testing.T) {
 	b.call(t, "Emulation.setDeviceMetricsOverride", map[string]any{
 		"width": 375, "height": 900, "deviceScaleFactor": 1, "mobile": false,
 	}, &struct{}{})
+	b.call(t, "Page.addScriptToEvaluateOnNewDocument", map[string]any{
+		"source": `(() => {
+ const schedule = window.setTimeout.bind(window);
+ window.setTimeout = (callback, delay, ...args) =>
+  schedule(callback, delay === 5000 ? 500 : delay, ...args);
+})()`,
+	}, &struct{}{})
 	b.navigateBackTest(t, f.baseURL+"/")
 	b.wait(
 		t,
@@ -273,7 +280,10 @@ func TestHomeRunningPollBrowserE2E(t *testing.T) {
  return true;
 })()`)
 	f.api(t, "POST", f.base()+"/steps", map[string]any{
-		"name": "Refresh check", "script_body": "sleep 8",
+		"name": "Refresh check",
+		"script_body": `set -eu
+echo home-poll-ready
+while [ ! -e /tmp/home-observed ]; do sleep 0.05; done`,
 		"container_image": "harbor.durp.info/dockerhub/library/bash:5.2",
 	}, 201)
 	var release db.Release
@@ -306,6 +316,7 @@ func TestHomeRunningPollBrowserE2E(t *testing.T) {
 	)
 	b.wait(t, `!document.querySelector('#home-deployments.htmx-settling')`)
 	b.screenshot(t, "home-running-poll-375")
+	releaseHomePollStep(t, f, deployment.ID)
 	f.completion(t, deployment.ID, events.DeploymentSucceeded)
 	var stored db.Deployment
 	decodeStepLogTest(
@@ -392,6 +403,7 @@ func TestHomeRunningPollBrowserE2E(t *testing.T) {
 		t,
 		`!document.querySelector('#home-attention .badge') && document.querySelector('#home-running .badge')?.textContent === 'running'`,
 	)
+	releaseHomePollStep(t, f, waiting.ID)
 	f.completion(t, waiting.ID, events.DeploymentSucceeded)
 	b.wait(
 		t,
@@ -410,4 +422,12 @@ func TestHomeRunningPollBrowserE2E(t *testing.T) {
 })().then(Boolean)`)) != "true" {
 		t.Fatal("reduced-motion dashboard refresh animated or lost its content")
 	}
+}
+
+func releaseHomePollStep(t *testing.T, f *artifactE2E, deploymentID int64) {
+	t.Helper()
+	path := fmt.Sprintf("/api/v1/deployments/%d", deploymentID)
+	waitVerificationLog(t, f, path, "home-poll-ready")
+	id := waitDeploymentStepContainer(t, f, path, "Refresh check")
+	stagingRuntime(t, "exec", "--detach", id, "touch", "/tmp/home-observed")
 }

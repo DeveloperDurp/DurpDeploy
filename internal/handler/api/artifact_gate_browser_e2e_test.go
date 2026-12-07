@@ -272,6 +272,57 @@ func verifyArtifactGateReviewViewports(
 	page string,
 ) {
 	t.Helper()
+	browser.call(
+		t,
+		"Page.navigate",
+		map[string]string{"url": page},
+		&struct{}{},
+	)
+	browser.wait(
+		t,
+		`document.querySelector('section[aria-label="Artifact approval"]') && document.querySelector('form[action$="/approve"]')`,
+	)
+	browser.wait(
+		t,
+		`document.querySelector('section[aria-label="Artifact approval"]').innerText.includes('Unverified summary supplied by the deployment step.')`,
+	)
+	browser.evaluate(
+		t,
+		`new Promise(resolve => { function settled(event) { if (event.target.matches('[data-artifact-gates]')) { document.body.removeEventListener('htmx:afterSettle', settled); resolve(true); } } document.body.addEventListener('htmx:afterSettle', settled); })`,
+	)
+	browser.evaluate(
+		t,
+		`document.querySelector('[data-terraform-review]').open = true`,
+	)
+	browser.wait(
+		t,
+		`!!document.querySelector('[data-terraform-plan]') && document.querySelector('[data-terraform-plan]').innerText.includes('example.review') && document.querySelector('[data-terraform-plan]').innerText.includes('visible resource value') && document.querySelector('[data-terraform-plan]').innerText.includes('[REDACTED]')`,
+	)
+	if string(
+		browser.evaluate(
+			t,
+			`new Promise(resolve => {
+  const disclosure = document.querySelector('[data-terraform-review]');
+  document.body.addEventListener('htmx:afterSettle', function settled(event) {
+    if (!event.target.matches('[data-artifact-gates]')) return;
+    document.body.removeEventListener('htmx:afterSettle', settled);
+    resolve(disclosure === document.querySelector('[data-terraform-review]') &&
+      disclosure.open && disclosure.innerText.includes('visible resource value'));
+  });
+})`,
+		),
+	) != "true" {
+		t.Fatal("resource disclosure was lost during polling")
+	}
+	browser.evaluate(
+		t,
+		`document.querySelector('[data-step-index="0"]').open = true`,
+	)
+	browser.wait(
+		t,
+		`document.querySelector('[aria-label="Step logs"]')?.innerText.includes('generation-output-visible')`,
+	)
+	// Resize the open review to check its layout without reloading its data.
 	for _, width := range []int{375, 768, 1280} {
 		browser.call(
 			t,
@@ -284,40 +335,11 @@ func verifyArtifactGateReviewViewports(
 			},
 			&struct{}{},
 		)
-		browser.call(
-			t,
-			"Page.navigate",
-			map[string]string{"url": page},
-			&struct{}{},
-		)
 		browser.wait(
 			t,
-			`document.querySelector('section[aria-label="Artifact approval"]') && document.querySelector('form[action$="/approve"]')`,
+			`document.querySelector('[data-terraform-review]')?.open &&
+!!document.querySelector('[data-terraform-plan]') && document.querySelector('[data-terraform-plan]').innerText.includes('example.review') && document.querySelector('[data-terraform-plan]').innerText.includes('visible resource value') && document.querySelector('[data-terraform-plan]').innerText.includes('[REDACTED]')`,
 		)
-		browser.wait(
-			t,
-			`document.querySelector('section[aria-label="Artifact approval"]').innerText.includes('Unverified summary supplied by the deployment step.')`,
-		)
-		browser.evaluate(
-			t,
-			`new Promise(resolve => { function settled(event) { if (event.target.matches('[data-artifact-gates]')) { document.body.removeEventListener('htmx:afterSettle', settled); resolve(true); } } document.body.addEventListener('htmx:afterSettle', settled); })`,
-		)
-		browser.evaluate(
-			t,
-			`document.querySelector('[data-terraform-review]').open = true`,
-		)
-		browser.wait(
-			t,
-			`!!document.querySelector('[data-terraform-plan]') && document.querySelector('[data-terraform-plan]').innerText.includes('example.review') && document.querySelector('[data-terraform-plan]').innerText.includes('visible resource value') && document.querySelector('[data-terraform-plan]').innerText.includes('[REDACTED]')`,
-		)
-		if string(
-			browser.evaluate(
-				t,
-				`new Promise(resolve => { const disclosure = document.querySelector('[data-terraform-review]'); setTimeout(() => resolve(disclosure === document.querySelector('[data-terraform-review]') && disclosure.open && disclosure.innerText.includes('visible resource value')), 3500); })`,
-			),
-		) != "true" {
-			t.Fatal("resource disclosure was lost during polling")
-		}
 		if string(
 			browser.evaluate(
 				t,
@@ -334,10 +356,6 @@ func verifyArtifactGateReviewViewports(
 		) != "false" {
 			t.Fatal("sensitive content leaked")
 		}
-		browser.evaluate(
-			t,
-			`document.querySelector('[data-step-index="0"]').open = true`,
-		)
 		browser.wait(
 			t,
 			`document.querySelector('[aria-label="Step logs"]')?.innerText.includes('generation-output-visible')`,
@@ -384,12 +402,19 @@ func verifyArtifactGateConfigurationViewport(
 		)
 		browser.wait(
 			t,
-			`document.readyState === 'complete' && window.htmx !== undefined`,
+			fmt.Sprintf(
+				`location.pathname === %q && document.readyState === 'complete' && window.htmx !== undefined`,
+				surface.path,
+			),
 		)
 		if surface.name == "step" {
 			browser.evaluate(
 				t,
 				`document.querySelector('[hx-get$="/steps/new"]').click()`,
+			)
+			browser.wait(
+				t,
+				`document.querySelector('#step-edit-dialog').open && document.querySelector('form[data-step-add-form]') && !document.querySelector('.htmx-request, .htmx-settling')`,
 			)
 		}
 		if surface.name == "runbook" {
@@ -592,7 +617,10 @@ func verifyArtifactGateAgentStep(
 	)
 	browser.wait(
 		t,
-		`!document.querySelector('form[data-step-add-form]')`,
+		fmt.Sprintf(
+			`!document.querySelector('form[data-step-add-form]') && document.querySelector('#step-list')?.textContent.includes('Agent step %d')`,
+			width,
+		),
 	)
 	var steps struct {
 		Items []struct {

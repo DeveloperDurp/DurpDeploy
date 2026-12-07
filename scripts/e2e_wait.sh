@@ -80,3 +80,27 @@ PY
     echo "FAIL: owned E2E server did not become ready" >&2
     return 1
 }
+
+# The harness supplies BASE and its authenticated api_get helper.
+wait_running_deployment() {
+    local id=$1 wanted=$2 timeout=${3:-90} remaining status=
+    local deadline=$((SECONDS + timeout))
+    local url="$BASE/api/v1/deployments/$id"
+    while (( (remaining = deadline - SECONDS) > 0 )); do
+        if ! status=$(api_get --fail --show-error --max-time "$remaining" "$url/status" |
+            python3 -c 'import json,sys; print(json.load(sys.stdin)["status"])'); then
+            status=
+            break
+        fi
+        case "$status" in
+            succeeded|failed|cancelled|rejected|expired|cleanup_unconfirmed) break ;;
+        esac
+        sleep 0.25
+    done
+    [[ "$status" == "$wanted" ]] && return 0
+    printf 'FAIL: deployment %s=%s, want %s\n' "$id" "${status:-unknown}" "$wanted" >&2
+    echo "=== Deployment #$id: redacted log export ===" >&2
+    api_get --fail --show-error --max-time 10 "$url/logs.txt" >&2 ||
+        echo "WARN: deployment log export unavailable" >&2
+    return 1
+}

@@ -3,14 +3,16 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"go.yaml.in/yaml/v3"
 )
 
 type ciRule struct {
-	If   string `yaml:"if"`
-	When string `yaml:"when"`
+	If    string   `yaml:"if"`
+	When  string   `yaml:"when"`
+	Needs []string `yaml:"needs"`
 }
 
 type ciJob struct {
@@ -59,9 +61,9 @@ func TestTransportScanOnlyPipelineCannotIncludePublication(t *testing.T) {
 		}
 	}
 	if !found[".gitlab/ci/security.yml"] || !found[".gitlab/ci/release.yml"] ||
-		!blocked(pipeline.Publish.Rules) || blocked(pipeline.Runtime.Rules) {
+		!blocked(pipeline.Publish.Rules) || len(pipeline.Runtime.Rules) != 1 {
 		t.Fatal(
-			"scan-only pipeline is missing its publication barrier or runtime",
+			"scan-only pipeline is missing its publication barrier",
 		)
 	}
 }
@@ -80,11 +82,17 @@ func TestTransportScanOnlyPipelineRetainsEvidenceAndExcludesCredentials(
 		t.Fatal(err)
 	}
 	job, ok := jobs["transport-security"]
-	if !ok || len(job.Needs) != 1 || job.Needs[0] != "ci-runtime" ||
+	if !ok || len(job.Needs) != 0 ||
 		len(
 			job.Artifacts.Paths,
 		) != 1 || job.Artifacts.Paths[0] != "artifacts/transport/" {
 		t.Fatal("transport job must retain only its sanitized evidence")
+	}
+	if len(job.Rules) != 2 ||
+		job.Rules[0].If != `$CI_PIPELINE_SOURCE == "merge_request_event"` ||
+		!slices.Equal(job.Rules[0].Needs, []string{"version", "images"}) ||
+		len(job.Rules[1].Needs) != 0 {
+		t.Fatal("only the merge request transport job needs the built image")
 	}
 	for _, name := range []string{"security-scan", "container-security"} {
 		rules := jobs[name].Rules

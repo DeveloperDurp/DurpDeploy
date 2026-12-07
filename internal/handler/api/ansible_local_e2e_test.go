@@ -29,7 +29,7 @@ func localAnsibleDefinition(t *testing.T) stepdefinition.Definition {
 }
 
 func TestAnsibleLocalRetryAPIE2E(t *testing.T) {
-	f := newArtifactE2E(t)
+	f := newAnsibleArtifactE2E(t)
 	definition := localAnsibleDefinition(t)
 	definition.MaxRetries = 1
 	definition.Ansible.ExtraVars = map[string]string{
@@ -66,7 +66,7 @@ func TestAnsibleLocalRetryAPIE2E(t *testing.T) {
 }
 
 func TestAnsibleLocalURICheckModeAPIE2E(t *testing.T) {
-	f := newArtifactE2E(t)
+	f := newAnsibleArtifactE2E(t)
 	definition := localAnsibleDefinition(t)
 	definition.Ansible.ExtraVars = map[string]string{
 		"stage_dir": "DURPDEPLOY_STAGE_DIR",
@@ -115,7 +115,7 @@ func TestAnsibleLocalURICheckModeAPIE2E(t *testing.T) {
 }
 
 func TestAnsibleLocalAPIE2E(t *testing.T) {
-	f := newArtifactE2E(t)
+	f := newAnsibleArtifactE2E(t)
 	definition := localAnsibleDefinition(t)
 	var step struct{ ID int64 }
 	decodeLifecycleTest(
@@ -169,7 +169,7 @@ func TestAnsibleLocalAPIE2E(t *testing.T) {
 }
 
 func TestAnsibleLocalPackageHandoffAPIE2E(t *testing.T) {
-	f := newArtifactE2E(t)
+	f := newAnsibleArtifactE2E(t)
 	definition := localAnsibleDefinition(t)
 	definition.Ansible.Playbook = "- ansible.builtin.import_playbook: '{{ package_dir }}/local.yml'\n"
 	definition.Ansible.ExtraVars = map[string]string{

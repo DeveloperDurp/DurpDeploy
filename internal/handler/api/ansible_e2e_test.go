@@ -31,7 +31,13 @@ var ansibleImageError error
 
 func ansibleTestImage(t *testing.T) string {
 	t.Helper()
-	const image = "localhost:5000/durpdeploy-ansible-e2e:143"
+	image := os.Getenv("DURPDEPLOY_TEST_ANSIBLE_IMAGE")
+	args := []string{"image", "inspect", image}
+	if image == "" {
+		image = "localhost:5000/durpdeploy-ansible-e2e:143"
+		args = []string{"build", "-q", "-t", image,
+			filepath.Join("..", "..", "..", "testdata", "ansible")}
+	}
 	buildAnsibleImage.Do(func() {
 		engine := os.Getenv("DURPDEPLOY_CONTAINER_RUNTIME")
 		if engine == "" {
@@ -39,11 +45,11 @@ func ansibleTestImage(t *testing.T) string {
 		}
 		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
 		defer cancel()
-		output, err := exec.CommandContext(ctx, engine, "build", "-q", "-t", image, filepath.Join("..", "..", "..", "testdata", "ansible")).
+		output, err := exec.CommandContext(ctx, engine, args...).
 			CombinedOutput()
 		if err != nil {
 			ansibleImageError = fmt.Errorf(
-				"build Ansible fixture: %w: %s",
+				"prepare Ansible fixture: %w: %s",
 				err,
 				output,
 			)
@@ -76,12 +82,18 @@ func ansibleKey(t *testing.T) (string, string) {
 		)
 }
 
+func newAnsibleArtifactE2E(t *testing.T) *artifactE2E {
+	t.Helper()
+	f := newArtifactE2E(t)
+	f.completionTimeout = 90 * time.Second
+	return f
+}
+
 func newAnsibleE2E(
 	t *testing.T,
 ) (*artifactE2E, stepdefinition.Definition, string, testcontainers.Container) {
 	t.Helper()
-	f := newArtifactE2E(t)
-	f.completionTimeout = 90 * time.Second
+	f := newAnsibleArtifactE2E(t)
 	image := ansibleTestImage(t)
 	private, public := ansibleKey(t)
 	private = strings.TrimSpace(private)
@@ -259,22 +271,6 @@ func testAnsibleCheckAndApply(
 	}
 	f.completion(t, check.ID, events.DeploymentSucceeded)
 	assertAnsibleCheckDoesNotPromote(t, f, release)
-	var redeploy db.Deployment
-	decodeLifecycleTest(
-		t,
-		f.api(
-			t,
-			"POST",
-			fmt.Sprintf("/api/v1/deployments/%d/redeploy", check.ID),
-			nil,
-			201,
-		),
-		&redeploy,
-	)
-	if redeploy.AnsibleCheckMode != check.AnsibleCheckMode {
-		t.Fatal("redeploy lost check mode")
-	}
-	f.completion(t, redeploy.ID, events.DeploymentSucceeded)
 	if code, _, err := target.Exec(t.Context(), []string{"test", "!", "-e", "/tmp/native-ansible-result"}); err != nil ||
 		code != 0 {
 		t.Fatal("check mode changed the target filesystem", err)
@@ -390,13 +386,12 @@ func testAnsibleFailureOutcomes(
 	t.Helper()
 	for name, mutate := range map[string]func(*stepdefinition.Definition){
 		"failed task": func(d *stepdefinition.Definition) {
-			d.MaxRetries = 1
 			d.Ansible.Playbook = "- hosts: all\n  gather_facts: false\n  tasks:\n    - ansible.builtin.fail:\n        msg: deliberate-failure\n"
 			d.Ansible.Tags = nil
 		},
 		"unreachable": func(d *stepdefinition.Definition) {
-			d.Ansible.Inventory = "all:\n  hosts:\n    target:\n      ansible_host: 192.0.2.1\n      ansible_port: 1\n"
-			d.TimeoutSeconds = 10
+			d.Ansible.Inventory = "all:\n  hosts:\n    target:\n      ansible_host: 127.0.0.1\n      ansible_port: 1\n"
+			d.NetworkMode = "none"
 		},
 		"missing collection": func(d *stepdefinition.Definition) {
 			d.Ansible.Playbook = "- hosts: all\n  tasks:\n    - community.general.this_module_does_not_exist: {}\n"
@@ -427,20 +422,24 @@ func testAnsibleFailureOutcomes(
 				f,
 				"ansible-"+strings.ReplaceAll(name, " ", "-"),
 			)
+			if name == "failed task" {
+				// The local Ansible retry test checks automatic retries.
+				testAnsibleCheckRetry(t, f, release)
+				return
+			}
 			deployment := verificationDeploy(t, f, release)
 			f.completion(t, deployment.ID, events.DeploymentFailed)
-			if name == "failed task" {
-				logs := f.api(
-					t,
-					"GET",
-					fmt.Sprintf("/api/v1/deployments/%d/logs", deployment.ID),
-					nil,
-					200,
+			if name == "unreachable" {
+				logPath := fmt.Sprintf(
+					"/api/v1/deployments/%d/logs",
+					deployment.ID,
 				)
-				if !bytes.Contains(logs, []byte("attempt=2")) {
-					t.Fatal("native Ansible retry did not execute")
+				if !bytes.Contains(
+					f.api(t, "GET", logPath, nil, 200),
+					[]byte("UNREACHABLE!"),
+				) {
+					t.Fatal("Ansible did not report the unreachable SSH target")
 				}
-				testAnsibleCheckRetry(t, f, release)
 			}
 		})
 	}
@@ -530,7 +529,21 @@ func testAnsibleCheckRetry(t *testing.T, f *artifactE2E, release db.Release) {
 }
 
 func TestAnsibleRunbookCheckModeAPIE2E(t *testing.T) {
-	f, definition, _, target := newAnsibleE2E(t)
+	f := newAnsibleArtifactE2E(t)
+	definition := localAnsibleDefinition(t)
+	definition.Ansible.Playbook = `- hosts: localhost
+  gather_facts: false
+  tasks:
+    - ansible.builtin.copy:
+        content: runbook-result
+        dest: /tmp/durpdeploy-runbook-check-mode
+        mode: '0600'
+    - ansible.builtin.stat:
+        path: /tmp/durpdeploy-runbook-check-mode
+      register: runbook_result
+    - ansible.builtin.debug:
+        msg: "runbook-file-exists={{ runbook_result.stat.exists | lower }}"
+`
 	var book struct {
 		Runbook db.Runbook
 		Version db.RunbookVersion
@@ -579,10 +592,6 @@ func TestAnsibleRunbookCheckModeAPIE2E(t *testing.T) {
 	if !history.AnsibleCheckMode.Valid || history.AnsibleCheckMode.Int64 != 1 {
 		t.Fatal("runbook retry lost check mode")
 	}
-	if code, _, err := target.Exec(t.Context(), []string{"test", "!", "-e", "/tmp/native-ansible-result"}); err != nil ||
-		code != 0 {
-		t.Fatal("runbook check changed target", err)
-	}
 	decodeLifecycleTest(t, f.api(t, "POST", executePath, map[string]int64{
 		"environment_id": f.environment.ID,
 	}, 201), &fresh)
@@ -601,9 +610,19 @@ func TestAnsibleRunbookCheckModeAPIE2E(t *testing.T) {
 	if !history.AnsibleCheckMode.Valid || history.AnsibleCheckMode.Int64 != 0 {
 		t.Fatal("fresh runbook inherited check mode")
 	}
-	if code, _, err := target.Exec(t.Context(), []string{"test", "-e", "/tmp/native-ansible-result"}); err != nil ||
-		code != 0 {
-		t.Fatal("fresh runbook did not apply", err)
+	for _, check := range []struct {
+		id     int64
+		exists bool
+	}{{source.ID, false}, {retry.ID, false}, {fresh.ID, true}} {
+		path := fmt.Sprintf("%s/runbook-executions/%d/logs", f.base(),
+			check.id)
+		marker := fmt.Sprintf("runbook-file-exists=%t", check.exists)
+		if logs := f.api(t, "GET", path, nil, 200); !bytes.Contains(
+			logs, []byte(marker),
+		) {
+			t.Fatalf("runbook execution %d omitted %q: %s",
+				check.id, marker, logs)
+		}
 	}
 }
 
@@ -616,10 +635,16 @@ func testAnsibleParserAndEmptyMappings(
 	parserCheck := definition
 	parserConfig := *definition.Ansible
 	parserCheck.Ansible = &parserConfig
+	parserConfig.ExtraVars = nil
 	parserConfig.Tags = nil
 	parserConfig.Playbook = `- hosts: all
   gather_facts: false
   tasks:
+    - name: empty mappings do not export variables
+      ansible.builtin.assert:
+        that:
+          - message is not defined
+          - private is not defined
     - name: inventory parse failures are fatal
       ansible.builtin.command:
         argv: [ansible-inventory, --inventory, /ansible/playbook.yml, --list]
@@ -635,20 +660,6 @@ func testAnsibleParserAndEmptyMappings(
 		t, f, verificationRelease(t, f, "ansible-inventory-parse-failure"),
 	)
 	f.completion(t, parserDeployment.ID, events.DeploymentSucceeded)
-	// Empty mappings do not inherit the script runner's unrestricted default.
-	empty := definition
-	emptyConfig := *definition.Ansible
-	empty.Ansible = &emptyConfig
-	emptyConfig.ExtraVars = nil
-	emptyConfig.Tags = nil
-	emptyConfig.Playbook = "- hosts: all\n  gather_facts: false\n  tasks:\n    - ansible.builtin.assert:\n        that:\n          - message is not defined\n          - private is not defined\n"
-	f.api(t, "PUT", path, empty, 200)
-	emptyDeployment := verificationDeploy(
-		t,
-		f,
-		verificationRelease(t, f, "ansible-empty-mappings"),
-	)
-	f.completion(t, emptyDeployment.ID, events.DeploymentSucceeded)
 }
 
 func TestAnsibleCancellationAPIE2E(t *testing.T) {

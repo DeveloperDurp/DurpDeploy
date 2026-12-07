@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -26,7 +25,6 @@ import (
 	"durpdeploy/internal/server"
 	"durpdeploy/internal/testutil"
 	"github.com/robfig/cron/v3"
-	"github.com/testcontainers/testcontainers-go/modules/postgres"
 )
 
 type stageOrderFixture struct {
@@ -55,7 +53,7 @@ func TestLifecycleStageOrderAPIWebE2E(t *testing.T) {
 
 func newStageOrderFixture(t *testing.T, backend string) *stageOrderFixture {
 	t.Helper()
-	conn, err := migrate.Run(stageOrderDSN(t, backend))
+	conn, err := migrate.Run(projectUpdateDSN(t, backend))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -494,41 +492,6 @@ func (f *stageOrderFixture) checkExhaustedAppend(environmentID int64) {
 }
 
 func orderPosition(value int64) *int64 { return &value }
-
-func stageOrderDSN(t *testing.T, backend string) string {
-	t.Helper()
-	switch backend {
-	case "SQLite":
-		return "file:" + filepath.Join(t.TempDir(), "stage-order.db") +
-			"?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)" +
-			"&_pragma=busy_timeout(5000)"
-	case "PostgreSQL":
-		container, err := postgres.Run(
-			t.Context(),
-			"harbor.durp.info/dockerhub/library/postgres:16-alpine",
-			postgres.WithDatabase("project"),
-			postgres.WithUsername("project"),
-			postgres.WithPassword(
-				"fixture-only",
-			),
-			postgres.BasicWaitStrategies(),
-		)
-		testutil.CleanupContainer(t, container)
-		if err != nil {
-			t.Fatal(err)
-		}
-		dsn, err := container.ConnectionString(t.Context(), "sslmode=disable")
-		if err != nil {
-			t.Fatal(err)
-		}
-		return dsn
-	case "SQLServer":
-		return testutil.SQLServerDSN(t)
-	default:
-		t.Fatalf("unknown backend %q", backend)
-		return ""
-	}
-}
 
 type stageOrderResponse struct {
 	status int

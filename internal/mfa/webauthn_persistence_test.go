@@ -3,23 +3,20 @@ package mfa
 import (
 	"bytes"
 	"context"
+	"path/filepath"
 	"testing"
 
 	"durpdeploy/internal/db"
-	"durpdeploy/internal/migrate"
+	"durpdeploy/internal/testutil/sqlitefixture"
 )
 
 func TestWebAuthn_AttestationMetadataPersistsThroughGeneratedQueries(
 	t *testing.T,
 ) {
 	// Given: a migrated database and one MFA user.
-	conn, err := migrate.Run(
-		"file:" + t.TempDir() + "/mfa.db?_pragma=foreign_keys(1)",
+	conn := sqlitefixture.Open(
+		t, filepath.Join(t.TempDir(), "mfa.db"), "_pragma=foreign_keys(1)",
 	)
-	if err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
 	queries := db.New(conn)
 	user, err := queries.CreateUser(context.Background(), db.CreateUserParams{
 		Email: "adapter@example.com", PasswordHash: "hash", Name: "Adapter", Role: "admin",

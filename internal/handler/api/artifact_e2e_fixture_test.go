@@ -67,11 +67,7 @@ func newArtifactE2E(t *testing.T, binary ...string) *artifactE2E {
 	return newConfiguredArtifactE2E(t, nil, binary...)
 }
 
-func newConfiguredArtifactE2E(
-	t *testing.T,
-	container *config.ContainerLimits,
-	binary ...string,
-) *artifactE2E {
+func setArtifactRuntime(t *testing.T) {
 	t.Helper()
 	if os.Getenv("DURPDEPLOY_CONTAINER_RUNTIME") == "" {
 		kind := "docker"
@@ -80,6 +76,15 @@ func newConfiguredArtifactE2E(
 		}
 		t.Setenv("DURPDEPLOY_CONTAINER_RUNTIME", kind)
 	}
+}
+
+func newConfiguredArtifactE2E(
+	t *testing.T,
+	container *config.ContainerLimits,
+	binary ...string,
+) *artifactE2E {
+	t.Helper()
+	setArtifactRuntime(t)
 	t.Setenv("DURPDEPLOY_CONTAINER_NAMESPACE", "artifact-e2e-"+uuid.NewString())
 	var settings *config.Config
 	if container != nil {
@@ -285,6 +290,18 @@ func (f *artifactE2E) completion(t *testing.T, id int64, want events.Type) {
 				return
 			}
 		case <-ctx.Done():
+			statusCtx, cancelStatus := context.WithTimeout(
+				t.Context(), time.Second,
+			)
+			deployment, err := f.h.repo.Queries.GetDeployment(statusCtx, id)
+			cancelStatus()
+			if err == nil {
+				t.Logf(
+					"deployment %d status at deadline: %s",
+					id,
+					deployment.Status,
+				)
+			}
 			t.Fatalf("deployment %d did not finish: %v", id, ctx.Err())
 		}
 	}

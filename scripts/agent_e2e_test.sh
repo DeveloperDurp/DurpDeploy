@@ -37,6 +37,10 @@ while (($#)); do
 		MODE=mixed
 		shift
 		;;
+	--smoke)
+		MODE=smoke
+		shift
+		;;
 	--require)
 		[[ $# -ge 2 ]] || { printf '%s\n' 'ERROR: --require needs a value' >&2; exit 2; }
 		REQUIRE=$2
@@ -99,7 +103,15 @@ console.log(`${label} exact-events=${events.length} result=pass`);
 JS
 }
 
-prepare_agent_source() {
+prepare_agent() {
+	local binary=${DURPDEPLOY_AGENT_E2E_BINARY:-}
+	if [[ -n $binary ]]; then
+		[[ $binary == /* && -f $binary && -x $binary ]] || {
+			printf 'ERROR: use an absolute executable agent binary path: %s\n' "$binary" >&2
+			return 1
+		}
+		return 0
+	fi
 	local agent_root=${DURPDEPLOY_AGENT_WORKTREE:-}
 	if [[ -z $agent_root ]]; then
 		agent_root="$RUN_DIR/agent-source"
@@ -113,14 +125,13 @@ prepare_agent_source() {
 		printf 'ERROR: standalone agent source not found: %s\n' "$agent_root" >&2
 		return 1
 	}
-	printf '%s' "$agent_root"
+	export DURPDEPLOY_AGENT_WORKTREE=$agent_root
 }
 
 run_failure_matrix() {
 	verify_require "${EXPECTED[@]}"
 	node --test scripts/agent_fault_proxy_test.mjs
-	local agent_root
-	agent_root=$(prepare_agent_source) || return 1
+	prepare_agent || return 1
 	local matrix_status=0
 	local scenario output lifecycle_flag
 	for scenario in "${EXPECTED[@]}"; do
@@ -133,7 +144,7 @@ run_failure_matrix() {
 			lifecycle_flag=--lifecycle
 			;;
 		esac
-		if ! DURPDEPLOY_AGENT_WORKTREE="$agent_root" node \
+		if ! node \
 			scripts/agent_admin_browser_proof.mjs ${lifecycle_flag:+"$lifecycle_flag"} \
 			--fault-scenario "$scenario" \
 			--evidence-dir "$EVIDENCE_DIR/failure-matrix/$scenario" \
@@ -153,26 +164,28 @@ run_failure_matrix() {
 }
 
 run_happy() {
-	local agent_root
-	agent_root=$(prepare_agent_source) || return 1
+	prepare_agent || return 1
 	mkdir -p "$EVIDENCE_DIR/browser"
-	DURPDEPLOY_AGENT_WORKTREE="$agent_root" node \
+	node \
 		scripts/agent_admin_browser_proof.mjs --lifecycle \
 		--evidence-dir "$EVIDENCE_DIR/browser"
-	DURPDEPLOY_AGENT_WORKTREE="$agent_root" node \
-		scripts/agent_admin_browser_proof.mjs --lifecycle --default-agent-port \
-		--evidence-dir "$EVIDENCE_DIR/default-agent-port"
+	if [[ $MODE == smoke ]]; then
+		run_mixed --default-agent-port
+	else
+		node \
+			scripts/agent_admin_browser_proof.mjs --lifecycle --default-agent-port \
+			--evidence-dir "$EVIDENCE_DIR/default-agent-port"
+	fi
 	printf '%s\n' 'agent E2E SQLite paired remote lifecycle: PASS'
 }
 
 run_mixed() {
 	verify_require mixed-interpreter
-	local agent_root
-	agent_root=$(prepare_agent_source) || return 1
+	prepare_agent || return 1
 	mkdir -p "$EVIDENCE_DIR/mixed-interpreter"
 	local output="$RUN_DIR/mixed-interpreter.txt"
-	if ! DURPDEPLOY_AGENT_WORKTREE="$agent_root" node \
-		scripts/agent_admin_browser_proof.mjs --lifecycle --mixed-interpreter \
+	if ! node \
+		scripts/agent_admin_browser_proof.mjs --lifecycle --mixed-interpreter "$@" \
 		--evidence-dir "$EVIDENCE_DIR/mixed-interpreter" \
 		>"$output" 2>&1; then
 		printf 'FAIL mixed-interpreter\n' >&2
@@ -191,6 +204,6 @@ run_mixed() {
 cd "$ROOT"
 case "$MODE" in
 failure) run_failure_matrix ;;
-happy) run_happy ;;
+happy|smoke) run_happy ;;
 mixed) run_mixed ;;
 esac

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Build the locked agent once, then verify and load it in each private runtime.
+# Build the locked agent once. Verify its artifacts before using either one.
 set -euo pipefail
 [[ ${GITLAB_CI:-} == true ]]
-action=${1:?usage: ci_agent_image.sh build|load}
+action=${1:?usage: ci_agent_image.sh build|verify|load|test-container}
 directory=artifacts/agent-build
 image="localhost/durpdeploy-agent:gitlab-${CI_PIPELINE_ID:?}"
 module=github.com/DeveloperDurp/durpdeploy-agent
@@ -10,6 +10,7 @@ version=$(go list -m -f '{{.Version}}' "$module")
 sum=$(go list -m -f '{{.Sum}}' "$module")
 case $action in
   build)
+    go mod download "$module"
     source=$(go list -m -f '{{.Dir}}' "$module")
     private=$(mktemp -d)
     container=
@@ -37,7 +38,7 @@ case $action in
         archive:$archive,binary:$binary}' > "$directory/source.json"
     printf 'AGENT_BUILD_JOB_ID=%s\n' "$CI_JOB_ID" > "$directory/build.env"
     ;;
-  load)
+  verify|load|test-container)
     jq -e --arg commit "${CI_COMMIT_SHA:?}" --arg version "$version" \
       --arg sum "$sum" --arg image "$image" --argjson pipeline "$CI_PIPELINE_ID" \
       --argjson job "${AGENT_BUILD_JOB_ID:?}" '
@@ -52,9 +53,31 @@ case $action in
       digest=$(jq -er --arg field "$field" '.[$field]' "$directory/source.json")
       printf '%s  %s\n' "$digest" "$directory/$file" | sha256sum -c -
     done
-    "${DURPDEPLOY_CONTAINER_RUNTIME:?}" load --input "$directory/image.tar"
-    "${DURPDEPLOY_CONTAINER_RUNTIME}" image inspect "$image" >/dev/null
+    if [[ $action != verify ]]; then
+      "${DURPDEPLOY_CONTAINER_RUNTIME:?}" load --input "$directory/image.tar"
+      "${DURPDEPLOY_CONTAINER_RUNTIME}" image inspect "$image" >/dev/null
+    fi
     chmod 0755 "$directory/agent"
+    if [[ $action == test-container ]]; then
+      export AGENT_TEST_RUNTIME="$DURPDEPLOY_CONTAINER_RUNTIME"
+      export AGENT_TEST_SOCKET="${DOCKER_HOST:?}"
+      export AGENT_TEST_IMAGE="$image"
+      # The locked agent runs its own executor suite on Docker and Podman.
+      if [[ ${CI_PIPELINE_SOURCE:-} == merge_request_event &&
+            -n ${CI_MERGE_REQUEST_DIFF_BASE_SHA:-} ]] &&
+          git diff --quiet "$CI_MERGE_REQUEST_DIFF_BASE_SHA" "$CI_COMMIT_SHA" -- go.mod go.sum; then
+        printf '%s\n' 'Agent dependency locks match the merge request base.'
+      else
+        go mod download "$module"
+        source=$(go list -m -f '{{.Dir}}' "$module")
+        make -C "$source" container-executor-contract
+      fi
+      binary="${CI_PROJECT_DIR:?}/artifacts/native-test-bin/agent-container.test"
+      chmod u+x "$binary"
+      bash scripts/run_named_go_tests.sh --binary "$binary" \
+        --tags e2e,agentcontainer --timeout 8m --packages ./internal/agentserver \
+        --tests TestAgentContainerAPIE2E --require TestAgentContainerAPIE2E
+    fi
     ;;
   *) echo 'Unknown agent image action' >&2; exit 2 ;;
 esac

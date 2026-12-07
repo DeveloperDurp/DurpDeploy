@@ -1,31 +1,21 @@
 # Run the open-source Chromium headless shell with system OpenSSL.
-FROM harbor.durp.info/dockerhub/library/ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
+FROM harbor.durp.info/dockerhub/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
-# Bootstrap HTTPS trust before apt installs Ubuntu's ca-certificates package.
+# Bootstrap HTTPS trust before apt installs Debian's ca-certificates package.
 COPY --from=harbor.durp.info/dockerhub/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 
 # BusyBox supplies hexdump and nslookup under GPL-2.0. Keep package notices.
 # testssl.sh v3.2.4, GPL-2.0. Keep the complete source and license notices.
 # Run with system OpenSSL, without the bundled third-party executable files.
 RUN export SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt && \
-    sed -i 's|^URIs: .*|URIs: https://mirrors.mit.edu/ubuntu/|' /etc/apt/sources.list.d/ubuntu.sources && \
+    sed -Ei 's|^URIs: https?://|URIs: https://|' /etc/apt/sources.list.d/debian.sources && \
     apt-get update --error-on=any && \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends --no-upgrade \
-      busybox-static=1:1.37.0-7ubuntu1 ca-certificates curl debian-archive-keyring && \
-    printf 'deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] %s %s main\n' \
-      'https://deb.debian.org/debian' trixie \
-      'https://security.debian.org/debian-security' trixie-security \
-      > /etc/apt/sources.list.d/debian.list && \
-    printf '%s\n' \
-      'Package: *' 'Pin: origin deb.debian.org' 'Pin-Priority: 100' '' \
-      'Package: *' 'Pin: origin security.debian.org' 'Pin-Priority: 100' \
-      > /etc/apt/preferences.d/debian && \
-    apt-get update --error-on=any && \
-    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends --no-upgrade \
+      busybox-static=1:1.37.0-6+b9 ca-certificates \
       chromium-common=156.0.8078.129-1~deb13u1 \
-      chromium-headless-shell=156.0.8078.129-1~deb13u1 && \
-    rm /etc/apt/sources.list.d/debian.list /etc/apt/preferences.d/debian && \
+      chromium-headless-shell=156.0.8078.129-1~deb13u1 \
+      curl procps=2:4.0.4-9 && \
     ln -s /bin/busybox /usr/local/bin/hexdump && \
     ln -s /bin/busybox /usr/local/bin/nslookup && \
     rm -rf /var/lib/apt/lists/* && \
@@ -44,4 +34,5 @@ COPY scripts/transport_testssl_report.sh /opt/testssl-report.sh
 COPY scripts/transport_browser.sh /opt/transport-browser.sh
 USER pwuser
 WORKDIR /tmp
+RUN /opt/testssl/testssl.sh --version > /dev/null
 ENTRYPOINT ["/bin/bash", "/opt/testssl-report.sh"]

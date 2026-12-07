@@ -136,9 +136,10 @@ Do not add blanket suppressions or accept real risk without a maintainer decisio
 
 Select the tested source branch in the GitLab manual pipeline form.
 Set `HTTPS_SECURITY_ONLY=true`.
-Confirm that the graph contains only `ci-runtime` and `transport-security`.
+Confirm that the graph contains only `transport-security`.
 This selector excludes release, publication, SonarCloud, and unrelated test jobs.
 Ordinary merge request pipelines run the quick suite with existing gates.
+The merge request job verifies and uses the application image from the same pipeline.
 Scheduled and manual security pipelines run the full suite.
 Do not create or enable a schedule without operator approval.
 Use a schedule owner with the minimum project permissions.

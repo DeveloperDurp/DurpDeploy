@@ -30,30 +30,57 @@ func stagingRuntime(t *testing.T, args ...string) string {
 
 func stagingRuntimeBinary(t *testing.T, binary string, args ...string) string {
 	t.Helper()
-	timeout := time.Minute
-	if len(args) > 0 && args[0] == "pull" {
-		// Image pulls prepare fixtures outside the step execution budget.
-		timeout = 3 * time.Minute
-	}
-	kind := os.Getenv("DURPDEPLOY_CONTAINER_RUNTIME")
-	if endpoint := os.Getenv("DURPDEPLOY_CONTAINER_URL"); endpoint != "" {
-		prefix := []string{"--host=" + endpoint}
-		if kind == "podman" {
-			prefix = []string{"--remote", "--url=" + endpoint}
-		}
-		args = append(prefix, args...)
-	}
 	ctx, cancel := context.WithTimeout(
 		context.WithoutCancel(t.Context()),
-		timeout,
+		time.Minute,
 	)
 	defer cancel()
+	return stagingRuntimeCommand(t, ctx, binary, args...)
+}
+
+func stagingRuntimeCommand(
+	t *testing.T, ctx context.Context, binary string, args ...string,
+) string {
+	t.Helper()
+	args = append(stagingRuntimeOptions(), args...)
 	output, err := exec.CommandContext(ctx, binary, args...).
 		CombinedOutput()
 	if err != nil {
 		t.Fatalf("runtime %v: %v: %s", args, err, output)
 	}
 	return strings.TrimSpace(string(output))
+}
+
+func stagingRuntimeOptions() []string {
+	endpoint := os.Getenv("DURPDEPLOY_CONTAINER_URL")
+	if endpoint == "" {
+		return nil
+	}
+	if os.Getenv("DURPDEPLOY_CONTAINER_RUNTIME") == "podman" {
+		return []string{"--remote", "--url=" + endpoint}
+	}
+	return []string{"--host=" + endpoint}
+}
+
+func ensureStagingFixtureImage(t *testing.T, image string) {
+	t.Helper()
+	timeout := 3 * time.Minute
+	if os.Getenv("GITLAB_CI") == "true" {
+		// Allow the fixture script's three bounded pulls and retry delays.
+		timeout = 7 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), timeout)
+	defer cancel()
+	args := []string{"../../../scripts/ensure_fixture_image.sh", image,
+		os.Getenv("DURPDEPLOY_CONTAINER_RUNTIME")}
+	args = append(args, stagingRuntimeOptions()...)
+	output, err := exec.CommandContext(ctx, "bash", args...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("prepare fixture image %s: %v: %s", image, err, output)
+	}
+	if len(output) != 0 {
+		t.Log(strings.TrimSpace(string(output)))
+	}
 }
 
 func cleanupArtifactRuntime(t *testing.T, h *harness, binary ...string) {

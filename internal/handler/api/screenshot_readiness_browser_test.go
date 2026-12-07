@@ -38,7 +38,7 @@ func TestScreenshotRenderingReadinessBrowserE2E(t *testing.T) {
 		document.body.animate([{opacity: 0.5}, {opacity: 1}], {duration: 250});
 		return true;
 	})()`)
-	browser.screenshot(t, "screenshot-rendering-readiness")
+	browser.fullScreenshot(t, "screenshot-rendering-readiness")
 	if string(browser.evaluate(t, `scrollY === 0 &&
 		document.getElementById('lazy').naturalWidth > 0 &&
 		document.getAnimations().every(animation => animation.playState !== 'running')`)) != "true" {

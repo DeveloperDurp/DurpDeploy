@@ -21,11 +21,33 @@ import (
 )
 
 func TestTemplateLibraryTerraformE2E(t *testing.T) {
-	for _, decision := range []string{"approve", "reject", "stale", "existing-context"} {
-		t.Run(
-			decision,
-			func(t *testing.T) { checkLibraryTerraform(t, decision) },
-		)
+	setArtifactRuntime(t)
+	decisions := []string{"approve", "reject", "stale", "existing-context"}
+	backends := make(map[string]*libraryTerraformState, len(decisions))
+	mux := http.NewServeMux()
+	for _, decision := range decisions {
+		backend := &libraryTerraformState{}
+		backends[decision] = backend
+		mux.HandleFunc("/"+decision+"/", backend.serve)
+	}
+	address := verificationUpstream(t, mux)
+	if os.Getenv("DURPDEPLOY_CONTAINER_RUNTIME") == "podman" {
+		parsed, err := url.Parse(address)
+		if err != nil {
+			t.Fatal(err)
+		}
+		address = "http://host.containers.internal:" + parsed.Port()
+	}
+	context := t.TempDir()
+	for _, decision := range decisions {
+		writeLibraryTerraformConfig(t, filepath.Join(context, decision),
+			address+"/"+decision)
+	}
+	image := libraryTerraformImage(t, context)
+	for _, decision := range decisions {
+		t.Run(decision, func(t *testing.T) {
+			checkLibraryTerraform(t, decision, image, backends[decision])
+		})
 	}
 }
 
@@ -65,20 +87,12 @@ func (backend *libraryTerraformState) serve(
 	}
 }
 
-func checkLibraryTerraform(t *testing.T, decision string) {
+func checkLibraryTerraform(
+	t *testing.T, decision, image string, backend *libraryTerraformState,
+) {
 	t.Helper()
 	f := newArtifactE2E(t)
 	f.completionTimeout = 2 * time.Minute
-	backend := &libraryTerraformState{}
-	address := verificationUpstream(t, http.HandlerFunc(backend.serve))
-	if os.Getenv("DURPDEPLOY_CONTAINER_RUNTIME") == "podman" {
-		parsed, err := url.Parse(address)
-		if err != nil {
-			t.Fatal(err)
-		}
-		address = "http://host.containers.internal:" + parsed.Port()
-	}
-	image := libraryTerraformImage(t, f, address)
 	if decision == "existing-context" {
 		f.api(t, "POST", f.base()+"/steps", map[string]any{
 			"name": "Existing context", "container_image": image,
@@ -100,8 +114,9 @@ func checkLibraryTerraform(t *testing.T, decision string) {
 	input := repository.ApplyLibraryTemplate{
 		Version: entry.Version, Reviewed: true,
 		VariableValues: map[string]string{
-			"TF_CONFIG_DIR": "/opt/library-terraform", "TF_CONTAINER_IMAGE": image,
-			"TF_HTTP_PASSWORD": "fixture-backend-secret",
+			"TF_CONFIG_DIR":      "/opt/library-terraform/" + decision,
+			"TF_CONTAINER_IMAGE": image,
+			"TF_HTTP_PASSWORD":   "fixture-backend-secret",
 		},
 	}
 	f.api(
@@ -233,13 +248,8 @@ func checkLibraryTerraformOutcome(
 	}
 }
 
-func libraryTerraformImage(
-	t *testing.T,
-	f *artifactE2E,
-	backend string,
-) string {
+func writeLibraryTerraformConfig(t *testing.T, dir, backend string) {
 	t.Helper()
-	context := t.TempDir()
 	configuration := fmt.Sprintf(`terraform {
   backend "http" {
     address = %q
@@ -251,12 +261,19 @@ resource "terraform_data" "library" {
   input = "Saved plan approved through the template library"
 }
 `, backend+"/state", backend+"/lock", backend+"/lock")
-	if err := os.WriteFile(filepath.Join(context, "main.tf"), []byte(configuration), 0644); err != nil {
+	if err := os.Mkdir(dir, 0755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(context, ".terraform.lock.hcl"), []byte("# Built-in terraform_data needs no external provider.\n"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "main.tf"), []byte(configuration), 0644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(dir, ".terraform.lock.hcl"), []byte("# Built-in terraform_data needs no external provider.\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func libraryTerraformImage(t *testing.T, context string) string {
+	t.Helper()
 	image := "localhost/durpdeploy-library-terraform:" + uuid.NewString()
 	stagingRuntime(
 		t,
@@ -275,26 +292,6 @@ resource "terraform_data" "library" {
 		context,
 	)
 	t.Cleanup(func() {
-		f.h.runner.KillAll()
-		ids := stagingRuntime(
-			t,
-			"ps",
-			"--all",
-			"--quiet",
-			"--filter=ancestor="+image,
-			"--filter=label=io.durpdeploy.namespace="+os.Getenv(
-				"DURPDEPLOY_CONTAINER_RUNTIME",
-			)+":"+os.Getenv(
-				"DURPDEPLOY_CONTAINER_NAMESPACE",
-			)+":gate-images",
-		)
-		if ids != "" {
-			stagingRuntime(
-				t,
-				append(
-					[]string{"rm", "--force", "--volumes"},
-					strings.Fields(ids)...)...)
-		}
 		stagingRuntime(t, "image", "rm", image)
 	})
 	return image

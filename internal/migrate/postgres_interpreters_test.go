@@ -1,42 +1,17 @@
 package migrate
 
 import (
-	"context"
 	"testing"
 
-	"github.com/testcontainers/testcontainers-go/modules/postgres"
-
 	"durpdeploy/internal/db"
-	"durpdeploy/internal/testutil"
 )
 
 // TestPostgres_InterpreterDefaultsAndConstraints mirrors
 // TestSQLServer_SchemaParityDefaultsAndIndexes for the interpreter columns
-// added by migrations 035/036. It is skipped automatically when no
-// container runtime is available.
+// added by migrations 035/036.
 func TestPostgres_InterpreterDefaultsAndConstraints(t *testing.T) {
-	ctx := context.Background()
-	ctr, err := postgres.Run(
-		ctx,
-		"harbor.durp.info/dockerhub/library/postgres:16-alpine",
-		postgres.WithDatabase("durpdeploy"),
-		postgres.WithUsername("durpdeploy"),
-		postgres.WithPassword("postgres"),
-		postgres.BasicWaitStrategies(),
-	)
-	testutil.CleanupContainer(t, ctr)
-	if err != nil {
-		t.Skipf("could not start postgres container: %v", err)
-	}
-	dsn, err := ctr.ConnectionString(ctx, "sslmode=disable")
-	if err != nil {
-		t.Fatalf("connection string: %v", err)
-	}
-	dbConn, err := Run(dsn)
-	if err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
-	defer testutil.Close(t, dbConn)
+	ctx := t.Context()
+	dbConn := newPostgresTestDB(t)
 	queries := db.New(dbConn)
 
 	project, err := queries.CreateProject(

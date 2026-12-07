@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"testing"
 
+	"durpdeploy/internal/config"
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/events"
 	"durpdeploy/internal/repository"
@@ -15,10 +16,23 @@ import (
 )
 
 func TestAnsibleInventoryPreviewAPIE2E(t *testing.T) {
-	f, definition, _, _ := newAnsibleE2E(t)
-	a := *definition.Ansible
-	a.Inventory = "all: {hosts: {node1: {}}}\nweb: {hosts: {node2: {}}}"
-	a.Limit = []string{"all"}
+	f := newConfiguredBodyFixture(t, config.Defaults().Limits.HTTP)
+	private, public := ansibleKey(t)
+	rotationAPIVariable(t, f, f.base(), "SSH_KEY", private)
+	a := stepdefinition.Ansible{
+		Playbook:       "- hosts: all\n  tasks: []",
+		Inventory:      "all: {hosts: {node1: {}}}\nweb: {hosts: {node2: {}}}",
+		Limit:          []string{"all"},
+		SSHKeyVariable: "SSH_KEY",
+		KnownHosts:     "node1 " + public,
+	}
+	definition := stepdefinition.Definition{
+		Name: "Preview inventory", Kind: stepdefinition.AnsibleKind,
+		ContainerImage: "localhost:5000/durpdeploy-ansible-e2e:preview-only",
+		NetworkMode:    "bridge",
+		Ansible:        &a,
+	}
+	f.api(t, "POST", f.base()+"/steps", definition, 201)
 	var preview struct {
 		Targets []string `json:"targets"`
 	}
@@ -49,7 +63,6 @@ func TestAnsibleInventoryPreviewAPIE2E(t *testing.T) {
 		a.Inventory = inventory
 		a.Limit = nil
 		f.api(t, "POST", f.base()+"/ansible/preview", a, 400)
-		definition.Ansible = &a
 		f.api(t, "POST", f.base()+"/steps", definition, 400)
 	}
 }

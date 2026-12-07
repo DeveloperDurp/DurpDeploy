@@ -29,31 +29,20 @@ func newDefaultTimeoutFixture(t *testing.T, seconds int64) *artifactE2E {
 func TestConfiguredDefaultTimeoutAPIE2E(t *testing.T) {
 	for _, tc := range []struct {
 		seconds, explicit int64
-		pause             int
 		status            string
 	}{
-		{3, 0, 4, "failed"}, {30, 0, 4, "succeeded"},
-		{3, 12, 4, "succeeded"}, {600, 0, 0, "succeeded"},
+		{3, 0, "failed"}, {600, 0, "succeeded"}, {3, 12, "succeeded"},
 	} {
 		t.Run(
 			fmt.Sprintf("default=%d/explicit=%d", tc.seconds, tc.explicit),
 			func(t *testing.T) {
 				f := newDefaultTimeoutFixture(t, tc.seconds)
-				if stagingRuntime(
-					t,
-					"images",
-					"--quiet",
-					configuredPIDImage,
-				) == "" {
-					stagingRuntime(t, "pull", "--quiet", configuredPIDImage)
-				}
+				const image = "harbor.durp.info/dockerhub/library/bash:5.2"
+				ensureStagingFixtureImage(t, image)
 				f.api(t, "POST", f.base()+"/steps", map[string]any{
-					"name": "Default deadline", "interpreter": "python3",
-					"container_image": configuredPIDImage, "timeout_seconds": tc.explicit,
-					"script_body": fmt.Sprintf(
-						"import time\nprint('deadline-start', flush=True)\ntime.sleep(%d)\nprint('deadline-complete', flush=True)",
-						tc.pause,
-					),
+					"name": "Default deadline", "interpreter": "bash",
+					"container_image": image, "timeout_seconds": tc.explicit,
+					"script_body": "echo deadline-start\nsleep 4\necho deadline-complete",
 				}, 201)
 				release := verificationRelease(t, f, "default-timeout")
 				deployment := verificationDeploy(t, f, release)

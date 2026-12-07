@@ -1,6 +1,9 @@
 # Reuse the Terraform version and Python runtime used by existing E2E fixtures.
 FROM harbor.durp.info/dockerhub/hashicorp/terraform:1.13.5 AS terraform
-FROM harbor.durp.info/dockerhub/library/python:3.12
+FROM harbor.durp.info/dockerhub/library/python:3.12-slim
 COPY --from=terraform /bin/terraform /usr/local/bin/terraform
-COPY main.tf .terraform.lock.hcl /opt/library-terraform/
+COPY approve/main.tf approve/.terraform.lock.hcl /opt/library-terraform/approve/
+COPY reject/main.tf reject/.terraform.lock.hcl /opt/library-terraform/reject/
+COPY stale/main.tf stale/.terraform.lock.hcl /opt/library-terraform/stale/
+COPY existing-context/main.tf existing-context/.terraform.lock.hcl /opt/library-terraform/existing-context/
 USER 65534:65534

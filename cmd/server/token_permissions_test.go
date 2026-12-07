@@ -6,22 +6,13 @@ import (
 	"testing"
 
 	"durpdeploy/internal/db"
-	"durpdeploy/internal/migrate"
 	"durpdeploy/internal/repository"
 	"durpdeploy/internal/roles"
-	"durpdeploy/internal/testutil"
 )
 
 func TestRunTokensCreatePermissionLevels(t *testing.T) {
-	dsn := tempDSN(t)
-	t.Setenv("DURPDEPLOY_DB", dsn)
 	const email = "cli-roles@example.test"
-	createTestAdmin(t, email, "fixture-password-123")
-	conn, err := migrate.Run(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { testutil.Close(t, conn) })
+	conn := newTokenCLIFixture(t, email)
 	q := db.New(conn)
 	project, err := q.CreateProject(
 		context.Background(),

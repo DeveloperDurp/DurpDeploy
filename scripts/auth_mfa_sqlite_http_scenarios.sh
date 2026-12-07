@@ -25,8 +25,8 @@ PY
 }
 
 matrix_totp_code() {
-    local seed=$1
-    python3 - "$seed" <<'PY'
+    local seed=$1 last_step=${2:--1}
+    python3 - "$seed" "$last_step" <<'PY'
 import base64
 import hashlib
 import hmac
@@ -35,7 +35,17 @@ import sys
 import time
 
 seed = sys.argv[1]
-counter = int(time.time()) // 30
+last_step = int(sys.argv[2])
+now = time.time()
+current_step = int(now) // 30
+# The server accepts one future step. Wait only when that step is already used.
+while last_step == current_step + 1:
+    time.sleep((current_step + 1) * 30 - now)
+    now = time.time()
+    current_step = int(now) // 30
+if last_step > current_step + 1:
+    raise SystemExit("Last accepted TOTP step is ahead of the acceptance window")
+counter = max(current_step, last_step + 1)
 digest = hmac.new(base64.b32decode(seed), struct.pack(">Q", counter), hashlib.sha1).digest()
 offset = digest[-1] & 15
 value = (struct.unpack(">I", digest[offset:offset + 4])[0] & 0x7fffffff) % 1000000
@@ -44,12 +54,14 @@ PY
 }
 
 matrix_next_totp_code() {
-    local seconds
+    local seed=$1 last_step
 
-    seconds=$((30 - $(date +%s) % 30))
-    sleep "$seconds"
-    local seed=$1
-    matrix_totp_code "$seed"
+    last_step=$(matrix_db_query "SELECT last_accepted_step FROM mfa_totp WHERE user_id = $MATRIX_USER_ID")
+    if [[ ! $last_step =~ ^[0-9]+$ ]]; then
+        auth_mfa_fail "missing last accepted TOTP step"
+        return 1
+    fi
+    matrix_totp_code "$seed" "$last_step"
 }
 
 matrix_assert_no_final_session() {

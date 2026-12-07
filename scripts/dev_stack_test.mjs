@@ -132,11 +132,23 @@ async function assertGone(stack) {
 	assert.equal((await engine("volume", "ls", "--quiet", "--filter", namespace(stack))).trim(), "");
 }
 
-async function deploy(stack) {
+async function deploy(stack, release = stack.release) {
 	const result = await api(stack, `projects/${stack.project.id}/deployments`, "POST", {
-		release_id: stack.release.id, environment_id: stack.environment.id,
+		release_id: release.id, environment_id: stack.environment.id,
 	}, 201);
 	return result.id;
+}
+
+async function workloadWithProbe(stack) {
+	let workload;
+	await waitFor(async () => {
+		workload = (await engine("ps", "--quiet", "--filter", namespace(stack), "--filter", "label=io.durpdeploy.attempt")).trim();
+		if (!workload) return false;
+		const result = await start(runtime, [...engineArgs, "exec", workload, "bash", "-c",
+			'test "$(cat "$DURPDEPLOY_STAGE_DIR/probe")" = isolated']).done;
+		return result.code === 0;
+	}, `No staged workload appeared in ${stack.stack_id}`);
+	return workload;
 }
 
 async function assertSucceeded(stack, deployment) {
@@ -183,6 +195,11 @@ try {
 		`--ignore-certificate-errors-spki-list=${pins.join(",")}`,
 		"--host-resolver-rules=MAP *.localhost 127.0.0.1",
 	] });
+	const step = {
+		name: "Namespace isolation", interpreter: "bash", container_image: "harbor.durp.info/dockerhub/library/bash:5.2",
+	};
+	const writeProbe = 'set -eu\nprintf isolated > "$DURPDEPLOY_STAGE_DIR/probe"\n';
+	const checkProbe = 'test "$(cat "$DURPDEPLOY_STAGE_DIR/probe")" = isolated\necho stack-deployment-ok';
 	for (const [index, stack] of [a, b].entries()) {
 		const context = await browser.newContext();
 		const page = await context.newPage();
@@ -199,10 +216,14 @@ try {
 		await context.close();
 		stack.project = await api(stack, "projects", "POST", { name: `Stack ${index ? "B" : "A"}` }, 201);
 		stack.environment = await api(stack, "environments", "POST", { name: "Isolated environment" }, 201);
-		await api(stack, `projects/${stack.project.id}/steps`, "POST", {
-			name: "Namespace isolation", interpreter: "bash", container_image: "harbor.durp.info/dockerhub/library/bash:5.2",
-			script_body: 'set -eu\nprintf isolated > "$DURPDEPLOY_STAGE_DIR/probe"\nsleep 25\ntest "$(cat "$DURPDEPLOY_STAGE_DIR/probe")" = isolated\necho stack-deployment-ok',
+		const createdStep = await api(stack, `projects/${stack.project.id}/steps`, "POST", {
+			...step, timeout_seconds: 300,
+			script_body: writeProbe + 'while [[ ! -f /tmp/isolation-continue ]]; do sleep 0.1; done\n' + checkProbe,
 		}, 201);
+		stack.isolationRelease = await api(stack, `projects/${stack.project.id}/releases`, "POST", { version: "stack-isolation" }, 201);
+		await api(stack, `projects/${stack.project.id}/steps/${createdStep.id}`, "PUT", {
+			...step, script_body: writeProbe + checkProbe,
+		});
 		stack.release = await api(stack, `projects/${stack.project.id}/releases`, "POST", { version: "stack-v1" }, 201);
 		const configuration = JSON.parse(await engine("container", "inspect", appName(stack)))[0];
 		assert(!configuration.NetworkSettings.Ports["8080/tcp"]);
@@ -221,8 +242,8 @@ try {
 	}
 	assert.notEqual(a.identity, b.identity);
 	assert.equal((await request(b, "/api/v1/projects", { token: a.token })).status, 401);
-	const deployments = await Promise.all([a, b].map(deploy));
-	await waitFor(async () => (await engine("ps", "--quiet", "--filter", namespace(b))).trim() !== "", "No B workload appeared");
+	const deployments = await Promise.all([a, b].map((stack) => deploy(stack, stack.isolationRelease)));
+	const [, bWorkload] = await Promise.all([workloadWithProbe(a), workloadWithProbe(b)]);
 	const bContainers = (await engine("ps", "--quiet", "--filter", namespace(b))).trim().split("\n");
 	const bVolumes = (await engine("volume", "ls", "--quiet", "--filter", namespace(b))).trim().split("\n");
 	assert(bVolumes.every(Boolean), "No B staging volume appeared");
@@ -234,10 +255,16 @@ try {
 		"--label", `io.durpdeploy.namespace=${runtime}:${a.stack_id}:gate-images`,
 		"--network=none", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges",
 		"--user=65534:65534", "--memory=64m", "--cpus=0.25", "--pids-limit=32",
-		"--entrypoint=bash", "harbor.durp.info/dockerhub/library/bash:5.2", "-c", "exec sleep 300");
+		"--entrypoint=bash", "harbor.durp.info/dockerhub/library/bash:5.2", "-c",
+		'trap "exit 0" TERM; while ((SECONDS < 300)); do sleep 1; done');
 	await run(launcher, ["down", a.state_dir]);
 	await assertGone(a);
 	await healthy(b);
+	await engine("container", "inspect", bWorkload);
+	// The attempt can exit after seeing the marker and before exec returns.
+	const resume = await start(runtime, [...engineArgs, "exec", bWorkload, "bash", "-c",
+		"touch /tmp/isolation-continue"]).done;
+	if (resume.code !== 0) await writeFile(join(directory, "resume.log"), resume.stderr, { mode: 0o600 });
 	await assertSucceeded(b, deployments[1]);
 	await assertSucceeded(b, await deploy(b));
 	completed.push("Concurrent worktrees, HTTPS/API/browser isolation, restart, and teardown");
@@ -262,7 +289,9 @@ if [[ $DEV_STACK_TEST_FAULT == stopped-inspect && " $* " == *' container inspect
 fi
 if [[ ( $DEV_STACK_TEST_FAULT == fail || $DEV_STACK_TEST_FAULT == interrupt ) && " $* " == *' create '* && " $* " == *'-app '* ]]; then
     touch "$DEV_STACK_TEST_GATE"
-    if [[ $DEV_STACK_TEST_FAULT == interrupt ]]; then sleep 60; fi
+    if [[ $DEV_STACK_TEST_FAULT == interrupt ]]; then
+        while [[ ! -f $DEV_STACK_TEST_GATE.release ]] && ((SECONDS < 60)); do sleep 0.1; done
+    fi
     exit 42
 fi
 exec "$DEV_STACK_TEST_ENGINE" "$@"
@@ -278,10 +307,13 @@ exec "$DEV_STACK_TEST_ENGINE" "$@"
 		if (fault === "interrupt") {
 			await waitFor(async () => readFile(gate).then(() => true, () => false), "Startup did not reach interruption gate");
 			process.kill(-task.child.pid, "SIGTERM");
+			// The timed engine command has its own process group.
+			await writeFile(`${gate}.release`, "", { mode: 0o600 });
 		}
 		const result = await task.done;
 		await writeFile(`${state}.startup.log`, result.stderr, { mode: 0o600 });
-		assert.notEqual(result.code, 0);
+		if (fault === "interrupt") assert.equal(result.code, 143);
+		else assert.notEqual(result.code, 0);
 		phase = `${fault}:cleanup`;
 		await assertGone(await record(state));
 		await healthy(b);

@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 # Export and scan one AMD64 image before making it eligible for retention.
 set -euo pipefail
+if [[ ${CI_PIPELINE_SOURCE:-} == merge_request_event ]]; then
+  BUILD_MODIFIED=false source scripts/build_metadata.sh
+  software_version=$BUILD_VERSION
+  build_number=$BUILD_NUMBER
+  commit=$BUILD_COMMIT
+fi
 private=$(mktemp -d)
 trap 'rm -rf "$private"' EXIT
 docker buildx create --use --driver docker-container \

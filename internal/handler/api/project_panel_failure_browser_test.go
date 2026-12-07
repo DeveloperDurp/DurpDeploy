@@ -18,12 +18,17 @@ func TestProjectPanelFailureBrowserE2E(t *testing.T) {
 	} {
 		fault.query.Store(query)
 		for _, page := range []string{"/projects", path} {
+			b.wire.events = nil
 			b.call(t, "Page.navigate", map[string]string{
 				"url": f.baseURL + page,
 			}, &struct{}{})
+			// Wait for the error document before evaluating its DOM.
+			if err := b.wire.waitEvent("Page.loadEventFired", b.session); err != nil {
+				t.Fatalf("load %s with %s failure: %v", page, query, err)
+			}
 			b.wait(t, fmt.Sprintf(
-				`location.pathname === %q && document.readyState === 'complete' && document.body.textContent.trim() === 'Internal server error'`,
-				page,
+				`location.href === %q && document.readyState === 'complete' && document.body.textContent.trim() === 'Internal server error'`,
+				f.baseURL+page,
 			))
 			if string(b.evaluate(
 				t,

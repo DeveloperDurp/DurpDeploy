@@ -17,26 +17,10 @@ import (
 	"durpdeploy/internal/testutil"
 
 	"github.com/robfig/cron/v3"
-	"github.com/testcontainers/testcontainers-go/modules/postgres"
 )
 
 func TestProjectTokensPostgresSerializationAPIE2E(t *testing.T) {
-	container, err := postgres.Run(
-		t.Context(),
-		"harbor.durp.info/dockerhub/library/postgres:16-alpine",
-		postgres.WithDatabase("durpdeploy"),
-		postgres.WithUsername("durpdeploy"),
-		postgres.WithPassword("postgres"),
-		postgres.BasicWaitStrategies(),
-	)
-	testutil.CleanupContainer(t, container)
-	if err != nil {
-		t.Fatal(err)
-	}
-	dsn, err := container.ConnectionString(t.Context(), "sslmode=disable")
-	if err != nil {
-		t.Fatal(err)
-	}
+	dsn := apiPostgres.MigratedDSN(t, "PostgreSQL", migrate.Run)
 	conn, err := migrate.Run(dsn)
 	if err != nil {
 		t.Fatal(err)

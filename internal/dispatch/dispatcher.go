@@ -15,7 +15,8 @@ import (
 
 // Dispatcher owns remote dispatch maintenance. Execution is wired separately.
 type Dispatcher struct {
-	repository *repository.Repository
+	repository   *repository.Repository
+	pollInterval time.Duration
 }
 
 // PollRequest includes capabilities reported outside the JSON envelope.
@@ -26,7 +27,15 @@ type PollRequest struct {
 }
 
 func New(repo *repository.Repository) *Dispatcher {
-	return &Dispatcher{repository: repo}
+	return NewWithPollInterval(repo, agentproto.PollInterval)
+}
+
+// NewWithPollInterval sets how long a poll waits for new work.
+func NewWithPollInterval(
+	repo *repository.Repository,
+	interval time.Duration,
+) *Dispatcher {
+	return &Dispatcher{repository: repo, pollInterval: interval}
 }
 
 func (d *Dispatcher) Poll(
@@ -41,7 +50,7 @@ func (d *Dispatcher) Poll(
 	if err != nil || claimed {
 		return response, claimed, err
 	}
-	deadline := time.NewTimer(agentproto.PollInterval)
+	deadline := time.NewTimer(d.pollInterval)
 	defer deadline.Stop()
 	fallback := time.NewTicker(time.Second)
 	defer fallback.Stop()

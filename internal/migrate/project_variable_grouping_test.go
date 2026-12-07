@@ -11,9 +11,6 @@ func TestProjectVariableGroupingDatabaseParity(t *testing.T) {
 	for _, backend := range []string{"SQLite", "PostgreSQL", "SQLServer"} {
 		t.Run(backend, func(t *testing.T) {
 			conn := lifecycleVariablesParityDB(t, backend)
-			t.Cleanup(func() {
-				requireNoError(t, conn.Close(), "close database")
-			})
 			assertProjectVariableGrouping(t, db.New(conn))
 		})
 	}

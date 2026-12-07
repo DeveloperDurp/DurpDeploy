@@ -128,13 +128,16 @@ func newRestoreFixture(t *testing.T) *restoreFixture {
 		},
 	}}
 	f.smtp = restoreSMTPFixture(t)
-	f.binary = filepath.Join(f.root, "durpdeploy")
-	buildCtx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
-	defer cancel()
-	command := exec.CommandContext(buildCtx, "go", "build", "-race",
-		"-o", f.binary, "../../../cmd/server")
-	if output, err := command.CombinedOutput(); err != nil {
-		t.Fatalf("build recovery server: %v\n%s", err, output)
+	f.binary = os.Getenv("DURPDEPLOY_RESTORE_SERVER_BINARY")
+	if f.binary == "" {
+		f.binary = filepath.Join(f.root, "durpdeploy")
+		buildCtx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+		defer cancel()
+		command := exec.CommandContext(buildCtx, "go", "build", "-race",
+			"-o", f.binary, "../../../cmd/server")
+		if output, err := command.CombinedOutput(); err != nil {
+			t.Fatalf("build recovery server: %v\n%s", err, output)
+		}
 	}
 	t.Cleanup(func() {
 		filter := "--filter=label=io.durpdeploy.namespace=" + kind + ":" +

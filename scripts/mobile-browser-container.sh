@@ -19,9 +19,9 @@ copy_receipt() {
 trap copy_receipt EXIT
 
 mkdir -p "$evidence_dir"
-templ generate
+go tool templ generate
 sh scripts/copy_swagger_ui.sh \
-	/opt/mobile-browser/node_modules/swagger-ui-dist static/swagger-ui
+	"$MOBILE_BROWSER_NODE_MODULES/swagger-ui-dist" static/swagger-ui
 
 MOBILE_EVIDENCE_DIR="$evidence_dir" \
 MOBILE_EVIDENCE_FILE="$receipt_name" \

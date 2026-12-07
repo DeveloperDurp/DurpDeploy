@@ -39,7 +39,7 @@ curl() {
 	f.api(t, "POST", f.base()+"/steps", map[string]any{
 		"name": "Directory collision", "interpreter": "bash",
 		"script_body":     prefix + entry.Snapshot.Steps[0].ScriptBody,
-		"container_image": "harbor.durp.info/dockerhub/library/python:3.12",
+		"container_image": pythonFixtureImage,
 	}, 201)
 	deployment := verificationDeploy(
 		t,
@@ -71,7 +71,7 @@ func TestTemplateLibraryLanguageContainerE2E(t *testing.T) {
 		image  string
 	}{
 		{suffix: "powershell", image: "harbor.durp.info/microsoft/powershell:latest"},
-		{suffix: "python", image: "harbor.durp.info/dockerhub/library/python:3.12"},
+		{suffix: "python", image: pythonFixtureImage},
 	} {
 		t.Run(language.suffix, func(t *testing.T) {
 			checkLibraryLanguageContainers(t, language.suffix, language.image)

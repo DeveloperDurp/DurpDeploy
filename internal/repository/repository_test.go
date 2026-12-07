@@ -3,17 +3,18 @@ package repository_test
 import (
 	"context"
 	"database/sql"
-	"durpdeploy/internal/testutil"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"durpdeploy/internal/db"
-	"durpdeploy/internal/migrate"
 	"durpdeploy/internal/repository"
 	"durpdeploy/internal/secret"
+	"durpdeploy/internal/testutil"
+	"durpdeploy/internal/testutil/sqlitefixture"
 )
 
 func TestDeploymentLogIterationReleasesConnectionBeforeCallback(t *testing.T) {
@@ -502,13 +503,11 @@ func TestRepository_WithTx_rollsBackAllWritesWhenCallbackFails(t *testing.T) {
 
 func newTestRepo(t *testing.T) *repository.Repository {
 	t.Helper()
-	conn, err := migrate.Run(
-		"file:" + t.TempDir() + "/repository.db?_pragma=foreign_keys(1)",
+	conn := sqlitefixture.Open(
+		t,
+		filepath.Join(t.TempDir(), "repository.db"),
+		"",
 	)
-	if err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
 	return repository.New(conn)
 }
 

@@ -27,7 +27,9 @@ const agentRoot = resolve(process.env.DURPDEPLOY_AGENT_WORKTREE || defaultAgentR
 const agentContainer = `durpdeploy-agent-e2e-${process.pid}`;
 const agentStateVolume = `${agentContainer}-state`;
 const hostAgent = process.env.DURPDEPLOY_AGENT_E2E_HOST_PROCESS === "1";
-const serverBinary = join(runDir, "durpdeploy");
+const prebuiltServer = process.env.DURPDEPLOY_E2E_BINARY;
+const serverBinary = prebuiltServer ? resolve(prebuiltServer) : join(runDir, "durpdeploy");
+const prebuiltAgent = process.env.DURPDEPLOY_AGENT_E2E_BINARY;
 const agentBinary = join(runDir, "durpdeploy-agent");
 const agentStateDir = join(runDir, "agent-state");
 const database = join(runDir, "durpdeploy.db");
@@ -302,11 +304,17 @@ async function main() {
 		"-subj", "/CN=host.containers.internal", "-addext",
 		"subjectAltName=DNS:localhost,DNS:host.containers.internal,IP:127.0.0.1",
 	]);
-	await command("go", ["build", "-buildvcs=false", "-o", serverBinary, "./cmd/server"], { cwd: root, env: serverEnvironment });
-	await command("go", ["build", "-buildvcs=false", "-o", agentBinary, "./cmd/agent"], {
-		cwd: agentRoot,
-		env: { ...process.env, CGO_ENABLED: "0" },
-	});
+	if (!prebuiltServer) {
+		await command("go", ["build", "-buildvcs=false", "-o", serverBinary, "./cmd/server"], { cwd: root, env: serverEnvironment });
+	}
+	if (prebuiltAgent) {
+		await copyFile(prebuiltAgent, agentBinary);
+	} else {
+		await command("go", ["build", "-buildvcs=false", "-o", agentBinary, "./cmd/agent"], {
+			cwd: agentRoot,
+			env: { ...process.env, CGO_ENABLED: "0" },
+		});
+	}
 	await chmod(agentBinary, 0o755);
 	await command(serverBinary, ["admin", "create", "--email", admin.email, "--password", admin.password], { cwd: runDir, env: serverEnvironment });
 	await Promise.all([

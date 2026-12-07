@@ -16,9 +16,17 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+const artifactCrashFiles = 128
+
 func TestArtifactCrashRecoveryE2E(t *testing.T) {
 	binary := buildArtifactServer(t)
-	archive := nearLimitArtifact(t)
+	// Use enough entries for the transport gate to stop midway through the tar.
+	// The separate capacity test verifies the maximum archive size.
+	names := make([]string, artifactCrashFiles)
+	for index := range names {
+		names[index] = fmt.Sprintf("d%04d/package.txt", index)
+	}
+	archive := packageDirectoryArchive(t, names)
 	for _, phase := range []string{"download", "extraction", "transport"} {
 		t.Run(phase, func(t *testing.T) {
 			verifyArtifactCrashRecovery(t, binary, archive, phase)
@@ -154,7 +162,12 @@ func verifyArtifactCrashInterruption(
 			keepers[0],
 			"sh",
 			"-c",
-			"while ! test -s /artifacts/d0000/package.txt; do :; done; files=$(find /artifacts -type f | wc -l); test \"$files\" -gt 0; test \"$files\" -lt 10000",
+			fmt.Sprintf(
+				`while ! test -s /artifacts/d0000/package.txt; do :; done
+files=$(find /artifacts -type f | wc -l)
+test "$files" -gt 0 && test "$files" -lt %d`,
+				artifactCrashFiles,
+			),
 		)
 	}
 	process.pause(t)

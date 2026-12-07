@@ -137,8 +137,9 @@ AND database_id=DB_ID() AND wait_type LIKE 'LCK_M%'`, spid).
 }
 
 func TestSQLServerConcurrentPollCapacityThroughAPI(t *testing.T) {
-	f := newAgentFixtureWithDSN(t, testutil.SQLServerDSN(t), nil)
-	// The poll that gets no work must complete its normal long-poll interval.
+	f := newAgentFixtureWithDSNAndPollInterval(
+		t, testutil.SQLServerDSN(t), shortPollInterval, nil,
+	)
 	f.client.Timeout = agentproto.PollInterval + 10*time.Second
 	for range 2 {
 		seedPollPayload(t, f, "pending", "test-agent")

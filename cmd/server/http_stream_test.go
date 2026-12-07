@@ -20,10 +20,10 @@ import (
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/handler"
 	"durpdeploy/internal/httpstream"
-	"durpdeploy/internal/migrate"
 	"durpdeploy/internal/repository"
 	"durpdeploy/internal/runner"
 	"durpdeploy/internal/server"
+	"durpdeploy/internal/testutil/sqlitefixture"
 	"github.com/robfig/cron/v3"
 	"github.com/stretchr/testify/require"
 )
@@ -47,9 +47,11 @@ type streamRoute struct {
 func newStreamFixture(t *testing.T) streamFixture {
 	t.Helper()
 	ctx := context.Background()
-	conn, err := migrate.Run(filepath.Join(t.TempDir(), "streams.db"))
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, conn.Close()) })
+	// Use WAL with normal sync for this disposable stream fixture.
+	conn := sqlitefixture.Open(t, filepath.Join(t.TempDir(), "streams.db"),
+		"_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&"+
+			"_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)",
+	)
 	settings := config.Defaults()
 	settings.Limits.HTTP.StreamWriteTimeoutSeconds = 1
 	repo := repository.NewConfigured(conn, settings)
@@ -153,7 +155,7 @@ func newStreamFixture(t *testing.T) streamFixture {
 
 func TestHTTPStreamsSurviveOrdinaryWriteTimeout(t *testing.T) {
 	f := newStreamFixture(t)
-	for _, route := range f.paths {
+	for index, route := range f.paths {
 		t.Run(route.path, func(t *testing.T) {
 			// Given: every supported streaming route behind the full
 			// authentication/audit/logging/error middleware stack.
@@ -169,8 +171,8 @@ func TestHTTPStreamsSurviveOrdinaryWriteTimeout(t *testing.T) {
 			srv.Start()
 			defer srv.Close()
 			ctx, cancel := context.WithTimeout(
-				context.Background(),
-				3*time.Second,
+				t.Context(),
+				10*time.Second,
 			)
 			defer cancel()
 			req, err := http.NewRequestWithContext(
@@ -198,23 +200,24 @@ func TestHTTPStreamsSurviveOrdinaryWriteTimeout(t *testing.T) {
 			timer := time.NewTimer(200 * time.Millisecond)
 			defer timer.Stop()
 			<-timer.C
+			line := fmt.Sprintf("after-timeout-%d", index)
 			_, err = f.repo.Queries.CreateDeploymentLog(
 				t.Context(),
 				db.CreateDeploymentLogParams{
 					DeploymentID: route.id,
-					Line:         "after-timeout",
+					Line:         line,
 				},
 			)
 			require.NoError(t, err)
-			f.broker.Broadcast(route.id, "after-timeout")
+			f.broker.Broadcast(route.id, line)
 			// Then: a new event still reaches the client.
 			for scanner.Scan() {
-				if strings.Contains(scanner.Text(), "after-timeout") {
+				if strings.Contains(scanner.Text(), line) {
 					break
 				}
 			}
 			require.NoError(t, scanner.Err())
-			require.Contains(t, scanner.Text(), "after-timeout")
+			require.Contains(t, scanner.Text(), line)
 			require.NoError(t, resp.Body.Close())
 			select {
 			case <-done:

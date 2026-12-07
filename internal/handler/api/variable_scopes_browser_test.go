@@ -49,10 +49,8 @@ func TestVariableScopesBeforeDeploymentBrowserE2E(t *testing.T) {
 		lifecycle.ID), map[string]int64{
 		"environment_id": eligible, "sort_order": 1,
 	}, 201)
-	b := startPackageBrowser(t, true)
+	b := startLivePackageBrowser(t, f.baseURL)
 	b.call(t, "Page.bringToFront", struct{}{}, &struct{}{})
-	b.call(t, "Security.setIgnoreCertificateErrors",
-		map[string]bool{"ignore": true}, &struct{}{})
 	b.setBackTestSession(t, f.baseURL, f.session)
 	for _, width := range []int{1280, 375} {
 		b.call(t, "Emulation.setDeviceMetricsOverride", map[string]any{

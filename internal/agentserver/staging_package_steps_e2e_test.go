@@ -93,7 +93,7 @@ func (s *stagingE2E) addPackageStep(
 		step["agent_selectors"] = []string{spec.selector}
 	}
 	if config.scenario == "slow-package" && spec.target == "agent" {
-		step["timeout_seconds"] = 2
+		step["timeout_seconds"] = slowPackageStepTimeoutSeconds
 	}
 	s.api(t, "POST", config.base+"/steps", step, 201)
 }

@@ -15,17 +15,16 @@ func TestDeploymentEnvironmentIdentityAcrossDatabases(t *testing.T) {
 			t,
 			newDeploymentCreationEngine(t, name),
 		)
-		first, err := repo.CreateDeployment(
-			t.Context(),
-			db.CreateDeploymentParams{
-				ReleaseID: 1, EnvironmentID: 1, Status: "pending_approval",
-			},
-		)
+		params := db.CreateDeploymentParams{
+			ReleaseID: 1, EnvironmentID: 1, Status: "pending_approval",
+		}
+		first, err := repo.CreateDeployment(t.Context(), params)
 		if err != nil {
 			t.Fatal(err)
 		}
+		const renamed = `prd $(echo literal); 'quoted'`
 		if _, err := repo.Queries.UpdateEnvironment(t.Context(), db.UpdateEnvironmentParams{
-			ID: 1, Name: `prd $(echo literal); 'quoted'`,
+			ID: 1, Name: renamed,
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -47,18 +46,44 @@ func TestDeploymentEnvironmentIdentityAcrossDatabases(t *testing.T) {
 			remote.Deployment.EnvironmentNameSnapshot != captured.EnvironmentNameSnapshot {
 			t.Fatalf("remote context differs: %+v: %v", remote.Deployment, err)
 		}
+		submitted, err := repo.CreateDeployment(t.Context(), params)
+		if err != nil ||
+			submitted.Deployment.EnvironmentNameSnapshot.String != renamed {
+			t.Fatalf(
+				"new submission did not capture rename: %+v: %v",
+				submitted,
+				err,
+			)
+		}
 		rerun, err := repo.CreateDeploymentFromDeployment(
 			t.Context(),
-			db.CreateDeploymentParams{
-				ReleaseID: 1, EnvironmentID: 1, Status: "pending_approval",
-			},
+			params,
 			first.Deployment.ID,
 		)
 		if err != nil ||
-			rerun.Deployment.EnvironmentNameSnapshot.String != `prd $(echo literal); 'quoted'` {
+			rerun.Deployment.EnvironmentNameSnapshot.String != renamed {
 			t.Fatalf(
 				"new acceptance did not capture rename: %+v: %v",
 				rerun,
+				err,
+			)
+		}
+		environment, err := repo.Queries.CreateEnvironment(
+			t.Context(),
+			db.CreateEnvironmentParams{
+				Name: "promoted",
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		params.EnvironmentID = environment.ID
+		promoted, err := repo.CreateDeployment(t.Context(), params)
+		if err != nil || promoted.Deployment.EnvironmentID != environment.ID ||
+			promoted.Deployment.EnvironmentNameSnapshot.String != environment.Name {
+			t.Fatalf(
+				"promotion did not capture its environment: %+v: %v",
+				promoted,
 				err,
 			)
 		}

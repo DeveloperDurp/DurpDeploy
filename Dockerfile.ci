@@ -7,7 +7,6 @@ FROM harbor.durp.info/dockerhub/alpine/helm:4.2.2@sha256:ee6fe3e96d9f8ea8dd1af9e
 FROM harbor.durp.info/dockerhub/alpine/helm:3.16.2@sha256:a19a2968fd672336d39771f6c899781424d725229148656dbc2a1e305003cdec AS helm3
 FROM ${BROWSER_IMAGE}
 
-ARG CI_RUNTIME_CACHE_EPOCH=0
 # Retain distribution license notices in /usr/share/doc.
 # hadolint ignore=DL3008
 RUN apt-get update && \
@@ -23,7 +22,7 @@ COPY --from=helm /usr/bin/helm /usr/local/bin/helm
 COPY --from=helm3 /usr/bin/helm /usr/local/bin/helm3
 COPY .gitlab/licenses/ /usr/local/share/licenses/durpdeploy-ci/
 
-# Keep tools in a final-image layer so the existing mode=min cache retains them.
+# Keep the pinned tools with their license notices in the shared image.
 COPY scripts/install_security_tools.sh scripts/install_golangci_lint.sh scripts/install_trivy.sh /opt/tool-build/scripts/
 COPY .security/trivy-NOTICE /opt/tool-build/.security/trivy-NOTICE
 RUN GOMODCACHE=/tmp/security-mod GOCACHE=/tmp/security-build GOMAXPROCS=2 GOFLAGS=-p=2 \

@@ -5,6 +5,14 @@ title = "DurpDeploy secret scanning"
 [extend]
 useDefault = true
 
+[[allowlists]]
+description = "This match spans two Go test identifiers in the shard inventory."
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''^internal/cicontract/artifact_shards_test\.go$''']
+regexTarget = "line"
+regexes = ['''^(?:\r?\n)?[ \t]*"TestArtifactsAPIWebContainerE2E",[ \t]*\r?\n[ \t]*"TestNotificationDiagnosticsAPIWebE2E",[ \t]*$''']
+
 # Match only the published revision that contained these inert fixture bytes.
 [[allowlists]]
 description = "Historical base64 fixture for ArgoCD component redaction tests"

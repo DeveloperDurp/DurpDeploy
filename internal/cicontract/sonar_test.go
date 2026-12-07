@@ -3,6 +3,7 @@ package cicontract
 import (
 	"os"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -33,12 +34,17 @@ func TestSonarPipelineEventsAndDependencies(t *testing.T) {
 		{"main", nil, true, true},
 		{"renamed-default", []string{"CI_DEFAULT_BRANCH=trunk", "CI_COMMIT_BRANCH=trunk"}, true, true},
 		{"mr", []string{"CI_PIPELINE_SOURCE=merge_request_event"}, true, true},
+		{"full-mr", []string{"CI_PIPELINE_SOURCE=merge_request_event", "CI_MERGE_REQUEST_LABELS=ci,full-ci,review"}, true, true},
 		{"fork-mr", []string{"CI_PIPELINE_SOURCE=merge_request_event", "CI_MERGE_REQUEST_SOURCE_PROJECT_ID=4"}, true, false},
+		{"full-fork-mr", []string{"CI_PIPELINE_SOURCE=merge_request_event", "CI_MERGE_REQUEST_LABELS=full-ci", "CI_MERGE_REQUEST_SOURCE_PROJECT_ID=4"}, true, false},
 		{"fork-main", []string{"CI_PROJECT_PATH=someone/durpdeploy", "CI_PROJECT_ID=4"}, false, false},
 		{"feature", []string{"CI_COMMIT_BRANCH=feature"}, false, false},
 		{"tag", []string{"CI_COMMIT_BRANCH=", "CI_COMMIT_TAG=v1.0.0"}, false, false},
 		{"web", []string{"CI_PIPELINE_SOURCE=web"}, false, false},
 		{"schedule", []string{"CI_PIPELINE_SOURCE=schedule"}, false, false},
+		{"full-web", []string{"CI_PIPELINE_SOURCE=web", "CI_FULL_TESTS=true"}, true, false},
+		{"full-schedule", []string{"CI_PIPELINE_SOURCE=schedule", "CI_FULL_TESTS=true"}, true, false},
+		{"runtime-refresh", []string{"CI_PIPELINE_SOURCE=web", "CI_RUNTIME_REFRESH=true", "CI_FULL_TESTS=true"}, false, false},
 		{"security-web", []string{"CI_PIPELINE_SOURCE=web", "HTTPS_SECURITY_ONLY=true"}, false, false},
 		{"security-schedule", []string{"CI_PIPELINE_SOURCE=schedule", "HTTPS_SECURITY_ONLY=true"}, false, false},
 		{"cleanup", []string{"CI_PIPELINE_SOURCE=schedule", "CI_CACHE_CLEANUP=true"}, false, false},
@@ -54,27 +60,81 @@ func TestSonarPipelineEventsAndDependencies(t *testing.T) {
 			for _, include := range root.Include {
 				addIncludedJobs(t, include.Local, include.Rules, env, included)
 			}
-			included["ci-runtime"] = rulesEnabled(
-				t,
-				jobs["ci-runtime"].Rules,
-				env,
-			)
 			for name, want := range map[string]bool{
-				"coverage": fixture.coverage, "go-test-cache": fixture.coverage,
-				"sonarcloud": fixture.sonar,
+				"coverage":                  fixture.coverage,
+				"coverage-api":              fixture.coverage,
+				"coverage-repository":       fixture.coverage,
+				"coverage-handlers":         fixture.coverage,
+				"coverage-migrations":       fixture.coverage,
+				"coverage-handler-binaries": fixture.coverage,
+				"ansible-test-image":        fixture.coverage,
+				"coverage-test-binaries":    fixture.coverage,
+				"browser-test-binary":       strings.HasPrefix(fixture.name, "full-"),
+				"sonarcloud":                fixture.sonar,
 			} {
 				checkSonarEventJob(t, name, want, jobs, included, env)
 			}
+			if !fixture.coverage {
+				return
+			}
+			want := []string{
+				"api-1", "api-2", "handlers", "repository", "migrations", "core",
+			}
+			if strings.HasPrefix(fixture.name, "full-") {
+				want = append(want,
+					"api-3", "api-4", "api-5", "api-6",
+					"handlers-2", "repository-2", "core-server")
+			}
+			got := enabledCoverageShards(t, jobs, env)
+			slices.Sort(got)
+			slices.Sort(want)
+			if !slices.Equal(got, want) {
+				t.Errorf("scheduled shards %v, want %v", got, want)
+			}
 		})
 	}
-	for _, name := range []string{"coverage", "sonarcloud", "go-test-cache"} {
+	for _, name := range []string{
+		"coverage", "coverage-api", "coverage-repository", "sonarcloud",
+		"coverage-test-binaries", "coverage-handlers", "coverage-handler-binaries",
+		"coverage-migrations",
+		"ansible-test-image",
+	} {
 		if jobs[name].allowsFailure() {
 			t.Errorf("%s must block failures", name)
 		}
 	}
 	if jobs["sonarcloud"].Environment.Name != "sonar" ||
-		!jobs["sonarcloud"].needs("coverage") {
+		!jobs["sonarcloud"].needs("coverage") ||
+		!jobs["sonarcloud"].needs("coverage-api") ||
+		!jobs["sonarcloud"].needs("coverage-handlers") ||
+		!jobs["sonarcloud"].needs("coverage-migrations") ||
+		!jobs["sonarcloud"].needs("coverage-repository") {
 		t.Fatal("scanner must use the existing credential scope and coverage")
+	}
+}
+
+func TestAPICoverageDownloadsOnlyItsTestArtifacts(t *testing.T) {
+	jobs := pipeline(t)
+	coverage := jobs["coverage-api"]
+	if !coverage.needs("lint") || !coverage.needs("coverage-test-binaries") ||
+		!coverage.needs("ansible-test-image") || len(coverage.Needs) != 3 {
+		t.Fatal(
+			"API coverage must wait for lint, the compiled test, and Ansible",
+		)
+	}
+	if coverage.Cache.Kind != yaml.SequenceNode ||
+		len(coverage.Cache.Content) != 0 {
+		t.Fatal("API coverage must skip the Go build cache download")
+	}
+	paths := []string{"artifacts/coverage/", "artifacts/ci-build-diagnostics/"}
+	for _, name := range []string{
+		"coverage-api", "coverage-repository", "coverage-handlers", "coverage",
+		"coverage-migrations",
+	} {
+		artifacts := jobs[name].Artifacts
+		if artifacts.When != "always" || !slices.Equal(artifacts.Paths, paths) {
+			t.Errorf("%s must upload only coverage and diagnostics", name)
+		}
 	}
 }
 
@@ -126,13 +186,15 @@ func checkSonarEventJob(
 	}
 }
 
-// These rules use equality and Boolean operators shared by GitLab and Bash.
-// Keep the fixture environment empty so host CI variables cannot affect it.
+var ruleRegex = regexp.MustCompile(` =~ /([^/]+)/`)
+
+// Evaluate the fixture rules without using variables from the host environment.
 func rulesEnabled(t *testing.T, rules []rule, env []string) bool {
 	t.Helper()
 	for _, rule := range rules {
 		if rule.If != "" {
-			cmd := exec.Command("bash", "-c", "[[ "+rule.If+" ]]")
+			expression := ruleRegex.ReplaceAllString(rule.If, " =~ $1")
+			cmd := exec.Command("bash", "-c", "[[ "+expression+" ]]")
 			cmd.Env = env
 			if output, err := cmd.CombinedOutput(); err != nil {
 				if exit, ok := err.(*exec.ExitError); !ok ||
@@ -147,56 +209,58 @@ func rulesEnabled(t *testing.T, rules []rule, env []string) bool {
 	return rules == nil
 }
 
-func TestGoCacheEventIsolation(t *testing.T) {
-	var cache goBuildCache
-	producer := pipeline(t)["go-test-cache"]
-	if err := producer.Cache.Decode(&cache); err != nil {
-		t.Fatal(err)
+func coverageFixtureShards(
+	t *testing.T,
+	jobs map[string]job,
+	full bool,
+) []string {
+	t.Helper()
+	env := []string{"CI_PIPELINE_SOURCE=merge_request_event"}
+	if full {
+		env = append(env, "CI_MERGE_REQUEST_LABELS=full-ci")
 	}
-	keys := []string{}
-	for _, env := range []map[string]string{
-		{"CI_PROJECT_ID": "3", "CI_COMMIT_REF_SLUG": "main", "CI_COMMIT_REF_PROTECTED": "true"},
-		{"CI_PROJECT_ID": "3", "CI_COMMIT_REF_SLUG": "main", "CI_COMMIT_REF_PROTECTED": "false"},
-		{"CI_PROJECT_ID": "3", "CI_COMMIT_REF_SLUG": "feature", "CI_COMMIT_REF_PROTECTED": "false", "CI_MERGE_REQUEST_SOURCE_PROJECT_ID": "3", "CI_MERGE_REQUEST_IID": "64"},
-		{"CI_PROJECT_ID": "3", "CI_COMMIT_REF_SLUG": "feature", "CI_COMMIT_REF_PROTECTED": "false", "CI_MERGE_REQUEST_SOURCE_PROJECT_ID": "4", "CI_MERGE_REQUEST_IID": "64"},
+	return enabledCoverageShards(t, jobs, env)
+}
+
+func enabledCoverageShards(
+	t *testing.T, jobs map[string]job, env []string,
+) []string {
+	t.Helper()
+	shards := []string{}
+	for _, name := range []string{
+		"coverage-api", "coverage-repository", "coverage-handlers", "coverage",
+		"coverage-migrations",
 	} {
-		key := os.Expand(
-			cache.Key,
-			func(name string) string { return env[name] },
-		)
-		if slices.Contains(keys, key) {
-			t.Fatalf("cache contexts collide: %s", key)
+		coverage := jobs[name]
+		for _, matrix := range coverage.Parallel.Matrix {
+			for _, shard := range matrix["COVERAGE_SHARD"] {
+				if rulesEnabled(t, coverage.Rules,
+					append(env, "COVERAGE_SHARD="+shard)) {
+					shards = append(shards, shard)
+				}
+			}
 		}
-		keys = append(keys, key)
 	}
+	return shards
 }
 
 func TestSonarFailurePropagates(t *testing.T) {
 	dir := t.TempDir()
-	coverageReportFixture(
-		t,
-		dir,
-		[]string{
-			"api-1",
-			"api-2",
-			"handlers",
-			"repository",
-			"migrations",
-			"core",
-		},
-		"",
-	)
+	jobs := pipeline(t)
+	shards := coverageFixtureShards(t, jobs, false)
+	coverageReportFixture(t, dir, shards, "")
 	path := fixtureCommand(t, "sonar-scanner", "exit 42\n")
 	cmd := exec.Command(
 		"bash",
 		"-euo",
 		"pipefail",
 		"-c",
-		strings.Join(pipeline(t)["sonarcloud"].Script, "\n"),
+		strings.Join(jobs["sonarcloud"].Script, "\n"),
 	)
 	cmd.Dir = dir
 	cmd.Env = []string{
 		"PATH=" + path + ":" + os.Getenv("PATH"),
+		"TMPDIR=" + dir,
 		"SONAR_TOKEN=cicontract-fixture",
 		"CI_PIPELINE_SOURCE=push",
 		"CI_COMMIT_BRANCH=main",
@@ -205,5 +269,17 @@ func TestSonarFailurePropagates(t *testing.T) {
 		t.Fatalf("scanner failure was ignored: %s", output)
 	} else if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 42 {
 		t.Fatalf("want scanner failure 42, got %v: %s", err, output)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), "durpdeploy-coverage.") {
+			t.Fatalf(
+				"scanner failure left temporary coverage: %s",
+				entry.Name(),
+			)
+		}
 	}
 }

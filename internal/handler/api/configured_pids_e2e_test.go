@@ -14,7 +14,7 @@ import (
 	"durpdeploy/internal/events"
 )
 
-const configuredPIDImage = "harbor.durp.info/dockerhub/library/python:3.12"
+const pythonFixtureImage = "harbor.durp.info/dockerhub/library/python:3.12-slim"
 
 func TestConfiguredPIDRemoteAdmissionAPIE2E(t *testing.T) {
 	limits := config.Defaults().Limits.Container
@@ -85,17 +85,10 @@ func testConfiguredContainerPIDBudget(t *testing.T, limits [2]int64) {
 	container := config.Defaults().Limits.Container
 	container.PIDs, container.HelperPIDs = limits[0], limits[1]
 	f := newConfiguredArtifactE2E(t, &container)
-	if stagingRuntime(
-		t,
-		"images",
-		"--quiet",
-		configuredPIDImage,
-	) == "" {
-		stagingRuntime(t, "pull", "--quiet", configuredPIDImage)
-	}
+	ensureStagingFixtureImage(t, pythonFixtureImage)
 	f.api(t, "POST", f.base()+"/steps", map[string]any{
 		"name": "PID budget", "interpreter": "python3",
-		"container_image": configuredPIDImage,
+		"container_image": pythonFixtureImage,
 		"script_body":     fmt.Sprintf(pidBudgetScript, limits[0]),
 	}, 201)
 	release := verificationRelease(t, f, "configured-pids")

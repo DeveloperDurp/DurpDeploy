@@ -65,10 +65,8 @@ docker info >/dev/null
 
 cd "$root"
 bash scripts/npm_install.sh
-verification_image=$(sed -n 's/^[[:space:]]*BashImage = "\([^"]*\)"/\1/p' \
-	internal/verification/settings.go)
 # Resolve the pinned verification image before its execution deadline starts.
-bash scripts/ensure_fixture_image.sh "$verification_image" docker
+bash scripts/ci_fixture_images.sh verification docker
 # Client-only scenarios must not depend on a previous host scenario's pulls.
 for fixture_image in \
 	harbor.durp.info/dockerhub/library/bash:5.2 \
@@ -80,6 +78,9 @@ export DURPDEPLOY_SECRET_KEY
 DURPDEPLOY_SECRET_KEY=$(openssl rand -base64 32)
 
 if [[ $scenario == all || $scenario == existing-server ]]; then
+	terraform_fixture=$(awk 'NR == 1 && $1 == "FROM" { print $2 }' \
+		scripts/testdata/artifact-gate-terraform.Dockerfile)
+	bash scripts/ensure_fixture_image.sh "$terraform_fixture" docker
 	scenario_started=$SECONDS
 	bash scripts/e2e_build_server.sh "$tmp/durpdeploy"
 	# A disabled embedded agent must fail closed instead of running on the host.
@@ -163,9 +164,14 @@ if [[ $scenario == all || $scenario == existing-server ]]; then
 	server_pid=$!
 	base=$(e2e_wait_for_server "$server_pid" "$tmp/running-server.log")
 	suite_started=$(date -u +%FT%TZ)
+	suite=(make e2e-test)
+	if [[ -n ${DURPDEPLOY_E2E_BROWSER_BINARY:-} ]]; then
+		suite=(bash scripts/e2e_db_test.sh sqlite)
+	fi
 	DURPDEPLOY_BASE_URL="$base" \
 		DURPDEPLOY_DB="$tmp/running-server.db" \
-		DURPDEPLOY_E2E_CLI="$tmp/durpdeploy" make e2e-test
+		DURPDEPLOY_E2E_CLI="$tmp/durpdeploy" \
+		bash scripts/ci_browser_shard.sh -- "${suite[@]}"
 	kill "$server_pid"
 	wait "$server_pid"
 	server_pid=
@@ -229,6 +235,7 @@ if [[ $scenario == all || $scenario == container ]]; then
 	printf 'Running containerized control-plane E2E\n'
 	suite_started=$(date -u +%FT%TZ)
 	DURPDEPLOY_E2E_CLIENT_ONLY=1 DURPDEPLOY_E2E_CONTROL_PLANE_PORT="${binding##*:}" \
+		DURPDEPLOY_E2E_STAGING_MIB=512 \
 		DURPDEPLOY_BASE_URL="$base" \
 		./scripts/e2e_test.sh
 	docker stop "$app_name" >/dev/null

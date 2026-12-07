@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"durpdeploy/internal/db"
+	"durpdeploy/internal/mssqldriver"
 	"durpdeploy/internal/repository"
 	"durpdeploy/internal/roles"
 )
@@ -59,9 +60,22 @@ func tokenRoleAllows(ctx context.Context, role string) bool {
 	return roles.AtLeast(token.Role, role)
 }
 
-// loadTokenAccess reads token permissions and selected projects from one snapshot.
-// Serializable also prevents mixed grants on SQL Server's locking reads.
 func loadTokenAccess(
+	ctx context.Context, repo *repository.Repository, hash string,
+) (db.GetApiTokenByHashRow, repository.TokenScope, error) {
+	var row db.GetApiTokenByHashRow
+	var grant repository.TokenScope
+	err := mssqldriver.RetryDeadlock(ctx, func() error {
+		var err error
+		row, grant, err = readTokenAccess(ctx, repo, hash)
+		return err
+	})
+	return row, grant, err
+}
+
+// readTokenAccess reads token permissions and selected projects from one snapshot.
+// Serializable also prevents mixed grants on SQL Server's locking reads.
+func readTokenAccess(
 	ctx context.Context, repo *repository.Repository, hash string,
 ) (db.GetApiTokenByHashRow, repository.TokenScope, error) {
 	params := db.GetApiTokenByHashParams{

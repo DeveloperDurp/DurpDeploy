@@ -85,7 +85,11 @@ func openPreLogMetadataEngine(
 	t *testing.T, name string,
 ) (*Repository, *goose.Provider) {
 	t.Helper()
-	engine := newDeploymentCreationEngine(t, name)
+	engine := deploymentCreationEngineForDSN(
+		t,
+		name,
+		blankRepositoryDatabaseDSN,
+	)
 	conn, err := sql.Open(engine.driver, engine.dsn)
 	if err != nil {
 		t.Fatal(err)

@@ -28,7 +28,30 @@ fi
 if [[ -n ${DURPDEPLOY_CONTAINER_URL:-} ]]; then
     export DOCKER_HOST=$DURPDEPLOY_CONTAINER_URL
 fi
-make templ-generate swagger-ui-copy
-bash scripts/go_test.sh -tags=e2e,backuprestore -race -count=1 \
-    "-timeout=$test_timeout" -v -run '^TestBackupRestoreAPIWebE2E$' ./internal/handler/api
+if [[ -n ${DURPDEPLOY_CI_API_TEST_BINARY:-} ]]; then
+    test -x "${DURPDEPLOY_RESTORE_SERVER_BINARY:?}"
+    export DURPDEPLOY_RESTORE_SERVER_BINARY
+    (
+        wrapper=$PWD/scripts/go_test.sh
+        cd internal/handler/api
+        bash "$wrapper" --binary "$DURPDEPLOY_CI_API_TEST_BINARY" \
+            -test.paniconexit0 -test.count=1 -test.timeout="$test_timeout" \
+            -test.v -test.run '^TestBackupRestoreAPIWebE2E$'
+    )
+else
+    make templ-generate swagger-ui-copy
+
+    # The interruption runs remove their session directories.
+    build_dir=$(mktemp -d)
+    trap 'rm -rf -- "$build_dir"' EXIT
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    DURPDEPLOY_RESTORE_SERVER_BINARY=$(CDPATH= cd -- "$build_dir" && pwd)/durpdeploy
+    export DURPDEPLOY_RESTORE_SERVER_BINARY
+    go build -race -o "$DURPDEPLOY_RESTORE_SERVER_BINARY" ./cmd/server
+
+    bash scripts/go_test.sh -tags=e2e,backuprestore -race -count=1 \
+        "-timeout=$test_timeout" -v -run '^TestBackupRestoreAPIWebE2E$' ./internal/handler/api
+fi
 bash scripts/test-backup-restore-cleanup.sh

@@ -4,7 +4,7 @@ container-security:
       when: never
     - when: on_success
   stage: scan
-  needs: [ci-runtime]
+  needs: []
   timeout: 30 minutes
   variables:
     CI_RUNTIME: none
@@ -28,9 +28,10 @@ security-scan:
       when: never
     - when: on_success
   stage: scan
-  needs: [ci-runtime]
+  needs: []
   timeout: 30 minutes
   variables:
+    GIT_DEPTH: "0"
     CI_RUNTIME: none
     KUBERNETES_MEMORY_LIMIT: "6Gi"
     # Leave memory for compiler subprocesses within the job's memory limit.
@@ -55,21 +56,29 @@ security-scan:
     paths: [artifacts/security/]
 
 transport-security:
-  stage: scan
-  needs: [ci-runtime]
+  stage: validate
+  needs: []
   timeout: 30 minutes
   variables:
     DEV_STACK_RUNTIME: docker
     DEV_STACK_SOCKET: /var/run/docker.sock
     DURPDEPLOY_CONTAINER_RUNTIME: docker
+    DURPDEPLOY_E2E_IMAGE: localhost/durpdeploy-e2e:$CI_JOB_ID
+    DURPDEPLOY_E2E_BINARY: $CI_PROJECT_DIR/.cache/e2e-app/durpdeploy
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      needs: [version, images]
       variables:
         TRANSPORT_MODE: quick
     - if: '$CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "schedule"'
       variables:
         TRANSPORT_MODE: full
   script:
+    - |
+      if [[ $CI_PIPELINE_SOURCE == merge_request_event ]]; then
+        bash scripts/ci_e2e_app.sh
+        export HTTPS_SECURITY_APP_IMAGE="$DURPDEPLOY_E2E_IMAGE"
+      fi
     - make templ-generate swagger-ui-copy
     - make transport-security-contract
     - bash scripts/https_security_test.sh "$TRANSPORT_MODE"

@@ -62,7 +62,7 @@ finish() {
     if ((build_tools)); then images+=("$tools_image"); fi
     for name in "${images[@]}"; do
         if engine image inspect "$name" >/dev/null 2>&1; then
-            engine image rm "$name" >/dev/null || cleanup_failed=1
+            engine image rm --no-prune "$name" >/dev/null || cleanup_failed=1
         elif ! engine image ls --all --format '{{.Repository}}:{{.Tag}}' >"$private/images" ||
             grep -Fxq "$name" "$private/images"; then
             cleanup_failed=1
@@ -104,24 +104,29 @@ trap 'exit 130' INT
 trap 'exit 143' TERM HUP
 
 stage=tool-build
+phase_started=$SECONDS
 if ((build_tools)); then
-    tool_build_started=$SECONDS
     timeout --signal=TERM --kill-after=10s 10m "$runtime" "${engine_args[@]}" build \
         -f Dockerfile.transport-security -t "$tools_image" . >"$private/tools.log" 2>&1 || {
         tool_build_exit=$?
         printf 'Transport tools image build failed (exit %d after %ds)\n' \
-            "$tool_build_exit" "$((SECONDS - tool_build_started))" >&2
+            "$tool_build_exit" "$((SECONDS - phase_started))" >&2
         exit "$tool_build_exit"
     }
 fi
+printf 'Transport %s: %ss\n' "$stage" "$((SECONDS - phase_started))"
 stage=tool-compile
+phase_started=$SECONDS
 CGO_ENABLED=0 go build -o "$private/transportcheck" ./scripts/transportcheck
 CGO_ENABLED=0 go test -c -tags=e2e,transportsecurity,packagebrowser \
     -o "$private/transport-browser.test" ./internal/handler/api
 chmod 755 "$private/transportcheck" "$private/transport-browser.test"
+printf 'Transport test compilation: %ss\n' "$((SECONDS - phase_started))"
 stage=fixture-startup
+phase_started=$SECONDS
 DEV_STACK_PROFILE=security DEV_STACK_IMAGE=${HTTPS_SECURITY_APP_IMAGE:-} \
     bash scripts/dev_stack.sh up "$state" >"$private/startup.json" 2>"$private/startup.log"
+printf 'Transport %s: %ss\n' "$stage" "$((SECONDS - phase_started))"
 stack=$(jq -er .stack_id "$state/connection.json")
 app=$stack-app
 proxy=$stack-caddy

@@ -60,7 +60,16 @@ func newAuthHarness(t *testing.T) *authHarness {
 
 func (h *authHarness) seedUser(t *testing.T, email, password string) db.User {
 	t.Helper()
-	hash, err := auth.HashPassword(password)
+	var hash string
+	var err error
+	switch password {
+	case "hunter2":
+		hash, err = loginFixturePasswordHash()
+	case "testpass":
+		hash, err = fixturePasswordHash()
+	default:
+		hash, err = auth.HashPassword(password)
+	}
 	if err != nil {
 		t.Fatalf("hash password: %v", err)
 	}
@@ -175,6 +184,10 @@ func seedSession(
 // Fixture users share only this immutable hash, with production parameters.
 var fixturePasswordHash = sync.OnceValues(func() (string, error) {
 	return auth.HashPassword("testpass")
+})
+
+var loginFixturePasswordHash = sync.OnceValues(func() (string, error) {
+	return auth.HashPassword("hunter2")
 })
 
 func TestLogin_Get(t *testing.T) {

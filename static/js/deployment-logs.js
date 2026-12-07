@@ -49,6 +49,9 @@ function logFollowing() {
 				return;
 			}
 			this.logScrollY = null;
+			// A pending batch can move the tail before its follow frame.
+			if (event?.type === 'scroll' && this.followingLogs && this.logUpdate &&
+				scrollY >= this.logUpdate.scrollY - 1) return;
 			this.followingLogs = !document.hidden && this.atLogEnd();
 			if (this.logUpdate && !this.followingLogs) this.logUpdate.anchors = [];
 		},
@@ -84,7 +87,7 @@ function logFollowing() {
 				const rect = row.getBoundingClientRect();
 				return rect.bottom > 0 && rect.top < innerHeight;
 			}).map(row => ({ row, top: row.getBoundingClientRect().top }));
-			this.logUpdate = { anchors };
+			this.logUpdate = { anchors, scrollY };
 			this.$nextTick(() => {
 				this.logFrame = requestAnimationFrame(() => {
 					if (!this.logUpdate) return;

@@ -27,12 +27,14 @@ func TestFuzzJobIsBoundedAndRestricted(t *testing.T) {
 	}
 	j := pipeline(t)["fuzz"]
 	if j.Stage != "test" || config.Fuzz.Timeout != "20 minutes" ||
-		!j.needs("ci-runtime") || j.allowsFailure() ||
+		j.allowsFailure() ||
 		j.Environment.Name != "" || j.When != "" || len(j.Rules) != 3 ||
 		len(config.Fuzz.Rules[0]) != 1 ||
-		j.Rules[0].If != `$CI_PIPELINE_SOURCE == "merge_request_event"` ||
+		j.Rules[0].If != `$CI_PIPELINE_SOURCE == "merge_request_event" && `+
+			`$CI_MERGE_REQUEST_LABELS =~ /(^|,)full-ci(,|$)/` ||
 		j.Rules[1].If != `$CI_PIPELINE_SOURCE == "schedule"` ||
-		j.Rules[2].If != `$CI_PIPELINE_SOURCE == "web" && $CI_FUZZ == "true"` {
+		j.Rules[2].If != `$CI_PIPELINE_SOURCE == "web" && `+
+			`($CI_FUZZ == "true" || $CI_FULL_TESTS == "true")` {
 		t.Fatal("fuzz job bypasses trigger, deadline, or failure constraints")
 	}
 	for key, want := range map[string]string{
@@ -51,6 +53,32 @@ func TestFuzzJobIsBoundedAndRestricted(t *testing.T) {
 		strings.Join(j.Artifacts.Paths, " ") != "artifacts/fuzz/" ||
 		!strings.Contains(strings.Join(j.Script, "\n"), "ci_fuzz.sh") {
 		t.Fatal("fuzz failures do not retain bounded evidence")
+	}
+	var cache struct {
+		Key struct {
+			Prefix string   `yaml:"prefix"`
+			Files  []string `yaml:"files"`
+		} `yaml:"key"`
+		Paths  []string `yaml:"paths"`
+		Policy string   `yaml:"policy"`
+	}
+	if err := j.Cache.Decode(&cache); err != nil {
+		t.Fatal(err)
+	}
+	for _, scope := range []string{
+		"$GOTOOLCHAIN", "$CI_PROJECT_ID", "$CI_MERGE_REQUEST_SOURCE_PROJECT_ID",
+		"$CI_MERGE_REQUEST_IID", "$CI_COMMIT_REF_SLUG", "$CI_COMMIT_REF_PROTECTED",
+	} {
+		if !strings.Contains(cache.Key.Prefix, scope) {
+			t.Errorf("fuzz build cache key does not isolate %s", scope)
+		}
+	}
+	cachePath := ".cache/go-fuzz-build"
+	if cache.Policy != "pull-push" ||
+		strings.Join(cache.Key.Files, " ") != "go.mod go.sum" ||
+		strings.Join(cache.Paths, " ") != cachePath+"/[0-9a-f][0-9a-f]/" ||
+		config.Fuzz.Variables["GOCACHE"] != "$CI_PROJECT_DIR/"+cachePath {
+		t.Fatal("fuzz job must cache build objects without the fuzz corpus")
 	}
 }
 

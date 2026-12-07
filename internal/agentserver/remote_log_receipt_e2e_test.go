@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -168,8 +167,7 @@ func receiptAcknowledgments(
 
 func newReceiptAgentFixture(t *testing.T) (agentFixture, string) {
 	t.Helper()
-	f := newAgentFixtureWithDSN(t, filepath.Join(t.TempDir(), "receipt.db")+
-		"?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)", nil)
+	f := newAgentFixture(t)
 	box, err := secret.NewBox(make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)

@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -24,6 +25,49 @@ type packageBrowser struct {
 }
 
 func packageBrowserEndpoint(t *testing.T) string {
+	t.Helper()
+	var command *exec.Cmd
+	var stop func(context.Context)
+	native := os.Getenv("DURPDEPLOY_TEST_BROWSER_EXECUTABLE") != ""
+	if native {
+		// Keep the supervisor alive to handle EOF if the test group is killed.
+		command = exec.Command("setsid", "bash",
+			"../../../scripts/ci_browser_shard.sh", "--private")
+		stdin, err := command.StdinPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		stop = func(context.Context) { _ = stdin.Close() }
+	} else {
+		command, stop = containerBrowserCommand(t)
+	}
+	stderr, err := command.StderrPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := command.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- command.Wait() }()
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		stop(ctx)
+		select {
+		case err := <-done:
+			if native && err != nil {
+				t.Errorf("stop private test browser: %v", err)
+			}
+		case <-ctx.Done():
+			_ = command.Process.Kill()
+			t.Error("test browser client did not exit")
+		}
+	})
+	return waitForPackageBrowser(t, stderr)
+}
+
+func containerBrowserCommand(t *testing.T) (*exec.Cmd, func(context.Context)) {
 	t.Helper()
 	kind := os.Getenv("DURPDEPLOY_CONTAINER_RUNTIME")
 	if kind == "" {
@@ -49,28 +93,16 @@ func packageBrowserEndpoint(t *testing.T) string {
 		"-lc",
 		"exec /ms-playwright/chromium-*/chrome-linux*/chrome --headless --no-sandbox --disable-dev-shm-usage --remote-debugging-address=127.0.0.1 --remote-debugging-port=0 --user-data-dir=/tmp/package-browser about:blank",
 	)
-	stderr, err := command.StderrPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := command.Start(); err != nil {
-		t.Fatal(err)
-	}
-	done := make(chan error, 1)
-	go func() { done <- command.Wait() }()
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancel()
+	return command, func(ctx context.Context) {
 		if output, err := exec.CommandContext(ctx, kind, "rm", "--force", name).
 			CombinedOutput(); err != nil {
 			t.Errorf("remove test browser: %v: %s", err, output)
 		}
-		select {
-		case <-done:
-		case <-ctx.Done():
-			t.Error("test browser client did not exit")
-		}
-	})
+	}
+}
+
+func waitForPackageBrowser(t *testing.T, stderr io.Reader) string {
+	t.Helper()
 	ready := make(chan string, 1)
 	startupError := make(chan error, 1)
 	startupLog := make(chan string, 1)
@@ -279,7 +311,18 @@ func (b *packageBrowser) waitFor(
 	t.Fatalf("browser condition timed out: %s", predicate)
 }
 
+func browserScreenshotsEnabled() bool {
+	return os.Getenv("DURPDEPLOY_TEST_BROWSER_SCREENSHOTS") != "off"
+}
+
 func (b *packageBrowser) screenshot(t *testing.T, name string) {
+	t.Helper()
+	if browserScreenshotsEnabled() {
+		b.fullScreenshot(t, name)
+	}
+}
+
+func (b *packageBrowser) fullScreenshot(t *testing.T, name string) {
 	t.Helper()
 	b.evaluate(t, `(async () => {
 		const frame = () => new Promise(requestAnimationFrame);
@@ -326,12 +369,6 @@ func (b *packageBrowser) screenshot(t *testing.T, name string) {
 	if directory == "" {
 		directory = t.TempDir()
 	}
-	if err := os.MkdirAll(directory, 0700); err != nil {
-		t.Fatal(err)
-	}
-	var result struct {
-		Data string `json:"data"`
-	}
 	var clip struct {
 		X, Y, Width, Height, Scale float64
 	}
@@ -344,31 +381,37 @@ func (b *packageBrowser) screenshot(t *testing.T, name string) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	b.call(
-		t,
-		"Page.captureScreenshot",
-		map[string]any{
-			"format":                "png",
-			"captureBeyondViewport": true,
-			"clip": map[string]float64{
-				"x":      clip.X,
-				"y":      clip.Y,
-				"width":  clip.Width,
-				"height": clip.Height,
-				"scale":  clip.Scale,
-			},
+	if err := b.writeScreenshot(directory, name, map[string]any{
+		"format":                "png",
+		"captureBeyondViewport": true,
+		"clip": map[string]float64{
+			"x":      clip.X,
+			"y":      clip.Y,
+			"width":  clip.Width,
+			"height": clip.Height,
+			"scale":  clip.Scale,
 		},
-		&result,
-	)
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (b *packageBrowser) writeScreenshot(
+	directory, name string, parameters map[string]any,
+) error {
+	var result struct {
+		Data string `json:"data"`
+	}
+	if err := b.wire.call("Page.captureScreenshot", b.session, parameters,
+		&result); err != nil {
+		return err
+	}
 	image, err := base64.StdEncoding.DecodeString(result.Data)
 	if err != nil {
-		t.Fatal(err)
+		return err
 	}
-	if err := os.WriteFile(
-		filepath.Join(directory, name+".png"),
-		image,
-		0600,
-	); err != nil {
-		t.Fatal(err)
+	if err := os.MkdirAll(directory, 0700); err != nil {
+		return err
 	}
+	return os.WriteFile(filepath.Join(directory, name+".png"), image, 0600)
 }

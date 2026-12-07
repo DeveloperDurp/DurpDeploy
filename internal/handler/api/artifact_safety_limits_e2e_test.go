@@ -5,6 +5,7 @@ package api_test
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -161,7 +162,10 @@ func TestConfiguredArtifactSafetyContainerAPIE2E(t *testing.T) {
 			"script_body": `set -eu
 test "$(wc -c < "$ARTIFACT_PATH/a/b/app.txt")" -eq 32
 test "$(wc -c < "$ARTIFACT_PATH/second.txt")" -eq 32
-! touch "$ARTIFACT_PATH/forbidden"
+if touch "$ARTIFACT_PATH/forbidden"; then
+    echo 'artifact mount is writable' >&2
+    exit 1
+fi
 echo safety-package-ready
 while [ ! -e /tmp/finish ]; do sleep 0.1; done
 echo safety-package-verified`,
@@ -190,20 +194,15 @@ echo safety-package-verified`,
 
 func inspectArtifactSafetyRuntime(t *testing.T, s config.Config) {
 	t.Helper()
+	namespace := "--filter=label=io.durpdeploy.namespace=" +
+		s.Container.Runtime + ":" + s.Container.Namespace
 	ids := strings.Fields(
-		stagingRuntime(
-			t,
-			"ps",
-			"--quiet",
-			"--filter=label=io.durpdeploy.namespace="+s.Container.Runtime+":"+s.Container.Namespace,
-		),
+		stagingRuntime(t, "ps", "--quiet", namespace),
 	)
 	found := false
-	workload := ""
 	for _, id := range ids {
 		name := stagingRuntime(t, "inspect", "--format={{.Name}}", id)
 		if !strings.Contains(name, "-keeper") {
-			workload = id
 			continue
 		}
 		volume := strings.TrimSpace(
@@ -252,8 +251,27 @@ func inspectArtifactSafetyRuntime(t *testing.T, s config.Config) {
 		}
 	}
 	require.True(t, found, "artifact helper was not inspected")
-	require.NotEmpty(t, workload)
-	stagingRuntime(t, "exec", workload, "touch", "/tmp/finish")
+	// The readiness log can arrive before the workload appears in ps.
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	ticker := time.NewTicker(50 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		workloads := strings.Fields(stagingRuntimeCommand(
+			t, ctx, s.Container.Runtime, "ps", "--quiet", namespace,
+			"--filter=label=io.durpdeploy.attempt",
+		))
+		if len(workloads) != 0 {
+			require.Len(t, workloads, 1, "expected one artifact workload")
+			stagingRuntime(t, "exec", workloads[0], "touch", "/tmp/finish")
+			return
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal("artifact workload did not appear in the runtime listing")
+		case <-ticker.C:
+		}
+	}
 }
 
 func TestConfiguredArtifactApprovalNodesAPIE2E(t *testing.T) {

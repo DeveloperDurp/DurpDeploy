@@ -16,6 +16,8 @@ import (
 	"durpdeploy/internal/testutil"
 )
 
+const slowPackageStepTimeoutSeconds = 5
+
 type packageSourceConfig struct {
 	base, scenario string
 	onFetch        func()
@@ -52,7 +54,8 @@ func (s *stagingE2E) packageSource(
 				config.onFetch()
 			}
 			if count > 1 && config.scenario == "slow-package" {
-				time.Sleep(4 * time.Second)
+				// The download must outlast the step's execution budget.
+				time.Sleep((slowPackageStepTimeoutSeconds + 1) * time.Second)
 			}
 			data := archive.Bytes()
 			if count > 1 && config.scenario == "changed-package" {

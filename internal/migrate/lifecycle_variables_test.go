@@ -17,21 +17,18 @@ func TestLifecycleVariablesDatabaseParity(t *testing.T) {
 
 func lifecycleVariablesParityDB(t *testing.T, name string) *sql.DB {
 	t.Helper()
-	if name == "SQLServer" {
+	switch name {
+	case "PostgreSQL":
+		return newPostgresTestDB(t)
+	case "SQLServer":
 		return newSQLServerTestDB(t)
 	}
-	fixture := newRemoteClaimTestDB(t, name)
-	conn, err := Run(fixture.dsn)
-	requireNoError(t, err, "migrate lifecycle variables")
-	return conn
+	return migrateTestDB(t, newRemoteClaimTestDB(t, name).dsn)
 }
 
 func verifyLifecycleVariableQueries(t *testing.T, name string) {
 	t.Helper()
 	conn := lifecycleVariablesParityDB(t, name)
-	t.Cleanup(
-		func() { requireNoError(t, conn.Close(), "close database") },
-	)
 	q := db.New(conn)
 	lc, err := q.CreateLifecycle(
 		t.Context(),

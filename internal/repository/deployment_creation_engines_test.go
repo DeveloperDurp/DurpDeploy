@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -38,35 +37,49 @@ func newDeploymentCreationEngine(
 	name string,
 ) deploymentCreationEngine {
 	t.Helper()
+	return deploymentCreationEngineForDSN(t, name, RepositoryDatabaseDSN)
+}
+
+const repositoryLockTestDeadline = 150 * time.Millisecond
+
+func newDeploymentCreationLockEngine(
+	t *testing.T,
+	name string,
+) deploymentCreationEngine {
+	t.Helper()
+	engine := newDeploymentCreationEngine(t, name)
+	if name == "SQLite" {
+		// SQLite can wait in its busy handler past the context deadline.
+		// Keep the fixture wait longer than the assertion deadline.
+		engine.dsn = strings.Replace(
+			engine.dsn, "busy_timeout(5000)", "busy_timeout(500)", 1,
+		)
+	}
+	return engine
+}
+
+func deploymentCreationEngineForDSN(
+	t *testing.T, name string, fixtureDSN func(*testing.T, string) string,
+) deploymentCreationEngine {
+	t.Helper()
 	switch name {
 	case "SQLite":
 		return deploymentCreationEngine{
-			name: name,
-			dsn: "file:" + filepath.Join(t.TempDir(), "creation.db") +
-				"?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)" +
-				"&_pragma=journal_mode(WAL)",
-			driver: "sqlite",
+			name: name, dsn: fixtureDSN(t, name), driver: "sqlite",
 		}
 	case "PostgreSQL":
 		return deploymentCreationEngine{
-			name: name, dsn: RepositoryDatabaseDSN(t, name),
+			name: name, dsn: fixtureDSN(t, name),
 			driver: pgdriver.DriverName,
 		}
 	case "SQLServer":
-		return newSQLServerDeploymentCreationEngine(t)
+		return deploymentCreationEngine{
+			name: name, dsn: fixtureDSN(t, name),
+			driver: mssqldriver.DriverName,
+		}
 	default:
 		t.Fatalf("unknown database engine %q", name)
 		return deploymentCreationEngine{}
-	}
-}
-
-func newSQLServerDeploymentCreationEngine(
-	t *testing.T,
-) deploymentCreationEngine {
-	t.Helper()
-	return deploymentCreationEngine{
-		name: "SQLServer", dsn: RepositoryDatabaseDSN(t, "SQLServer"),
-		driver: mssqldriver.DriverName,
 	}
 }
 

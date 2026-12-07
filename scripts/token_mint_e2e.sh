@@ -65,8 +65,7 @@ token_mint_ceiling_e2e() (
         local session
         session=$(awk '$6=="session" {print $7}' "$cookie")
         DURPDEPLOY_LIVE_BASE="$BASE" DURPDEPLOY_LIVE_MINT_SESSION="$session" \
-            bash scripts/go_test.sh -tags='e2e packagebrowser' -count=1 \
-            -run '^TestTokenMintCeilingBrowserE2E$' ./internal/handler/api
+            run_live_browser_tests '^TestTokenMintCeilingBrowserE2E$'
     fi
     echo "  Retained mint owner: $email"
     echo "  Project Admin: $BASE/projects/$first"

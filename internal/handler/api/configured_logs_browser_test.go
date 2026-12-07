@@ -17,7 +17,11 @@ func TestConfiguredLogsBrowserE2E(t *testing.T) {
 	for _, raised := range []bool{false, true} {
 		t.Run(fmt.Sprint(raised), func(t *testing.T) {
 			limits := configuredLogLimits(raised)
-			if !raised {
+			if raised {
+				// Keep the browser budget above the default. The API fixture
+				// retains the two MiB configuration for both views.
+				limits.PageBytes = config.Defaults().Limits.Logs.PageBytes + 4096
+			} else {
 				limits.PageRows = 70
 			}
 			f := newConfiguredLogE2E(t, limits)
@@ -95,17 +99,29 @@ func testConfiguredLogBrowser(
 		),
 	)
 	var last int64
-	// Cross the raised 65-row query batch and both byte retention budgets.
-	for range 66 {
-		row, err := f.h.repo.Queries.CreateDeploymentLog(
-			t.Context(),
-			db.CreateDeploymentLogParams{
-				DeploymentID: target.DeploymentID, Line: line,
-			},
-		)
-		require.NoError(t, err)
-		last = row.ID
-	}
+	// Fill the byte budget with long rows and cross the query batch with
+	// short rows when the batch needs more entries.
+	longRows := limits.PageBytes/limits.LineBytes + 2
+	count := max(longRows, limits.PreviewBatch+1)
+	require.NoError(t, f.h.repo.WithTx(t.Context(), func(q *db.Queries) error {
+		for index := range count {
+			text := line
+			if index < count-longRows {
+				text = "batch-boundary"
+			}
+			row, err := q.CreateDeploymentLog(
+				t.Context(),
+				db.CreateDeploymentLogParams{
+					DeploymentID: target.DeploymentID, Line: text,
+				},
+			)
+			if err != nil {
+				return err
+			}
+			last = row.ID
+		}
+		return nil
+	}))
 	f.h.broker.Broadcast(target.DeploymentID, "wake")
 	b.waitFor(
 		t,

@@ -192,7 +192,12 @@ func (s *stagingE2E) addTransferSteps(t *testing.T, base, scenario string) {
 			"agent",
 			"container",
 			"second-agent",
-			`test "$(stat -c %s "$DURPDEPLOY_STAGE_DIR/large")" = 536850913; test -f "$DURPDEPLOY_STAGE_DIR/s19999"; echo transfer-ok`,
+			`test "$(stat -c %s "$DURPDEPLOY_STAGE_DIR/large")" = 536850913
+test -f "$DURPDEPLOY_STAGE_DIR/s19999"
+test "$(find "$DURPDEPLOY_STAGE_DIR" -maxdepth 1 -type f | wc -l)" -eq 20000
+# Keep every entry in the return archive and replace the consumed bulk data.
+printf consumed > "$DURPDEPLOY_STAGE_DIR/large"
+echo transfer-ok`,
 		)
 	case "isolation":
 		s.addTransferStep(

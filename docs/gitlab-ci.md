@@ -2,22 +2,32 @@
 
 The pipeline runs on the DMZ Kubernetes executor with one privileged pod for each job.
 The runner supports Linux AMD64 and accepts untagged jobs.
-The runner manager limits concurrency to ten jobs.
+The runner manager controls concurrency for all projects on the cluster.
 ARM64 build and scan coverage is removed.
 
 ## Pipeline events
 
-The `dev-stacks` merge request job runs the two-worktree HTTPS regression with the scanned app image.
-It checks API and browser access, namespace isolation, teardown, and startup failure cleanup.
-It invokes the T3 settle hook and checks worktree ownership, retry, and retained fixture isolation.
-It retains connection records and browser screenshots in `artifacts/dev-stacks`.
-Local verification uses the same regression with rootless Podman.
+Merge requests run lint, Go and API tests, database parity, and security scans.
+The job list puts lint first because the coverage and application checks wait for it.
+The `e2e` job starts the scanned application image and runs API and Chromium tests against it.
+On merge requests, the `images` job computes build metadata directly from its checkout.
+The `transport-security` job enters the validation queue when that image is available.
+The `pre-commit` job runs when an MR changes CI files, the Makefile, or scripts.
+GitLab retries this job once after a runner system failure.
+Same-project merge requests also run SonarCloud in the validation stage after coverage.
 
-Merge requests run lint, Go tests, API tests, browser tests, database parity, and security checks.
+Merge request jobs fetch only the current commit by default.
+Build version, lint, agent dependency comparison, security scan, and SonarCloud jobs fetch full history.
+Other pipeline events also fetch full history.
+
+Apply the `full-ci` label before you create a new MR pipeline to run the extended tests.
+Use this label when changes need the specialized browser, agent, database recovery, TLS, MFA, stress, or fuzz suites.
+For a manual or scheduled extended pipeline, set `CI_FULL_TESTS=true`.
+The extended pipeline runs the default functional checks and the specialized suites.
+Manual extended pipelines skip product publication.
+
 Main pushes, tags, manual pipelines, and scheduled pipelines run the shared build and security checks.
-Normal default-branch pushes in `durfy/apps/durpdeploy` also run the Go cache producer, six coverage shards, and SonarCloud.
-These eight jobs used about 86 runner-minutes in merge request pipeline 2532.
-Cache availability and runner queue time affect the elapsed time.
+Default-branch pushes in `durfy/apps/durpdeploy` also run the coverage builds, six coverage shards, and SonarCloud.
 Protected main pushes, protected tags, and protected manual pipelines can publish verified images and charts.
 Scheduled pipelines never publish.
 Feature branch pushes do not create duplicate pipelines.
@@ -26,64 +36,72 @@ Publication jobs complete without automatic cancellation.
 
 ## Job image and container runtimes
 
-The `ci-runtime` job builds `Dockerfile.mobile-browser` and `Dockerfile.ci` with a pinned Docker-in-Docker service.
-The service listens on the job pod loopback interface.
-It does not expose a node socket.
-The job stores its helper image at `$CI_REGISTRY_IMAGE/ci:pipeline-$CI_PIPELINE_ID`.
-It stores the intermediate browser image at `$CI_REGISTRY_IMAGE/ci-browser:pipeline-$CI_PIPELINE_ID`.
-The helper build uses the pushed browser digest.
-It passes the pushed digest through a dotenv report.
-Other jobs pull that exact digest to prevent helper tag replacement.
-This helper image supplies existing Go, Playwright, Docker, Podman, Helm, and scanner prerequisites.
-The helper image preloads dependencies from `go.mod` and `go.sum` into `/opt/go-mod`.
-It retains the Go tool build cache in `/opt/go-build`.
-The `go-test-cache` job compiles shared browser, race, and coverage API test variants without executing tests.
-It exports new Go build objects in an archive limited to 512 MiB.
-It excludes dependency objects already present in the helper image.
-Test jobs download these objects through the shared GitLab cache.
-Each test job restores these objects into its private `/opt/go-build` directory.
-All test commands still execute their selected tests with `-count=1`.
-The producer restores and uploads a GitLab cache scoped to the project, source project, merge request, branch, and protection status.
-Consumers use the same cache key with `policy: pull` after the producer finishes.
-Consumers do not upload the cache or download a separate build-cache artifact.
-Protected pipelines do not import merge request caches.
-Persistent GitLab caches require the separate runner S3 configuration and a one-day bucket lifecycle policy.
-If the cache is unavailable, each job builds from the helper image cache.
-The lint job keeps a separate `golangci-lint` analysis cache and does not wait for the Go cache producer.
+Jobs pull the shared `CI_RUNTIME_IMAGE` digest from `.gitlab-ci.yml`.
+The image supplies Go, Playwright, Docker, Podman, Helm, and the scanners.
+It preloads Go modules and compiler objects in `/opt/go-mod` and `/opt/go-build`.
+Go uses the checkout's module lock to check or download dependencies.
+The npm setup reuses bundled dependencies when both package files match.
+Browser E2E jobs install locked Chromium when the shared image lacks that revision.
+Merge request jobs write zero helper images or build caches to the registry.
+
+To refresh the image, start a manual pipeline on protected `main` with `CI_RUNTIME_REFRESH=true`.
+The `ci-runtime` job builds the browser base in its temporary Docker daemon.
+It tests and pushes one `ci:toolchain-<commit>-<pipeline>` image.
+Copy the digest from `artifacts/runtime.env` to `CI_RUNTIME_IMAGE` in a reviewed MR.
+Refresh the pin when the tool images or pinned tool versions change.
+Keep the previous image tag while branches or retryable pipelines still use its digest.
+The refresh pipeline runs only the tooling job.
+
+The `coverage-test-binaries` job compiles the API and repository coverage variants without running tests.
+It uploads the compiled test binaries as four-hour artifacts.
+The API and repository coverage shards use the binaries from the same pipeline.
+Each shard executes its selected tests and generates its own coverage report.
+Full API coverage distributes long tests across six shards.
+The remaining tests use their normal assignments in the sorted inventory.
+The full `core-server` shard runs the server command and container runner tests.
+The native server job uses its build for one version check.
+The core coverage job runs the version checks on default-branch pushes.
+The `coverage-handler-binaries` job compiles the handler, agent server, and migration tests.
+Each handler coverage shard uses both binaries and combines their coverage reports.
+The migration coverage shard uses the compiled migration tests.
+The CI configuration lists the repository and core jobs before the API matrix.
+
+The full API coverage job groups the backend contract tests in one shard.
+These tests share a PostgreSQL server and a SQL Server instance.
+Each test opens a separate copy of the migrated database.
+This shard runs the PostgreSQL token serialization test.
+
+The `ansible-test-image` job builds the Ansible fixture once per coverage pipeline.
+API coverage shards verify the archive checksum and load it into their private Docker daemons.
+API coverage shards preload the Testcontainers cleanup image.
+The repository, handler, migration, core, and full API database shards also preload database images.
+After the cleanup image is available, the setup pulls the two database images in parallel.
+API coverage, browser execution, and the rootless agent jobs preload the pinned staging helper.
+The artifact rollout shard preloads the pinned staging helper and Bash workload image before the API tests.
+API coverage and rollout verification pull the pinned Bash verification image before tests.
+The browser navigation shard pulls its Caddy proxy image before Chromium starts.
+The rootless agent jobs pull the Bash workload image and the PowerShell interpreter fixture where needed.
+The backup restore, artifact capacity, and crash recovery jobs pull their Bash workload image before running tests.
+CI retries a failed fixture image pull twice.
+
+The `browser-test-binary` job compiles the race-enabled API test binary for extended pipelines.
+This job starts with the other prepare jobs.
+Browser, rollout, database TLS, backup restore, and artifact stress jobs share that binary.
+The `backup-restore-server` job builds the race-enabled server for all three restore backends.
+Each native backend checks rejected archives and a successful restore on one fresh target server.
+The settings shard runs the configured log preview browser checks.
+The settings shard also runs the deployment log history browser check.
+The ArgoCD shard also runs the runbook log history browser check.
+The agent browser job compiles its own tagged tests and build-version cases.
+Each test invocation sets its count to one.
+Coverage builds use the dependencies precompiled in the CI image.
+Each job keeps additional Go build objects in its private `/opt/go-build` directory.
+The lint job caches `golangci-lint` analysis and runs in parallel with the coverage builds.
 Its key includes the project, source project, merge request, branch, protection status, Go toolchain, linter installer, and linter configuration.
 Only successful lint jobs upload this cache.
-The same one-day bucket lifecycle applies.
-Same-project merge requests reuse separate browser and helper build caches under `ci-cache/mr-<number>`.
-Registry caches export final-image layers with `mode=min`.
-Cache export failures produce warnings and do not stop image builds.
-Image build and push failures stop the pipeline.
-Intermediate build stages are rebuilt when their output is absent from the cache.
-Merge request jobs never write shared protected caches.
-Protected default-branch builds export inline cache metadata in their browser and helper images.
-Eligible merge requests also embed inline metadata in their own pipeline images to keep browser digest formats compatible with protected builds.
-They record both immutable image digests in `artifacts/runtime-cache.json`.
-Protected default-branch builds and eligible same-project merge requests read this artifact from the latest successful default-branch push pipeline.
-Consumers resolve the branch pipeline and its successful `ci-runtime` job through the GitLab API before downloading that job's artifact.
-The lookup filters finished pipeline history before selecting the latest successful push.
-Newer running pipelines and cleanup schedules cannot hide that push.
-Tags with the default branch name cannot supply the trusted cache.
-Consumers validate its project, branch, protection status, cache epoch, and digest paths before importing either image cache.
-Consumers never execute the artifact as shell code.
-Missing, expired, inaccessible, or invalid metadata causes a build without the trusted cache.
-Fork merge requests, protected merge requests, tags, and other branches retain their existing cache restrictions.
-Protected builds never import merge request caches.
-The registry requires no shared mutable cache tag or additional credentials.
-Both Dockerfiles receive a cache epoch that changes every seven days, measured from the Unix epoch in UTC.
-The epoch invalidates package installation layers even when source files do not change.
-Scheduled pipelines force both images to rebuild with `--no-cache`.
-For an explicit refresh, set `CI_RUNTIME_REFRESH=true` in a manual pipeline.
-Builds check upstream base references before using cached layers.
-The helper image also builds the pinned security scanners and downloads checksum-verified lint and Trivy binaries.
-The existing registry cache retains that tool layer and its license notices.
-Job installers check the tool versions before reuse and retain their local installation fallback.
-Scanner jobs still analyze the current commit and fetch current vulnerability data.
-Build timing evidence records browser and helper build durations.
-It also records the cache epoch, trusted cache availability, and refresh mode.
+Persistent GitLab caches use the runner S3 configuration and a one-day bucket lifecycle policy.
+Job installers check the bundled tool versions before reuse.
+Scanner jobs analyze the current commit and fetch current vulnerability data.
 
 Product images are published to both the GitLab registry and GHCR.
 Application images use `$CI_REGISTRY_IMAGE` and `ghcr.io/developerdurp/durpdeploy`.
@@ -127,8 +145,7 @@ Trivy downloads its databases and check bundle through the GHCR proxy.
 Compose builds the application image locally.
 Helm and development defaults pull published application and agent images through the GHCR proxy.
 Publication checks access GHCR directly to verify current tags before pushing.
-The pipeline helper image requires a writable GitLab registry.
-Harbor proxy projects accept pulls and do not accept helper-image pushes.
+The protected tooling refresh job writes to the GitLab registry.
 The agent dependency owns additional image references outside this repository.
 The CI agent build redirects its Dockerfile base images through Harbor without changing the dependency.
 
@@ -154,14 +171,13 @@ Read these records before changing job limits or networking.
 
 The Podman job runs as `pwuser` with subordinate user and group mappings.
 It uses VFS storage and starts `podman system service` without systemd.
+Podman stores its images and volumes in a private directory on the ephemeral build volume.
 The CI helper delegates CPU, memory, and PID controllers inside the current Kubernetes build-container cgroup.
 It configures that subtree as the explicit rootless Podman parent.
 The helper refuses host roots, pod parents, missing controllers, and reused setup paths.
 The existing Kubernetes CPU and memory limits still apply to all descendants.
 The job pod teardown removes its cgroup subtree.
-The staging capacity test allows ten minutes for transfer and cleanup through VFS.
-Its Go suite allows twenty minutes within the forty-five-minute job limit.
-It verifies rootless execution before it runs the agent tests.
+The job verifies rootless execution before it runs the agent tests.
 The job temporarily allows exit code `77` when `user.max_user_namespaces=0`.
 Other Podman failures fail the pipeline.
 Remove `allow_failure:exit_codes` after runner nodes enable user namespaces.
@@ -170,22 +186,28 @@ Ask the runner administrator to enable user namespaces if the job reports this p
 
 Keep `runUntagged` enabled for this runner.
 Keep the existing privileged Kubernetes job setting for the nested runtimes.
-Use the scheduled CI registry cleanup for old helper images, browser images, and closed merge request caches.
+Use the scheduled CI registry cleanup for legacy pipeline images and closed merge request caches.
 
 ### Stock ArgoCD integration test
 
-The `argocd-stock` merge request job creates two temporary Kind clusters.
+The `argocd-stock` merge request job runs two ArgoCD installations on one temporary Kind node.
+The `native-server` job builds the server from the same commit during preparation.
+The integration job runs this binary after lint passes.
 It uses ArgoCD v3.6.1 and a dedicated account with scoped permissions.
+The Helm chart installs the test account and TLS configuration before the pods start.
+The installations have separate credentials, control namespaces, and workload namespaces.
 The job checks first deployment, a second release, promotion, and a move to a clean instance.
 It also checks permission errors in the API and deploy form before ArgoCD receives any writes.
 The job checks deployment to a preconfigured AppProject with an empty source list and no project read permission.
+The first successful deployment uses the default status check interval.
+Later deployments shorten the wait between status checks after ArgoCD accepts the sync request.
 Read `artifacts/argocd-stock/proof.log` for the results.
 
 To run the same test locally, build the application with `make build`.
 Run `bash scripts/argocd_stock_e2e.sh` on Linux AMD64 with Docker, Helm, Python 3, and OpenSSL.
 For rootless Podman, set `DURPDEPLOY_CONTAINER_RUNTIME=podman` and use a systemd user session.
 Set `DURPDEPLOY_E2E_BINARY` to use an existing server build.
-The script deletes the two test clusters and the temporary credentials when it exits.
+The script deletes the test cluster and the temporary credentials when it exits.
 
 ### Scheduled CI registry cleanup
 
@@ -196,7 +218,8 @@ Before deletion, it checks the merge request state again.
 
 For `ci` and `ci-browser`, it deletes only `pipeline-<number>` tags.
 It waits 24 hours after the corresponding pipeline finishes.
-It retains successful default-branch pipeline images for eight days to match runtime cache artifact retention.
+It retains successful legacy default-branch pipeline images for eight days.
+The `toolchain-*` tags remain available for jobs that use their digests.
 It preserves active pipelines and the latest pipeline of each open merge request.
 Before deleting a tag, it checks the pipeline state again.
 It preserves unrelated repositories, release tags, and `latest` tags.
@@ -206,7 +229,7 @@ The report records deletion requests, not completed storage reclamation.
 
 The job uses `CI_JOB_TOKEN` for registry and merge request API requests.
 It does not require a separate cleanup token.
-Merge request pipelines run cleanup unit tests once in `pre-commit`.
+The `pre-commit` job runs the cleanup unit tests.
 Cleanup schedules run these tests before registry inventory or deletion.
 Merge requests run a read-only inventory only when the cleanup script, tests, or job configuration changes.
 Reports are available in `artifacts/cache-cleanup/report.json` for one day.
@@ -226,8 +249,11 @@ The source scan excludes `.cache/` from application analysis.
 ## Parallel test groups
 
 The agent image job builds the locked agent once for Docker and rootless Podman checks.
-Both runtimes verify the pipeline, producing job, commit, module version, checksum, and artifact hashes before loading that archive.
-Each runtime retains its execution contract and API tests.
+Both runtimes verify the pipeline, producing job, commit, module version, checksum, and artifact hashes.
+The rootless capacity and staging shards use the verified executable directly.
+Each runtime runs the race-enabled application API test from the shared binary.
+If dependency locks change, run the locked agent's upstream executor checks.
+Manual and scheduled full pipelines always run the upstream checks.
 
 The CI image precompiles locked dependencies with normal and race instrumentation.
 Coverage jobs reuse normal dependency objects, and race jobs reuse race dependency objects.
@@ -239,24 +265,29 @@ Each test creates a separate browser context and disposes it after its assertion
 Browser contexts isolate cookies and local storage.
 Tests that change browser-wide certificate settings retain private Chromium processes.
 Standalone browser checks retain their owned-container fallback.
-Navigation and permissions preload the image required by private-process browser fixtures before their startup deadlines begin.
+Private browser processes use the installed Chromium when the shared wrapper finds it.
+Each private process has a separate profile and stops when its test closes the input pipe.
 The shared browser wrapper removes its owned process group and temporary profile after the shard exits.
-The running-server HTTP checks also reuse this wrapper in CI.
+The existing-server job shares one Chromium process across its browser checks.
+It uses the test binary from `browser-test-binary` for both live browser invocations.
 Each check keeps its own browser context.
 HTTPS checks keep private Chromium processes because certificate overrides affect the entire process.
 Screenshot helpers wait for fonts, lazy images, layout, and finite animations within a bounded deadline.
-They retain the existing screenshots, viewport sizes, and assertions.
+CI records the screenshot readiness proof.
+Set `DURPDEPLOY_TEST_BROWSER_SCREENSHOTS=all` to collect routine screenshots in CI.
 
-The common API and handler harnesses copy a blank migrated SQLite template into separate on-disk databases.
+The common API, handler, and agent harnesses copy a migrated SQLite template into separate on-disk databases.
 Each copy uses the real startup connection path and retains independent data and foreign-key enforcement.
 Fixture cleanup drains active database connections before it removes database files.
-Dedicated migration, persistence, backend, and recovery checks retain their original database setup.
+Dedicated migration and database recovery checks start with their own database setup.
+Agent restart checks reopen their own on-disk SQLite copy.
 Fixed fixture passwords use one full-strength hash per password and package process.
 Each fixture keeps independent users, sessions, CSRF tokens, and API tokens.
 Password creation, verification, change, and salt-randomness tests still execute their original operations.
 
-Repository tests share one PostgreSQL server and one SQL Server per package process.
-Each case creates an empty database and runs its original migrations.
+The handler, repository, and migration packages each share one PostgreSQL server and one SQL Server per test process.
+Handler, repository, and migration parity tests clone a migrated PostgreSQL database or restore a checked SQL Server backup.
+Dedicated migration tests each create an empty database and run the original migrations.
 Case cleanup closes connections before it removes the database.
 Package cleanup removes both servers and fails if removal fails.
 The shell test runner retains its owned-session cleanup after timeouts and interruption.
@@ -265,49 +296,94 @@ Recovery and TLS fixtures keep their dedicated servers.
 Fixture preload checks pull an image only when it is absent from the private runtime.
 Application image pulls and pull-failure assertions retain their existing behavior.
 
-The E2E and SQLite MFA jobs reuse the scanned application image from their pipeline.
+The container E2E, development stack, and MR transport jobs reuse the scanned application image from their pipeline.
 Each job verifies the archive checksum, commit, tree, pipeline, build identity, and producing job before loading the image.
-These jobs extract the static server binary for shell E2E and MFA browser checks.
+The development stack job also extracts the static server binary for native E2E.
+The stock ArgoCD, existing-server, SQLite MFA, and agent smoke jobs share the `native-server` binary.
 Local checks build from the checkout unless `DURPDEPLOY_E2E_BINARY` selects an existing binary.
 Container E2E builds its image unless `DURPDEPLOY_E2E_IMAGE` selects an existing image.
 Go tests that run application handlers in-process retain their existing builds and race settings.
 
-The `dev-stacks` job uses the scanned application image and skips the Go cache download and restore.
+The `dev-stacks` job uses the scanned application image.
 The `pre-commit` job runs independent release, E2E harness, and cleanup regression checks.
 These checks do not wait for the application image build.
-Three existing jobs distribute the independent server scenarios without adding jobs or changing runner capacity.
-The `e2e` job runs parallel isolation, the disabled-runtime probe, and the existing-server SQLite suite.
-The `auth-mfa-sqlite` job also runs the host control-plane scenario.
-The `dev-stacks` job also runs the containerized control-plane scenario.
-Each scenario keeps its assertions, cleanup checks, and elapsed-time output.
-The host and container scenarios both run the runbook browser checks.
+The `e2e` job runs the containerized control-plane scenario and its runbook browser checks.
+The `auth-mfa-sqlite` job runs the dedicated HTTP and browser MFA scenarios against a host server.
+The SQLite MFA job runs without a container daemon or interpreter image pulls.
+The HTTP fixture selects a fresh TOTP counter within the server's verification window.
+The Go coverage shards run the PostgreSQL and SQL Server MFA parity checks.
+Set `DURPDEPLOY_AUTH_MFA_PARITY_REQUIRED=1` on an extended run to fail on unavailable parity fixtures.
+The `dev-stacks` job checks staging and workload isolation on two native servers.
+It also checks worktree ownership, retry, retained fixtures, and teardown through the T3 settle hook.
+It retains connection records and screenshots in `artifacts/dev-stacks`.
+The `existing-server-e2e` job runs the disabled-runtime probe and the existing-server SQLite suite.
+The parallel native tests use 1 MiB payloads for the staging handoff.
+The packaged application tests verify the 512 MiB handoff through the API and web form.
+The packaged tests also own the request body, deployment list, and scheduled deployment checks in CI.
 Each invocation uses a separate namespace and database.
 Interpreter images load before deployment deadlines start.
+The existing-server job pulls the Terraform base image before server checks start.
 Run `bash scripts/e2e_server_containers.sh` without arguments to select all server scenarios in an isolated CI job.
 
-The browser job runs six shards for navigation, resources, ArgoCD, permissions, execution, and agents.
-Each shard retains its test selections and assertions.
-Navigation, resources, permissions, and execution each use one Go test process.
+The package browser jobs run ArgoCD, execution, navigation, permissions, settings, and resources shards.
+The ArgoCD browser shard runs browser cases and targeted concurrent API tests with race detection.
+The API coverage shards run all ArgoCD API cases.
+The resources job loads the same Ansible test image as API coverage.
+The agent browser job runs the agent scenarios.
+The resources shard runs browser scenarios, Ansible cancellation, and concurrent provenance submissions with and without immediate dispatch.
+The permissions shard keeps browser scenarios and targeted concurrent API checks.
+The coverage shards run the remaining resource and permission API scenarios.
+Each of these six shards uses one Go test process.
 These processes retain race detection and isolated browser contexts.
-The agents shard retains its separate build-version checks.
-The running-server SQLite suite runs in `e2e` instead of repeating in the agents browser shard.
+The agents shard runs its browser checks in the release-version build and checks build metadata in both stamped builds.
+It builds both stamped variants with the CI image's precompiled race dependencies.
+The SSH Ansible suite verifies that check mode leaves the target unchanged and apply mode writes to it.
+The local Ansible package suite verifies that redeploy preserves both modes.
+The existing-server SQLite suite checks browser navigation, project tokens, runbook deletion, and log following.
+The log-following check releases each batch of output after Chromium reaches the expected state.
 Browser evidence uses a separate directory for each shard.
-The rollout job runs five shards: two contract groups, two artifact groups, and verification.
-The first contract group runs the agent rollout gate, concurrent log disconnect check, artifact package race tests, and two API batches.
-These API batches cover project and step policies, log export, and proxy request bodies.
-The second contract group runs the remaining API, handler, configuration, and environment queue checks.
-Both groups retain their original commands, required-test checks, build tags, race settings, and timeouts.
-The contract inventory test compares both groups with the original fourteen command invocations, including runtime settings.
+The rollout job runs two contract shards, one artifact race shard, and one verification shard.
+The agent rollout gate runs after lint with its own package tests.
+Agent claim and drain tests use a short fixture poll interval. The idle deadline test uses the protocol interval.
+The first rollout shard runs artifact package race tests and handler and API race checks.
+The coverage shards run the sequential API contracts.
+The core coverage shard runs the synchronous bulk ZIP and Terraform parser tests.
+The second rollout shard runs additional API race checks and the Docker-backed API cases.
+The API coverage shards run the synchronous artifact download limit test.
+The rollout jobs use the shared race-enabled API binary and select the rollout cases.
+The browser resources job tests SQLite release idempotency with the race detector.
+The API coverage job tests release idempotency on all three databases.
+The `agent-test-binaries` job builds the agent-server and race-enabled agent-container test binaries.
+The rootless staging shard enters the queue when lint and its build artifacts finish.
+The rootless contracts shard also runs package staging cases.
+The rootless capacity shard runs the regular transfer cases and the largest transfer case.
+The agent smoke job verifies and uses the agent binary from `agent-image`.
+It runs without a container daemon.
+It tests the explicit listener port and runs the mixed-interpreter deployment on the default port.
+Each group retains its required-test checks and runtime settings.
 Each shard reports its elapsed time through `CI_TIMING`.
-The full coverage suite owns the twelve ordinary API tests previously repeated without race detection in rollout contracts.
-Targeted rollout race checks still run separately.
-Artifact groups split the compiled test inventory and require every selected test to pass.
-New artifact gate tests enter one group automatically.
+The coverage shards run the ordinary API checks for container limits, artifact policy, and deployment timeouts.
+The staging test checks payload and entry limits through the API. It checks both archive boundary outcomes through the web form.
+The artifact parser tests cover malformed summaries. One deployed workload checks that an invalid summary cannot publish an approval gate.
+The artifact shard requires the selected concurrent lifecycle cases to pass with race detection.
+The coverage shards discover new artifact API tests automatically.
+The artifact stress job runs capacity, crash recovery, and the 301 MiB Terraform bundle in separate shards.
+The capacity and crash recovery shards use race detection.
+They pull the pinned staging image before starting the tests.
+The capacity fixture reuses compressed data of each file size.
+The deployment still stages 512 MiB across 10,000 files.
+The coverage shards run the smaller Terraform review case.
 GitLab requires all blocking jobs before the pipeline can pass.
 
-Restore cleanup checks retain genuine Go timeouts and separate TERM interruption checks.
-The timeout is two minutes for SQLite and four minutes for PostgreSQL and SQL Server.
+Each restore backend runs a TERM cleanup check in CI.
+The PostgreSQL job also runs the native Go timeout cleanup check with a session-owned database volume.
+Local restore runs exercise both interruption modes by default.
+The restore and interruption checks share one race-enabled application build per backend job.
+The timeout budget uses the startup time measured inside the TERM test plus 45 seconds.
+The minimum budget is one minute.
+The maximum is two minutes for SQLite and four minutes for PostgreSQL and SQL Server.
 The fixture requires at least 30 seconds of timeout headroom after workload startup.
+If setup exhausts the shorter budget, the job retries once with the maximum budget.
 Job logs report startup time and remaining timeout headroom.
 Cleanup checks still verify owned resources and preserve an unrelated container.
 
@@ -317,25 +393,49 @@ Explicit shutdown, recovery, timeout, and interruption checks keep their existin
 This change does not affect retained running-server examples or application shutdown.
 
 The full Go suite runs once and collects coverage in the same invocation.
-It uses six jobs across five package groups: API, handlers, repository, migrations, and core.
-Two API jobs split the compiled test inventory without running a test twice.
+Regular pipelines use six jobs across five package groups.
+Full pipelines use thirteen coverage jobs, with six API shards and two each for handlers, repository, and core.
+Each split uses the compiled test inventory or the package list to run each test once.
+Full API shards report the elapsed time for each test.
 The split includes examples and fuzz seed tests.
-Each coverage job retains the thirty-minute test timeout from main.
+Each coverage job uses a thirty-minute test timeout.
 The `e2e` tag includes ordinary tests and API E2E tests.
 A contract test verifies that this tag includes every ordinary test file.
 Targeted race, browser, backend, and stress checks remain separate.
+The navigation and settings browser shards use Chromium for navigation and password checks.
+The API shards verify the corresponding HTTP contracts and the ArgoCD preflight deadline.
 Every Go package belongs to one package group.
 New packages enter the core shard unless a specific group includes them.
-Each shard uses `-coverpkg=./...` and retains a separate coverage report.
-SonarCloud waits for all six jobs and requires all six reports.
-The scanner reads the reports together and waits for the same quality gate.
+Each shard records statement hits with `-covermode=set` and `-coverpkg=./...`.
+SonarCloud waits for every scheduled coverage job and requires each expected report.
+The SonarCloud job merges the reports by statement block before analysis.
+A hit in any report marks the block as covered.
+The scanner waits for the quality gate.
+The `validate` stage queues long checks before the `test` stage.
+The coverage jobs enter this stage first to start SonarCloud sooner.
+These jobs wait for lint and their required artifacts and caches.
 
-The rootless Podman capacity fixture retains its full 512 MiB payload and 20,000 files.
-Its completion wait is ten minutes for VFS copying and staging transfer.
-The staging suite timeout is twenty minutes.
+The API and SQLite repository parity fixtures use WAL mode with normal synchronization.
+This reduces disk synchronization during test transactions.
+Repository SQLite parity tests copy the migrated schema into separate databases.
+Historical migration tests start with empty databases.
+The fuzz job caches build objects for its Go toolchain and merge request.
+Each fuzz run starts with the checked-in seed inputs.
+The API Python workload fixtures share the `python:3.12-slim` image.
+This image supplies the GNU utilities used by the shipped templates.
+
+The rootless Podman capacity fixture imports 512 MiB across 20,000 files.
+The agent verifies the bulk file size and the total file count.
+The agent replaces the bulk file with a short result and returns all 20,000 files.
+The capacity test allows ten minutes for VFS copying and staging transfer.
+The contracts shard also runs the shared policy, staging merge, and independent limit checks.
+The capacity test and the Podman container contracts run in separate shards.
+The staging suite timeout is thirty minutes.
+The agent identity test uses the `python:3.12-alpine` image for Python workloads.
 Bash execution fixtures use the standard thirty-second verification deadline unless they test timeouts.
 These fixtures allow one minute for deployment completion.
-Dedicated timeout and cancellation tests retain their existing deadlines.
+Dedicated timeout and cancellation tests set their own deadlines.
+The slow-package fixture gives the step five seconds and delays the package download for six seconds.
 
 Security scan jobs do not start a container daemon.
 Trivy scans the image archive, configuration, and npm dependencies without running containers.
@@ -343,11 +443,34 @@ The image build job retains its private Docker daemon.
 
 ### Timing baseline
 
-Pipeline [1386](https://gitlab.durp.info/durfy/apps/durpdeploy/-/pipelines/1386) provides the historical baseline before these changes.
-It completed successfully without job retries on October 22, 2026.
-Elapsed time from pipeline creation to completion was 36 minutes and 26 seconds.
-The four duplicate unit-test jobs consumed 32 minutes and 6 seconds of runner time.
-The resources browser shard consumed 27 minutes and 48 seconds.
+Pipeline [3642](https://gitlab.durp.info/durfy/apps/durpdeploy/-/pipelines/3642) provides a baseline for the former all-MR matrix.
+Its 43 jobs used 290 runner-minutes.
+
+Full pipeline [3699](https://gitlab.durp.info/durfy/apps/durpdeploy/-/pipelines/3699) passed 51 checks in 17 minutes 5 seconds.
+Its jobs used 263 runner-minutes with zero retries.
+Full pipeline [3700](https://gitlab.durp.info/durfy/apps/durpdeploy/-/pipelines/3700) passed 51 checks in 16 minutes 19 seconds.
+Its jobs used 272 runner-minutes with zero retries.
+Full pipeline [3702](https://gitlab.durp.info/durfy/apps/durpdeploy/-/pipelines/3702) passed 52 checks in 15 minutes 18 seconds.
+Its jobs used 269 runner-minutes with zero retries.
+Full pipeline [3703](https://gitlab.durp.info/durfy/apps/durpdeploy/-/pipelines/3703) passed 52 checks in 21 minutes 25 seconds.
+The first attempt took 14 minutes and the pipeline used 254 runner-minutes with one registry-related retry.
+Full pipeline [3704](https://gitlab.durp.info/durfy/apps/durpdeploy/-/pipelines/3704) passed 53 checks in 13 minutes 39 seconds.
+Its jobs used 240 runner-minutes with zero retries.
+Full pipeline [3705](https://gitlab.durp.info/durfy/apps/durpdeploy/-/pipelines/3705) passed 54 checks in 13 minutes 33 seconds.
+Its jobs used 238 runner-minutes with zero retries.
+Full pipeline [3710](https://gitlab.durp.info/durfy/apps/durpdeploy/-/pipelines/3710) passed 54 checks in 12 minutes 46 seconds.
+Its jobs used 234 runner-minutes with zero retries.
+Full pipeline [3713](https://gitlab.durp.info/durfy/apps/durpdeploy/-/pipelines/3713) passed 54 checks in 13 minutes 15 seconds.
+Its jobs used 222 runner-minutes with zero retries.
+Full pipeline [3715](https://gitlab.durp.info/durfy/apps/durpdeploy/-/pipelines/3715) passed 54 checks in 13 minutes 15 seconds.
+Its jobs used 226 runner-minutes with zero retries.
+The fuzz job restored its compiler cache and completed in 4 minutes 17 seconds.
+Full pipeline [3717](https://gitlab.durp.info/durfy/apps/durpdeploy/-/pipelines/3717) passed 54 checks in 12 minutes 44 seconds.
+Its jobs used 213 runner-minutes with zero retries.
+Full pipeline [3719](https://gitlab.durp.info/durfy/apps/durpdeploy/-/pipelines/3719) passed 54 checks in 12 minutes 31 seconds.
+Its jobs used 222 runner-minutes with zero retries.
+Full pipeline [3722](https://gitlab.durp.info/durfy/apps/durpdeploy/-/pipelines/3722) passed 55 checks in 12 minutes 48 seconds.
+Its jobs used 213 runner-minutes with zero retries.
 
 Compare elapsed time, summed job durations, and queue times separately.
 Shared runner load and cold image caches can affect elapsed time.
@@ -395,8 +518,8 @@ If analysis exhausts the heap, inspect the job log before changing its limits.
 Analysis keys use `gitlab-<merge-request-number>` to separate them from historical GitHub pull requests.
 Default-branch push analysis sets `sonar.branch.name` and omits all `sonar.pullrequest.*` parameters.
 Fork merge requests cannot select the SonarCloud job in the target project.
-Fork default-branch pushes cannot select the added coverage, Go cache, or SonarCloud jobs.
-Tag, manual, scheduled, transport-only, and cache-cleanup pipelines retain their existing selection rules.
+Fork default-branch pushes cannot select the coverage builds, coverage shards, or SonarCloud jobs.
+Extended manual and scheduled pipelines retain coverage reports without uploading them to SonarCloud.
 Self-managed GitLab supports SonarCloud analysis without native merge request decoration.
 Read findings with `make sonar-issues MR=<merge-request-number>` and a local `SONAR_TOKEN`.
 
@@ -424,13 +547,14 @@ If the artifacts expire, run a new pipeline before publication.
 Source and configuration security reports remain available for seven days.
 Browser and agent evidence remains available for one day.
 Agent archives, version metadata, and coverage reports expire after four hours.
-Runtime metadata expires after eight days so protected builds can reuse trusted cache digests.
+The runtime refresh report expires after eight days.
 If handoff artifacts expire, run a new pipeline instead of retrying downstream jobs.
 
 Consumers exclude downloaded image archives and build metadata from their artifact uploads.
 Verification gates wait for required jobs without downloading their artifacts.
 Publication downloads archives only in the image publisher.
 SonarCloud downloads coverage reports without uploading another copy.
+The scanner caches downloaded plugins and its JRE for the same project and merge request.
 Docker build contexts exclude `artifacts/` to avoid sending downloaded archives to the builder.
 
 Disable **Keep artifacts from most recent successful jobs** in **Settings > CI/CD > Artifacts**.

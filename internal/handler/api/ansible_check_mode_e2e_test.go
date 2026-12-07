@@ -52,7 +52,36 @@ func TestAnsibleCheckModeRequiresAnsibleAPIE2E(t *testing.T) {
 }
 
 func TestAnsibleLegacyCheckModeAPIE2E(t *testing.T) {
-	f, definition, _, target := newAnsibleE2E(t)
+	f := newAnsibleArtifactE2E(t)
+	// Historical snapshots omit connection. Run this play in the workload.
+	private, public := ansibleKey(t)
+	rotationAPIVariable(t, f, f.base(), "SSH_KEY", strings.TrimSpace(private))
+	definition := stepdefinition.Definition{
+		Kind: stepdefinition.AnsibleKind, Name: "Legacy check mode",
+		ExecutionTarget: "local", NetworkMode: "none",
+		ContainerImage: ansibleTestImage(t),
+		Ansible: &stepdefinition.Ansible{
+			Inventory:      "all: {hosts: {fixture: {}}}",
+			SSHKeyVariable: "SSH_KEY",
+			KnownHosts:     "fixture " + public,
+			Playbook: `- hosts: fixture
+  connection: local
+  gather_facts: false
+  vars:
+    ansible_remote_tmp: /tmp/legacy-ansible
+  tasks:
+    - ansible.builtin.copy:
+        content: ansible-legacy-apply
+        dest: /tmp/ansible-legacy-result
+        mode: '0600'
+    - ansible.builtin.stat:
+        path: /tmp/ansible-legacy-result
+      register: result
+    - ansible.builtin.debug:
+        msg: "legacy-result-exists={{ result.stat.exists }}"
+`,
+		},
+	}
 	f.api(t, "POST", f.base()+"/steps", definition, 201)
 	release := verificationRelease(t, f, "legacy-check-snapshot")
 	check := true
@@ -86,6 +115,7 @@ func TestAnsibleLegacyCheckModeAPIE2E(t *testing.T) {
 		f.environment.ID,
 	)
 	f.completion(t, legacy.Deployment.ID, events.DeploymentSucceeded)
+	assertAnsibleLegacyResult(t, f, legacy.Deployment.ID, "False")
 	var rerun db.Deployment
 	decodeLifecycleTest(
 		t,
@@ -105,10 +135,7 @@ func TestAnsibleLegacyCheckModeAPIE2E(t *testing.T) {
 	if rerun.AnsibleCheckMode.Valid {
 		t.Fatal("legacy redeploy lost per-step mode")
 	}
-	if code, _, err := target.Exec(t.Context(), []string{"test", "!", "-e", "/tmp/native-ansible-result"}); err != nil ||
-		code != 0 {
-		t.Fatal("legacy check mode changed target", err)
-	}
+	assertAnsibleLegacyResult(t, f, rerun.ID, "False")
 	assertAnsibleCheckDoesNotPromote(t, f, release)
 	f.api(
 		t,
@@ -121,16 +148,30 @@ func TestAnsibleLegacyCheckModeAPIE2E(t *testing.T) {
 	fresh := verificationDeploy(t, f, release)
 	f.completion(t, fresh.ID, events.DeploymentSucceeded)
 	assertAnsibleProjectApplied(t, f, true)
-	if code, _, err := target.Exec(t.Context(), []string{"test", "-e", "/tmp/native-ansible-result"}); err != nil ||
-		code != 0 {
-		t.Fatal("fresh deployment inherited legacy check option", err)
-	}
+	assertAnsibleLegacyResult(t, f, fresh.ID, "True")
 	source, err := f.h.repo.Queries.GetDeploymentStepSource(
 		t.Context(),
 		legacy.Deployment.ID,
 	)
 	if err != nil || source.StepsJson != string(raw) {
 		t.Fatal("legacy snapshot changed", err)
+	}
+}
+
+func assertAnsibleLegacyResult(
+	t *testing.T,
+	f *artifactE2E,
+	id int64,
+	exists string,
+) {
+	t.Helper()
+	path := fmt.Sprintf("/api/v1/deployments/%d/logs", id)
+	logs := string(f.api(t, "GET", path, nil, 200))
+	if !strings.Contains(logs, "legacy-result-exists="+exists) {
+		t.Fatalf(
+			"legacy check mode produced an unexpected file state: %s",
+			logs,
+		)
 	}
 }
 

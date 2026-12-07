@@ -18,9 +18,6 @@ func TestProjectVariableResetDatabaseParity(t *testing.T) {
 func verifyProjectVariableReset(t *testing.T, name string) {
 	t.Helper()
 	conn := lifecycleVariablesParityDB(t, name)
-	t.Cleanup(
-		func() { requireNoError(t, conn.Close(), "close database") },
-	)
 	q := db.New(conn)
 	project, err := q.CreateProject(
 		t.Context(),

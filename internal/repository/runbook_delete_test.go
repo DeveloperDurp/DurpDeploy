@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"testing"
-	"time"
 
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/testutil"
@@ -19,7 +18,7 @@ type runbookDeletionOperation struct {
 func TestRunbookDeletionAcrossDatabases(t *testing.T) {
 	forEachDeploymentCreationEngine(t, func(t *testing.T, name string) {
 		first, second := openDeploymentCreationEngine(
-			t, newDeploymentCreationEngine(t, name),
+			t, newDeploymentCreationLockEngine(t, name),
 		)
 		checkRunbookDeletion(t, first, second)
 	})
@@ -137,7 +136,7 @@ func assertRunbookDeletionAdmission(
 	for _, operation := range operations {
 		blocked, cancel := context.WithTimeout(
 			t.Context(),
-			150*time.Millisecond,
+			repositoryLockTestDeadline,
 		)
 		err := operation.run(blocked)
 		cancel()

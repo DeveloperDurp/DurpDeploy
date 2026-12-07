@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"durpdeploy/internal/artifact"
 	"github.com/fsnotify/fsnotify"
 )
 
@@ -95,7 +94,7 @@ func assertInterruptedArtifactPhase(t *testing.T, observed, phase string) {
 			t.Fatal(err)
 		}
 	}
-	if files < 1 || files >= artifact.MaxFiles || bytes < 1 {
+	if files < 1 || files >= artifactCrashFiles || bytes < 1 {
 		t.Fatal("server was not paused during incomplete extraction")
 	}
 }

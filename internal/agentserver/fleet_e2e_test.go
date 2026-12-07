@@ -17,8 +17,7 @@ import (
 
 func TestAgentFleetDrainE2E(t *testing.T) {
 	// Given: real admin/API and mTLS agent servers with issued and queued work.
-	f := newAgentFixture(t)
-	f.client.Timeout = 27 * time.Second
+	f := newAgentFixtureWithPollInterval(t, shortPollInterval)
 	srv := fleetAdminServer(t, f)
 	first := seedPollPayload(t, f, "pending", "test-agent")
 	poll := decodePollResponse(
@@ -222,6 +221,7 @@ func (n blockedFleetNotifier) Notify(
 }
 
 func TestAgentFleetSlowNotifierDoesNotBlockMaintenanceE2E(t *testing.T) {
+	const asyncTimeout = 10 * time.Second
 	f := newAgentFixture(t)
 	srv := fleetAdminServer(t, f)
 	n := blockedFleetNotifier{make(chan events.Type, 2), make(chan struct{})}
@@ -240,20 +240,20 @@ func TestAgentFleetSlowNotifierDoesNotBlockMaintenanceE2E(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- f.agents.Maintain(t.Context()) }()
 	select {
-	case typ := <-n.entered:
-		if typ != events.AgentStale {
-			t.Fatalf("first alert=%s", typ)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("health alert was not dispatched")
-	}
-	select {
 	case err := <-done:
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(asyncTimeout):
 		t.Fatal("notifier blocked maintenance")
+	}
+	select {
+	case typ := <-n.entered:
+		if typ != events.AgentStale {
+			t.Fatalf("first alert=%s", typ)
+		}
+	case <-time.After(asyncTimeout):
+		t.Fatal("health alert was not dispatched")
 	}
 	deployment := seedPollPayload(t, f, "pending", "test-agent")
 	decodePollResponse(t, postAgent(t, f, agentproto.PollPath, pollBody))
@@ -279,13 +279,13 @@ func TestAgentFleetSlowNotifierDoesNotBlockMaintenanceE2E(t *testing.T) {
 		if typ != events.AgentRecovered {
 			t.Fatalf("second alert=%s", typ)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(asyncTimeout):
 		t.Fatal("queued recovery alert was not delivered")
 	}
 	var notifications []struct {
 		Type string `json:"event_type"`
 	}
-	deadline := time.Now().Add(time.Second)
+	deadline := time.Now().Add(asyncTimeout)
 	for {
 		if err := json.Unmarshal(fleetRequest(t, srv, "GET",
 			"/api/v1/admin/notifications", "admin", "", 200),

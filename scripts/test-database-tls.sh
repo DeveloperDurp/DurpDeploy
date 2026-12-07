@@ -15,6 +15,14 @@ if [[ $DURPDEPLOY_TLS_BACKEND == mssql && $(uname -m) != x86_64 ]]; then
     echo 'ERROR: SQL Server TLS checks require Linux amd64.' >&2
     exit 1
 fi
-make templ-generate swagger-ui-copy
-bash scripts/go_test.sh -tags=e2e,dbtls -race -count=1 -timeout=10m \
-    -v -run '^TestDatabaseTLSAPIEndToEnd$' ./internal/handler/api
+if [[ -n ${DURPDEPLOY_CI_API_TEST_BINARY:-} ]]; then
+    wrapper=$PWD/scripts/go_test.sh
+    cd internal/handler/api
+    bash "$wrapper" --binary "$DURPDEPLOY_CI_API_TEST_BINARY" \
+        -test.paniconexit0 -test.count=1 -test.timeout=10m \
+        -test.v -test.run '^TestDatabaseTLSAPIEndToEnd$'
+else
+    make templ-generate swagger-ui-copy
+    bash scripts/go_test.sh -tags=e2e,dbtls -race -count=1 -timeout=10m \
+        -v -run '^TestDatabaseTLSAPIEndToEnd$' ./internal/handler/api
+fi

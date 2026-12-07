@@ -264,22 +264,25 @@ func createRunningResourceViaModal(
 ) int64 {
 	t.Helper()
 	b.navigateBackTest(t, base+"/"+resource)
-	b.wait(
-		t,
-		`!document.querySelector('.htmx-settling, .htmx-request')`,
-	)
 	openCreate := func() {
+		b.wait(t, resourceModalIdle)
 		b.evaluate(
 			t,
 			`document.querySelector('[data-template-create-menu] > summary')?.click(); true`,
 		)
 		b.evaluate(t, fmt.Sprintf(
-			`document.querySelector('.page-header a[href=%q]').click(); true`,
+			`window.previousCreateField =
+  document.querySelector('#project-edit-content input[name="name"]');
+document.querySelector('.page-header a[href=%q]').click(); true`,
 			"/"+resource+"/new",
 		))
 		b.wait(
 			t,
-			`document.querySelector('#project-edit-dialog')?.matches(':modal') && document.querySelector('#project-edit-content input[name="name"]')`,
+			`(() => {
+  const field = document.querySelector('#project-edit-content input[name="name"]');
+  return document.querySelector('#project-edit-dialog')?.matches(':modal') &&
+    field && field !== window.previousCreateField;
+})()`,
 		)
 	}
 	openCreate()
@@ -298,10 +301,7 @@ func createRunningResourceViaModal(
 	}
 	b.wait(t, `!document.querySelector('#project-edit-dialog').open`)
 	openCreate()
-	b.wait(
-		t,
-		`!document.querySelector('.htmx-settling, .htmx-request')`,
-	)
+	b.wait(t, resourceModalIdle)
 	b.evaluate(t, fmt.Sprintf(`(() => {
  const root = document.querySelector('#project-edit-content');
  root.querySelector('[name=name]').value = %q;

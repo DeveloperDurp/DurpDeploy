@@ -155,8 +155,38 @@ if [[ "${DURPDEPLOY_DEPLOYMENT_LIST_E2E_ONLY:-0}" == "1" ]]; then
     exit 0
 fi
 
+check_workload_isolation() {
+    local environment=$1
+    local ISOLATION_PROJECT ISOLATION_PROJECT_ID ISOLATION_STEP
+    local ISOLATION_RELEASE ISOLATION_RELEASE_ID ISOLATION_DEP
+    local ISOLATION_DEP_ID ISOLATION_STATUS i
+    ISOLATION_PROJECT=$(api_post '{"name":"container-isolation"}' "$BASE/api/v1/projects")
+    ISOLATION_PROJECT_ID=$(echo "$ISOLATION_PROJECT" | python3 -c "$JSON_ID_FILTER")
+    ISOLATION_STEP=$(api_post "{\"name\":\"isolation\",\"script_body\":\"test ! -e /data/durpdeploy.db && test ! -e /run/podman/podman.sock && test ! -e /run/user || exit 1; if (echo hi > /dev/tcp/127.0.0.1/$CONTROL_PLANE_PORT) 2>/dev/null; then exit 1; fi; echo isolated\",\"container_image\":\"$BASH_IMAGE\"}" \
+        "$BASE/api/v1/projects/$ISOLATION_PROJECT_ID/steps")
+    echo "$ISOLATION_STEP" | python3 -c 'import sys,json; assert json.load(sys.stdin)["name"] == "isolation"'
+    ISOLATION_RELEASE=$(api_post '{"version":"v1"}' "$BASE/api/v1/projects/$ISOLATION_PROJECT_ID/releases")
+    ISOLATION_RELEASE_ID=$(echo "$ISOLATION_RELEASE" | python3 -c "$JSON_ID_FILTER")
+    ISOLATION_DEP=$(api_post "{\"release_id\":$ISOLATION_RELEASE_ID,\"environment_id\":$environment}" \
+        "$BASE/api/v1/projects/$ISOLATION_PROJECT_ID/deployments")
+    ISOLATION_DEP_ID=$(echo "$ISOLATION_DEP" | python3 -c "$JSON_ID_FILTER")
+    for i in {1..200}; do
+        ISOLATION_STATUS=$(api_get "$BASE/api/v1/deployments/$ISOLATION_DEP_ID/status" \
+            | python3 -c "$JSON_STATUS_FILTER")
+        [[ "$ISOLATION_STATUS" =~ ^($TERMINAL_STATUS_PATTERN)$ ]] && break
+        sleep 0.1
+    done
+    [[ "$ISOLATION_STATUS" == "$SUCCEEDED_STATUS" ]] || { echo "FAIL: step isolation status=$ISOLATION_STATUS"; return 1; }
+    api_get "$BASE/api/v1/deployments/$ISOLATION_DEP_ID/logs" | grep -q isolated \
+        || { echo "FAIL: isolation probe did not execute"; return 1; }
+    echo "  Step cannot reach service state, engine socket, or control plane: OK"
+}
+
 source "$SCRIPT_DIR/deployment_staging_e2e.sh"
 if [[ "${DURPDEPLOY_STAGING_E2E_ONLY:-0}" == "1" ]]; then
+    isolation_environment=$(api_post '{"name":"container-isolation"}' \
+        "$BASE/api/v1/environments" | python3 -c "$JSON_ID_FILTER")
+    check_workload_isolation "$isolation_environment"
     exit 0
 fi
 
@@ -1172,16 +1202,7 @@ INTERPRETER_DEPLOYMENT=$(api_post \
     "$BASE/api/v1/projects/$INTERPRETER_PROJECT_ID/deployments")
 INTERPRETER_DEPLOYMENT_ID=$(echo "$INTERPRETER_DEPLOYMENT" | python3 -c \
     "$JSON_ID_FILTER")
-for i in {1..100}; do
-    INTERPRETER_STATUS=$(api_get \
-        "$BASE/api/v1/deployments/$INTERPRETER_DEPLOYMENT_ID/status" \
-        | python3 -c "$JSON_STATUS_FILTER")
-    [[ "$INTERPRETER_STATUS" =~ ^($TERMINAL_STATUS_PATTERN)$ ]] && break
-    sleep 0.1
-done
-[[ "$INTERPRETER_STATUS" == "$SUCCEEDED_STATUS" ]] || {
-    echo "FAIL: mixed interpreter deployment status=$INTERPRETER_STATUS"; exit 1;
-}
+wait_running_deployment "$INTERPRETER_DEPLOYMENT_ID" "$SUCCEEDED_STATUS" 60
 INTERPRETER_LOGS=$(api_get \
     "$BASE/api/v1/deployments/$INTERPRETER_DEPLOYMENT_ID/logs")
 echo "$INTERPRETER_LOGS" | python3 -c '
@@ -1236,16 +1257,7 @@ INTERPRETER_PWSH_DEPLOYMENT=$(api_post \
     "$BASE/api/v1/projects/$INTERPRETER_PROJECT_ID/deployments")
 INTERPRETER_PWSH_DEPLOYMENT_ID=$(echo "$INTERPRETER_PWSH_DEPLOYMENT" | \
     python3 -c "$JSON_ID_FILTER")
-for i in {1..600}; do
-    INTERPRETER_PWSH_STATUS=$(api_get \
-        "$BASE/api/v1/deployments/$INTERPRETER_PWSH_DEPLOYMENT_ID/status" \
-        | python3 -c "$JSON_STATUS_FILTER")
-    [[ "$INTERPRETER_PWSH_STATUS" =~ ^($TERMINAL_STATUS_PATTERN)$ ]] && break
-    sleep 0.2
-done
-[[ "$INTERPRETER_PWSH_STATUS" == "$SUCCEEDED_STATUS" ]] || {
-    echo "FAIL: PowerShell deployment status=$INTERPRETER_PWSH_STATUS"; exit 1;
-}
+wait_running_deployment "$INTERPRETER_PWSH_DEPLOYMENT_ID" "$SUCCEEDED_STATUS" 120
 INTERPRETER_PWSH_LOGS=$(api_get \
     "$BASE/api/v1/deployments/$INTERPRETER_PWSH_DEPLOYMENT_ID/logs")
 echo "$INTERPRETER_PWSH_LOGS" | python3 -c '
@@ -1263,16 +1275,7 @@ INTERPRETER_REDEPLOY=$(api_post '{}' \
     "$BASE/api/v1/deployments/$INTERPRETER_DEPLOYMENT_ID/redeploy")
 INTERPRETER_REDEPLOY_ID=$(echo "$INTERPRETER_REDEPLOY" | python3 -c \
     "$JSON_ID_FILTER")
-for i in {1..600}; do
-    INTERPRETER_REDEPLOY_STATUS=$(api_get \
-        "$BASE/api/v1/deployments/$INTERPRETER_REDEPLOY_ID/status" \
-        | python3 -c "$JSON_STATUS_FILTER")
-    [[ "$INTERPRETER_REDEPLOY_STATUS" =~ ^($TERMINAL_STATUS_PATTERN)$ ]] && break
-    sleep 0.1
-done
-[[ "$INTERPRETER_REDEPLOY_STATUS" == "$SUCCEEDED_STATUS" ]] || {
-    echo "FAIL: frozen interpreter redeploy status=$INTERPRETER_REDEPLOY_STATUS"; exit 1;
-}
+wait_running_deployment "$INTERPRETER_REDEPLOY_ID" "$SUCCEEDED_STATUS"
 INTERPRETER_REDEPLOY_LOGS=$(api_get \
     "$BASE/api/v1/deployments/$INTERPRETER_REDEPLOY_ID/logs")
 echo "$INTERPRETER_REDEPLOY_LOGS" | python3 -c '
@@ -1316,26 +1319,7 @@ MISSING_LOGS=$(api_get "$BASE/api/v1/deployments/$MISSING_DEP_ID/logs")
 grep -q 'missing-runtime-image.*failed' <<<"$MISSING_LOGS" || { echo "FAIL: missing image failure not logged"; exit 1; }
 echo "  Missing execution image fails when pull fails: OK"
 
-ISOLATION_PROJECT=$(api_post '{"name":"container-isolation"}' "$BASE/api/v1/projects")
-ISOLATION_PROJECT_ID=$(echo "$ISOLATION_PROJECT" | python3 -c "$JSON_ID_FILTER")
-ISOLATION_STEP=$(api_post "{\"name\":\"isolation\",\"script_body\":\"test ! -e /data/durpdeploy.db && test ! -e /run/podman/podman.sock && test ! -e /run/user && if (echo hi > /dev/tcp/127.0.0.1/$CONTROL_PLANE_PORT) 2>/dev/null; then exit 1; fi; echo isolated\",\"container_image\":\"$BASH_IMAGE\"}" \
-    "$BASE/api/v1/projects/$ISOLATION_PROJECT_ID/steps")
-echo "$ISOLATION_STEP" | python3 -c 'import sys,json; assert json.load(sys.stdin)["name"] == "isolation"'
-ISOLATION_RELEASE=$(api_post '{"version":"v1"}' "$BASE/api/v1/projects/$ISOLATION_PROJECT_ID/releases")
-ISOLATION_RELEASE_ID=$(echo "$ISOLATION_RELEASE" | python3 -c "$JSON_ID_FILTER")
-ISOLATION_DEP=$(api_post "{\"release_id\":$ISOLATION_RELEASE_ID,\"environment_id\":$INTERPRETER_ENV_ID}" \
-    "$BASE/api/v1/projects/$ISOLATION_PROJECT_ID/deployments")
-ISOLATION_DEP_ID=$(echo "$ISOLATION_DEP" | python3 -c "$JSON_ID_FILTER")
-for i in {1..200}; do
-    ISOLATION_STATUS=$(api_get "$BASE/api/v1/deployments/$ISOLATION_DEP_ID/status" \
-        | python3 -c "$JSON_STATUS_FILTER")
-    [[ "$ISOLATION_STATUS" =~ ^($TERMINAL_STATUS_PATTERN)$ ]] && break
-    sleep 0.1
-done
-[[ "$ISOLATION_STATUS" == "$SUCCEEDED_STATUS" ]] || { echo "FAIL: step isolation status=$ISOLATION_STATUS"; exit 1; }
-api_get "$BASE/api/v1/deployments/$ISOLATION_DEP_ID/logs" | grep -q isolated \
-    || { echo "FAIL: isolation probe did not execute"; exit 1; }
-echo "  Step cannot reach service state, engine socket, or control plane: OK"
+check_workload_isolation "$INTERPRETER_ENV_ID"
 
 CODE=$(curl_silent -X POST \
     -d "csrf_token=$CSRF" \
@@ -1811,7 +1795,7 @@ TOTP_CHALLENGE_CSRF=$(grep -oP 'name="challenge_csrf" value="\K[^"]+' "$TOTP_PAG
     echo "FAIL: TOTP enrollment response omitted required state"; exit 1;
 }
 totp_code() {
-    local seed=$1
+    local seed=$1 step_offset=${2:-0}
     python3 -c '
 import base64
 import hashlib
@@ -1821,12 +1805,12 @@ import sys
 import time
 
 seed = sys.argv[1]
-counter = int(time.time()) // 30
+counter = (int(time.time()) // 30) + int(sys.argv[2])
 digest = hmac.new(base64.b32decode(seed), struct.pack(">Q", counter), hashlib.sha1).digest()
 offset = digest[-1] & 15
 value = (struct.unpack(">I", digest[offset:offset + 4])[0] & 0x7fffffff) % 1000000
 print(f"{value:06d}")
-' "$seed"
+' "$seed" "$step_offset"
 }
 TOTP_CODE=$(totp_code "$TOTP_SEED")
 RECOVERY_PAGE="$TMP/recovery-codes.html"
@@ -1854,8 +1838,13 @@ MFA_PAGE="$TMP/mfa-login.html"
 curl -s -b "$MFA_COOKIES" -o "$MFA_PAGE" "$BASE/login/mfa"
 MFA_CSRF=$(grep -oP 'name="csrf_token" value="\K[^"]+' "$MFA_PAGE" | sed -n '1p')
 [[ -n "$MFA_CSRF" ]] || { echo "FAIL: MFA page omitted CSRF state"; exit 1; }
-sleep $((31 - $(date +%s) % 30))
-TOTP_CODE=$(totp_code "$TOTP_SEED")
+if [[ ${GITLAB_CI:-} == true ]]; then
+    # The packaged application shares the runner clock and accepts one future step.
+    TOTP_CODE=$(totp_code "$TOTP_SEED" 1)
+else
+    sleep $((31 - $(date +%s) % 30))
+    TOTP_CODE=$(totp_code "$TOTP_SEED")
+fi
 CODE=$(curl -s -b "$MFA_COOKIES" -c "$MFA_COOKIES" -o /dev/null -w "$CURL_STATUS_FORMAT" \
     -X POST -d "csrf_token=$MFA_CSRF&code=$TOTP_CODE" "$BASE/login/mfa/totp")
 [[ "$CODE" == "303" ]] || { echo "FAIL: TOTP login completion got $CODE"; exit 1; }

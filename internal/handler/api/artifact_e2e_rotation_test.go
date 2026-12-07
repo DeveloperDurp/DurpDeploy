@@ -73,6 +73,8 @@ func TestArtifactCredentialRotationE2E(t *testing.T) {
 	}
 }
 
+const artifactWorkloadImage = "harbor.durp.info/dockerhub/library/bash:5.2"
+
 func (f *artifactE2E) createArtifactRelease(
 	t *testing.T,
 	script string,
@@ -94,7 +96,7 @@ func (f *artifactE2E) createArtifactRelease(
 	}
 	f.api(t, "POST", f.base()+"/steps", map[string]string{
 		"name": "read", "script_body": script, "interpreter": "bash",
-		"container_image": "harbor.durp.info/dockerhub/library/bash:5.2",
+		"container_image": artifactWorkloadImage,
 	}, 201)
 	body = f.api(
 		t,

@@ -3,6 +3,7 @@
 package api_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -23,13 +24,40 @@ var logFollowingMarkers = [...]string{
 	"final-follow-marker",
 }
 
+const logFollowingScript = `
+gate() {
+    local deadline=$((SECONDS + $2))
+    while [[ ! -f /tmp/log-following-$1 ]]; do
+        ((SECONDS < deadline)) || return 1
+        sleep 0.05
+    done
+}
+phase() {
+    if ((gated)) && ! gate "$1" 60; then
+        printf 'Log following phase timed out: %s\n' "$1" >&2
+        exit 1
+    fi
+}
+emit() {
+    local i
+    phase "$1"
+    for ((i=$3; i<$4; i++)); do
+        echo "$2-$i"
+        if ((!gated)); then sleep 0.15; fi
+    done
+}
+gated=0
+`
+
 func TestLogFollowingBrowserE2E(t *testing.T) {
 	base := strings.TrimRight(os.Getenv("DURPDEPLOY_LIVE_BASE"), "/")
 	session := os.Getenv("DURPDEPLOY_LIVE_SESSION")
 	token := os.Getenv("DURPDEPLOY_LIVE_API_TOKEN")
+	namespace := os.Getenv("DURPDEPLOY_LIVE_CONTAINER_NAMESPACE")
 	if base == "" {
 		f := newArtifactE2E(t)
 		base, session, token = f.baseURL, f.session, f.token
+		namespace = os.Getenv("DURPDEPLOY_CONTAINER_NAMESPACE")
 	}
 	if session == "" || token == "" {
 		t.Fatal("log following requires its test session and API token")
@@ -74,21 +102,40 @@ func TestLogFollowingBrowserE2E(t *testing.T) {
 		}, 201, &environment)
 	}
 	projectPath := fmt.Sprintf("/api/v1/projects/%d", project.ID)
+	runtime := os.Getenv("DURPDEPLOY_CONTAINER_RUNTIME")
+	script := logFollowingScript
+	if (runtime == "docker" || runtime == "podman") && namespace != "" {
+		// The driver opts in before navigation. Manual reruns use paced output.
+		script += "if gate start 8; then gated=1; fi\n"
+	} else {
+		namespace = ""
+	}
 	steps := []map[string]string{
 		{
 			"name": "First output",
-			"script_body": `for ((i=0; i<550; i++)); do echo "initial-$i"; done
-for ((i=0; i<100; i++)); do echo "first-live-$i"; sleep 0.15; done`,
+			"script_body": script + `
+for ((i=0; i<550; i++)); do echo "initial-$i"; done
+emit follow first-live 0 10
+emit trim first-live 10 25
+emit hidden first-live 25 40
+emit transition first-live 40 100`,
 			"container_image": "harbor.durp.info/dockerhub/library/bash:5.2",
 		},
 		{
 			"name": "Second output",
-			"script_body": `for ((i=0; i<80; i++)); do echo "second-live-$i"; sleep 0.15; done
+			"script_body": script + `
+printf 'second-live-0'
+printf ' line-%03d' {1..80}
+printf '\n'
+if ((!gated)); then sleep 0.15; fi
+emit closed second-live 1 13
+emit wrapped second-live 13 80
 printf '%s\n' '` + strings.Repeat(
 				"wrapped-tail ",
 				600,
 			) + `wrapped-tail-end'
-sleep 8
+phase finish
+if ((!gated)); then sleep 8; fi
 echo final-follow-marker`,
 			"container_image": "harbor.durp.info/dockerhub/library/bash:5.2",
 		},
@@ -107,6 +154,7 @@ echo final-follow-marker`,
 
 	f := logFollowingBrowserFixture{
 		b: b, base: base, api: api, token: token,
+		runtime: runtime, namespace: namespace,
 		projectID: project.ID, environmentID: environment.ID,
 		releaseID: release.ID, runbookID: saved.Runbook.ID,
 	}
@@ -123,10 +171,59 @@ type logFollowingBrowserFixture struct {
 	base          string
 	api           func(*testing.T, string, string, any, int, any)
 	token         string
+	runtime       string
+	namespace     string
 	projectID     int64
 	environmentID int64
 	releaseID     int64
 	runbookID     int64
+}
+
+func (f logFollowingBrowserFixture) startLogWorkload(
+	t *testing.T, deploymentID int64, previous string,
+) string {
+	t.Helper()
+	if f.namespace == "" {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	name := fmt.Sprintf("^/?durpdeploy-%d-[0-9]+-[0-9a-f]+$", deploymentID)
+	for ctx.Err() == nil {
+		ids := strings.Fields(stagingRuntimeCommand(t, ctx, f.runtime,
+			"ps", "--quiet", "--filter=name="+name,
+			"--filter=label=io.durpdeploy.attempt",
+			"--filter=label=io.durpdeploy.namespace="+f.runtime+":"+f.namespace,
+		))
+		if len(ids) > 1 {
+			t.Fatalf(
+				"multiple workloads for log fixture %d: %v",
+				deploymentID,
+				ids,
+			)
+		}
+		if len(ids) == 1 && ids[0] != previous {
+			openLogFollowingGate(t, ids[0], "start")
+			return ids[0]
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatalf("no new workload for log fixture %d", deploymentID)
+	return ""
+}
+
+func openLogFollowingGate(t *testing.T, workload, phase string) {
+	t.Helper()
+	if workload != "" {
+		stagingRuntime(
+			t,
+			"exec",
+			"--detach",
+			workload,
+			"touch",
+			"/tmp/log-following-"+phase,
+		)
+	}
 }
 
 func (f logFollowingBrowserFixture) logFailure(t *testing.T, logPath string) {
@@ -285,6 +382,7 @@ func (f logFollowingBrowserFixture) logBrowserState(t *testing.T) {
   historical: new URLSearchParams(location.search).has('before'),
   following: !!state?.followingLogs, hidden: document.hidden,
   pending: !!state?.logUpdate, lastID: rowID(state?.lastID),
+  transitionScroll: window.transitionScroll,
   eventSource: state?.source?.readyState ?? null,
   openPanels: [...surface.querySelectorAll('details[data-step-index]')]
     .slice(0, 2).map(panel => panel.open),
@@ -333,6 +431,7 @@ func (f logFollowingBrowserFixture) check(t *testing.T, kind string) {
 	}
 	t.Logf("%s log example: %s%s", kind, base, webPath)
 	t.Logf("Log fixture deployment_id=%d", deploymentID)
+	first := f.startLogWorkload(t, deploymentID, "")
 	width := 1280
 	if kind == "runbook" {
 		width = 375
@@ -344,7 +443,7 @@ func (f logFollowingBrowserFixture) check(t *testing.T, kind string) {
 	b.navigateBackTest(t, base+webPath)
 	b.waitFor(
 		t,
-		`document.querySelector('[data-follow-logs]') && document.querySelectorAll('[data-log-id]').length === 500`,
+		`document.querySelector('[data-follow-logs]') && document.querySelectorAll('[data-log-id]').length === 500 && document.querySelector('[x-bind="logFollowing"]').textContent.includes('initial-549')`,
 		time.Minute,
 	)
 	if kind == "deployment" {
@@ -366,9 +465,10 @@ lastLog().scrollIntoView({block:'end',behavior:'instant'}); true`,
 	)
 	b.wait(t, `followState.followingLogs`)
 	b.evaluate(t, `window.previousLast = followState.lastID; true`)
+	openLogFollowingGate(t, first, "follow")
 	b.wait(
 		t,
-		`BigInt(followState.lastID) > BigInt(previousLast) + 5n && lastLog().getBoundingClientRect().bottom <= innerHeight + 2`,
+		`BigInt(followState.lastID) > BigInt(previousLast) + 5n && followRoot.textContent.includes('first-live-9') && followState.logUpdate === null && lastLog().getBoundingClientRect().bottom <= innerHeight + 2`,
 	)
 
 	// Scroll away and keep the same surviving row in place during trimming.
@@ -384,9 +484,10 @@ window.anchorTop = followAnchor.getBoundingClientRect().top,
 window.previousOldest = followRoot.querySelector('[data-log-id]').dataset.logId,
 true)`,
 	)
+	openLogFollowingGate(t, first, "trim")
 	b.wait(
 		t,
-		`BigInt(followRoot.querySelector('[data-log-id]').dataset.logId) > BigInt(previousOldest) + 8n && followState.logUpdate === null`,
+		`BigInt(followRoot.querySelector('[data-log-id]').dataset.logId) > BigInt(previousOldest) + 8n && followRoot.textContent.includes('first-live-24') && followState.logUpdate === null`,
 	)
 	b.wait(
 		t,
@@ -422,8 +523,12 @@ window.scrollBy = function(...args) { hiddenScrolls++; return savedScrollBy.appl
 Object.defineProperty(document, 'hidden', {configurable:true,value:true});
 document.dispatchEvent(new Event('visibilitychange'));
 window.hiddenLast = followState.lastID; true`)
+	openLogFollowingGate(t, first, "hidden")
 	b.wait(t, `BigInt(followState.lastID) > BigInt(hiddenLast) + 5n`)
-	b.wait(t, `!followState.followingLogs && hiddenScrolls === 0`)
+	b.wait(
+		t,
+		`!followState.followingLogs && hiddenScrolls === 0 && followRoot.textContent.includes('first-live-39') && followState.logUpdate === null`,
+	)
 	b.evaluate(
 		t,
 		`Element.prototype.scrollIntoView = savedIntoView; window.scrollBy = savedScrollBy;
@@ -433,8 +538,28 @@ lastLog().scrollIntoView({block:'end',behavior:'instant'}); true`,
 	b.wait(t, `followState.followingLogs`)
 
 	// Both panels stay open as the next step receives output.
-	// The first producer sleeps 100 times for 150 ms before the next step starts.
+	if kind == "runbook" {
+		// Deliver a scroll event after the tail grows and before the follow frame.
+		b.evaluate(t, `window.transitionScroll = null;
+const observer = new MutationObserver(() => {
+ const tail = lastLog();
+ if (!followState.logUpdate || !tail?.textContent.includes('second-live-0')) return;
+ observer.disconnect();
+ window.scrollBy({top: 4, behavior: 'instant'});
+ window.transitionScroll = tail.getBoundingClientRect().bottom;
+ window.dispatchEvent(new Event('scroll'));
+});
+observer.observe(followRoot, {childList: true, subtree: true}); true`)
+	}
+	openLogFollowingGate(t, first, "transition")
+	second := f.startLogWorkload(t, deploymentID, first)
 	b.waitFor(t, `lastLog()?.textContent.includes('second-live-')`, time.Minute)
+	if kind == "runbook" {
+		b.wait(
+			t,
+			`transitionScroll > innerHeight + 48 && followState.followingLogs`,
+		)
+	}
 	b.wait(
 		t,
 		`lastLog().getBoundingClientRect().bottom <= innerHeight + 2`,
@@ -456,6 +581,9 @@ window.closedLast = followState.lastID; true`,
 			t,
 			`followState.followingLogs && visibleEndpoint.getBoundingClientRect().bottom > 0 && visibleEndpoint.getBoundingClientRect().bottom <= innerHeight + 2 && !document.querySelector('[data-step-index="1"]').open`,
 		)
+	}
+	openLogFollowingGate(t, second, "closed")
+	if kind == "deployment" {
 		b.wait(
 			t,
 			`BigInt(followState.lastID) > BigInt(closedLast) + 4n && visibleEndpoint.getBoundingClientRect().bottom <= innerHeight + 2 && !document.querySelector('[data-step-index="1"]').open`,
@@ -468,11 +596,12 @@ document.querySelector('[data-follow-logs]').click(); true`,
 		)
 	}
 	// A wrapped latest row can span both viewport edges.
-	// The producer first sleeps 80 times for 150 ms. Allow execution overhead
-	// within the same bounded budget used to wait for its initial output.
+	openLogFollowingGate(t, second, "wrapped")
 	b.waitFor(
 		t,
-		`followRoot.textContent.includes('wrapped-tail-end')`,
+		`followState.logUpdate === null && followState.followingLogs &&
+lastLog()?.textContent.includes('wrapped-tail-end') &&
+lastLog().getBoundingClientRect().bottom <= innerHeight + 2`,
 		time.Minute,
 	)
 	b.evaluate(
@@ -492,6 +621,7 @@ tallRow.scrollIntoView({block:'start',behavior:'instant'}); window.scrollBy(0,20
 		t,
 		`followState.followingLogs && tallRow.getBoundingClientRect().bottom > 0 && tallRow.getBoundingClientRect().bottom <= innerHeight + 2`,
 	)
+	openLogFollowingGate(t, second, "finish")
 	b.waitFor(
 		t,
 		`followState.source === null && followRoot.textContent.includes('final-follow-marker')`,

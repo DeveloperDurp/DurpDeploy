@@ -3,11 +3,9 @@
 package api_test
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -156,27 +154,21 @@ func (f *artifactE2E) assertBrowserLogBytes(
 // A viewport capture preserves layout evidence without rasterizing all history.
 func (b *packageBrowser) logPreviewScreenshot(t *testing.T, name string) {
 	t.Helper()
+	if !browserScreenshotsEnabled() {
+		return
+	}
 	b.evaluate(t, `(async () => {
 		await document.fonts.ready;
 		await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 		return true;
 	})()`)
-	var capture struct{ Data string }
-	b.call(t, "Page.captureScreenshot", map[string]any{
-		"format": "png", "captureBeyondViewport": false,
-	}, &capture)
-	image, err := base64.StdEncoding.DecodeString(capture.Data)
-	if err != nil {
-		t.Fatal(err)
-	}
 	directory := os.Getenv("DURPDEPLOY_PACKAGE_UI_EVIDENCE")
 	if directory == "" {
 		directory = t.TempDir()
 	}
-	if err := os.MkdirAll(directory, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(directory, name+".png"), image, 0600); err != nil {
+	if err := b.writeScreenshot(directory, name, map[string]any{
+		"format": "png", "captureBeyondViewport": false,
+	}); err != nil {
 		t.Fatal(err)
 	}
 }

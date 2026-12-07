@@ -90,12 +90,13 @@ printf '%s' '{"format_version":"1.2","resource_changes":[]}' > "$DURPDEPLOY_STAG
 		f.api(t, "POST", f.base()+"/steps", step, 201)
 	}
 	deployment := verificationDeploy(t, f, verificationRelease(t, f, "ready"))
-	if err := listener.SetDeadline(time.Now().Add(15 * time.Second)); err != nil {
+	// Container startup and plan capture precede the cleanup handshake.
+	if err := listener.SetDeadline(time.Now().Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	connection, err := listener.AcceptTCP()
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("wait for staging cleanup to start: %v", err)
 	}
 	var once sync.Once
 	release := func() {

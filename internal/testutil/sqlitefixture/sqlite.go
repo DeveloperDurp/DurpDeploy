@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sync"
@@ -24,7 +25,9 @@ var schema = sync.OnceValues(func() (data []byte, err error) {
 	}
 	defer func() { err = errors.Join(err, os.RemoveAll(directory)) }()
 	path := filepath.Join(directory, "template.db")
-	conn, err := migrate.Run("file:" + path + "?_pragma=foreign_keys(1)")
+	// The scratch template is disposable. Copies use their own pragmas.
+	dsn := fileDSN(path) + "?_pragma=foreign_keys(1)&_pragma=synchronous(OFF)"
+	conn, err := migrate.Run(dsn)
 	if err != nil {
 		return nil, err
 	}
@@ -40,9 +43,10 @@ var schema = sync.OnceValues(func() (data []byte, err error) {
 	return root.ReadFile("template.db")
 })
 
-// Open copies the blank schema to a new file owned by the caller's test.
-// The caller owns the containing directory. Cleanup drains connections first.
-func Open(t *testing.T, path, pragmas string) *sql.DB {
+// DSN copies the blank schema to a new file owned by the caller's test.
+// An empty pragmas string uses the application's SQLite defaults.
+// The caller closes its connections before removing the containing directory.
+func DSN(t *testing.T, path, pragmas string) string {
 	t.Helper()
 	data, err := schema()
 	if err != nil {
@@ -51,8 +55,23 @@ func Open(t *testing.T, path, pragmas string) *sql.DB {
 	if err := os.WriteFile(path, data, 0600); err != nil {
 		t.Fatal(err)
 	}
+	dsn := fileDSN(path)
+	if pragmas != "" {
+		dsn += "?" + pragmas
+	}
+	return dsn
+}
+
+func fileDSN(path string) string {
+	file := url.URL{Path: filepath.ToSlash(path)}
+	return "file:" + file.EscapedPath()
+}
+
+// Open opens an isolated migrated database and drains it during test cleanup.
+func Open(t *testing.T, path, pragmas string) *sql.DB {
+	t.Helper()
 	// Keep the real startup path and each harness's connection pragmas.
-	conn, err := migrate.Run("file:" + path + "?" + pragmas)
+	conn, err := migrate.Run(DSN(t, path, pragmas))
 	if err != nil {
 		t.Fatalf("open migrated fixture: %v", err)
 	}
