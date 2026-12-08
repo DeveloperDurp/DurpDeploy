@@ -160,7 +160,7 @@ func (h *ProjectMembersHandler) ListMembers(
 		return
 	}
 	editURL := fmt.Sprintf("/projects/%d/edit", id)
-	if isFragmentRequest(r) && r.Header.Get(formDialogHeader) != "true" {
+	if isFragmentRequest(r) {
 		w.Header().Set(hxRedirectHeader, editURL)
 		w.WriteHeader(http.StatusOK)
 		return
@@ -232,14 +232,7 @@ func (h *ProjectMembersHandler) AddMember(
 		return
 	}
 
-	editURL := fmt.Sprintf("/projects/%d/edit", id)
-	if r.Header.Get("HX-Request") == "true" &&
-		r.Header.Get(formDialogHeader) != "true" {
-		w.Header().Set(hxRedirectHeader, editURL)
-		w.WriteHeader(http.StatusOK)
-		return
-	}
-	http.Redirect(w, r, editURL, http.StatusSeeOther)
+	h.ListMembers(w, r)
 }
 
 // RemoveMember removes a user from the project's member roster.
@@ -280,12 +273,10 @@ func (h *ProjectMembersHandler) RemoveMember(
 		return
 	}
 
-	editURL := fmt.Sprintf("/projects/%d/edit", id)
-	if r.Header.Get("HX-Request") == "true" &&
-		r.Header.Get(formDialogHeader) != "true" {
-		w.Header().Set(hxRedirectHeader, editURL)
-		w.WriteHeader(http.StatusOK)
+	user := auth.UserFromContext(r.Context())
+	if user.ID == userID && user.Role != "admin" {
+		navigateProjectPage(w, r, projectsPath, true)
 		return
 	}
-	http.Redirect(w, r, editURL, http.StatusSeeOther)
+	navigateProjectPage(w, r, fmt.Sprintf("/projects/%d/edit", id), false)
 }

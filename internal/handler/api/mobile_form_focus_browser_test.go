@@ -26,12 +26,6 @@ func TestMobileFormFocusBrowserE2E(t *testing.T) {
 	b.setBackTestSession(t, f.baseURL, f.session)
 	cases := []struct{ name, path, opener, field string }{
 		{
-			"project edit",
-			project,
-			".page-header a[hx-get]",
-			"#project-edit-content input[name=name]",
-		},
-		{
 			"step add",
 			project + "/steps-page",
 			"[x-ref=addStepButton]",
@@ -145,13 +139,6 @@ func verifyMobileFormFocus(
 		t.Fatal(
 			"automatic field focus does not match the input device",
 		)
-	}
-	if touch && name == "project edit" {
-		b.wait(
-			t,
-			`document.getAnimations().every(a => a.playState !== 'running')`,
-		)
-		b.screenshot(t, "mobile-project-no-autofocus")
 	}
 	// Deliberate field interaction remains available on touch devices.
 	b.evaluate(

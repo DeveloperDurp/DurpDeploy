@@ -470,44 +470,26 @@
   {
     "rule": "G710",
     "file": "internal/handler/project_members.go",
-    "line": "290",
-    "source_sha256": "e29b4262436f7a8192c4dc36b74a4f73e8858bf16df02ac290d323dee98fafbc",
-    "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
-    "reason": "These handlers redirect to the fixed /projects/ path prefix and an int64 ID from parseProjectID. Requests cannot set a destination host or path."
-  },
-  {
-    "rule": "G710",
-    "file": "internal/handler/project_members.go",
-    "line": "242",
-    "source_sha256": "e29b4262436f7a8192c4dc36b74a4f73e8858bf16df02ac290d323dee98fafbc",
-    "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
-    "reason": "These handlers redirect to the fixed /projects/ path prefix and an int64 ID from parseProjectID. Requests cannot set a destination host or path."
-  },
-  {
-    "rule": "G710",
-    "file": "internal/handler/project_members.go",
     "line": "168",
-    "source_sha256": "e29b4262436f7a8192c4dc36b74a4f73e8858bf16df02ac290d323dee98fafbc",
+    "source_sha256": "aee92d04794e047abba38adf72e280a0911dfd180df8fa8499f209b5fcb2b009",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
-    "reason": "These handlers redirect to the fixed /projects/ path prefix and an int64 ID from parseProjectID. Requests cannot set a destination host or path."
+    "reason": "ListMembers redirects to /projects/{id}/edit with an int64 ID from parseProjectID. Requests cannot set a destination host or path."
   },
   {
     "rule": "G710",
     "file": "internal/handler/project.go",
-    "line": "443",
-    "source_sha256": "e51481ed4bb684d4a0922b9591b9f56c5a43823857c0161c7c698afbac14e4ce",
+    "line": "446",
+    "source_sha256": "0c4a6b1824a8e28d7124f527a0cc49ae0007d3fa29a970c72f3f38872495ab28",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
-    "reason": "The redirect uses a fixed /projects/ path prefix and an ID parsed as int64 by parseProjectID. The destination remains on the same origin. Evidence: ProjectHandler.UpdateProject and parseProjectID."
+    "reason": "The page navigation helper accepts only server-built destinations from project updates and member removal. Every destination is /projects or a fixed project path containing an int64 ID from parseProjectID."
   },
   {
     "rule": "G710",
     "file": "internal/handler/project.go",
     "line": "279",
-    "source_sha256": "e51481ed4bb684d4a0922b9591b9f56c5a43823857c0161c7c698afbac14e4ce",
+    "source_sha256": "0c4a6b1824a8e28d7124f527a0cc49ae0007d3fa29a970c72f3f38872495ab28",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "The redirect uses a fixed /projects/ path prefix and an ID parsed as int64 by parseProjectID. The destination remains on the same origin. Evidence: ProjectHandler.UpdateProjectNotifications and parseProjectID."

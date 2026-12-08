@@ -425,22 +425,25 @@ func (h *ProjectHandler) UpdateProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if retargetFormDialog(w, r, "#project-detail") {
-		h.GetProject(w, r)
-		return
-	}
+	navigateProjectPage(w, r, fmt.Sprintf("/projects/%d", id), true)
+}
 
-	if r.Header.Get(hxRequestHeader) == "true" {
-		// After an HTMX edit, navigate the browser back to the project's
-		// detail page so the user sees the updated lifecycle / env panel.
-		// HX-Redirect tells HTMX to do a full navigation rather than a
-		// fragment swap, which would render the project page inside the
-		// form's #form-container.
-		w.Header().Set(hxRedirectHeader, fmt.Sprintf("/projects/%d", id))
+func navigateProjectPage(
+	w http.ResponseWriter, r *http.Request, path string, push bool,
+) {
+	if isFragmentRequest(r) {
+		// Keep the page-level toast mounted during navigation.
+		w.Header().Set("HX-Location", fmt.Sprintf(
+			`{"path":%q,"target":"#page-content","select":"#page-content",`+
+				`"selectOOB":"#app-navbar","swap":"outerHTML show:window:top",`+
+				`"headers":{"HX-Boosted":"true"},"push":"%t"}`,
+			path,
+			push,
+		))
 		w.WriteHeader(http.StatusOK)
 		return
 	}
-	http.Redirect(w, r, fmt.Sprintf("/projects/%d", id), http.StatusSeeOther)
+	http.Redirect(w, r, path, http.StatusSeeOther)
 }
 
 func (h *ProjectHandler) renderEditProjectError(

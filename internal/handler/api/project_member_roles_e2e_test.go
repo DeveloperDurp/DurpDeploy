@@ -141,7 +141,6 @@ func (f *memberRoleFixture) request(
 	}
 	if auth.hx {
 		req.Header.Set("HX-Request", "true")
-		req.Header.Set("X-Form-Dialog", "true")
 	}
 	resp, err := f.client.Do(req)
 	if err != nil {

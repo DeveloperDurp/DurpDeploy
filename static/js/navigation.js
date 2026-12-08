@@ -53,9 +53,13 @@ export function initNavigationFavicon() {
 	observeIndicator();
 }
 
+export function isBoostedRequest(request) {
+	return request?.boosted || request?.headers?.['HX-Boosted'] === 'true';
+}
+
 export function handleBoostedError(event) {
 	const { requestConfig, xhr } = event.detail;
-	if (!requestConfig?.boosted || xhr.status < 400 ||
+	if (!isBoostedRequest(requestConfig) || xhr.status < 400 ||
 		xhr.getResponseHeader('HX-Retarget')) return;
 	event.preventDefault();
 	if (requestConfig.verb.toLowerCase() === 'get') {

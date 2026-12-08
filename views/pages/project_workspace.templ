@@ -34,48 +34,35 @@ const variablesPreviewCap = 6
 
 templ ProjectDetail(project db.Project, panel LifecyclePanel, vars []db.Variable, envs []db.Environment) {
 	<div id="project-detail" x-data="projectMenu">
-		<div x-data="formDialogHost" x-on:htmx:after-settle.camel="afterSettle" x-on:htmx:before-swap.camel="beforeSwap" x-on:form-saved="saved">
-			<div class="page-header">
-				<h1 class="text-3xl font-bold">{ project.Name }</h1>
-				<div class="flex flex-wrap gap-2 ml-auto">
-					<button type="button" class="btn btn-outline btn-sm" @click="open" aria-haspopup="dialog" aria-controls="project-menu-dialog">Project menu</button>
-					if CanDeploy(ctx) {
-						{{ deployPath := fmt.Sprintf("/projects/%d/deploy", project.ID)
-						   if len(panel.ArgoTargets) > 0 { deployPath = ArgoDeployPath(project.ID, 0, 0) + ArgoDeployFocus } }}
-						<a href={ deployPath } class="btn btn-primary btn-sm">Deploy</a>
-					}
-					if CanWrite(ctx) {
-
-						<a href={ fmt.Sprintf("/projects/%d/edit", project.ID) } hx-get={ fmt.Sprintf("/projects/%d/edit", project.ID) } hx-target="#project-edit-content" hx-select="[data-project-form]" hx-swap="innerHTML" hx-push-url="false" hx-boost="false" x-ref="editButton" class="btn btn-secondary btn-sm">Edit</a>
-					}
-					if len(panel.ArgoTargets) == 0 {
-						<a href="/projects" class="btn btn-ghost btn-sm" x-data="backNavigation" @click="back">Back</a>
-					}
-				</div>
-			</div>
-			<p class="mb-6 text-gray-400">
-				if project.Description.Valid {
-
-					{ project.Description.String }
-				} else {
-
-					<span>No description</span>
+		<div class="page-header">
+			<h1 class="text-3xl font-bold">{ project.Name }</h1>
+			<div class="flex flex-wrap gap-2 ml-auto">
+				<button type="button" class="btn btn-outline btn-sm" @click="open" aria-haspopup="dialog" aria-controls="project-menu-dialog">Project menu</button>
+				if CanDeploy(ctx) {
+					{{ deployPath := fmt.Sprintf("/projects/%d/deploy", project.ID)
+					   if len(panel.ArgoTargets) > 0 { deployPath = ArgoDeployPath(project.ID, 0, 0) + ArgoDeployFocus } }}
+					<a href={ deployPath } class="btn btn-primary btn-sm">Deploy</a>
 				}
-			</p>
-			if len(panel.ArgoTargets)==0 {
-
-				@ProjectReleaseBadge(panel.Releases)
-			}
-			@ProjectCredentialBanner(project.ID, panel.CredentialStatus)
-			@LifecyclePanelSection(project, panel)
-			@VariablesPreviewSection(project, vars, envs) {
-				@InheritedVariablesSection(project.ID, panel.Inheritance, envs, false)
-			}
-			if CanWrite(ctx) {
-
-				@ResourceFormDialog("Edit Project", "[data-project-form]")
-			}
+				if len(panel.ArgoTargets) == 0 {
+					<a href="/projects" class="btn btn-ghost btn-sm" x-data="backNavigation" @click="back">Back</a>
+				}
+			</div>
 		</div>
+		<p class="mb-6 text-gray-400">
+			if project.Description.Valid {
+				{ project.Description.String }
+			} else {
+				<span>No description</span>
+			}
+		</p>
+		if len(panel.ArgoTargets) == 0 {
+			@ProjectReleaseBadge(panel.Releases)
+		}
+		@ProjectCredentialBanner(project.ID, panel.CredentialStatus)
+		@LifecyclePanelSection(project, panel)
+		@VariablesPreviewSection(project, vars, envs) {
+			@InheritedVariablesSection(project.ID, panel.Inheritance, envs, false)
+		}
 		@ProjectMenuDialog(project)
 	</div>
 }

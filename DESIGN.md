@@ -52,12 +52,16 @@ Use labelled native controls and existing form wrappers. Validation uses
 colors, full-width fields, and 48px default controls. Hide initial Alpine forms
 with `x-cloak`; keep directive expressions short and methods in the shared bundle.
 
-Create and edit Project, Environment, Template, and Step in native dialogs.
-Create Lifecycle in a native dialog.
+Create Project and Lifecycle in native dialogs.
+Create and edit Environment, Template, and Step in native dialogs.
 Keep Save and Back/Cancel in a sticky header. Validation retains submitted values
 inside the dialog. Success refreshes the relevant list/detail and closes it.
 Cancel, Back, Escape, and backdrop clicks discard drafts and restore focus.
 Preserve standalone URLs and native form submissions. Deployments use their pages.
+
+Open the standalone editor from **Project menu**, under **Settings**.
+Save returns to the project overview and shows a confirmation.
+Keep member management on the edit page.
 
 Lifecycle cards open the full workspace page. Keep promotion stages, shared
 variables for global administrators, and lifecycle settings together.
@@ -98,12 +102,20 @@ Replace direct entries to avoid loops; keep anchors functional without JavaScrip
 Use Navigation API position when available, otherwise favor real browser history.
 Breadcrumbs, named destinations, and Cancel retain explicit destinations.
 
-The project header has one **Project menu** drawer, with Configuration, Operations,
-and Settings groups. Deploy stays beside Edit and Back for writers. The drawer
-is 24rem wide, capped at viewport minus 1rem. Measure the navbar for its top edge;
-use internal vertical scrolling and a sticky title/Close header. Escape, backdrop,
-and Close restore focus. Links close the drawer and use existing HTMX navigation.
-Enter from the right in 200ms, exit in 180ms; keep native modal focus until exit.
+The project header has a **Project menu** drawer.
+The drawer has **Configuration**, **Operations**, and **Settings** groups.
+Writers open **Edit Project** under **Settings**.
+Read-only users open the roster through **Members**.
+The header shows **Deploy** to users with deploy access.
+The drawer is 24rem wide and at least 1rem narrower than the viewport.
+Align its top edge with the bottom of the navbar.
+Use internal vertical scrolling and a sticky title and **Close** button.
+Escape, backdrop clicks, and **Close** restore focus.
+Links close the drawer and use existing HTMX navigation.
+
+Open from the right in 200ms.
+Close in 180ms.
+Keep native modal focus until exit.
 Reduced-motion preferences disable travel. Avoid new motion or JavaScript packages.
 
 ## Home dashboard

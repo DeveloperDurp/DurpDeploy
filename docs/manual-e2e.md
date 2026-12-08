@@ -448,7 +448,8 @@ Submit a name containing 256 ASCII characters.
 Confirm that the form shows the 255 UTF-16 code unit limit.
 Confirm that the form keeps the submitted description.
 Correct the name and create the project.
-Repeat the rejection and correction from Edit Project.
+Open **Project menu**, then select **Edit Project**.
+Repeat the rejection and correction on the edit page.
 
 Create and update projects through `POST /api/v1/projects` and `PUT /api/v1/projects/{id}`.
 Confirm that 255 ASCII characters or 255 accented characters succeed.
@@ -1641,14 +1642,13 @@ bash scripts/go_test.sh -tags=e2e,packagebrowser -count=1 -run '^TestSwaggerInst
 ## Project saves after permission changes
 
 Use a project Maintainer and an administrator in separate browser sessions.
-Open **Edit Project** as the Maintainer.
+As the Maintainer, open **Project menu**.
+Select **Edit Project**.
 Enter an unsaved description.
 
 In the administrator session, change the Maintainer's project membership to Viewer.
 Submit the open project form.
-If the form opens in a modal, expect one error inside that modal.
-Confirm that no error toast appears behind the modal.
-If the form uses a standalone page, expect the existing error toast and inline message.
+Expect an error toast and an inline message.
 Confirm that no success toast appears.
 Confirm that the form, description, and page URL remain unchanged.
 
@@ -1661,7 +1661,6 @@ Confirm that the description now appears on the project page and through the API
 
 Repeat the check with a project Deployer downgrade.
 Restore the project role after each check.
-Repeat through the project edit dialog.
 
 Repeat with global Viewer and Deployer downgrades.
 Submit the stale form and expect the login page.
@@ -1774,7 +1773,9 @@ Open the editor again and confirm that the saved role remains selected.
 Select `admin`, then select **Save**.
 Confirm that the role changes and a success message appears.
 Repeat with `viewer`, `deployer`, and `maintainer`.
-Repeat inside the project edit dialog and at a phone viewport width.
+Open the project overview, then open **Project menu**.
+Select **Edit Project** and confirm that the editor opens as a page.
+Repeat at a phone viewport width.
 Confirm that unsaved project settings remain unchanged.
 
 Read `GET /api/v1/projects/{id}/members` after each change.
@@ -2788,7 +2789,7 @@ Use only the disposable E2E examples for edits and deletion checks.
 | Scenario | Retained example and manual action | Expected result |
 |---|---|---|
 | Releases list | Open `TestProject` → Project menu → Releases. Create a new release and open its version link. Repeat on a phone. Use the project’s Deploy action to start a deployment. | The list has Version, Created At, and Actions columns, with no environment selector or Deploy/Force controls. Creation, snapshot details, and deletion still work. Deployment choices remain on the Deploy page. |
-| Mobile form focus | On a phone, open New/Edit Project, Environment, Lifecycle, Template, project steps, runbook steps, and the fullscreen script editor. Open Variables and add a variable. Tap a field, then dismiss and reopen the form. Repeat with a desktop mouse and keyboard. | Modals open with a header control focused, and variable forms do not select a field on load or refresh. The phone keyboard stays closed until a field is tapped. Desktop forms retain initial field focus, Tab navigation works, and dismissal restores focus to the opener. |
+| Mobile form focus | On a phone, open New Project, Environment and Template forms, New Lifecycle, project steps, runbook steps, and the fullscreen script editor. Open Variables and add a variable. Tap a field, then dismiss and reopen the form. Repeat with a desktop mouse and keyboard. | Modals open with a header control focused, and variable forms do not select a field on load or refresh. The phone keyboard stays closed until a field is tapped. Desktop forms retain initial field focus, Tab navigation works, and dismissal restores focus to the opener. |
 | Project menu and deployment history | Open `TestProject`, open Project menu, and select Deployment history. Also dismiss the menu with Close, Escape, and an outside click. Repeat as a project viewer and on a phone, resize with the drawer open, then enable reduced motion. Open Runbooks and use Back. | The drawer and its backdrop stay below the top bar and fill the remaining screen height. It slides from the right and back out on dismissal; reduced motion disables travel. Dismissal restores focus to Project menu. Selection opens deployments filtered to TestProject. Viewers have no Deploy or Schedules control. Runbooks has Back as its last header action and returns to the previous page. |
 | Delete agent (#143) | In Admin > Agents, pair a disposable idle agent. Cancel Delete once on its detail page, then confirm. Repeat from the list with a previously revoked disposable agent. Recreate a disposable agent to retain a repeatable example. For the API, call `DELETE /api/v1/admin/agents/{id}` with an admin token. Drain and finish any work and log delivery first. | Cancellation leaves it visible; confirmation returns to the list and removes it. Detail GET and repeated DELETE return 404; successful API delete is 204 and audited as `delete_agent`. Historical deployments remain. Unresolved execution/cleanup or buffered logs block deletion (API 409, web error toast) and leave the agent unchanged. Viewer/deployer access is forbidden. |
 | Rejoin deleted agent (#143) | Stop the disposable deleted agent after reconciling work. Move only its private `state.json` aside, keep its identity keys, and restart. Try an incorrect code, then pair from Admin > Agents with the current code and unchanged fingerprint; repeat through `POST /api/v1/admin/agents/pair`. | The listener rejects incorrect codes. Approved pairing creates a new registration and agent ID and allows polling again. The old ID remains absent; historical deployments remain with agent references cleared. |
@@ -2821,7 +2822,8 @@ Use only the disposable E2E examples for edits and deletion checks.
 | Modal keyboard scrolling | On a phone, open a user, resource, or runbook step modal. Open the keyboard and scroll to the bottom fields. Repeat in the token project picker and fullscreen script editor. Check notification details, confirmation dialogs, and the project menu. Close the keyboard. | Content scrolls within the visible screen. Fixed controls remain visible. Closing the keyboard restores the modal height. |
 | User form validation | Open New user from `/admin/users`. Submit empty fields. Enter an invalid email and submit again. Repeat with an empty Name in Edit. Correct each input. | A red warning remains beside the fixed controls. Red messages identify invalid fields. Correction clears the messages. Rejected submissions do not save. |
 | User form modal scrolling | Open New user from `/admin/users`. Set the viewport height to 520 pixels. Scroll to the bottom fields. Submit mismatched passwords. Correct the input and create the account. Repeat with Edit. | The fields scroll inside the modal. Create or Save and Cancel remain visible. Errors stay in the modal. The modal fits the viewport. |
-| Modal error feedback | Submit a duplicate project, environment, lifecycle, or template name. Submit an empty step name. Submit mismatched user passwords. Repeat with Edit. Submit an invalid member role in Edit Project. In another admin session, downgrade the editor's project role before submitting an open form. | Each rejected request shows one error inside its modal. No error toast appears behind the modal. Focus moves to the error. Submitted drafts remain available. Corrected submissions still save. |
+| Modal error feedback | Submit a duplicate project, environment, lifecycle, or template name. Submit an empty step name. Submit mismatched user passwords. Repeat in the Environment and Template edit dialogs. | Each rejected request shows one error inside its modal. No error toast appears behind the modal. Focus moves to the error. Submitted drafts remain available. Corrected submissions still save. |
+| Project edit error feedback | Open **Project menu**, then select **Edit Project**. Submit a duplicate project name. Submit an invalid member role. In another admin session, downgrade the editor's project role. Submit the open form. | Errors appear on the edit page. Submitted drafts remain available. Corrected submissions save after permissions are restored. |
 | Global role changes during modal edits | Open a new-user or edit-user dialog. Submit mismatched passwords and confirm one focused error. Correct the passwords. In another administrator session, downgrade the editor's global role to Viewer. Submit the open form. Restore the global role and sign in again. | The browser navigates to login. The rejected request creates no user and changes no account fields. The existing API token uses the new role and cannot list users. A fresh login restores permitted access. |
 | Audit identities (A08) | Open `/admin/audit` as an admin at 390 and 1280 pixels. Filter by an exact current name or uppercase email. Combine the filter with User ID. Follow an existing user or project target. Inspect a deleted target. Request `/api/v1/admin/audit?user=EMAIL` with an administrator token. | Actor names, emails, and IDs remain visible. Target links open existing records. Deleted targets retain IDs without links. Filters preserve values. The API includes `actor_name`, `actor_email`, and `target_url`. Non-admin access remains forbidden. |
 | Ambiguous audit targets (A08) | Create a release in a disposable project. Inspect its `create_release` entry in `/admin/audit` and `/api/v1/admin/audit?action=create_release`. | The entry retains its recorded ID without a target link. Older creation events can contain enclosing project IDs. Release refresh, deployment creation, runbook creation, and runbook execution also suppress ambiguous links. |

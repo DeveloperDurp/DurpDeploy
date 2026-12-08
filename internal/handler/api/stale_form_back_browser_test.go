@@ -40,10 +40,7 @@ func TestStaleFormBackBrowserE2E(t *testing.T) {
 			env := seedEnv(t, f.h.repo)
 			b.setBackTestSession(t, f.server.URL, f.session)
 			b.navigateBackTest(t, f.server.URL+path)
-			b.evaluate(t, `document.querySelector(
-'#project-detail .page-header a[hx-get]').click(); true`)
-			b.wait(t, `document.querySelector('#project-edit-dialog')
- ?.matches(':modal') && document.querySelector('[data-project-form] form')`)
+			openProjectEditor(t, b, f.server.URL+path)
 			b.evaluate(t, `(() => {
 window.staleForm = document.querySelector('[data-project-form] form');
 staleForm.querySelector('[name=description]').value = 'Unsaved V02 draft';
@@ -100,10 +97,7 @@ return true;
 				tab.wait(t, `denial.status === 200 && denial.toast === 'danger'
  && denial.swap === 'none' && denial.push === 'false' && (() => {
 const toast = Alpine.$data(document.querySelector('[x-data=toast]'));
-const dialog = document.querySelector('dialog[open]');
-return dialog ? !toast.visible &&
- dialog.querySelectorAll('[role=alert]').length === 1 :
- toast.visible && toast.type === 'error';
+return toast.visible && toast.type === 'error';
 })()`)
 			}
 			b.wait(t, `staleForm.isConnected &&
@@ -151,8 +145,7 @@ return dialog ? !toast.visible &&
 			}
 			f.changeRole(t, scope, "maintainer")
 			b.evaluate(t, `staleForm.requestSubmit(); true`)
-			b.wait(t, `!document.querySelector('#project-edit-dialog')?.open &&
- document.querySelector('#project-detail')?.textContent
+			b.wait(t, `document.querySelector('#project-detail')?.textContent
  .includes('Unsaved V02 draft')`)
 			f.assertDescription(t, "Unsaved V02 draft")
 		})
@@ -165,7 +158,7 @@ func checkGlobalStaleFormLogin(
 ) {
 	t.Helper()
 	destinations := []string{
-		"/login?" + url.Values{"next": {path}}.Encode(), "/login",
+		"/login?" + url.Values{"next": {path + "/edit"}}.Encode(), "/login",
 	}
 	for i, tab := range []*packageBrowser{b, deploy} {
 		tab.call(t, "Page.bringToFront", struct{}{}, &struct{}{})

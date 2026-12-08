@@ -2,7 +2,7 @@ import Alpine from 'alpinejs'
 import htmx from 'htmx.org'
 import { createVariablesPage } from './variables.js'
 import { createStepVariables } from './step-variables.js'
-import { handleBoostedError, initNavigationFavicon } from './navigation.js'
+import { handleBoostedError, initNavigationFavicon, isBoostedRequest } from './navigation.js'
 import { registerLogComponents } from './deployment-logs.js'
 import { holdArgoSetupSubmit, importArgoSetup } from './argocd-setup.js'
 import './argocd-admin.js'
@@ -316,7 +316,7 @@ htmx.onLoad((root) => {
 });
 
 document.addEventListener('htmx:beforeRequest', (event) => {
-	if (!event.detail.requestConfig?.boosted) return;
+	if (!isBoostedRequest(event.detail.requestConfig)) return;
 	const menus = [...document.querySelectorAll('#app-navbar details[open]')];
 	const focusedMenu = menus.find((menu) => menu.contains(document.activeElement));
 	for (const menu of menus) menu.open = false;
@@ -324,7 +324,8 @@ document.addEventListener('htmx:beforeRequest', (event) => {
 });
 
 document.addEventListener('htmx:afterSwap', (event) => {
-	if (event.target.id === 'page-content' && event.detail.requestConfig?.boosted) {
+	if (event.target.id === 'page-content' &&
+		isBoostedRequest(event.detail.requestConfig)) {
 		document.getElementById('page-content')?.focus({ preventScroll: true });
 	}
 });

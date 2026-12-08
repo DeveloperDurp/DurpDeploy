@@ -73,17 +73,6 @@ func checkMemberRoleBrowserActor(
 		b.assertDeniedMemberRole(t, path, targetID, actor.name)
 		return
 	}
-	if actor.global == "admin" {
-		b.navigateBackTest(t, base+path)
-		b.evaluate(
-			t,
-			`document.querySelector('#project-detail .page-header a[hx-get]').click(); true`,
-		)
-		b.wait(
-			t,
-			`document.querySelector('#project-edit-dialog')?.matches(':modal') && document.querySelector('#project-members')`,
-		)
-	}
 	b.evaluate(
 		t,
 		`document.querySelector('[data-project-form] input[name=name]').value = 'unsaved project'; true`,
@@ -94,7 +83,6 @@ func checkMemberRoleBrowserActor(
 			row,
 			actor.name,
 			width,
-			actor.global == "admin",
 		)
 	}
 	if actor.global != "admin" {
@@ -106,6 +94,19 @@ func checkMemberRoleBrowserActor(
  return true;
 })()`, user.ID))
 		b.wait(t, `!document.querySelector('#project-members form')`)
+		if err := h.repo.Queries.AddProjectMember(t.Context(),
+			db.AddProjectMemberParams{
+				ProjectID: projectID, UserID: user.ID, Role: "admin",
+			}); err != nil {
+			t.Fatal(err)
+		}
+		b.navigateBackTest(t, base+path+"/edit")
+		b.evaluate(t, fmt.Sprintf(`window.confirm = () => true;
+document.querySelector('[data-member-id="%d"] button[hx-delete]').click();
+true`, user.ID))
+		b.waitBackTestURL(t, base+"/projects")
+		b.wait(t, `document.querySelector('#projects-list') &&
+ !document.querySelector('[data-project-form]')`)
 	}
 }
 
@@ -131,7 +132,7 @@ func (b *packageBrowser) assertDeniedMemberRole(
 }
 
 func (b *packageBrowser) checkMemberRoleWidth(
-	t *testing.T, row, name string, width int, modal bool,
+	t *testing.T, row, name string, width int,
 ) {
 	t.Helper()
 	b.call(t, "Emulation.setDeviceMetricsOverride", map[string]any{
@@ -167,7 +168,7 @@ func (b *packageBrowser) checkMemberRoleWidth(
 		t.Fatal("Cancel retained the discarded selection")
 	}
 	for _, role := range []string{"viewer", "maintainer", "admin", "deployer"} {
-		b.saveMemberRole(t, row, role, modal)
+		b.saveMemberRole(t, row, role)
 	}
 	// Invalid input must keep the editor and unsaved settings.
 	b.evaluate(t, fmt.Sprintf(`(() => {
@@ -188,7 +189,7 @@ func (b *packageBrowser) checkMemberRoleWidth(
 }
 
 func (b *packageBrowser) saveMemberRole(
-	t *testing.T, row, role string, modal bool,
+	t *testing.T, row, role string,
 ) {
 	t.Helper()
 	b.evaluate(t, fmt.Sprintf(`(() => {
@@ -220,11 +221,6 @@ func (b *packageBrowser) saveMemberRole(
 		`document.querySelector('[data-project-form] input[name=name]').value === 'unsaved project' && document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('#project-members .overflow-x-auto')].every(e => e.scrollWidth <= e.clientWidth)`,
 	)) != "true" {
 		t.Fatal("role save discarded settings or overflowed the page")
-	}
-	if modal && string(b.evaluate(t,
-		`document.querySelector('#project-edit-dialog').matches(':modal')`,
-	)) != "true" {
-		t.Fatal("role save closed the project dialog")
 	}
 	b.evaluate(t, fmt.Sprintf(
 		`document.querySelector(%q).querySelector('button').click(); true`,

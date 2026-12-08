@@ -27,18 +27,8 @@ func checkProjectStaleSaveBrowser(
 	t.Helper()
 	f := newStaleProjectSaveFixture(t)
 	b.setBackTestSession(t, f.server.URL, f.session)
-	path := fmt.Sprintf("/projects/%d", f.project.ID)
-	modal := (scope == "global") == (role == "viewer")
-	if modal {
-		b.navigateBackTest(t, f.server.URL+path)
-		b.evaluate(t, `document.querySelector(
-'#project-detail .page-header a[hx-get]').click(); true`)
-		b.wait(t, `document.querySelector(
-'#project-edit-dialog')?.matches(':modal')`)
-	} else {
-		path += "/edit"
-		b.navigateBackTest(t, f.server.URL+path)
-	}
+	path := fmt.Sprintf("/projects/%d/edit", f.project.ID)
+	b.navigateBackTest(t, f.server.URL+path)
 	b.wait(t, `document.querySelector('[data-project-form] form') &&
 !document.querySelector('.htmx-request, .htmx-settling')`)
 	b.evaluate(t, `(() => {
@@ -72,9 +62,6 @@ return {
  toastVisible: toast.visible, toastType: toast.type, message: toast.message,
  inlineError: error?.getClientRects().length > 0 &&
   error.textContent === notification.message,
- singleModalError: !window.staleSaveForm.closest('dialog') ||
-  (!toast.visible && window.staleSaveForm.closest('dialog')
-   .querySelectorAll('[role=alert]').length === 1),
  formRetained: document.querySelector('[data-project-form] form') ===
   window.staleSaveForm,
  draftRetained: window.staleSaveForm.querySelector('[name=description]').value
@@ -86,11 +73,10 @@ return {
 	if string(b.evaluate(t, fmt.Sprintf(`(() => {
 const result = %s;
 return result.status === 200 && result.serverError === 'danger' &&
- (%t ? result.singleModalError :
-  result.toastVisible && result.toastType === 'error' && result.message) &&
+ result.toastVisible && result.toastType === 'error' && result.message &&
  result.inlineError &&
  result.formRetained && result.draftRetained && result.pathRetained;
-})()`, result, modal))) != "true" {
+})()`, result))) != "true" {
 		t.Fatal("denied save showed success or discarded the draft")
 	}
 	f.assertDescription(t, f.project.Description.String)
@@ -105,13 +91,11 @@ return result.status === 200 && result.serverError === 'danger' &&
  .includes('Keep this unsaved project description')`,
 	)
 	f.assertDescription(t, "Keep this unsaved project description")
-	if modal {
-		b.wait(t, `(() => {
+	b.wait(t, `(() => {
 const toast = Alpine.$data(document.querySelector('[x-data="toast"]'));
 return toast.visible && toast.type === 'success' &&
  toast.message === 'Project updated';
 })()`)
-	}
 	b.screenshot(t, "stale-save-restored-"+scope+"-"+role)
 }
 

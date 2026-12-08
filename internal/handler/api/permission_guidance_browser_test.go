@@ -55,7 +55,7 @@ func TestPermissionGuidanceBrowserE2E(t *testing.T) {
 			)
 			b.wait(
 				t,
-				`document.querySelector('#project-detail .page-header a[hx-get]') &&
+				`document.querySelector('#project-menu-dialog a[href$="/edit"]') &&
  !document.querySelector('[data-project-permissions]')`,
 			)
 			f.request(
@@ -106,15 +106,31 @@ func checkPermissionGuidanceBrowser(
 	if !roles.AtLeast(effective, "maintainer") {
 		b.wait(
 			t,
-			`document.querySelector('#project-menu-dialog').innerText.includes('Settings are read-only')`,
+			`document.querySelector('#project-menu-dialog').textContent.includes('Settings are read-only')`,
 		)
+		if links := b.evaluate(t, `[...document.querySelectorAll('#project-menu-dialog a')]
+ .filter(link => ['Members', 'Edit Project'].includes(link.textContent.trim()))
+ .map(link => [link.textContent.trim(), link.getAttribute('href')])`); string(
+			links,
+		) != fmt.Sprintf(
+			`[["Members",%q]]`,
+			path+"/edit#project-members",
+		) {
+			t.Fatalf("read-only project settings links: %s", links)
+		}
 		checkReadOnlyMenuNote(t, b, actor, width)
+		b.evaluate(t, `document.querySelector(
+'#project-menu-dialog a[href$="/edit#project-members"]').click(); true`)
+		b.waitBackTestURL(t, f.server.URL+path+"/edit#project-members")
+		b.wait(t, `document.querySelector('#project-members') &&
+ !document.querySelector('[data-project-form], #project-menu-dialog')`)
+	} else {
+		b.evaluate(
+			t,
+			`document.querySelector('#project-menu-dialog button[aria-label="Close project menu"]').click(); true`,
+		)
+		b.wait(t, `!document.querySelector('#project-menu-dialog').open`)
 	}
-	b.evaluate(
-		t,
-		`document.querySelector('#project-menu-dialog button[aria-label="Close project menu"]').click(); true`,
-	)
-	b.wait(t, `!document.querySelector('#project-menu-dialog').open`)
 	if !roles.AtLeast(actor.user.Role, "maintainer") {
 		checkTokenEligibilityMenu(t, b)
 	}

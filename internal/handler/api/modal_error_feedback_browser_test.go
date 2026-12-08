@@ -148,7 +148,7 @@ func checkToastWrapperBrowser(t *testing.T, b *packageBrowser, origin string) {
 	b.screenshot(t, "toast-wrapper-modal-error")
 }
 
-func TestMemberModalErrorFeedbackBrowserE2E(t *testing.T) {
+func TestMemberErrorFeedbackBrowserE2E(t *testing.T) {
 	b := startPackageBrowser(t)
 	for _, denial := range []string{"removed", "downgraded"} {
 		t.Run(denial, func(t *testing.T) {
@@ -161,14 +161,8 @@ func TestMemberModalErrorFeedbackBrowserE2E(t *testing.T) {
 				fmt.Sprintf(`{"user_id":%d,"role":"deployer"}`, member.ID),
 				permissionCredentials{token: f.adminToken}, false, 201)
 			b.setBackTestSession(t, f.server.URL, f.session)
-			b.navigateBackTest(
-				t,
-				fmt.Sprintf("%s/projects/%d", f.server.URL, f.project.ID),
-			)
-			b.evaluate(t, `document.querySelector(
-'#project-detail .page-header a[hx-get]').click(); true`)
-			b.wait(t, `document.querySelector('#project-edit-dialog')
- ?.matches(':modal') && document.querySelector('#project-members')`)
+			b.navigateBackTest(t, fmt.Sprintf(
+				"%s/projects/%d/edit", f.server.URL, f.project.ID))
 			b.evaluate(t, fmt.Sprintf(`(() => {
  const row = document.querySelector('[data-member-id="%d"]');
  row.querySelector('button').click();
@@ -195,7 +189,10 @@ func TestMemberModalErrorFeedbackBrowserE2E(t *testing.T) {
 			}
 			b.evaluate(t, fmt.Sprintf(`document.querySelector(
 '[data-member-id="%d"] form').requestSubmit(); true`, member.ID))
-			assertSingleModalError(t, b, "#project-edit-dialog", expected)
+			b.wait(t, fmt.Sprintf(`(() => {
+ const error = document.querySelector('[data-member-id="%d"] [role=alert]');
+ return error?.getClientRects().length && error.textContent.includes(%q);
+})()`, member.ID, expected))
 			if string(b.evaluate(t, fmt.Sprintf(`(() => {
  const row = document.querySelector('[data-member-id="%d"]');
  return row.querySelector('select').value === 'maintainer' &&
@@ -212,7 +209,7 @@ func TestMemberModalErrorFeedbackBrowserE2E(t *testing.T) {
 				member.ID,
 				denial == "downgraded",
 			)
-			b.screenshot(t, "member-modal-error-"+denial)
+			b.screenshot(t, "member-role-error-"+denial)
 		})
 	}
 }

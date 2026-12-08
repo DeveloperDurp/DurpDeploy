@@ -169,6 +169,12 @@ func verifyRunningResourceModal(
 	}
 	deleteSelector := fmt.Sprintf(
 		"#project-edit-content button[hx-delete=%q]", path)
+	if resource == "projects" {
+		deleteSelector = fmt.Sprintf(
+			"#project-settings-panel button[hx-delete=%q]",
+			path,
+		)
+	}
 	if resource == "lifecycles" {
 		deleteSelector = `main form:has(input[name="_method"][value="delete"]) button`
 	}
@@ -178,23 +184,13 @@ func verifyRunningResourceModal(
 	openEdit := func() {
 		if resource == "projects" {
 			b.navigateBackTest(t, base+path)
-			b.wait(
-				t,
-				`!document.querySelector('.htmx-settling, .htmx-request')`,
-			)
-			b.evaluate(
-				t,
-				`document.querySelector('#project-detail .page-header a[hx-get]').click(); true`,
-			)
-		} else {
-			b.wait(
-				t,
-				`!document.querySelector('.htmx-settling, .htmx-request')`,
-			)
-			b.evaluate(t, fmt.Sprintf(
-				`document.querySelector('a[href=%q]').click(); true`,
-				editPath))
+			openProjectEditor(t, b, base+path)
+			return
 		}
+		b.wait(t, `!document.querySelector('.htmx-settling, .htmx-request')`)
+		b.evaluate(t, fmt.Sprintf(
+			`document.querySelector('a[href=%q]').click(); true`,
+			editPath))
 		b.wait(
 			t,
 			`document.querySelector('#project-edit-dialog')?.matches(':modal') || (!!document.querySelector('#lifecycle-settings-form') && !!document.querySelector('#shared-variables'))`,
@@ -205,14 +201,17 @@ func verifyRunningResourceModal(
 	b.evaluate(
 		t,
 		fmt.Sprintf(
-			`document.querySelector('#lifecycle-name, #project-edit-content input[name=name]').value = %q; document.querySelector('button[form="lifecycle-settings-form"], #project-edit-content button[form]').click(); true`,
+			`document.querySelector('#lifecycle-name, #project-name, #project-edit-content input[name=name]').value = %q;
+document.querySelector('button[form="lifecycle-settings-form"], #project-settings-panel button[form], #project-edit-content button[form]').click(); true`,
 			name+"-edited",
 		),
 	)
 	b.wait(
 		t,
 		fmt.Sprintf(
-			`!document.querySelector('#project-edit-dialog')?.open && document.querySelector('main').textContent.includes(%q)`,
+			`!document.querySelector('#project-edit-dialog')?.open &&
+ !document.querySelector('#project-settings-panel') &&
+ document.querySelector('main').textContent.includes(%q)`,
 			name+"-edited",
 		),
 	)
@@ -227,7 +226,7 @@ func verifyRunningResourceModal(
 		saved.Name = saved.Lifecycle.Name
 	}
 	if saved.Name != name+"-edited" {
-		t.Fatal("modal Save did not persist through the API")
+		t.Fatal("Save did not persist through the API")
 	}
 	openEdit()
 	b.wait(
@@ -251,7 +250,8 @@ func verifyRunningResourceModal(
 	)
 	b.wait(
 		t,
-		`!document.querySelector('#project-edit-dialog')?.open && !document.querySelector('.htmx-settling, .htmx-request')`,
+		`!document.querySelector('#project-edit-dialog')?.open &&
+ !document.querySelector('#project-settings-panel, .htmx-settling, .htmx-request')`,
 	)
 	api(t, path, 404)
 }

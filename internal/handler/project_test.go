@@ -720,8 +720,7 @@ func TestUpdateProject_AfterSubmitLandsOnProject(t *testing.T) {
 
 	wantRedirect := fmt.Sprintf("/projects/%d", proj.ID)
 
-	// Submit the form. The HX path should set HX-Redirect to the project
-	// page; the non-HX path (curl without HX-Request) should 303 to it.
+	// HTMX keeps the toast mounted. Native requests use a 303 redirect.
 	hxReq, _ := http.NewRequest(
 		"PUT",
 		fmt.Sprintf("%s/projects/%d", h.server.URL, proj.ID),
@@ -736,8 +735,14 @@ func TestUpdateProject_AfterSubmitLandsOnProject(t *testing.T) {
 		t.Fatalf("PUT (HX): %v", err)
 	}
 	hxResp.Body.Close()
-	if got := hxResp.Header.Get("HX-Redirect"); got != wantRedirect {
-		t.Errorf("HX-Redirect: got %q, want %q", got, wantRedirect)
+	var location struct{ Path, Target string }
+	if err := json.Unmarshal(
+		[]byte(hxResp.Header.Get("HX-Location")), &location,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if location.Path != wantRedirect || location.Target != "#page-content" {
+		t.Errorf("unexpected HX-Location: %+v", location)
 	}
 
 	nonHxReq, _ := http.NewRequest(
@@ -856,13 +861,7 @@ func assertProjectNotificationsPage(t *testing.T, notifPage string) {
 	}
 }
 
-// TestProjectPage_EditOnDetailDeleteOnEditForm verifies the new
-// placement: Edit lives on the project detail page (so the user can
-// jump straight to editing from the overview), and Delete lives on
-// the edit form (so the destructive action is one click away once
-// the user has committed to managing the project). Neither should
-// appear on the read-only projects list.
-func TestProjectPage_EditOnDetailDeleteOnEditForm(t *testing.T) {
+func TestProjectPage_EditInMenuDeleteOnEditForm(t *testing.T) {
 	h := newProjectHarness(t)
 	proj := h.makeProject("placement")
 
@@ -882,16 +881,13 @@ func TestProjectPage_EditOnDetailDeleteOnEditForm(t *testing.T) {
 	testutil.ReadFrom(t, editBuf, editPage.Body)
 	editBody := editBuf.String()
 
-	if !strings.Contains(
-		detailPage,
-		fmt.Sprintf(`href="/projects/%d/edit"`, proj.ID),
-	) {
-		t.Errorf("project detail page should contain Edit link")
+	editLink := fmt.Sprintf(`href="/projects/%d/edit"`, proj.ID)
+	if strings.Count(detailPage, editLink) != 1 ||
+		!strings.Contains(detailPage, editLink+`>Edit Project</a>`) ||
+		strings.Contains(detailPage, `id="project-edit-dialog"`) {
+		t.Error("project detail should offer one full-page Edit Project link")
 	}
-	if strings.Contains(
-		listPage,
-		fmt.Sprintf(`href="/projects/%d/edit"`, proj.ID),
-	) {
+	if strings.Contains(listPage, editLink) {
 		t.Errorf("projects list should not contain Edit link")
 	}
 
