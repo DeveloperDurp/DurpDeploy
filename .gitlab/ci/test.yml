@@ -2,6 +2,8 @@
   extends: .test
   rules: &extended_rules
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_LABELS =~ /(^|,)full-ci(,|$)/'
+    - &protected_main_push
+      if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true" && $CI_COMMIT_TAG == null && $CI_PROJECT_PATH == "durfy/apps/durpdeploy"'
     - if: '$CI_FULL_TESTS == "true" && ($CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "schedule")'
 
 agent-test-binaries:
@@ -264,12 +266,13 @@ agent-container-podman:
       staging)
         bash scripts/ci_agent_image.sh verify
         # Use the PowerShell container image as the host interpreter fixture.
-        bash scripts/ensure_fixture_image.sh harbor.durp.info/microsoft/powershell:latest \
+        pwsh_image=harbor.durp.info/microsoft/powershell@sha256:810c4f1e0c9d23022c3ec18c50a6205ee4b60766f1739d329b2948df1fd7d5b0
+        bash scripts/ensure_fixture_image.sh "$pwsh_image" \
           podman --remote --url "$DOCKER_HOST"
         identity_pwsh=$(mktemp -d)
         identity_fixture="durpdeploy-identity-pwsh-$CI_JOB_ID"
         trap 'podman rm "$identity_fixture" >/dev/null; rm -rf -- "$identity_pwsh"' EXIT
-        podman create --name "$identity_fixture" harbor.durp.info/microsoft/powershell:latest >/dev/null
+        podman create --name "$identity_fixture" "$pwsh_image" >/dev/null
         podman cp "$identity_fixture:/opt/microsoft/powershell/7" "$identity_pwsh/"
         export PATH="$identity_pwsh/7:$PATH"
         pwsh -NoLogo -NoProfile -NonInteractive -Command '$PSVersionTable.PSVersion'
@@ -413,6 +416,7 @@ fuzz:
   timeout: 20 minutes
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_LABELS =~ /(^|,)full-ci(,|$)/'
+    - *protected_main_push
     - if: '$CI_PIPELINE_SOURCE == "schedule"'
     - if: '$CI_PIPELINE_SOURCE == "web" && ($CI_FUZZ == "true" || $CI_FULL_TESTS == "true")'
   variables:
@@ -449,6 +453,7 @@ pre-commit:
   stage: validate
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_LABELS =~ /(^|,)full-ci(,|$)/'
+    - *protected_main_push
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       changes:
         - .gitlab-ci.yml
@@ -503,6 +508,7 @@ pre-commit:
       bash -n "$script"
     done
     shellcheck -S error scripts/build_metadata.sh scripts/build_server.sh scripts/build_version_test.sh scripts/prepare_versioned_images.sh scripts/ci_e2e_app.sh scripts/e2e_build_server.sh scripts/e2e_build_server_test.sh scripts/ci_agent_image.sh scripts/ci_browser_shard.sh scripts/ci_fixture_images.sh scripts/ensure_fixture_image.sh
+    shellcheck -S error scripts/ci_agent_canary.sh scripts/ci_agent_canary_report.sh
 
 artifact-stress:
   extends: .test
@@ -565,6 +571,7 @@ auth-mfa-parity:
   extends: .extended-test
   rules:
     - if: '($DURPDEPLOY_AUTH_MFA_PARITY_REQUIRED == "1" || $DURPDEPLOY_AUTH_MFA_PARITY_FORCE_FAILURE == "1") && $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_LABELS =~ /(^|,)full-ci(,|$)/'
+    - if: '($DURPDEPLOY_AUTH_MFA_PARITY_REQUIRED == "1" || $DURPDEPLOY_AUTH_MFA_PARITY_FORCE_FAILURE == "1") && $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true" && $CI_COMMIT_TAG == null && $CI_PROJECT_PATH == "durfy/apps/durpdeploy"'
     - if: '($DURPDEPLOY_AUTH_MFA_PARITY_REQUIRED == "1" || $DURPDEPLOY_AUTH_MFA_PARITY_FORCE_FAILURE == "1") && $CI_FULL_TESTS == "true" && ($CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "schedule")'
   timeout: 30 minutes
   variables:

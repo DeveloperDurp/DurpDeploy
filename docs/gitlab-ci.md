@@ -27,7 +27,8 @@ The extended pipeline runs the default functional checks and the specialized sui
 Manual extended pipelines skip product publication.
 
 Main pushes, tags, manual pipelines, and scheduled pipelines run the shared build and security checks.
-Default-branch pushes in `durfy/apps/durpdeploy` also run the coverage builds, six coverage shards, and SonarCloud.
+Protected default-branch pushes run the standard and extended test jobs.
+Default-branch pushes in `durfy/apps/durpdeploy` run the coverage builds, full coverage matrix, and SonarCloud.
 Protected main pushes, protected tags, and protected manual pipelines can publish verified images and charts.
 Scheduled pipelines never publish.
 Feature branch pushes do not create duplicate pipelines.
@@ -245,6 +246,54 @@ Normal security schedules retain their existing jobs.
 The scheduled job also covers old pipeline tags previously handled by the built-in `pipeline-.*` cleanup policy.
 If an old pipeline's helper image has expired, create a new pipeline instead of retrying its jobs.
 The source scan excludes `.cache/` from application analysis.
+
+### Scheduled agent canary
+
+Use a daily GitLab schedule on protected `main` to check agent compatibility.
+Set `CI_AGENT_CANARY=true` on the schedule.
+Run the same pipeline manually with the same variable to verify setup.
+The canary pipeline runs separately from release and registry cleanup jobs.
+
+One job checks the agent version locked in `go.mod`.
+The other job resolves protected agent `main` to a commit and builds it once.
+Restrict agent `main` write access to the same trusted users as application `main`.
+The upstream agent can access the private job runtime and its GitLab job identity.
+The runtime jobs run serially.
+Each job runs the happy path, mixed interpreters, the complete fault matrix, and container execution.
+The container test requires Bash, Python, and PowerShell success using image digests.
+The test images contain GNU Bash 5.2.37, CPython 3.12.16, and PowerShell 7.4.2.
+
+Set `AGENT_CANARY_ISSUE_TOKEN` as a masked, protected project variable.
+Scope it to the `agent-canary-report` environment.
+Use a dedicated project access token with permission to read the current user and pipeline jobs.
+Grant the bot permission to read, create, and update this project's issues.
+Run the report job with debug tracing disabled.
+The report job uses GitLab job results and updates one open issue per failing revision lane.
+The runtime jobs publish source and scenario evidence under `artifacts/agent-canary/`.
+The fault outcome report lists the verified events and failed scenarios.
+For a cancellation failure, the artifact contains a snapshot of the final recorded claim state.
+Verify the `sonar` and `production` credential scopes before running the canary.
+Disable parent-project pipelines for fork merge requests before enabling the canary.
+Check both runtime jobs and the report job before enabling the daily schedule.
+
+The `main-test-gate` job waits for default-branch validation before image publication.
+
+#### Cancellation fault fixture
+
+The `cancel-unconfirmed` scenario previously failed intermittently in the full fault matrix.
+The cause of the historical failure remains unverified.
+The `cancel-unconfirmed` scenario disconnects the proxy after the claim reaches `started`.
+It checks for `cancel_requested` before stopping the agent.
+It then waits for `cancel_unconfirmed`.
+If the scenario times out, retain the first failure and its claim state evidence.
+Run the isolated actor with a local server build and a locked agent executable:
+
+```bash
+DURPDEPLOY_E2E_BINARY="$PWD/durpdeploy" \
+DURPDEPLOY_AGENT_E2E_BINARY=/absolute/path/to/locked-agent \
+DURPDEPLOY_AGENT_E2E_HOST_PROCESS=1 \
+node scripts/agent_admin_browser_proof.mjs --lifecycle --fault-scenario cancel-unconfirmed
+```
 
 ## Parallel test groups
 
@@ -491,7 +540,7 @@ Keep credential values out of repository files and command output.
 
 | Variable | Environment scope | Requirements |
 | --- | --- | --- |
-| `SONAR_TOKEN` | `sonar`, when supported | Mask the token. Allow analysis of trusted merge request source. |
+| `SONAR_TOKEN` | `sonar` | Mask the token. Allow analysis of trusted merge request source. |
 | `GHCR_USER` | `production` | Protect the variable. Use the GHCR publishing account. |
 | `GHCR_TOKEN` | `production` | Mask and protect the token. Allow package publication only. |
 

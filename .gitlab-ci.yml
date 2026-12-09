@@ -2,6 +2,8 @@ include:
   # Queue coverage first because SonarCloud waits for the whole matrix.
   - local: .gitlab/ci/sonarcloud.yml
     rules: &regular_pipeline_rules
+      - if: '$CI_AGENT_CANARY == "true"'
+        when: never
       - if: '$HTTPS_SECURITY_ONLY == "true" || $CI_RESILIENCE_ONLY == "true"'
         when: never
       - if: '$CI_PIPELINE_SOURCE == "web" && $CI_RUNTIME_REFRESH == "true"'
@@ -11,6 +13,8 @@ include:
       - when: always
   - local: .gitlab/ci/security.yml
     rules:
+      - if: '$CI_AGENT_CANARY == "true"'
+        when: never
       - if: '$CI_PIPELINE_SOURCE == "web" && $CI_RUNTIME_REFRESH == "true"'
         when: never
       - if: '$CI_PIPELINE_SOURCE == "schedule" && $CI_CACHE_CLEANUP == "true"'
@@ -22,9 +26,14 @@ include:
     rules: *regular_pipeline_rules
   - local: .gitlab/ci/cache-cleanup.yml
     rules:
+      - if: '$CI_AGENT_CANARY == "true"'
+        when: never
       - if: '$HTTPS_SECURITY_ONLY == "true" || $CI_RESILIENCE_ONLY == "true"'
         when: never
       - when: always
+  - local: .gitlab/ci/agent-canary.yml
+    rules:
+      - if: '$CI_AGENT_CANARY == "true" && $CI_PROJECT_PATH == "durfy/apps/durpdeploy" && $CI_COMMIT_REF_PROTECTED == "true" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && ($CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web")'
 
 workflow:
   auto_cancel:
@@ -32,6 +41,8 @@ workflow:
   rules:
     # Release pages tag an already-built development version.
     - if: '$CI_COMMIT_TAG =~ /^v0\.0\.0-dev\.[0-9]+\+g[0-9a-f]{12}$/'
+      when: never
+    - if: '$CI_AGENT_CANARY == "true" && ($CI_PROJECT_PATH != "durfy/apps/durpdeploy" || $CI_COMMIT_REF_PROTECTED != "true" || $CI_COMMIT_BRANCH != $CI_DEFAULT_BRANCH || ($CI_PIPELINE_SOURCE != "schedule" && $CI_PIPELINE_SOURCE != "web"))'
       when: never
     - if: '($HTTPS_SECURITY_ONLY == "true" || $CI_RESILIENCE_ONLY == "true") && $CI_PIPELINE_SOURCE != "web" && $CI_PIPELINE_SOURCE != "schedule"'
       when: never
@@ -46,7 +57,7 @@ workflow:
         on_new_commit: none
 
 # Queue lint first because coverage and the built-app checks wait for it.
-stages: [lint, prepare, validate, test, scan, verify, publish, release]
+stages: [lint, prepare, validate, test, scan, verify, gate, publish, release]
 
 variables:
   BUILDX_NO_DEFAULT_OCI_ARTIFACT: "1"
@@ -74,6 +85,11 @@ default:
   image: $CI_RUNTIME_IMAGE
   interruptible: true
   before_script:
+    - |
+      if [[ ${CI_AGENT_CANARY:-} == true && ( -v SONAR_TOKEN || -v GHCR_TOKEN || -v GHCR_USER ) ]]; then
+        echo 'Canary jobs must not receive analysis or publication credentials.' >&2
+        exit 2
+      fi
     - unset SONAR_TOKEN
     - if [[ ${CI_ENVIRONMENT_NAME:-} != production ]]; then unset GHCR_TOKEN GHCR_USER; fi
     - bash scripts/ci_prepare.sh
@@ -99,6 +115,7 @@ default:
       artifacts: false
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true" && $CI_COMMIT_TAG == null && $CI_PROJECT_PATH == "durfy/apps/durpdeploy"'
     - if: '$CI_FULL_TESTS == "true" && ($CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "schedule")'
 
 .publish:
@@ -117,6 +134,8 @@ default:
 
 ci-runtime:
   rules:
+    - if: '$CI_AGENT_CANARY == "true"'
+      when: never
     - if: '$CI_PIPELINE_SOURCE == "web" && $CI_RUNTIME_REFRESH == "true" && $HTTPS_SECURITY_ONLY != "true" && $CI_RESILIENCE_ONLY != "true" && $CI_COMMIT_REF_PROTECTED == "true" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PROJECT_PATH == "durfy/apps/durpdeploy"'
   stage: prepare
   resource_group: ci-runtime-refresh

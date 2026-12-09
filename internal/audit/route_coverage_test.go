@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -17,10 +18,10 @@ import (
 	"durpdeploy/internal/auth"
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/handler"
-	"durpdeploy/internal/migrate"
 	"durpdeploy/internal/repository"
 	"durpdeploy/internal/runner"
 	"durpdeploy/internal/server"
+	"durpdeploy/internal/testutil/sqlitefixture"
 
 	agentproto "github.com/DeveloperDurp/durpdeploy-agent/protocol"
 	"github.com/go-chi/chi/v5"
@@ -133,15 +134,8 @@ func registeredRoutes(
 	t *testing.T,
 ) (map[string]http.Handler, map[string]bool, *repository.Repository) {
 	t.Helper()
-	conn, err := migrate.Run(":memory:?_pragma=foreign_keys(1)")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := conn.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	// Token telemetry can use a separate database connection.
+	conn := sqlitefixture.Open(t, filepath.Join(t.TempDir(), "audit.db"), "")
 	repo := repository.New(conn)
 	rnr := runner.New(repo, runner.NewLogBroker())
 	web := server.NewRouter(repo, rnr,

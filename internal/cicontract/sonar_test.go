@@ -33,6 +33,7 @@ func TestSonarPipelineEventsAndDependencies(t *testing.T) {
 	}{
 		{"main", nil, true, true},
 		{"renamed-default", []string{"CI_DEFAULT_BRANCH=trunk", "CI_COMMIT_BRANCH=trunk"}, true, true},
+		{"unprotected-default", []string{"CI_COMMIT_REF_PROTECTED=false"}, false, false},
 		{"mr", []string{"CI_PIPELINE_SOURCE=merge_request_event"}, true, true},
 		{"full-mr", []string{"CI_PIPELINE_SOURCE=merge_request_event", "CI_MERGE_REQUEST_LABELS=ci,full-ci,review"}, true, true},
 		{"fork-mr", []string{"CI_PIPELINE_SOURCE=merge_request_event", "CI_MERGE_REQUEST_SOURCE_PROJECT_ID=4"}, true, false},
@@ -42,6 +43,7 @@ func TestSonarPipelineEventsAndDependencies(t *testing.T) {
 		{"tag", []string{"CI_COMMIT_BRANCH=", "CI_COMMIT_TAG=v1.0.0"}, false, false},
 		{"web", []string{"CI_PIPELINE_SOURCE=web"}, false, false},
 		{"schedule", []string{"CI_PIPELINE_SOURCE=schedule"}, false, false},
+		{"agent-canary", []string{"CI_PIPELINE_SOURCE=schedule", "CI_AGENT_CANARY=true"}, false, false},
 		{"full-web", []string{"CI_PIPELINE_SOURCE=web", "CI_FULL_TESTS=true"}, true, false},
 		{"full-schedule", []string{"CI_PIPELINE_SOURCE=schedule", "CI_FULL_TESTS=true"}, true, false},
 		{"runtime-refresh", []string{"CI_PIPELINE_SOURCE=web", "CI_RUNTIME_REFRESH=true", "CI_FULL_TESTS=true"}, false, false},
@@ -57,7 +59,11 @@ func TestSonarPipelineEventsAndDependencies(t *testing.T) {
 				"CI_DEFAULT_BRANCH=main", "CI_PROJECT_ID=3",
 				"CI_PROJECT_PATH=durfy/apps/durpdeploy",
 				"CI_MERGE_REQUEST_SOURCE_PROJECT_ID=3",
+				"CI_COMMIT_REF_PROTECTED=true",
 			}, fixture.env...)
+			extended := fixture.name == "main" ||
+				fixture.name == "renamed-default" ||
+				strings.HasPrefix(fixture.name, "full-")
 			included := map[string]bool{}
 			for _, include := range root.Include {
 				addIncludedJobs(t, include.Local, include.Rules, env, included)
@@ -71,7 +77,7 @@ func TestSonarPipelineEventsAndDependencies(t *testing.T) {
 				"coverage-handler-binaries": fixture.coverage,
 				"ansible-test-image":        fixture.coverage,
 				"coverage-test-binaries":    fixture.coverage,
-				"browser-test-binary":       strings.HasPrefix(fixture.name, "full-"),
+				"browser-test-binary":       extended,
 				"sonarcloud":                fixture.sonar,
 			} {
 				checkSonarEventJob(t, name, want, jobs, included, env)
@@ -82,7 +88,7 @@ func TestSonarPipelineEventsAndDependencies(t *testing.T) {
 			want := []string{
 				"api-1", "api-2", "handlers", "repository", "migrations", "core",
 			}
-			if strings.HasPrefix(fixture.name, "full-") {
+			if extended {
 				want = append(want,
 					"api-3", "api-4", "api-5", "api-6",
 					"handlers-2", "repository-2", "core-server")
@@ -189,6 +195,7 @@ func checkSonarEventJob(
 }
 
 var ruleRegex = regexp.MustCompile(` =~ /([^/]+)/`)
+var ruleNull = regexp.MustCompile(`\$([A-Z0-9_]+) == null`)
 
 // Evaluate the fixture rules without using variables from the host environment.
 func rulesEnabled(t *testing.T, rules []rule, env []string) bool {
@@ -196,6 +203,7 @@ func rulesEnabled(t *testing.T, rules []rule, env []string) bool {
 	for _, rule := range rules {
 		if rule.If != "" {
 			expression := ruleRegex.ReplaceAllString(rule.If, " =~ $1")
+			expression = ruleNull.ReplaceAllString(expression, "! -v $1")
 			cmd := exec.Command("bash", "-c", "[[ "+expression+" ]]")
 			cmd.Env = env
 			if output, err := cmd.CombinedOutput(); err != nil {

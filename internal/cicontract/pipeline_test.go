@@ -22,6 +22,7 @@ type rule struct {
 type need struct {
 	Job       string `yaml:"job"`
 	Artifacts *bool  `yaml:"artifacts"`
+	Optional  bool   `yaml:"optional"`
 }
 
 func (n *need) UnmarshalYAML(node *yaml.Node) error {
@@ -244,6 +245,25 @@ func TestPublishersRequireSameCommitSecurityAndScannedImages(t *testing.T) {
 	}
 }
 
+func TestProtectedMainPublicationWaitsForValidation(t *testing.T) {
+	jobs := pipeline(t)
+	gate := jobs["main-test-gate"]
+	e2e := jobs["e2e"]
+	if gate.Stage != "gate" || gate.Needs != nil || gate.allowsFailure() ||
+		gate.Dependencies == nil || len(gate.Dependencies) != 0 ||
+		gate.Artifacts.Paths == nil || len(gate.Artifacts.Paths) != 0 ||
+		len(gate.Rules) != 1 || len(e2e.Rules) < 2 ||
+		gate.Rules[0] != e2e.Rules[1] {
+		t.Fatal("main publication gate must wait for default-branch tests")
+	}
+	if !slices.ContainsFunc(jobs["publish-images"].Needs, func(n need) bool {
+		return n.Job == "main-test-gate" && n.Optional &&
+			n.Artifacts != nil && !*n.Artifacts
+	}) {
+		t.Fatal("publication must consume the main validation gate if present")
+	}
+}
+
 func TestImageRetentionUsesPublicationRules(t *testing.T) {
 	jobs := pipeline(t)
 	retention := jobs["retain-image"].Rules
@@ -304,14 +324,24 @@ func TestReleasePageWaitsForPublicationOnProtectedMainPushes(t *testing.T) {
 
 func TestMergeRequestJobsBlockPipeline(t *testing.T) {
 	jobs := pipeline(t)
-	if len(jobs["e2e"].Rules) != 2 || jobs["e2e"].Rules[0] != (rule{
-		If: `$CI_PIPELINE_SOURCE == "merge_request_event"`,
-	}) {
-		t.Fatal("every MR must run the built-app E2E test")
+	regular := []rule{
+		{If: `$CI_PIPELINE_SOURCE == "merge_request_event"`},
+		{If: `$CI_PIPELINE_SOURCE == "push" && ` +
+			`$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && ` +
+			`$CI_COMMIT_REF_PROTECTED == "true" && $CI_COMMIT_TAG == null && ` +
+			`$CI_PROJECT_PATH == "durfy/apps/durpdeploy"`},
+		{If: `$CI_FULL_TESTS == "true" && ` +
+			`($CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "schedule")`},
+	}
+	for _, name := range []string{"e2e", "native-server", "argocd-stock"} {
+		if !slices.Equal(jobs[name].Rules, regular) {
+			t.Errorf("%s must validate merge requests and main pushes", name)
+		}
 	}
 	extended := []rule{
 		{If: `$CI_PIPELINE_SOURCE == "merge_request_event" && ` +
 			`$CI_MERGE_REQUEST_LABELS =~ /(^|,)full-ci(,|$)/`},
+		regular[1],
 		{If: `$CI_FULL_TESTS == "true" && ` +
 			`($CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "schedule")`},
 	}
@@ -327,7 +357,12 @@ func TestMergeRequestJobsBlockPipeline(t *testing.T) {
 		"agent-container-podman",
 	} {
 		if !slices.Equal(jobs[name].Rules, extended) {
-			t.Errorf("%s must run only in an extended test pipeline", name)
+			t.Errorf("%s must run in extended tests and on main pushes", name)
+		}
+	}
+	for _, name := range []string{"fuzz", "pre-commit"} {
+		if !slices.Contains(jobs[name].Rules, regular[1]) {
+			t.Errorf("%s must run on main pushes", name)
 		}
 	}
 	for _, name := range []string{
@@ -552,6 +587,9 @@ func TestArtifactDownloadsOnlyReachConsumers(t *testing.T) {
 		"agent-container-podman": {"agent-image", "agent-test-binaries"},
 		"agent-rollout":          {browserBinary},
 		"agent-smoke":            {nativeBinary, "agent-image"},
+		".agent-canary-runtime":  {"agent-canary-server"},
+		"agent-canary-main":      {"agent-canary-server"},
+		"agent-canary-pinned":    {"agent-canary-server"},
 		"retain-image":           {"images"},
 		"publish-images":         {"version", "retain-image"},
 		"publish-chart":          {"version"},

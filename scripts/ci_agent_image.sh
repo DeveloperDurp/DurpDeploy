@@ -2,16 +2,15 @@
 # Build the locked agent once. Verify its artifacts before using either one.
 set -euo pipefail
 [[ ${GITLAB_CI:-} == true ]]
-action=${1:?usage: ci_agent_image.sh build|verify|load|test-container}
+action=${1:?usage: ci_agent_image.sh build|canary-build|verify|load|test-container}
+lane=${2:-pinned}
 directory=artifacts/agent-build
 image="localhost/durpdeploy-agent:gitlab-${CI_PIPELINE_ID:?}"
 module=github.com/DeveloperDurp/durpdeploy-agent
 version=$(go list -m -f '{{.Version}}' "$module")
 sum=$(go list -m -f '{{.Sum}}' "$module")
 case $action in
-  build)
-    go mod download "$module"
-    source=$(go list -m -f '{{.Dir}}' "$module")
+  build|canary-build)
     private=$(mktemp -d)
     container=
     cleanup() {
@@ -19,16 +18,56 @@ case $action in
       rm -rf -- "$private"
     }
     trap cleanup EXIT
+    revision=$version
+    case "$action:$lane" in
+      build:pinned|canary-build:pinned)
+        go mod download "$module"
+        source=$(go list -m -f '{{.Dir}}' "$module")
+        ;;
+      canary-build:main)
+        revision=$(curl --disable --fail --silent --show-error --max-time 30 \
+          --max-filesize 65536 \
+          https://gitlab.durp.info/api/v4/projects/23/repository/branches/main | \
+          jq -er 'select(.protected == true and .name == "main") | .commit.id')
+        [[ $revision =~ ^[0-9a-f]{40}$ ]]
+        source="$private/agent-source"
+        ;;
+      *) echo 'Unknown agent build revision' >&2; exit 2 ;;
+    esac
+    if [[ $action == canary-build ]]; then
+      mkdir -p artifacts/agent-canary
+      jq -n --arg app "${CI_COMMIT_SHA:?}" --arg rev "$revision" \
+        --arg lane "$lane" --arg image "$image" \
+        '{application:$app,agent_revision:$rev,lane:$lane,image:$image}' \
+        > artifacts/agent-canary/source.json
+    fi
+    if [[ $action == canary-build && $lane == main ]]; then
+      git init -q "$source"
+      git -C "$source" fetch -q --depth=1 --no-tags \
+        https://gitlab.durp.info/durfy/apps/durp-deploy-agent.git "$revision"
+      git -C "$source" checkout -q --detach "$revision"
+    fi
     mkdir -p "$directory"
     sed -e 's@docker.io/@harbor.durp.info/dockerhub/@g' \
       -e 's@syntax=docker/dockerfile:@syntax=harbor.durp.info/dockerhub/docker/dockerfile:@' \
       "$source/Dockerfile" > "$private/Dockerfile"
     docker build -f "$private/Dockerfile" -t "$image" "$source"
-    docker save --output "$private/image.tar" "$image"
-    mv "$private/image.tar" "$directory/image.tar"
+    if [[ $action == build ]]; then
+      docker save --output "$private/image.tar" "$image"
+      mv "$private/image.tar" "$directory/image.tar"
+    fi
     container=$(docker create "$image")
     docker cp "$container:/usr/local/bin/durpdeploy-agent" "$directory/agent"
     chmod 0755 "$directory/agent"
+    if [[ $action == canary-build ]]; then
+      image_id=$(docker image inspect --format '{{.Id}}' "$image")
+      digest=$(sha256sum "$directory/agent" | cut -d ' ' -f 1)
+      jq --arg image_id "$image_id" --arg digest "$digest" \
+        '. + {image_id:$image_id,binary_sha256:$digest}' \
+        artifacts/agent-canary/source.json > artifacts/agent-canary/source.next
+      mv artifacts/agent-canary/source.next artifacts/agent-canary/source.json
+      exit
+    fi
     jq -n --arg commit "${CI_COMMIT_SHA:?}" --arg version "$version" \
       --arg sum "$sum" --arg image "$image" \
       --argjson pipeline "$CI_PIPELINE_ID" --argjson job "${CI_JOB_ID:?}" \

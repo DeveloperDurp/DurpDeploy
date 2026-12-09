@@ -1,0 +1,52 @@
+agent-canary-server:
+  stage: prepare
+  needs: []
+  timeout: 20 minutes
+  variables:
+    CI_RUNTIME: none
+  script:
+    - make templ-generate swagger-ui-copy
+    - mkdir -p artifacts/agent-canary-bin
+    - CGO_ENABLED=0 BUILD_MODIFIED=false bash scripts/build_server.sh -trimpath -o artifacts/agent-canary-bin/durpdeploy
+    - go test -c -tags=e2e,agentcontainer -race -o artifacts/agent-canary-bin/agent-container.test ./internal/agentserver
+  artifacts:
+    when: on_success
+    expire_in: 1 day
+    paths: [artifacts/agent-canary-bin/]
+
+.agent-canary-runtime:
+  stage: validate
+  needs: [agent-canary-server]
+  resource_group: agent-canary-runtime
+  timeout: 45 minutes
+  before_script:
+    - !reference [default, before_script]
+    - make ci-browser-prepare
+  artifacts:
+    when: always
+    expire_in: 7 days
+    paths: [artifacts/agent-canary/]
+
+agent-canary-pinned:
+  extends: .agent-canary-runtime
+  script:
+    - bash scripts/ci_agent_canary.sh pinned
+
+agent-canary-main:
+  extends: .agent-canary-runtime
+  script:
+    - bash scripts/ci_agent_canary.sh main
+
+agent-canary-report:
+  stage: verify
+  when: always
+  dependencies: []
+  resource_group: agent-canary-issues
+  timeout: 5 minutes
+  environment:
+    name: agent-canary-report
+    action: prepare
+  variables:
+    CI_RUNTIME: none
+  script:
+    - bash scripts/ci_agent_canary_report.sh

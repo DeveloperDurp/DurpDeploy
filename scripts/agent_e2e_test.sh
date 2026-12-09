@@ -116,11 +116,13 @@ run_scenario() {
 	TMPDIR="$RUN_DIR" node scripts/agent_admin_browser_proof.mjs "$@" \
 		--evidence-dir "$EVIDENCE_DIR/$evidence" >"$output" 2>&1 || status=$?
 	cat "$output" || return 1
+	if ((status == 0)); then
+		verify_events "$output" "$expected" || status=$?
+	fi
 	if ((status != 0)); then
 		printf 'FAIL %s\n' "$expected" >&2
 		return "$status"
 	fi
-	verify_events "$output" "$expected"
 }
 
 prepare_agent() {

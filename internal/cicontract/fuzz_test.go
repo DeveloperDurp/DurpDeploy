@@ -25,15 +25,18 @@ func TestFuzzJobIsBoundedAndRestricted(t *testing.T) {
 	if err := yaml.Unmarshal(data, &config); err != nil {
 		t.Fatal(err)
 	}
-	j := pipeline(t)["fuzz"]
+	jobs := pipeline(t)
+	j := jobs["fuzz"]
+	e2e := jobs["e2e"]
 	if j.Stage != "test" || config.Fuzz.Timeout != "20 minutes" ||
 		j.allowsFailure() ||
-		j.Environment.Name != "" || j.When != "" || len(j.Rules) != 3 ||
+		j.Environment.Name != "" || j.When != "" || len(j.Rules) != 4 ||
 		len(config.Fuzz.Rules[0]) != 1 ||
 		j.Rules[0].If != `$CI_PIPELINE_SOURCE == "merge_request_event" && `+
 			`$CI_MERGE_REQUEST_LABELS =~ /(^|,)full-ci(,|$)/` ||
-		j.Rules[1].If != `$CI_PIPELINE_SOURCE == "schedule"` ||
-		j.Rules[2].If != `$CI_PIPELINE_SOURCE == "web" && `+
+		len(e2e.Rules) < 2 || j.Rules[1] != e2e.Rules[1] ||
+		j.Rules[2].If != `$CI_PIPELINE_SOURCE == "schedule"` ||
+		j.Rules[3].If != `$CI_PIPELINE_SOURCE == "web" && `+
 			`($CI_FUZZ == "true" || $CI_FULL_TESTS == "true")` {
 		t.Fatal("fuzz job bypasses trigger, deadline, or failure constraints")
 	}

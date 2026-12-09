@@ -40,9 +40,14 @@ security-scan:
     - bash scripts/check-ci-contract.sh
     - make security-tools templ-generate swagger-ui-copy
     - |
-      if [[ $CI_PIPELINE_SOURCE == merge_request_event ]]; then
+      if [[ $CI_PIPELINE_SOURCE == merge_request_event ||
+            ( $CI_PIPELINE_SOURCE == push && $CI_COMMIT_REF_PROTECTED == true &&
+              $CI_PROJECT_PATH == durfy/apps/durpdeploy &&
+              ${CI_COMMIT_BRANCH:-} == "$CI_DEFAULT_BRANCH" ) ]]; then
         make security-scan-test
         bash scripts/go_test.sh -race -count=1 -run '^TestAPITokenTelemetryE2E$' ./internal/handler/api
+      fi
+      if [[ $CI_PIPELINE_SOURCE == merge_request_event ]]; then
         export SECURITY_GIT_RANGE="${CI_MERGE_REQUEST_DIFF_BASE_SHA:?}..${CI_COMMIT_SHA:?}"
       else
         export SECURITY_GIT_RANGE="${CI_COMMIT_SHA:?}"
@@ -70,7 +75,7 @@ transport-security:
   rules:
     - if: '$CI_RESILIENCE_ONLY == "true"'
       when: never
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" || ($CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true" && $CI_COMMIT_TAG == null && $CI_PROJECT_PATH == "durfy/apps/durpdeploy")'
       needs: [version, images]
       variables:
         TRANSPORT_MODE: quick
@@ -79,7 +84,7 @@ transport-security:
         TRANSPORT_MODE: full
   script:
     - |
-      if [[ $CI_PIPELINE_SOURCE == merge_request_event ]]; then
+      if [[ $TRANSPORT_MODE == quick ]]; then
         bash scripts/ci_e2e_app.sh
         export HTTPS_SECURITY_APP_IMAGE="$DURPDEPLOY_E2E_IMAGE"
       fi
@@ -101,7 +106,7 @@ resilience-calibration:
   rules:
     - if: '$CI_RESILIENCE_ONLY == "true" && ($CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "schedule")'
       needs: []
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_LABELS =~ /(^|,)full-ci(,|$)/'
+    - if: '($CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_LABELS =~ /(^|,)full-ci(,|$)/) || ($CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true" && $CI_COMMIT_TAG == null && $CI_PROJECT_PATH == "durfy/apps/durpdeploy")'
       changes:
         - scripts/resilience_*.sh
         - .security/resilience-report.jq

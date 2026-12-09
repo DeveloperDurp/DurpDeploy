@@ -193,29 +193,37 @@ func TestAgentContainerAPIE2E(t *testing.T) {
 	request("POST", base+"/variables", map[string]any{
 		"name": "REDACTION_CANARY", "value": canary, "secret": true,
 	}, 201)
+	const (
+		bashImage = "harbor.durp.info/dockerhub/library/bash@" +
+			"sha256:b8d61f2a2e6424fb50ebd5f4f2bfe24943dbf4bf139ef49c709ea7798090c94f"
+		pythonImage = "harbor.durp.info/dockerhub/library/python@" +
+			"sha256:f78d4aeebc7903c6a445e7480e2d765dc0f67e6d235564e66f1f556172e60612"
+		powerShellImage = "harbor.durp.info/microsoft/powershell@" +
+			"sha256:810c4f1e0c9d23022c3ec18c50a6205ee4b60766f1739d329b2948df1fd7d5b0"
+	)
 	selected := []string{"SELECTED", "REDACTION_CANARY"}
 	for _, step := range []struct {
 		interpreter, image, script string
 		variables                  []string
 	}{
-		{"bash", "harbor.durp.info/dockerhub/library/bash:5.2", `set -eu
+		{"bash", bashImage, `set -eu
 test "$SELECTED" = selected
 test "${UNRELATED-unset}" = unset
 test -n "$REDACTION_CANARY"
 printf 'bash-ok=%s' "${REDACTION_CANARY:0:16}"
 printf '%s\n' "${REDACTION_CANARY:16}"`, selected},
-		{"python3", "harbor.durp.info/dockerhub/library/python:3.12-alpine", `import os
+		{"python3", pythonImage, `import os
 assert os.environ['SELECTED'] == 'selected' and 'UNRELATED' not in os.environ
 canary = os.environ['REDACTION_CANARY']
 assert canary
 print('python-ok=' + canary[:16], end='', flush=True)
 print(canary[16:], flush=True)`, selected},
-		{"pwsh", "harbor.durp.info/microsoft/powershell:latest", `if ($env:SELECTED -ne 'selected' -or $env:UNRELATED) { exit 1 }
+		{"pwsh", powerShellImage, `if ($env:SELECTED -ne 'selected' -or $env:UNRELATED) { exit 1 }
 $canary = $env:REDACTION_CANARY
 if (!$canary) { exit 1 }
 [Console]::Write('pwsh-ok=' + $canary.Substring(0, 16))
 [Console]::WriteLine($canary.Substring(16))`, selected},
-		{"bash", "harbor.durp.info/dockerhub/library/bash:5.2", `test "$SELECTED" = selected; test "$UNRELATED" = unrelated; printf 'all-ok\n'`, []string{}},
+		{"bash", bashImage, `test "$SELECTED" = selected; test "$UNRELATED" = unrelated; printf 'all-ok\n'`, []string{}},
 	} {
 		request("POST", base+"/steps", map[string]any{
 			"name":                 step.interpreter,
