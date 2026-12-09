@@ -1899,6 +1899,33 @@ The running-server suite retains both log examples and prints their links.
 Retain the project, release, environment, runbook, and execution history for repeat checks.
 Keep schedules disabled.
 
+### Diagnose missing live log lines
+
+For the original failure, use the reproduction command in [issue #146](https://gitlab.durp.info/durfy/apps/durpdeploy/-/work_items/146).
+Use the original application revision, images, and Chromium version when available.
+Use the commands below on a current checkout with the independent API diagnostics.
+Start Docker and verify access to the fixture image registry.
+
+```bash
+make templ-generate swagger-ui-copy
+env -u DURPDEPLOY_LIVE_BASE -u DURPDEPLOY_LIVE_ENV_ID \
+  DURPDEPLOY_CONTAINER_RUNTIME=docker bash scripts/ci_browser_shard.sh -- \
+  bash scripts/go_test.sh -tags=e2e,packagebrowser -race -count=1 \
+  -timeout=4m -v -run '^TestLogFollowingBrowserE2E$' ./internal/handler/api
+```
+
+Record the deployment ID for both the deployment and the runbook execution.
+Check the logged API execution status, log cursor, and expected marker rows after a failure.
+Check the DOM marker, pending render, and layout-visible row at the same failure.
+If the marker is unseen in a complete, untruncated API history scan, inspect execution and log persistence first.
+If the API history contains the marker, compare its row ID with the browser cursor.
+Keep the first failed run and its sanitized evidence.
+
+[MR !291](https://gitlab.durp.info/durfy/apps/durpdeploy/-/merge_requests/291)
+added independent API diagnostics.
+[MR !304](https://gitlab.durp.info/durfy/apps/durpdeploy/-/merge_requests/304)
+fixed follow state during a pending log batch and synchronized the wrapped-row check.
+
 ## Step execution locations
 
 Create a release with a server container step, an agent host step, and an agent container step.
