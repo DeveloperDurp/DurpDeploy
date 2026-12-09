@@ -54,8 +54,9 @@ export class FaultProxy {
 		this.rules.push({ ...rule });
 	}
 
-	nextGate() {
-		return once(this.events, "gate").then(([gate]) => gate);
+	nextGate(signal = AbortSignal.timeout(90000)) {
+		return once(this.events, "gate", { signal })
+			.then(([gate]) => gate);
 	}
 
 	accept(client) {

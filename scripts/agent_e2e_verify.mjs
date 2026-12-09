@@ -1,6 +1,6 @@
 export function verifyExactEvents(transcript, expected) {
 	const lines = transcript.split("\n").map((line) => line.trim()).filter(Boolean);
-	const forbidden = lines.find((line) => /^(FAIL|SKIP)\s/.test(line));
+	const forbidden = lines.find((line) => /^(FAIL|SKIP)(\s|$)/.test(line));
 	if (forbidden) throw new Error(`forbidden event: ${forbidden}`);
 	const events = lines
 		.filter((line) => line.startsWith("PASS "))

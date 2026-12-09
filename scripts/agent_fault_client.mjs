@@ -11,17 +11,19 @@ export async function createFaultClient({ address, serverIdentity, stateDir }) {
 	const agent = new https.Agent({ ca, cert, key, keepAlive: true, maxSockets: 1 });
 	return {
 		close: () => agent.destroy(),
-		post: (path, body) => new Promise((resolve, reject) => {
+		post: (path, body, headers = {}) => new Promise((resolve, reject) => {
 			const request = https.request({
 				agent,
-				headers: { "Content-Type": "application/json" },
+				headers: { "Content-Type": "application/json", ...headers },
 				host: address.split(":")[0],
 				method: "POST",
 				path,
 				port: Number(address.split(":")[1]),
+				signal: AbortSignal.timeout(30000),
 			}, (response) => {
 				const chunks = [];
 				response.on("data", (chunk) => chunks.push(chunk));
+				response.once("error", reject);
 				response.once("end", () => resolve({
 					body: Buffer.concat(chunks).toString("utf8"),
 					status: response.statusCode,

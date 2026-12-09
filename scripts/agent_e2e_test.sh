@@ -7,25 +7,30 @@ ROOT=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 RUN_DIR=$(mktemp -d "${TMPDIR:-/tmp}/durpdeploy-agent-e2e.XXXXXX")
 EVIDENCE_DIR=${AGENT_E2E_EVIDENCE_DIR:-"$ROOT/.omo/evidence/continue-remote-agent-rollout/${RUN_DIR##*/}"}
 AGENT_SOURCE_REV=261682484e744e03afd76adc95b5fd6d68190357
-EVENTS="$RUN_DIR/events.txt"
-: >"$EVENTS"
 MODE=happy
 REQUIRE=
 
 cleanup() {
 	local status=$?
-	local residue
-	residue=$(pgrep -af "$RUN_DIR" || true)
+	local residue removed=removed
+	trap - EXIT
+	trap '' HUP INT TERM
+	residue=$(pgrep -f -- "$RUN_DIR/" || true)
 	if [[ -n "$residue" ]]; then
-		printf 'cleanup found task process: %s\n' "$residue" >&2
+		printf 'cleanup found task-owned process IDs: %s\n' "$residue" >&2
 		status=1
+		removed=retained
+	elif ! rm -rf -- "$RUN_DIR"; then
+		status=1
+		removed=retained
 	fi
-	rm -rf -- "$RUN_DIR"
-	printf 'cleanup temporary-directory=removed processes=%s status=%d\n' \
-		"$([[ -z "$residue" ]] && printf none || printf found)" "$status"
-	return "$status"
+	printf 'cleanup temporary-directory=%s processes=%s status=%d\n' \
+		"$removed" "$([[ -z "$residue" ]] && printf none || printf found)" "$status"
+	exit "$status"
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' HUP TERM
 
 while (($#)); do
 	case "$1" in
@@ -91,16 +96,31 @@ verify_require() {
 }
 
 verify_events() {
-	local label=$1
-	local required=$2
-	node --input-type=module - "$EVENTS" "$required" "$label" <<'JS'
+	local output=$1
+	local expected=$2
+	node --input-type=module - "$output" "$expected" <<'JS'
 import { readFile } from "node:fs/promises";
 import { verifyExactEvents } from "./scripts/agent_e2e_verify.mjs";
 
-const [, , path, required, label] = process.argv;
-const events = verifyExactEvents(await readFile(path, "utf8"), required.split("|"));
-console.log(`${label} exact-events=${events.length} result=pass`);
+const [, , path, expected] = process.argv;
+verifyExactEvents(await readFile(path, "utf8"), [expected]);
+console.log(`${expected} exact-events=1 result=pass`);
 JS
+}
+
+run_scenario() {
+	local expected=$1 evidence=$2
+	shift 2
+	local output="$RUN_DIR/$expected.txt" status=0
+	# Let Playwright and Podman finish their own cleanup before the wrapper exits.
+	TMPDIR="$RUN_DIR" node scripts/agent_admin_browser_proof.mjs "$@" \
+		--evidence-dir "$EVIDENCE_DIR/$evidence" >"$output" 2>&1 || status=$?
+	cat "$output" || return 1
+	if ((status != 0)); then
+		printf 'FAIL %s\n' "$expected" >&2
+		return "$status"
+	fi
+	verify_events "$output" "$expected"
 }
 
 prepare_agent() {
@@ -133,9 +153,8 @@ run_failure_matrix() {
 	node --test scripts/agent_fault_proxy_test.mjs
 	prepare_agent || return 1
 	local matrix_status=0
-	local scenario output lifecycle_flag
+	local scenario lifecycle_flag
 	for scenario in "${EXPECTED[@]}"; do
-		output="$RUN_DIR/$scenario.txt"
 		case "$scenario" in
 		crash-before-first-pair-request|lost-first-phase-response|crash-before-server-activation|crash-before-cleanup-ack|lost-cleanup-ack-response)
 			lifecycle_flag=
@@ -144,37 +163,22 @@ run_failure_matrix() {
 			lifecycle_flag=--lifecycle
 			;;
 		esac
-		if ! node \
-			scripts/agent_admin_browser_proof.mjs ${lifecycle_flag:+"$lifecycle_flag"} \
-			--fault-scenario "$scenario" \
-			--evidence-dir "$EVIDENCE_DIR/failure-matrix/$scenario" \
-			>"$output" 2>&1; then
-			printf 'FAIL %s\n' "$scenario" >&2
+		if ! run_scenario "$scenario" "failure-matrix/$scenario" \
+			${lifecycle_flag:+"$lifecycle_flag"} --fault-scenario "$scenario"; then
 			matrix_status=1
 		fi
-		while IFS= read -r line; do
-			printf '%s\n' "$line"
-			[[ $line == PASS\ * ]] && printf '%s\n' "$line" >>"$EVENTS"
-		done <"$output"
 	done
-	if ! verify_events failure-matrix "$(default_require "${EXPECTED[@]}")"; then
-		matrix_status=1
-	fi
 	return "$matrix_status"
 }
 
 run_happy() {
 	prepare_agent || return 1
-	mkdir -p "$EVIDENCE_DIR/browser"
-	node \
-		scripts/agent_admin_browser_proof.mjs --lifecycle \
-		--evidence-dir "$EVIDENCE_DIR/browser"
+	run_scenario lifecycle browser --lifecycle
 	if [[ $MODE == smoke ]]; then
 		run_mixed --default-agent-port
 	else
-		node \
-			scripts/agent_admin_browser_proof.mjs --lifecycle --default-agent-port \
-			--evidence-dir "$EVIDENCE_DIR/default-agent-port"
+		run_scenario default-agent-port default-agent-port \
+			--lifecycle --default-agent-port
 	fi
 	printf '%s\n' 'agent E2E SQLite paired remote lifecycle: PASS'
 }
@@ -182,22 +186,7 @@ run_happy() {
 run_mixed() {
 	verify_require mixed-interpreter
 	prepare_agent || return 1
-	mkdir -p "$EVIDENCE_DIR/mixed-interpreter"
-	local output="$RUN_DIR/mixed-interpreter.txt"
-	if ! node \
-		scripts/agent_admin_browser_proof.mjs --lifecycle --mixed-interpreter "$@" \
-		--evidence-dir "$EVIDENCE_DIR/mixed-interpreter" \
-		>"$output" 2>&1; then
-		printf 'FAIL mixed-interpreter\n' >&2
-		cat "$output" >&2
-		return 1
-	fi
-	local line
-	while IFS= read -r line; do
-		printf '%s\n' "$line"
-		[[ $line == PASS\ * ]] && printf '%s\n' "$line" >>"$EVENTS"
-	done <"$output"
-	verify_events mixed-interpreter mixed-interpreter
+	run_scenario mixed-interpreter mixed-interpreter --lifecycle --mixed-interpreter "$@"
 	printf '%s\n' 'agent E2E mixed-interpreter remote deployment: PASS'
 }
 

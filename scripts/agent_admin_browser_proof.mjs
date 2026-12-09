@@ -18,6 +18,22 @@ const lifecycle = process.argv.includes("--lifecycle");
 const mixedInterpreter = process.argv.includes("--mixed-interpreter");
 const defaultAgentPort = process.argv.includes("--default-agent-port");
 const faultScenario = faultFlag >= 0 ? process.argv[faultFlag + 1] : "";
+const pairingScenarios = new Set([
+	"crash-before-first-pair-request",
+	"lost-first-phase-response",
+	"crash-before-server-activation",
+	"crash-before-cleanup-ack",
+	"lost-cleanup-ack-response",
+]);
+if (faultFlag >= 0 && !pairingScenarios.has(faultScenario) && !isLifecycleScenario(faultScenario)) {
+	throw new Error("unknown or missing fault scenario");
+}
+if (isLifecycleScenario(faultScenario) && !lifecycle) {
+	throw new Error("lifecycle fault scenarios require --lifecycle");
+}
+if (mixedInterpreter && (!lifecycle || faultFlag >= 0)) {
+	throw new Error("--mixed-interpreter requires --lifecycle without a fault scenario");
+}
 const runDir = await mkdtemp(join(tmpdir(), "durpdeploy-agent-browser-"));
 const evidenceDir = resolve(
 	evidenceFlag >= 0 ? process.argv[evidenceFlag + 1] :
@@ -39,6 +55,7 @@ const consoleErrors = [];
 const layout = [];
 const network = [];
 const cleanup = { agentStopped: false, browserStopped: false, serverStopped: false, temporaryDirectoryRemoved: false };
+const reservations = new Set();
 let agent;
 let agentErrors = "";
 let agentRun = 0;
@@ -97,27 +114,33 @@ function redact(value) {
 }
 
 async function stop(child, field) {
-	if (child?.exitCode === null) {
+	if (child?.exitCode === null && child.signalCode === null) {
 		const exited = new Promise((resolvePromise) => child.once("exit", resolvePromise));
 		child.kill("SIGTERM");
+		let timer;
 		const stopped = await Promise.race([
 			exited.then(() => true),
-			new Promise((resolvePromise) => setTimeout(() => resolvePromise(false), 5000)),
+			new Promise((resolvePromise) => {
+				timer = setTimeout(() => resolvePromise(false), 5000);
+			}),
 		]);
+		clearTimeout(timer);
 		if (!stopped) {
 			child.kill("SIGKILL");
 			await exited;
 		}
 	}
-	cleanup[field] = !child || child.exitCode !== null;
+	cleanup[field] = !child || child.exitCode !== null || child.signalCode !== null;
 }
 
 async function reserveAddress(port = 0) {
-	const socket = net.createServer();
+	const socket = net.createServer((connection) => connection.destroy());
 	await new Promise((resolvePromise, reject) => {
 		socket.once("error", reject);
 		socket.listen(port, "127.0.0.1", resolvePromise);
 	});
+	reservations.add(socket);
+	socket.once("close", () => reservations.delete(socket));
 	const address = socket.address();
 	check(address && typeof address !== "string", "failed to reserve dynamic address");
 	return { address: `127.0.0.1:${address.port}`, socket };
@@ -209,7 +232,7 @@ async function main() {
 	const listenerReservation = await reserveAddress(defaultAgentPort ? 23187 : 0);
 	const bootstrapReservation = await reserveAddress();
 	lifecycleProxy = await FaultProxy.start({
-		listenHost: "0.0.0.0",
+		listenHost: hostAgent ? "127.0.0.1" : "0.0.0.0",
 		upstreamAddress: listenerReservation.address,
 	});
 	pairingProxy = await FaultProxy.start({ upstreamAddress: bootstrapReservation.address });
@@ -262,7 +285,8 @@ async function main() {
 		DURPDEPLOY_AGENT_EXECUTION_BOUNDARY: "service",
 		DURPDEPLOY_AGENT_E2E_BINARY: agentBinary,
 		DURPDEPLOY_EXTRA_SCRUB_PATTERNS: "todo12-secret",
-		DURPDEPLOY_AGENT_LISTEN_ADDR: `0.0.0.0:${bootstrapReservation.address.slice(bootstrapReservation.address.lastIndexOf(":") + 1)}`,
+		DURPDEPLOY_AGENT_LISTEN_ADDR: hostAgent ? bootstrapReservation.address :
+			`0.0.0.0:${bootstrapReservation.address.slice(bootstrapReservation.address.lastIndexOf(":") + 1)}`,
 		DURPDEPLOY_AGENT_STATE_DIR: hostAgent ? agentStateDir :
 			"/var/lib/durpdeploy-agent",
 		DURPDEPLOY_AGENT_VERSION: "todo12-browser-proof",
@@ -340,7 +364,11 @@ async function main() {
 	await page.goto(`${baseURL}/admin/agents`);
 	for (const width of [375, 768, 1280]) await capture(page, "agents-before-pair", width);
 	const fillPairingRequest = async () => {
-		await page.getByLabel("Agent name").fill("Browser runner");
+		const name = page.getByLabel("Agent name");
+		if (!await name.isVisible()) {
+			await page.locator("summary").filter({ hasText: "Pair a new agent" }).click();
+		}
+		await name.fill("Browser runner");
 		await page.getByLabel("Agent address").fill(bootstrapURL.replace(/^https:\/\//, ""));
 		await page.getByLabel("Pairing code").fill(offer.code);
 		await Promise.all([
@@ -354,13 +382,6 @@ async function main() {
 	};
 	await fillPairingRequest();
 	for (const width of [375, 768, 1280]) await capture(page, "agent-pair-confirmation", width);
-	const pairingScenarios = new Set([
-		"crash-before-first-pair-request",
-		"lost-first-phase-response",
-		"crash-before-server-activation",
-		"crash-before-cleanup-ack",
-		"lost-cleanup-ack-response",
-	]);
 	const submitPairing = () => Promise.all([
 		page.waitForURL(/\/admin\/agents\/[^/]+$/),
 		page.getByRole("button", { name: "Approve agent" }).click(),
@@ -605,9 +626,8 @@ async function main() {
 			const interpreters = (await readOnly(
 				`SELECT interpreter FROM agent_interpreters WHERE agent_id='${pairedAgentID}' ORDER BY interpreter;`,
 			)).trim().split("\n").filter(Boolean);
-			check(interpreters.includes("bash"),
-				`agent did not report bash capability: ${JSON.stringify(interpreters)}`);
-			const pythonCapable = interpreters.includes("python3");
+			check(interpreters.includes("bash") && interpreters.includes("python3"),
+				`agent must report bash and python3: ${JSON.stringify(interpreters)}`);
 			const mixedProject = await api("POST", "/projects", { name: "Todo 12 mixed interpreter project" });
 			await api("POST", `/projects/${mixedProject.id}/steps`, {
 				agent_selectors: ["linux"],
@@ -628,35 +648,24 @@ async function main() {
 				release_id: mixedRelease.id,
 				environment_id: Number(environmentID),
 			});
-			if (pythonCapable) {
-				const [mixedStreamed] = await Promise.all([
-					streamLogs(mixedDeployment.id),
-					waitForStatus(mixedDeployment.id, "succeeded"),
-				]);
-				const mixedLogs = await api("GET", `/deployments/${mixedDeployment.id}/logs`);
-				const mixedLines = mixedLogs.map((entry) => entry.line);
-				check(mixedStreamed.some((line) => line.includes(`MIXED_BASH_MARKER:${nonce}`)) &&
-					mixedLines.some((line) => line.includes("MIXED_PYTHON_MARKER")),
-				`mixed-interpreter logs were ${JSON.stringify(mixedLines)}`);
-			} else {
-				await waitForStatus(mixedDeployment.id, "failed");
-				const mixedLogs = await api("GET", `/deployments/${mixedDeployment.id}/logs`);
-				const mixedLines = mixedLogs.map((entry) => entry.line);
-				check(mixedLines.some((line) => line.includes(`MIXED_BASH_MARKER:${nonce}`)),
-					`bash step did not run before the unsupported step: ${JSON.stringify(mixedLines)}`);
-				check(mixedLines.some((line) =>
-					line.includes('no compatible agents support interpreter "python3"')),
-				`unsupported interpreter message missing: ${JSON.stringify(mixedLines)}`);
-			}
+			const [mixedStreamed] = await Promise.all([
+				streamLogs(mixedDeployment.id),
+				waitForStatus(mixedDeployment.id, "succeeded"),
+			]);
+			const mixedLogs = await api("GET", `/deployments/${mixedDeployment.id}/logs`);
+			const mixedLines = mixedLogs.map((entry) => entry.line);
+			check(mixedStreamed.some((line) => line.includes(`MIXED_BASH_MARKER:${nonce}`)) &&
+				mixedLines.some((line) => line.includes("MIXED_PYTHON_MARKER")),
+			`mixed-interpreter logs were ${JSON.stringify(mixedLines)}`);
 			const dispatched = await readOnly(
 				`SELECT COUNT(*)||'|'||COUNT(DISTINCT agent_id) FROM remote_step_runs ` +
 				`WHERE deployment_id=${mixedDeployment.id} AND state='succeeded';`);
-			check(dispatched.trim() === (pythonCapable ? "2|1" : "1|1"),
+			check(dispatched.trim() === "2|1",
 				`mixed dispatch claims were ${dispatched.trim()}`);
 			mixedScenario = {
 				deploymentID: mixedDeployment.id,
 				interpreters,
-				outcome: pythonCapable ? "succeeded" : "failed-no-compatible-agents",
+				outcome: "succeeded",
 				remoteStepRuns: dispatched.trim(),
 			};
 		}
@@ -827,6 +836,8 @@ async function main() {
 		console.log(`PASS ${faultScenario}`);
 	} else if (mixedInterpreter) {
 		console.log("PASS mixed-interpreter");
+	} else if (lifecycle) {
+		console.log(defaultAgentPort ? "PASS default-agent-port" : "PASS lifecycle");
 	}
 }
 
@@ -837,8 +848,7 @@ try {
 	let durableState = "";
 	try {
 		durableState = await command("sqlite3", ["-readonly", database,
-			"SELECT 'claim|'||state||'|'||COALESCE(reason,'') FROM remote_deployment_claims " +
-			"UNION ALL SELECT 'pairing|'||state FROM agent_pairings " +
+			"SELECT 'pairing|'||state FROM agent_pairings " +
 			"UNION ALL SELECT 'run|'||state FROM remote_step_runs " +
 			"UNION ALL SELECT 'log|'||COALESCE(step_name,'')||'|'||line FROM deployment_logs;"]);
 	} catch (stateError) {
@@ -856,6 +866,8 @@ try {
 	}, null, 2)}\n`);
 	throw error;
 } finally {
+	await Promise.all([...reservations].map((socket) =>
+		new Promise((resolvePromise) => socket.close(resolvePromise))));
 	if (browser) {
 		await browser.close();
 		cleanup.browserStopped = true;

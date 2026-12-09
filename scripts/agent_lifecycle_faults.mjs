@@ -78,27 +78,55 @@ export async function runLifecycleFault(context) {
 	);
 	const curl = (path, body) => command("curl", [
 		"--silent", "--show-error", "--http1.1",
+		"--max-time", "45",
 		"--cacert", join(serverIdentity, "identity.crt"),
 		"--cert", join(agentStateDir, "identity.crt"),
 		"--key", join(agentStateDir, "identity.key"),
 		"--header", "Content-Type: application/json",
+		"--header", "X-DurpDeploy-Staging: staging/1",
 		"--output", "/dev/null", "--write-out", "%{http_code}",
 		"--data", body, `https://${lifecycleAddress}${path}`,
 	]);
-	const armResponse = (skip = 0) => {
+	const armResponse = (skip = 0, signal) => {
 		lifecycleProxy.arm({
 			action: "gate",
 			direction: "upstream-to-client",
 			skip,
 		});
-		return lifecycleProxy.nextGate();
+		return lifecycleProxy.nextGate(signal);
 	};
-	const armRequest = () => {
-		lifecycleProxy.arm({
-			action: "gate",
-			direction: "client-to-upstream",
+	const dropResponseAfter = async (read, committed) => {
+		const signal = AbortSignal.timeout(90000);
+		let next = armResponse(0, signal);
+		for (;;) {
+			const gate = await next;
+			const state = (await read()).trim();
+			if (committed(state)) {
+				gate.drop();
+				return state;
+			}
+			// Start, staging, and heartbeat responses can arrive first.
+			next = armResponse(0, signal);
+			gate.forward();
+		}
+	};
+	const hostPoll = JSON.stringify({
+		protocol: "agent/3",
+		agent_version: "todo12-proxy",
+		supported_interpreters: ["bash"],
+		execution_modes: ["host"],
+		container_runtimes: [],
+		container_interpreters: [],
+	});
+	const claimHostStep = async (client, id) => {
+		await waitClaim(id, "waiting");
+		const polled = await client.post("/agent/v1/poll", hostPoll,
+			{ "X-DurpDeploy-Staging": "staging/1" });
+		check(polled.status === 200, `manual poll returned ${polled.status}`);
+		return JSON.stringify({
+			protocol: "agent/3",
+			claim_token: JSON.parse(polled.body).claim_token,
 		});
-		return lifecycleProxy.nextGate();
 	};
 	const successfulScript = "printf '%s\\n' remote-agent-ok";
 	let checkpoint;
@@ -106,19 +134,30 @@ export async function runLifecycleFault(context) {
 	if (scenario === "wrong-token") {
 		await stopAgent();
 		const deployment = await createDeployment(successfulScript);
-		const status = await curl(
-			`/agent/v1/deployments/${deployment.id}/start`,
-			'{"protocol":"agent/1","claim_token":"wrong-token"}',
-		);
-		check(status === "409", `wrong token returned ${status}`);
-		checkpoint = await waitClaim(deployment.id, "waiting");
+		const client = await createFaultClient({
+			address: lifecycleAddress, serverIdentity, stateDir: agentStateDir,
+		});
+		try {
+			const valid = await claimHostStep(client, deployment.id);
+			const path = `/agent/v1/deployments/${deployment.id}/start`;
+			const pending = await waitClaim(deployment.id, "claimed");
+			const rejected = await client.post(path,
+				'{"protocol":"agent/3","claim_token":"wrong-token"}');
+			check(rejected.status === 409, `wrong token returned ${rejected.status}`);
+			check((await claim(deployment.id)).trim() === pending, "wrong token changed the claim");
+			const started = await client.post(path, valid);
+			check(started.status === 204, `correct token returned ${started.status}`);
+			checkpoint = await waitClaim(deployment.id, "started");
+		} finally {
+			client.close();
+		}
 	} else if (scenario === "duplicate-poll") {
 		await stopAgent();
 		const deployment = await createDeployment("exec sleep 90");
-		const body = '{"protocol":"agent/1","agent_version":"todo12-proxy"}';
+		await waitClaim(deployment.id, "waiting");
 		const statuses = await Promise.all([
-			curl("/agent/v1/poll", body),
-			curl("/agent/v1/poll", body),
+			curl("/agent/v1/poll", hostPoll),
+			curl("/agent/v1/poll", hostPoll),
 		]);
 		statuses.sort();
 		check(statuses.join("|") === "200|204",
@@ -135,11 +174,10 @@ export async function runLifecycleFault(context) {
 		);
 		await stopAgent();
 	} else if (scenario === "pre-start-loss" || scenario === "lost-poll-response") {
-		const gatePromise = armResponse();
-		const deployment = await createDeployment(
-			scenario === "pre-start-loss" ? "exec sleep 90" : successfulScript,
-		);
-		const gate = await gatePromise;
+		const [gate, deployment] = await Promise.all([
+			armResponse(),
+			createDeployment(scenario === "pre-start-loss" ? "exec sleep 90" : successfulScript),
+		]);
 		checkpoint = await waitClaim(deployment.id, "claimed");
 		if (scenario === "pre-start-loss") await stopAgent();
 		gate.drop();
@@ -158,9 +196,9 @@ export async function runLifecycleFault(context) {
 			await waitStatus(deployment.id, "succeeded");
 		}
 	} else if (scenario === "lost-start-response") {
-		const gatePromise = armResponse(1);
-		const deployment = await createDeployment(successfulScript);
-		const gate = await gatePromise;
+		const [gate, deployment] = await Promise.all([
+			armResponse(1), createDeployment(successfulScript),
+		]);
 		checkpoint = await waitClaim(deployment.id, "started");
 		gate.drop();
 		await waitStatus(deployment.id, "succeeded");
@@ -176,14 +214,11 @@ export async function runLifecycleFault(context) {
 	} else if (scenario === "cancel-unconfirmed") {
 		const deployment = await createDeployment("exec sleep 90");
 		await waitClaim(deployment.id, "started");
-		const requestGate = await armRequest();
+		// Disconnect the observed running agent before requesting cancellation.
+		await lifecycleProxy.close();
 		await api("POST", `/deployments/${deployment.id}/cancel`);
-		const gatePromise = armResponse();
-		requestGate.forward();
-		const gate = await gatePromise;
 		checkpoint = await waitClaim(deployment.id, "cancel_requested");
 		await stopAgent();
-		gate.drop();
 		await waitClaim(deployment.id, "cancel_unconfirmed");
 	} else if (scenario === "lost-heartbeat-response") {
 		const deployment = await createDeployment("sleep 12");
@@ -201,28 +236,21 @@ export async function runLifecycleFault(context) {
 		gate.drop();
 		await waitStatus(deployment.id, "succeeded");
 	} else if (scenario === "lost-logs-response") {
-		const deployment = await createDeployment("sleep 2; echo LOG_MARKER; sleep 2");
+		const deployment = await createDeployment("echo LOG_MARKER; sleep 12");
 		await waitClaim(deployment.id, "started");
-		const gatePromise = armResponse();
-		const gate = await gatePromise;
-		checkpoint = await waitFor(
-			() => readOnly(`SELECT COUNT(*) FROM deployment_logs ` +
-				`WHERE deployment_id=${deployment.id} AND line GLOB 'LOG_MARKER agent_id="*"';`),
-			(value) => value === "1",
-			"committed log batch",
-		);
-		gate.drop();
+		const markers = () => readOnly(`SELECT COUNT(*) FROM deployment_logs ` +
+			`WHERE deployment_id=${deployment.id} AND line GLOB 'LOG_MARKER agent_id="*"';`);
+		checkpoint = await dropResponseAfter(markers, (value) => value === "1");
+		await waitClaim(deployment.id, "started");
 		await waitStatus(deployment.id, "succeeded");
-		check((await readOnly(`SELECT COUNT(*) FROM deployment_logs ` +
-			`WHERE deployment_id=${deployment.id} AND line GLOB 'LOG_MARKER agent_id="*"';`)).trim() === "1",
-		"lost log response duplicated a durable line");
+		check((await markers()).trim() === "1", "lost log response duplicated a durable line");
 	} else if (scenario === "lost-result-response") {
 		const deployment = await createDeployment("sleep 2; echo RESULT_MARKER");
 		await waitClaim(deployment.id, "started");
-		const gatePromise = armResponse(1);
-		const gate = await gatePromise;
-		checkpoint = await waitClaim(deployment.id, "succeeded");
-		gate.drop();
+		checkpoint = await dropResponseAfter(
+			() => claim(deployment.id),
+			(value) => value.startsWith("succeeded|"),
+		);
 		await waitStatus(deployment.id, "succeeded");
 		check((await readOnly(`SELECT COUNT(*) FROM notification_events ` +
 			`WHERE deployment_id=${deployment.id} AND ` +
@@ -237,14 +265,7 @@ export async function runLifecycleFault(context) {
 		});
 		try {
 			const deployment = await createDeployment(successfulScript);
-			const polled = await client.post("/agent/v1/poll",
-				'{"protocol":"agent/1","agent_version":"todo12-proxy"}');
-			check(polled.status === 200, `manual poll returned ${polled.status}`);
-			const claimed = JSON.parse(polled.body);
-			const lifecycleBody = JSON.stringify({
-				protocol: "agent/1",
-				claim_token: claimed.claim_token,
-			});
+			const lifecycleBody = await claimHostStep(client, deployment.id);
 			const started = await client.post(
 				`/agent/v1/deployments/${deployment.id}/start`, lifecycleBody);
 			check(started.status === 204, `manual start returned ${started.status}`);
