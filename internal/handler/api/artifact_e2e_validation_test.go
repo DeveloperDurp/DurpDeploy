@@ -3,11 +3,15 @@
 package api_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"os"
+	"slices"
 	"testing"
 
+	"durpdeploy/internal/artifact"
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/events"
 )
@@ -26,7 +30,7 @@ func (f *artifactE2E) verifyRemoteSnapshotAcceptance(
 		)
 	}
 	f.changePackage("long-name")
-	rejectInvalidArtifactPull(t, f, "path-rejected")
+	rejectInvalidArtifactPull(t, f, "path-rejected", artifact.ErrInvalid)
 	f.changePackage("package")
 	// Keep the previously executed release snapshot frozen.
 	unused := verificationRelease(t, f, "refresh-validation")
@@ -98,7 +102,8 @@ func rejectInvalidArtifactPull(
 	t *testing.T,
 	f *artifactE2E,
 	version string,
-) []byte {
+	reason error,
+) {
 	t.Helper()
 	body := f.api(
 		t,
@@ -111,6 +116,16 @@ func rejectInvalidArtifactPull(
 	if err := json.Unmarshal(body, &release); err != nil {
 		t.Fatal(err)
 	}
+	pinPath := fmt.Sprintf("%s/releases/%d/artifact", f.base(), release.ID)
+	pendingPin := f.api(t, "GET", pinPath, nil, 200)
+	if !bytes.Contains(pendingPin, []byte(`"pending":true`)) {
+		t.Fatal("invalid archive fixture did not start with a pending pin")
+	}
+	workspace := f.h.repo.ArtifactClient.TempDir
+	before, err := os.ReadDir(workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
 	body = f.api(t, "POST", f.base()+"/deployments", map[string]int64{
 		"release_id": release.ID, "environment_id": f.environment.ID,
 	}, 201)
@@ -119,11 +134,36 @@ func rejectInvalidArtifactPull(
 		t.Fatal(err)
 	}
 	f.completion(t, deployment.ID, events.DeploymentFailed)
-	return f.api(
+	if after := f.api(t, "GET", pinPath, nil, 200); !bytes.Equal(
+		after,
+		pendingPin,
+	) {
+		t.Fatal("rejected archive changed the pending release pin")
+	}
+	after, err := os.ReadDir(workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.EqualFunc(before, after, func(a, b os.DirEntry) bool {
+		return a.Name() == b.Name()
+	}) {
+		t.Fatal("rejected archive left a workspace entry")
+	}
+	data := f.api(
 		t,
 		"GET",
 		fmt.Sprintf("/api/v1/deployments/%d/logs", deployment.ID),
 		nil,
 		200,
 	)
+	var logs []struct{ Line string }
+	if err := json.Unmarshal(data, &logs); err != nil {
+		t.Fatal("could not decode rejected artifact logs")
+	}
+	want := "Artifact staging failed: " + reason.Error()
+	if !slices.ContainsFunc(logs, func(entry struct{ Line string }) bool {
+		return entry.Line == want
+	}) {
+		t.Fatalf("%s did not report its expected archive rejection", version)
+	}
 }

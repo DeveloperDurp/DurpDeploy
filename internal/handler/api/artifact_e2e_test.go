@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"durpdeploy/internal/artifact"
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/events"
 )
@@ -16,6 +17,7 @@ import (
 func TestArtifactsAPIWebContainerE2E(t *testing.T) {
 	// Given: real HTTP, HTTPS repository, migrated DB, and Podman containers.
 	f := newArtifactE2E(t)
+	f.omitFailurePayloads = true
 	base := f.base()
 	f.verifyLegacyArtifactVariable(t)
 	webBase := fmt.Sprintf("/projects/%d", f.project.ID)
@@ -103,10 +105,12 @@ test "$(wc -c < "$DURPDEPLOY_STAGE_DIR/package-copy")" -eq 7
 		422,
 	)
 	f.changePackage("metadata-heavy")
-	quotaError := rejectInvalidArtifactPull(t, f, "metadata-rejected")
-	if !strings.Contains(string(quotaError), "metadata") {
-		t.Fatalf("metadata rejection not explained: %s", quotaError)
-	}
+	rejectInvalidArtifactPull(
+		t,
+		f,
+		"metadata-rejected",
+		artifact.ErrMetadataLimit,
+	)
 	f.changePackage("package")
 	data = f.api(
 		t,

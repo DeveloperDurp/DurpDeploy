@@ -633,6 +633,10 @@ values:
   paste secrets into your script body. Use environment variables marked
   Secret.**
 
+Run `TestSecretCanaryInterpretersAPIWebE2E` to verify redaction in real Bash, Python, and PowerShell containers.
+The test uses a synthetic secret and checks the API stream, stored logs, and browser log export.
+Use `TestSplitCredentialRedactionAPIWebE2E` for split remote credentials and pending buffer recovery.
+
 ## Known gaps
 
 | Gap | Risk | Planned |

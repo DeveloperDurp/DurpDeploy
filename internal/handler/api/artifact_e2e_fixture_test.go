@@ -42,6 +42,7 @@ type artifactE2E struct {
 	changePackage        func(string)
 	changeCredential     func(string)
 	completionTimeout    time.Duration
+	omitFailurePayloads  bool
 }
 
 type artifactNotifier struct{ done chan events.Event }
@@ -201,10 +202,7 @@ func (f *artifactE2E) api(
 		t.Fatal(err)
 	}
 	defer response.Body.Close()
-	result, err := io.ReadAll(response.Body)
-	if err != nil {
-		t.Fatal(err)
-	}
+	result := f.readResponse(t, response)
 	if response.StatusCode != want {
 		t.Fatalf(
 			"%s %s: status=%d want=%d body=%s",
@@ -212,13 +210,14 @@ func (f *artifactE2E) api(
 			path,
 			response.StatusCode,
 			want,
-			result,
+			f.failurePayload(result),
 		)
 	}
 	if want == http.StatusForbidden &&
 		(!strings.HasPrefix(response.Header.Get("Content-Type"),
 			"application/json") || !json.Valid(result)) {
-		t.Fatalf("%s %s: invalid 403 JSON: %s", method, path, result)
+		t.Fatalf("%s %s: invalid 403 JSON: %s",
+			method, path, f.failurePayload(result))
 	}
 	return result
 }
@@ -255,18 +254,38 @@ func (f *artifactE2E) web(
 		t.Fatal(err)
 	}
 	defer response.Body.Close()
-	result, err := io.ReadAll(response.Body)
-	if err != nil {
-		t.Fatal(err)
-	}
+	result := f.readResponse(t, response)
 	if response.StatusCode != want {
 		t.Fatalf(
 			"web %s %s: status=%d body=%s",
 			method,
 			path,
 			response.StatusCode,
-			result,
+			f.failurePayload(result),
 		)
+	}
+	return string(result)
+}
+
+func (f *artifactE2E) readResponse(
+	t *testing.T,
+	response *http.Response,
+) []byte {
+	t.Helper()
+	body := response.Body
+	if f.omitFailurePayloads {
+		body = http.MaxBytesReader(nil, body, 1<<20)
+	}
+	result, err := io.ReadAll(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return result
+}
+
+func (f *artifactE2E) failurePayload(result []byte) string {
+	if f.omitFailurePayloads {
+		return "[omitted]"
 	}
 	return string(result)
 }
@@ -280,6 +299,9 @@ func (f *artifactE2E) completion(t *testing.T, id int64, want events.Type) {
 		case event := <-f.done:
 			if event.DeploymentID == id {
 				if event.Type != want {
+					if f.omitFailurePayloads {
+						t.Fatalf("completion=%s, want=%s", event.Type, want)
+					}
 					logs, err := f.h.repo.Queries.ListDeploymentLogsByDeployment(
 						t.Context(),
 						id,
