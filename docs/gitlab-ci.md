@@ -263,18 +263,13 @@ Each job runs the happy path, mixed interpreters, the complete fault matrix, and
 The container test requires Bash, Python, and PowerShell success using image digests.
 The test images contain GNU Bash 5.2.37, CPython 3.12.16, and PowerShell 7.4.2.
 
-Set `AGENT_CANARY_ISSUE_TOKEN` as a masked, protected project variable.
-Scope it to the `agent-canary-report` environment.
-Use a dedicated project access token with permission to read the current user and pipeline jobs.
-Grant the bot permission to read, create, and update this project's issues.
-Run the report job with debug tracing disabled.
-The report job uses GitLab job results and updates one open issue per failing revision lane.
+A failed server build or runtime job fails the pipeline.
 The runtime jobs publish source and scenario evidence under `artifacts/agent-canary/`.
 The fault outcome report lists the verified events and failed scenarios.
 For a cancellation failure, the artifact contains a snapshot of the final recorded claim state.
 Verify the `sonar` and `production` credential scopes before running the canary.
 Disable parent-project pipelines for fork merge requests before enabling the canary.
-Check both runtime jobs and the report job before enabling the daily schedule.
+Confirm that both runtime jobs pass before enabling the daily schedule.
 
 The `main-test-gate` job waits for default-branch validation before image publication.
 

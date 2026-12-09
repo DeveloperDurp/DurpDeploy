@@ -70,6 +70,19 @@ func TestAgentCanaryPipeline(t *testing.T) {
 	}) {
 		t.Fatal("a canary must not select the runtime registry publisher")
 	}
+	wantJobs := []string{
+		"agent-canary-server", "agent-canary-pinned", "agent-canary-main",
+	}
+	for name := range jobs {
+		if strings.HasPrefix(name, "agent-canary-") &&
+			!slices.Contains(wantJobs, name) {
+			t.Errorf("unexpected canary job %s", name)
+		}
+	}
+	server, exists := jobs["agent-canary-server"]
+	if !exists || server.allowsFailure() || server.Environment.Name != "" {
+		t.Error("the canary server build must be required and unscoped")
+	}
 	for _, lane := range []string{"pinned", "main"} {
 		runtime := jobs["agent-canary-"+lane]
 		wantScript := []string{"bash scripts/ci_agent_canary.sh " + lane}
@@ -78,87 +91,10 @@ func TestAgentCanaryPipeline(t *testing.T) {
 			runtime.Environment.Name != "" || runtime.allowsFailure() ||
 			!runtime.needs("agent-canary-server") {
 			t.Errorf(
-				"%s canary must run its own revision without issue credentials",
+				"%s canary must test its revision and fail the pipeline on error",
 				lane,
 			)
 		}
-	}
-	report := jobs["agent-canary-report"]
-	if report.When != "always" || report.ResourceGroup == "" ||
-		report.Environment.Name != "agent-canary-report" ||
-		report.Dependencies == nil || len(report.Dependencies) != 0 ||
-		report.Needs != nil || report.Variables["CI_RUNTIME"] != "none" {
-		t.Fatal("report must wait for both lanes without downloading artifacts")
-	}
-}
-
-func TestAgentCanaryReport(t *testing.T) {
-	for _, scenario := range []struct {
-		name, jobs, issues, wantWrite string
-		wantError                     bool
-	}{
-		{"both succeed", `[
-{"name":"agent-canary-pinned","status":"success"},
-{"name":"agent-canary-main","status":"success"}]`, `[]`, "", false},
-		{"missing main creates issue", `[
-{"name":"agent-canary-pinned","status":"success"}]`,
-			`[{"iid":31,"title":"Agent canary failed (main)","author":{"id":12},
-"description":"<!-- durpdeploy-agent-canary:main -->"}]`,
-			"POST https://gitlab.durp.info/api/v4/projects/3/issues", true},
-		{"failed main updates bot issue", `[
-{"name":"agent-canary-pinned","status":"success"},
-{"name":"agent-canary-main","status":"failed"}]`,
-			`[{"iid":31,"title":"Agent canary failed (main)","author":{"id":11},
-"description":"<!-- durpdeploy-agent-canary:main -->"}]`,
-			"PUT https://gitlab.durp.info/api/v4/projects/3/issues/31", true},
-	} {
-		t.Run(scenario.name, func(t *testing.T) {
-			bin := fixtureCommand(t, "curl", `
-for argument do endpoint=$argument; done
-case "$endpoint" in
-  */pipelines/42/jobs\?*) printf '%s\n' "$JOBS" ;;
-  */api/v4/user) echo '{"id":11}' ;;
-  */issues\?*) printf '%s\n' "$ISSUES" ;;
-  */issues|*/issues/31)
-    while [ "$1" != --request ]; do shift; done
-    printf '%s %s\n' "$2" "$endpoint" > "$WRITES"
-    cat >> "$WRITES"
-    ;;
-  *) exit 5 ;;
-esac
-`)
-			writes := filepath.Join(t.TempDir(), "writes")
-			cmd := exec.Command(
-				"bash",
-				"../../scripts/ci_agent_canary_report.sh",
-			)
-			cmd.Env = append(
-				os.Environ(),
-				"PATH="+bin+":"+os.Getenv("PATH"),
-				"GITLAB_CI=true",
-				"CI_PIPELINE_ID=42",
-				"CI_DEBUG_TRACE=false",
-				"CI_COMMIT_SHA="+strings.Repeat("a", 40),
-				"AGENT_CANARY_ISSUE_TOKEN=test-only-credential",
-				"WRITES="+writes,
-				"JOBS="+scenario.jobs,
-				"ISSUES="+scenario.issues,
-			)
-			output, err := cmd.CombinedOutput()
-			if (err != nil) != scenario.wantError ||
-				strings.Contains(string(output), "test-only-credential") {
-				t.Fatalf("unexpected report result: %v: %s", err, output)
-			}
-			contents, err := os.ReadFile(writes)
-			if scenario.wantWrite == "" && os.IsNotExist(err) {
-				return
-			}
-			if scenario.wantWrite == "" || err != nil ||
-				!strings.HasPrefix(string(contents), scenario.wantWrite+"\n") ||
-				!strings.Contains(string(contents), "/-/pipelines/42") {
-				t.Fatalf("unexpected issue write: %v: %s", err, contents)
-			}
-		})
 	}
 }
 

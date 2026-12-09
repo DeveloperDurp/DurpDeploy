@@ -36,17 +36,3 @@ agent-canary-main:
   extends: .agent-canary-runtime
   script:
     - bash scripts/ci_agent_canary.sh main
-
-agent-canary-report:
-  stage: verify
-  when: always
-  dependencies: []
-  resource_group: agent-canary-issues
-  timeout: 5 minutes
-  environment:
-    name: agent-canary-report
-    action: prepare
-  variables:
-    CI_RUNTIME: none
-  script:
-    - bash scripts/ci_agent_canary_report.sh

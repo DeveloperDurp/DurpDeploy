@@ -3,10 +3,6 @@
 set -euo pipefail
 umask 077
 case ${1:-} in pinned|main) lane=$1 ;; *) exit 2 ;; esac
-if [[ -v AGENT_CANARY_ISSUE_TOKEN ]]; then
-  echo 'Issue reporting credentials must be scoped to the report job.' >&2
-  exit 2
-fi
 bash scripts/ci_agent_image.sh canary-build "$lane"
 evidence="$PWD/artifacts/agent-canary"
 private=$(mktemp -d)

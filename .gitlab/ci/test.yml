@@ -508,7 +508,7 @@ pre-commit:
       bash -n "$script"
     done
     shellcheck -S error scripts/build_metadata.sh scripts/build_server.sh scripts/build_version_test.sh scripts/prepare_versioned_images.sh scripts/ci_e2e_app.sh scripts/e2e_build_server.sh scripts/e2e_build_server_test.sh scripts/ci_agent_image.sh scripts/ci_browser_shard.sh scripts/ci_fixture_images.sh scripts/ensure_fixture_image.sh
-    shellcheck -S error scripts/ci_agent_canary.sh scripts/ci_agent_canary_report.sh
+    shellcheck -S error scripts/ci_agent_canary.sh
 
 artifact-stress:
   extends: .test
