@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/google/uuid"
 )
 
 func TestPackageRepositoryBrowserE2E(t *testing.T) {
@@ -174,4 +176,43 @@ func TestPackageRepositoryBrowserE2E(t *testing.T) {
 	browser.screenshot(t, "result-error")
 	browser.clickBackTest(t)
 	browser.waitBackTestURL(t, formURL)
+	assertRejectedRepositoryURLCleared(t, f, browser)
+}
+
+func assertRejectedRepositoryURLCleared(
+	t *testing.T,
+	f *artifactE2E,
+	browser *packageBrowser,
+) {
+	t.Helper()
+	canary := uuid.NewString()
+	browser.wait(
+		t,
+		"document.readyState === 'complete' && document.querySelector('[name=url_template]') !== null",
+	)
+	browser.evaluate(t, fmt.Sprintf(
+		`document.querySelector('[name=url_template]').value = %q; true`,
+		f.upstream+"/{version}.zip?credential="+canary,
+	))
+	browser.wire.events = nil
+	browser.evaluate(
+		t,
+		"document.querySelector('form[action$=\"/package-repository\"]').requestSubmit(); true",
+	)
+	if err := browser.wire.waitEvent("Page.frameStoppedLoading", browser.session); err != nil {
+		t.Fatal(err)
+	}
+	browser.wait(
+		t,
+		`document.querySelector('[role=alert]')?.textContent.includes('Cannot save repository') === true`,
+	)
+	if string(
+		browser.evaluate(
+			t,
+			`document.querySelector('[name=url_template]').value === ''`,
+		),
+	) != "true" {
+		t.Fatal("the rejected repository URL remained in the form")
+	}
+	browser.screenshot(t, "form-rejected-url")
 }

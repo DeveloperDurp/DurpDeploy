@@ -634,8 +634,10 @@ values:
   Secret.**
 
 Run `TestSecretCanaryInterpretersAPIWebE2E` to verify redaction in real Bash, Python, and PowerShell containers.
-The test uses a synthetic secret and checks the API stream, stored logs, and browser log export.
+The test checks API history, live output, replay, and browser log export with a synthetic secret.
+Use `TestAgentContainerAPIE2E` for the same three interpreters on the pinned agent.
 Use `TestSplitCredentialRedactionAPIWebE2E` for split remote credentials and pending buffer recovery.
+See the [secret and artifact test matrix](security-regression-matrix.md#secret-and-artifact-boundaries) for the tested boundaries.
 
 ## Known gaps
 

@@ -108,9 +108,13 @@ func (h *ArtifactHandler) Save(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
+		safeTemplate := source.URLTemplate
+		if _, err := source.URL("1.0"); err != nil {
+			safeTemplate = ""
+		}
 		row := db.PackageRepository{
 			ProjectID:   project.ID,
-			UrlTemplate: source.URLTemplate,
+			UrlTemplate: safeTemplate,
 			AuthType:    source.AuthType,
 			Username:    source.Username,
 		}

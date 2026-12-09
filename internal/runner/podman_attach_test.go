@@ -241,12 +241,12 @@ func TestPodmanLogFramesPreserveRedactionAcrossStreams(t *testing.T) {
 	writer.Flush()
 	logs, err := repo.Queries.ListDeploymentLogsByDeployment(t.Context(), 51)
 	if err != nil || len(logs) != 2 {
-		t.Fatalf("captured logs: %+v, %v", logs, err)
+		t.Fatalf("could not verify %d captured log rows: %v", len(logs), err)
 	}
 	for _, line := range logs {
 		if strings.Contains(line.Line, "private") ||
 			!strings.Contains(line.Line, "[REDACTED]") {
-			t.Fatal("streamed output lost its redaction", line.Line)
+			t.Fatal("streamed output lost its redaction")
 		}
 	}
 }

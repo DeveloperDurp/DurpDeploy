@@ -107,22 +107,26 @@ func TestRemoteStepLogsRedactSplitSecret(t *testing.T) {
 		!logs[0].StepIndex.Valid ||
 		logs[0].StepIndex.Int64 != 0 ||
 		logs[0].StepState.Valid {
-		t.Fatalf("stored step logs=%+v error=%v", logs, err)
+		t.Fatalf(
+			"could not verify %d redacted step log rows: %v",
+			len(logs),
+			err,
+		)
 	}
 	var streamed strings.Builder
 	for range 2 {
 		select {
 		case line := <-stream:
 			if !strings.HasSuffix(line, identity) {
-				t.Fatalf("streamed line lost authenticated identity: %q", line)
+				t.Fatal("streamed line lost authenticated identity")
 			}
 			streamed.WriteString(strings.TrimSuffix(line, identity))
 		default:
 			t.Fatal("stored step log was not broadcast")
 		}
 	}
-	if got := streamed.String(); got != "[REDACTED]" {
-		t.Fatalf("streamed step logs=%q", got)
+	if streamed.String() != "[REDACTED]" {
+		t.Fatal("streamed step logs did not match the redacted output")
 	}
 }
 

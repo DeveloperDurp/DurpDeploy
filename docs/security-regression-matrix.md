@@ -58,3 +58,25 @@ Use the `auth-mfa-sqlite` job commands for MFA coverage in a disposable test env
 See the targeted session and login regressions for recovery-code regeneration, concurrent password reset, and cross-site login. [#168](https://gitlab.durp.info/durfy/apps/durpdeploy/-/issues/168), [#169](https://gitlab.durp.info/durfy/apps/durpdeploy/-/issues/169), [#171](https://gitlab.durp.info/durfy/apps/durpdeploy/-/issues/171)
 Use the [agent transport checks](transport-security.md) for the separate mTLS listener.
 Update this matrix when a route adds a distinct authorization rule.
+
+## Secret and artifact boundaries
+
+Use fixture credentials and isolated directories for these checks.
+Real interpreter tests use a container runtime.
+Protocol tests drive authenticated agent HTTP with test events.
+
+| Boundary | Fixture and assertions | Tests |
+| --- | --- | --- |
+| Server interpreter output | Run Bash, Python, and PowerShell in server containers. Check JSON history, text export, live structured SSE, plain SSE, NDJSON, and browser replay. Check anonymous denials. | `TestSecretCanaryInterpretersAPIWebE2E` |
+| Agent interpreter output | Run Bash, Python, and PowerShell with the pinned agent image over mTLS. Check log history, exports, replay, and agent diagnostics for synthetic credential fragments. | `TestAgentContainerAPIE2E` |
+| Stream and persistence boundaries | Check overlapping literals and every byte split of a short literal. Check multiline output, empty writes, ordered output frames, and terminal flush. Verify encrypted agent tails, restart recovery, and published logs. | `TestScrubPartsRedactsLiteralsAtEverySplit`, `TestBroadcastWriterHoldsMultilineSecretPrefixAcrossWrites`, `TestPodmanLogFramesPreserveRedactionAcrossStreams`, `TestRemoteLogsRedactSplitSecretBeforeStorageAndBroadcast`, `TestSplitCredentialRedactionAPIWebE2E` |
+| Repository credentials and URL rejection | Use a synthetic bearer credential with a private HTTPS fixture. Check successful download and upstream authentication failure. Check the API, browser, and diagnostics with synthetic secrets in request bodies, headers, and query strings. Preserve the saved source and clear unsafe URLs from the rejected form. | `TestArtifactCredentialRejectionDiagnosticsE2E`, `TestArtifactCredentialRotationE2E`, `TestPackageRepositoryBrowserE2E` |
+| Artifact access | Use real project and artifact IDs. Check matching-role project denials, viewer limits, and authorized artifact reads. | `TestArtifactAPIEnforcesProjectAndViewerBoundaries`, `TestForeignProjectResourcesAPIWebE2E`, `TestArtifactGateCancellationAndAccessE2E` |
+| ZIP entry validation and staging uploads | Check the shared ZIP validator and extractor for traversal, absolute paths, symlink entries, and tree collisions. Check the staging reader for unsafe archive entries and the agent upload API for rejection before publication. | `TestExtractZIPRejectsUnsafeEntries`, `TestValidateZIPRejectsSizeAndTreeCollisions`, `TestSnapshotRejectsUnsafeArchives`, `TestAgentStagingRejectsUnsafeUpload` |
+| Archive resource limits and deployment cleanup | Exercise small bounded archives through the API and browser. Reject overlong paths and excess metadata during deployment preparation. Verify unchanged pending pins, workspace entries, and an adjacent test-owned file. Check staging upload and download limits with authenticated requests. | `TestConfiguredArtifactSafetyAPIWebE2E`, `TestConfiguredArtifactSafetyBrowserE2E`, `TestArtifactsAPIWebContainerE2E`, `TestConfiguredSnapshotLimits`, `TestConfiguredStagingArchiveHTTP` |
+| Artifact transport | Preserve private HTTPS access. Check source validation, reserved destination ranges, mixed DNS results, validated-address dialing, redirect boundaries, HTTPS downgrade rejection, and disabled environment proxies. | `TestRepositoryValidateForSave`, `TestRepositoryAddressesAllowPrivateServices`, `TestRepositoryAddressesRejectUnsafeRanges`, `TestRepositoryDialRejectsMixedDNSAnswers`, `TestRepositoryDialPinsValidatedIPAcrossRebinding`, `TestProductionClientEnforcesRedirectBoundary`, `TestProductionClientRejectsHTTPSDowngradeOnSameAuthority`, `TestProductionClientIgnoresEnvironmentProxies` |
+
+The redaction tests cover literal secrets and configured credential patterns.
+Encoding, decoration, and transformation fall outside this redaction contract.
+Use `scripts/e2e_artifacts.sh` to run the named server and archive cases.
+GitLab runs the agent container test with the locked agent image.

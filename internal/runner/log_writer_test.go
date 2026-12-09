@@ -2,13 +2,14 @@ package runner
 
 import (
 	"database/sql"
-	"durpdeploy/internal/testutil"
+	"strconv"
 	"strings"
 	"testing"
 
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/migrate"
 	"durpdeploy/internal/repository"
+	"durpdeploy/internal/testutil"
 )
 
 func TestBroadcastWriterHoldsMultilineSecretPrefixAcrossWrites(t *testing.T) {
@@ -44,9 +45,9 @@ func TestBroadcastWriterHoldsMultilineSecretPrefixAcrossWrites(t *testing.T) {
 		{[]string{"0xo", "xa-synthetic-proof\n"}, nil, "0[REDACTED]"},
 		{[]string{"0xo", "xp-synthetic-proof"}, nil, "0[REDACTED]"},
 	}
-	for _, test := range tests {
+	for index, test := range tests {
 		chunks := test.chunks
-		t.Run(chunks[0], func(t *testing.T) {
+		t.Run(strconv.Itoa(index), func(t *testing.T) {
 			connection, err := migrate.Run(":memory:?_pragma=foreign_keys(1)")
 			if err != nil {
 				t.Fatal(err)
@@ -100,16 +101,16 @@ func TestBroadcastWriterHoldsMultilineSecretPrefixAcrossWrites(t *testing.T) {
 				t.Fatal(err)
 			}
 			select {
-			case line := <-stream:
-				t.Fatalf("secret prefix was broadcast early: %q", line)
+			case <-stream:
+				t.Fatal("secret prefix was broadcast early")
 			default:
 			}
 			if _, err := writer.Write([]byte(chunks[1])); err != nil {
 				t.Fatal(err)
 			}
 			writer.Flush()
-			if line := <-stream; line != test.want {
-				t.Fatalf("broadcast line=%q", line)
+			if <-stream != test.want {
+				t.Fatal("broadcast line did not match the redacted output")
 			}
 			logs, err := repo.Queries.ListDeploymentLogsByDeployment(
 				t.Context(), deployment.ID,
@@ -119,7 +120,7 @@ func TestBroadcastWriterHoldsMultilineSecretPrefixAcrossWrites(t *testing.T) {
 			}
 			if len(logs) != 1 || logs[0].Line != test.want ||
 				logs[0].StepName != (sql.NullString{String: "secret", Valid: true}) {
-				t.Fatalf("stored logs=%+v", logs)
+				t.Fatal("stored logs did not match the redacted output")
 			}
 		})
 	}

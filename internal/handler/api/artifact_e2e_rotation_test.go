@@ -6,11 +6,16 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"log/slog"
+	"net/http"
+	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/events"
+	"github.com/google/uuid"
 )
 
 func TestArtifactCredentialRotationE2E(t *testing.T) {
@@ -71,6 +76,141 @@ func TestArtifactCredentialRotationE2E(t *testing.T) {
 			t.Fatal("repository credential exposed in API response or logs")
 		}
 	}
+}
+
+func TestArtifactCredentialRejectionDiagnosticsE2E(t *testing.T) {
+	canary := uuid.NewString()
+	probe := &artifactCredentialLogProbe{canary: canary}
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(probe, nil)))
+	t.Cleanup(func() {
+		slog.SetDefault(previous)
+		if !probe.observed.Load() {
+			t.Error("no artifact request diagnostic reached the probe")
+		}
+		if probe.exposed.Load() {
+			t.Error(
+				"an application diagnostic exposed the synthetic credential",
+			)
+		}
+	})
+	f := newArtifactE2E(t)
+	f.omitFailurePayloads = true
+	f.changeCredential(canary)
+	apiPath := f.base() + "/package-repository"
+	webPath := strings.TrimPrefix(apiPath, "/api/v1")
+	sourceURL := f.upstream + "/{version}.zip"
+	settings := map[string]string{
+		"url_template": sourceURL, "auth_type": "bearer", "credential": canary,
+	}
+	saved := f.api(t, "PUT", apiPath, settings, 200)
+	assertInterpreterCanaryAbsent(t, "saved repository", string(saved), canary)
+	before, err := f.h.repo.Queries.GetProjectArtifactRepository(
+		t.Context(),
+		f.project.ID,
+	)
+	if err != nil {
+		t.Fatal("could not capture the saved repository state")
+	}
+	version := map[string]string{"version": "credential-check"}
+	good := f.api(t, "POST", apiPath+"/test", version, 200)
+	assertInterpreterCanaryAbsent(
+		t,
+		"successful download",
+		string(good),
+		canary,
+	)
+
+	settings["url_template"] = sourceURL + "?credential=" + canary
+	apiError := f.api(t, "PUT", apiPath, settings, 422)
+	webError := f.web(t, "POST", webPath, url.Values{
+		"url_template": {settings["url_template"]}, "auth_type": {"bearer"},
+		"credential": {canary},
+	}, 422)
+	assertInterpreterCanaryAbsent(
+		t,
+		"rejected API URL",
+		string(apiError),
+		canary,
+	)
+	assertInterpreterCanaryAbsent(t, "rejected browser URL", webError, canary)
+	webError = f.web(t, "POST", webPath, url.Values{
+		"url_template": {sourceURL}, "auth_type": {"bearer"},
+		"username": {"unexpected-bearer-username"}, "credential": {canary},
+	}, 422)
+	if !strings.Contains(webError, sourceURL) {
+		t.Fatal("authentication error cleared a valid repository URL")
+	}
+	assertInterpreterCanaryAbsent(
+		t,
+		"browser authentication error",
+		webError,
+		canary,
+	)
+	apiRead := f.api(t, "GET", apiPath, nil, 200)
+	if !bytes.Equal(saved, apiRead) {
+		t.Fatal("rejected settings changed the active repository")
+	}
+	after, err := f.h.repo.Queries.GetProjectArtifactRepository(
+		t.Context(),
+		f.project.ID,
+	)
+	if err != nil || after != before {
+		t.Fatal(
+			"rejected settings changed stored repository credentials or metadata",
+		)
+	}
+	webRead := f.web(
+		t,
+		"GET",
+		webPath+"/edit",
+		nil,
+		200,
+		func(r *http.Request) {
+			r.URL.RawQuery = url.Values{"probe": {canary}}.Encode()
+			r.Header.Set("Authorization", "Bearer "+canary)
+		},
+	)
+	assertInterpreterCanaryAbsent(t, "saved browser settings", webRead, canary)
+
+	f.changeCredential(uuid.NewString())
+	apiError = f.api(t, "POST", apiPath+"/test", version, 502)
+	webError = f.web(t, "POST", webPath+"/test", url.Values{
+		"version": {version["version"]},
+	}, 200)
+	if !strings.Contains(
+		webError,
+		"Could not retrieve and validate this ZIP.",
+	) {
+		t.Fatal("browser did not report the failed download")
+	}
+	assertInterpreterCanaryAbsent(
+		t,
+		"API download error",
+		string(apiError),
+		canary,
+	)
+	assertInterpreterCanaryAbsent(t, "browser download error", webError, canary)
+}
+
+type artifactCredentialLogProbe struct {
+	canary   string
+	observed atomic.Bool
+	exposed  atomic.Bool
+}
+
+func (p *artifactCredentialLogProbe) Write(record []byte) (int, error) {
+	if bytes.Contains(record, []byte(`"msg":"request"`)) &&
+		bytes.Contains(record, []byte("/package-repository/edit")) {
+		p.observed.Store(true)
+	}
+	for _, fragment := range []string{p.canary[:16], p.canary[16:]} {
+		if bytes.Contains(record, []byte(fragment)) {
+			p.exposed.Store(true)
+			break
+		}
+	}
+	return len(record), nil
 }
 
 const artifactWorkloadImage = "harbor.durp.info/dockerhub/library/bash:5.2"

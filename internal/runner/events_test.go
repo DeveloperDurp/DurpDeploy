@@ -593,13 +593,13 @@ func TestRunner_RedactsSecretsInLocalPython3Logs(t *testing.T) {
 	redacted := false
 	for _, log := range logs {
 		if strings.Contains(log.Line, "s3cr3t-value") {
-			t.Fatalf("secret leaked into log: %q", log.Line)
+			t.Fatal("a secret leaked into the deployment log")
 		}
 		if strings.Contains(log.Line, "token [REDACTED]") {
 			redacted = true
 		}
 	}
 	if !redacted {
-		t.Fatalf("redacted token missing from logs = %+v", logs)
+		t.Fatal("redacted token marker missing from deployment logs")
 	}
 }

@@ -55,6 +55,16 @@ paths = ['''^internal/(logscrub/default_prefix_test|repository/remote_log_prefix
 regexTarget = "line"
 regexes = ['''^\s*"xoxa-synthetic-proof",(?: "xoxp-synthetic-proof",)?$''']
 
+# The same inert fixture appeared with a test label in this MR commit.
+[[allowlists]]
+description = "Historical labeled Slack canary in the split-prefix regression"
+condition = "AND"
+targetRules = ["slack-legacy-workspace-token"]
+commits = ["8aa93790ed79f3f612be3a6c792ec7bf095d6229"]
+paths = ['''^internal/agentserver/log_prefix_redaction_test\.go$''']
+regexTarget = "line"
+regexes = ['''^\s*\{"slack-app", "xoxa-synthetic-proof"\},$''']
+
 [[allowlists]]
 description = "Reviewed fixed Slack-format output in the step-log browser test"
 condition = "AND"

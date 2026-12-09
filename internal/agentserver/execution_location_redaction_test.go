@@ -12,15 +12,24 @@ import (
 )
 
 func TestRemoteStepLocationKeepsIdentityWhenMarkerIsSecret(t *testing.T) {
-	for _, secret := range []string{
-		"Execution", "Execution location: target=agent",
-		`Execution location: target=agent host="physical-host" mode=host/shell attempt=1`,
+	for _, example := range []struct{ name, secret string }{
+		{"first-word", "Execution"},
+		{"target-prefix", "Execution location: target=agent"},
+		{"whole-marker", `Execution location: target=agent host="physical-host" mode=host/shell attempt=1`},
 	} {
 		for _, alreadyRedacted := range []bool{false, true} {
 			t.Run(
-				fmt.Sprintf("%s/agent-redacted=%t", secret, alreadyRedacted),
+				fmt.Sprintf(
+					"%s/agent-redacted=%t",
+					example.name,
+					alreadyRedacted,
+				),
 				func(t *testing.T) {
-					verifyRemoteStepRedactedLocation(t, secret, alreadyRedacted)
+					verifyRemoteStepRedactedLocation(
+						t,
+						example.secret,
+						alreadyRedacted,
+					)
 				},
 			)
 		}
@@ -90,16 +99,13 @@ func verifyRemoteStepRedactedLocation(
 		id,
 	)
 	if err != nil || len(logs) != 2 {
-		t.Fatalf("logs=%+v error=%v", logs, err)
+		t.Fatalf("could not verify %d location log rows: %v", len(logs), err)
 	}
 	if strings.Contains(logs[0].Line, secret) ||
 		!strings.Contains(
 			logs[0].Line,
 			`agent_id="test-agent"`,
 		) {
-		t.Fatalf(
-			"location lost safe attribution: %q",
-			logs[0].Line,
-		)
+		t.Fatal("location lost redaction or authenticated attribution")
 	}
 }

@@ -24,12 +24,12 @@ import (
 
 func TestSplitCredentialRedactionAPIWebE2E(t *testing.T) {
 	for _, legacy := range []bool{false, true} {
-		for _, credential := range []string{
+		for index, credential := range []string{
 			"Bearer synthetic-proof", "ghp_" + strings.Repeat("S", 36),
 			"AKIAABCDEFGHIJKLMNOP", "xoxb-synthetic-proof",
 			"xoxa-synthetic-proof", "xoxp-synthetic-proof",
 		} {
-			t.Run(fmt.Sprintf("legacy=%t/%s", legacy, credential[:4]),
+			t.Run(fmt.Sprintf("legacy=%t/format-%d", legacy, index),
 				func(t *testing.T) {
 					assertSplitCredentialIngress(t, legacy, credential)
 				})
@@ -188,7 +188,7 @@ func assertPrefixPersistedLogs(
 		}
 	}
 	if joined != `0[REDACTED]\n` {
-		t.Fatalf("stored credential escaped: %q", joined)
+		t.Fatal("stored log did not contain the expected redacted output")
 	}
 	select {
 	case <-stream:

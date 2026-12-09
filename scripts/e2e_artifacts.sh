@@ -7,6 +7,7 @@ tests=(
     TestReleaseDeferredPackageAPIWebE2E
     TestArtifactsAPIWebContainerE2E
     TestArtifactCredentialRotationE2E
+    TestArtifactCredentialRejectionDiagnosticsE2E
     TestArtifactSourceReplacementE2E
     TestDeploymentStagingCleanupE2E
     TestSecretCanaryInterpretersAPIWebE2E

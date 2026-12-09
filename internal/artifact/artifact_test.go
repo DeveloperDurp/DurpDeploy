@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"durpdeploy/internal/config"
 )
 
 func zipFixture(t *testing.T, name string, mode os.FileMode) []byte {
@@ -42,7 +44,8 @@ func TestExtractZIPRejectsUnsafeEntries(t *testing.T) {
 	} {
 		t.Run(fixture.name, func(t *testing.T) {
 			// Given
-			filename := filepath.Join(t.TempDir(), "package.zip")
+			workspace := t.TempDir()
+			filename := filepath.Join(workspace, "package.zip")
 			if err := os.WriteFile(
 				filename,
 				zipFixture(t, fixture.name, fixture.mode),
@@ -50,11 +53,29 @@ func TestExtractZIPRejectsUnsafeEntries(t *testing.T) {
 			); err != nil {
 				t.Fatal(err)
 			}
+			limits := config.Defaults().Limits.Artifact
+			if err := ValidateZIPWithLimits(t.Context(), filename, limits); !errors.Is(
+				err,
+				ErrInvalid,
+			) {
+				t.Fatalf("download validation did not reject the ZIP: %v", err)
+			}
 			// When
-			_, err := ExtractZIP(t.Context(), filename)
+			directory, err := ExtractZIP(t.Context(), filename)
 			// Then
 			if !errors.Is(err, ErrInvalid) {
 				t.Fatalf("expected invalid ZIP, got %v", err)
+			}
+			if directory != "" {
+				t.Fatal("a rejected ZIP returned an extraction path")
+			}
+			entries, err := os.ReadDir(workspace)
+			if err != nil || len(entries) != 1 ||
+				entries[0].Name() != "package.zip" {
+				t.Fatalf(
+					"a rejected ZIP changed the fixture workspace: %v",
+					err,
+				)
 			}
 		})
 	}

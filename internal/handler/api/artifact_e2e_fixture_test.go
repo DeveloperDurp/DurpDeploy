@@ -251,6 +251,9 @@ func (f *artifactE2E) web(
 	}
 	response, err := f.client.Do(req)
 	if err != nil {
+		if f.omitFailurePayloads {
+			t.Fatalf("browser fixture %s request failed (%T)", method, err)
+		}
 		t.Fatal(err)
 	}
 	defer response.Body.Close()

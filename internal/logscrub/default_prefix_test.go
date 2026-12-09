@@ -16,11 +16,11 @@ var defaultCredentials = []string{
 }
 
 func TestDefaultPrefixesPreserveStreamingRedaction(t *testing.T) {
-	for _, credential := range defaultCredentials {
+	for index, credential := range defaultCredentials {
 		for _, leading := range []string{"", " ", ".", "0", "a", "Z", "_", "é"} {
 			for _, ending := range []string{"", "\n", " done\n"} {
 				text := leading + credential + ending
-				t.Run(fmt.Sprintf("%s/%q/%q", credential[:4], leading, ending),
+				t.Run(fmt.Sprintf("pattern-%d/%q/%q", index, leading, ending),
 					func(t *testing.T) {
 						for split := 1; split < len(text); split++ {
 							assertDefaultPatternStream(
@@ -94,8 +94,10 @@ func assertDefaultPatternStream(t testing.TB, text string, sizes []byte) {
 		pending = pending[safeEnd:]
 		offset = end
 	}
-	got := emitted + scrubber.Scrub(pending)
-	if want := scrubber.Scrub(text); got != want {
-		t.Fatalf("chunks=%v streamed=%q whole=%q", sizes, got, want)
+	if emitted+scrubber.Scrub(pending) != scrubber.Scrub(text) {
+		t.Fatalf(
+			"streamed and whole-input redaction differ for chunk sizes %v",
+			sizes,
+		)
 	}
 }

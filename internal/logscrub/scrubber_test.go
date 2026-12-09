@@ -1,7 +1,9 @@
 package logscrub
 
 import (
+	"crypto/rand"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -12,7 +14,7 @@ func TestAdditionalPatternsPreserveConfiguredAndDefaultRedaction(t *testing.T) {
 		"release-proof configured-proof HoStNaMe-PrOoF Bearer common-proof",
 	)
 	if got != "[REDACTED] [REDACTED] [REDACTED] [REDACTED]" {
-		t.Fatalf("additional pattern disabled existing redaction: %q", got)
+		t.Fatal("an additional pattern disabled existing redaction")
 	}
 	if got := New(nil).Scrub("hostname-proof"); got != "hostname-proof" {
 		t.Fatalf("per-check pattern changed global defaults: %q", got)
@@ -24,7 +26,27 @@ func TestScrubPartsRedactsOneLiteralAcrossChunks(t *testing.T) {
 	got := scrubber.ScrubParts([]string{"prefix top", "-sec", "ret suffix"})
 	want := []string{"prefix [REDACTED]", "", " suffix"}
 	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("ScrubKnownParts()=%q want=%q", got, want)
+		t.Fatal("split literal did not produce the expected redacted parts")
+	}
+}
+
+func TestScrubPartsRedactsLiteralsAtEverySplit(t *testing.T) {
+	canary := rand.Text()
+	for _, literal := range []string{canary, canary[:12] + "\n" + canary[12:]} {
+		scrubber := New([]string{literal[:8], literal})
+		for split := 0; split <= len(literal); split++ {
+			parts := []string{
+				"before " + literal[:split], "", literal[split:] + " after",
+			}
+			got := strings.Join(scrubber.ScrubParts(parts), "")
+			if got != "before [REDACTED] after" {
+				t.Fatalf(
+					"literal redaction failed at split %d of %d",
+					split,
+					len(literal),
+				)
+			}
+		}
 	}
 }
 
@@ -40,7 +62,7 @@ func TestInvalidUTF8LiteralRedaction(t *testing.T) {
 				got,
 				[]string{"safe [REDACTED]", "", " done"},
 			) {
-				t.Fatalf("invalid UTF-8 literal leaked: %q", got)
+				t.Fatal("invalid UTF-8 literal was not redacted")
 			}
 		}
 		if got := scrubber.Scrub(

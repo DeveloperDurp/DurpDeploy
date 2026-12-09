@@ -90,8 +90,8 @@ func remoteLogsRedactSplitSecretBeforeStorageAndBroadcast(
 		t.Fatalf("premature stored logs=%d error=%v", count, err)
 	}
 	select {
-	case line := <-stream:
-		t.Fatalf("premature broadcast=%q", line)
+	case <-stream:
+		t.Fatal("a pending secret fragment was broadcast early")
 	default:
 	}
 
@@ -132,8 +132,8 @@ func remoteLogsRedactSplitSecretBeforeStorageAndBroadcast(
 			strings.TrimSuffix(log.Line, ` agent_id="test-agent"`),
 		)
 	}
-	if got := stored.String(); got != "[REDACTED] appears" {
-		t.Fatalf("stored logs=%q", got)
+	if stored.String() != "[REDACTED] appears" {
+		t.Fatal("stored logs did not match the redacted output")
 	}
 
 	var streamed strings.Builder
@@ -147,8 +147,8 @@ func remoteLogsRedactSplitSecretBeforeStorageAndBroadcast(
 			t.Fatal("stored log was not broadcast")
 		}
 	}
-	if got := streamed.String(); got != "[REDACTED] appears" {
-		t.Fatalf("streamed logs=%q", got)
+	if streamed.String() != "[REDACTED] appears" {
+		t.Fatal("streamed logs did not match the redacted output")
 	}
 }
 
@@ -179,7 +179,7 @@ func TestRemoteLogsRedactCommonPatternSplitAcrossEvents(t *testing.T) {
 				logs[2].Line,
 				` agent_id="test-agent"`,
 			) != "[REDACTED]" {
-		t.Fatalf("stored logs=%+v error=%v", logs, err)
+		t.Fatalf("could not verify %d stored logs: %v", len(logs), err)
 	}
 	var streamed strings.Builder
 	for range 2 {
@@ -192,8 +192,8 @@ func TestRemoteLogsRedactCommonPatternSplitAcrossEvents(t *testing.T) {
 			t.Fatal("stored log was not broadcast")
 		}
 	}
-	if got := streamed.String(); got != "[REDACTED]" {
-		t.Fatalf("streamed logs=%q", got)
+	if streamed.String() != "[REDACTED]" {
+		t.Fatal("streamed logs did not match the redacted credential output")
 	}
 }
 

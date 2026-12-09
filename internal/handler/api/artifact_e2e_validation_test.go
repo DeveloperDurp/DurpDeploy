@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -122,10 +123,14 @@ func rejectInvalidArtifactPull(
 		t.Fatal("invalid archive fixture did not start with a pending pin")
 	}
 	workspace := f.h.repo.ArtifactClient.TempDir
-	before, err := os.ReadDir(workspace)
-	if err != nil {
+	boundary := filepath.Dir(workspace)
+	sentinel := filepath.Join(boundary, "outside-archive-workspace")
+	const sentinelText = "owned fixture sentinel"
+	if err := os.WriteFile(sentinel, []byte(sentinelText), 0600); err != nil {
 		t.Fatal(err)
 	}
+	assertUnaffected := unchangedArchiveDirectory(t, boundary)
+	assertClean := unchangedArchiveDirectory(t, workspace)
 	body = f.api(t, "POST", f.base()+"/deployments", map[string]int64{
 		"release_id": release.ID, "environment_id": f.environment.ID,
 	}, 201)
@@ -140,14 +145,11 @@ func rejectInvalidArtifactPull(
 	) {
 		t.Fatal("rejected archive changed the pending release pin")
 	}
-	after, err := os.ReadDir(workspace)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !slices.EqualFunc(before, after, func(a, b os.DirEntry) bool {
-		return a.Name() == b.Name()
-	}) {
-		t.Fatal("rejected archive left a workspace entry")
+	assertClean()
+	assertUnaffected()
+	if contents, err := os.ReadFile(sentinel); err != nil ||
+		string(contents) != sentinelText {
+		t.Fatal("rejected archive changed the file outside its workspace")
 	}
 	data := f.api(
 		t,
@@ -165,5 +167,25 @@ func rejectInvalidArtifactPull(
 		return entry.Line == want
 	}) {
 		t.Fatalf("%s did not report its expected archive rejection", version)
+	}
+}
+
+func unchangedArchiveDirectory(t *testing.T, dir string) func() {
+	t.Helper()
+	before, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		t.Helper()
+		after, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.EqualFunc(before, after, func(a, b os.DirEntry) bool {
+			return a.Name() == b.Name() && a.Type() == b.Type()
+		}) {
+			t.Fatal("rejected archive changed a fixture directory")
+		}
 	}
 }

@@ -659,8 +659,8 @@
   {
     "rule": "G710",
     "file": "internal/handler/artifacts.go",
-    "line": "133",
-    "source_sha256": "43600542887dea6418946c781e4d50b6b66c5e5f42d18682ed607e385ac3ae1c",
+    "line": "137",
+    "source_sha256": "32d3f30f890348a8279651475f4143b510730c31048056434ea5dafb2d039f5c",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "Package repository save redirects to a fixed project repository or Application path. The continuation serializes only a parsed positive environment ID and a constant new-target flag. TestArgoPackageOnboardingBrowserE2E checks the setup continuation."

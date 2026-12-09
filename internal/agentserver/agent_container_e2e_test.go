@@ -4,6 +4,7 @@ package agentserver_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -12,7 +13,6 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
-	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -25,6 +25,7 @@ import (
 	"durpdeploy/internal/server"
 	agentstate "github.com/DeveloperDurp/durpdeploy-agent/state"
 	agenttls "github.com/DeveloperDurp/durpdeploy-agent/transport"
+	"github.com/google/uuid"
 	"github.com/robfig/cron/v3"
 )
 
@@ -62,7 +63,8 @@ func TestAgentContainerAPIE2E(t *testing.T) {
 	if err := agentstate.NewStore(f.identityDir).Save(state); err != nil {
 		t.Fatal(err)
 	}
-	startAgentContainerAndWait(t, f, runtime, image, socket)
+	canary := uuid.NewString()
+	startAgentContainerAndWait(t, f, runtime, image, socket, canary)
 	user, err := f.repo.Queries.CreateUser(t.Context(), db.CreateUserParams{
 		Email:        "container@test.local",
 		Name:         "Container E2E",
@@ -100,6 +102,7 @@ func TestAgentContainerAPIE2E(t *testing.T) {
 		handler.NewAuthHandler(f.repo),
 	))
 	t.Cleanup(app.Close)
+	client := &http.Client{Timeout: 30 * time.Second}
 	request := func(method, path string, body any, status int) []byte {
 		t.Helper()
 		var raw []byte
@@ -121,22 +124,26 @@ func TestAgentContainerAPIE2E(t *testing.T) {
 		}
 		req.Header.Set("Authorization", "Bearer "+token)
 		req.Header.Set("Content-Type", "application/json")
-		response, err := http.DefaultClient.Do(req)
+		response, err := client.Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer response.Body.Close()
-		data, err := io.ReadAll(response.Body)
+		const responseLimit = 1 << 20
+		data, err := io.ReadAll(io.LimitReader(response.Body, responseLimit+1))
+		if len(data) > responseLimit {
+			t.Fatal("agent fixture response exceeded its limit")
+		}
 		if err != nil || response.StatusCode != status {
 			t.Fatalf(
-				"%s %s status=%d error=%v body=%s",
+				"%s %s status=%d error=%v",
 				method,
 				path,
 				response.StatusCode,
 				err,
-				data,
 			)
 		}
+		assertNoRemoteCanary(t, "API response", data, canary)
 		return data
 	}
 	var project, environment struct{ ID int64 }
@@ -183,13 +190,31 @@ func TestAgentContainerAPIE2E(t *testing.T) {
 		map[string]string{"name": "UNRELATED", "value": "unrelated"},
 		201,
 	)
+	request("POST", base+"/variables", map[string]any{
+		"name": "REDACTION_CANARY", "value": canary, "secret": true,
+	}, 201)
+	selected := []string{"SELECTED", "REDACTION_CANARY"}
 	for _, step := range []struct {
 		interpreter, image, script string
 		variables                  []string
 	}{
-		{"bash", "harbor.durp.info/dockerhub/library/bash:5.2", `test "$SELECTED" = selected; test "${UNRELATED-unset}" = unset; printf 'bash-ok\n'`, []string{"SELECTED"}},
-		{"python3", "harbor.durp.info/dockerhub/library/python:3.12-alpine", `import os; assert os.environ['SELECTED']=='selected'; assert 'UNRELATED' not in os.environ; print('python-ok')`, []string{"SELECTED"}},
-		{"pwsh", "harbor.durp.info/microsoft/powershell:latest", `if ($env:SELECTED -ne 'selected' -or $env:UNRELATED) { exit 1 }; Write-Output 'pwsh-ok'`, []string{"SELECTED"}},
+		{"bash", "harbor.durp.info/dockerhub/library/bash:5.2", `set -eu
+test "$SELECTED" = selected
+test "${UNRELATED-unset}" = unset
+test -n "$REDACTION_CANARY"
+printf 'bash-ok=%s' "${REDACTION_CANARY:0:16}"
+printf '%s\n' "${REDACTION_CANARY:16}"`, selected},
+		{"python3", "harbor.durp.info/dockerhub/library/python:3.12-alpine", `import os
+assert os.environ['SELECTED'] == 'selected' and 'UNRELATED' not in os.environ
+canary = os.environ['REDACTION_CANARY']
+assert canary
+print('python-ok=' + canary[:16], end='', flush=True)
+print(canary[16:], flush=True)`, selected},
+		{"pwsh", "harbor.durp.info/microsoft/powershell:latest", `if ($env:SELECTED -ne 'selected' -or $env:UNRELATED) { exit 1 }
+$canary = $env:REDACTION_CANARY
+if (!$canary) { exit 1 }
+[Console]::Write('pwsh-ok=' + $canary.Substring(0, 16))
+[Console]::WriteLine($canary.Substring(16))`, selected},
 		{"bash", "harbor.durp.info/dockerhub/library/bash:5.2", `test "$SELECTED" = selected; test "$UNRELATED" = unrelated; printf 'all-ok\n'`, []string{}},
 	} {
 		request("POST", base+"/steps", map[string]any{
@@ -250,6 +275,7 @@ func startAgentContainerAndWait(
 	f agentFixture,
 	runtime, image string,
 	socket *url.URL,
+	canary string,
 ) {
 	t.Helper()
 	name := fmt.Sprintf("issue99-agent-%s-%d", runtime, os.Getpid())
@@ -291,11 +317,14 @@ func startAgentContainerAndWait(
 		t.Fatalf("start agent: %v: %s", err, output)
 	}
 	t.Cleanup(func() {
-		if t.Failed() {
-			output, _ := exec.Command(runtime, append(clientArgs, "logs", name)...).
-				CombinedOutput()
-			t.Logf("agent: %s", output)
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		output, err := exec.CommandContext(ctx,
+			runtime, append(clientArgs, "logs", name)...).CombinedOutput()
+		if err != nil {
+			t.Errorf("read agent diagnostics: %v", err)
 		}
+		assertNoRemoteCanary(t, "agent diagnostics", output, canary)
 		if output, err := exec.Command(runtime, append(clientArgs, "rm", "--force", "--volumes", name)...).
 			CombinedOutput(); err != nil {
 			t.Errorf("remove agent: %v: %s", err, output)
@@ -343,29 +372,37 @@ func assertAgentContainerDeploymentLogs(
 		if result.Status == "failed" ||
 			result.Status == "cleanup_unconfirmed" ||
 			time.Now().After(deadline) {
-			logs := request(
-				"GET",
-				fmt.Sprintf("/deployments/%d/logs.txt", deploymentID),
-				nil,
-				200,
-			)
-			t.Fatalf(
-				"container deployment status=%s logs=%s",
-				result.Status,
-				logs,
-			)
+			t.Fatalf("container deployment status=%s", result.Status)
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	logs := request(
-		"GET",
-		fmt.Sprintf("/deployments/%d/logs.txt", deploymentID),
-		nil,
-		200,
-	)
-	for _, marker := range []string{"bash-ok", "python-ok", "pwsh-ok", "all-ok"} {
-		if !strings.Contains(string(logs), marker) {
-			t.Fatalf("missing %s in deployment logs", marker)
+	path := fmt.Sprintf("/deployments/%d", deploymentID)
+	for _, surface := range []string{
+		"/logs", "/logs.txt", "/logs/stream", "/logs/stream?format=structured",
+		"/logs/stream?format=ndjson",
+	} {
+		logs := request("GET", path+surface, nil, 200)
+		for _, marker := range []string{
+			"bash-ok=[REDACTED]", "python-ok=[REDACTED]", "pwsh-ok=[REDACTED]", "all-ok",
+		} {
+			if !bytes.Contains(logs, []byte(marker)) {
+				t.Fatalf("missing %s in %s", marker, surface)
+			}
+		}
+	}
+}
+
+func assertNoRemoteCanary(
+	t *testing.T,
+	surface string,
+	data []byte,
+	canary string,
+) {
+	t.Helper()
+	for _, fragment := range []string{canary[:16], canary[16:]} {
+		if bytes.Contains(data, []byte(fragment)) {
+			t.Errorf("%s exposed part of the synthetic canary", surface)
+			return
 		}
 	}
 }
