@@ -4,6 +4,25 @@ This suite verifies a disposable deployment of the checked-out source behind the
 It does not scan production, shared infrastructure, operator databases, or deployment targets.
 It does not issue public certificates or run deployment scripts.
 
+## Login resilience smoke test
+
+Run the smoke test against its disposable loopback fixture.
+The test sends 14 concurrent login requests for synthetic known and unknown users.
+The test starts the health probe and the admitted login requests together.
+The test checks the per-identity limits and the health response.
+The test then verifies a valid login and a healthy response.
+The HTTP phase has a shared 10-second limit.
+The test summary records request counts and elapsed times.
+
+```bash
+make templ-generate swagger-ui-copy
+bash scripts/go_test.sh -race -count=1 -v \
+  -run '^TestBoundedConcurrentLoginResilienceAPIWebE2E$' ./internal/handler/api
+```
+
+Use `TestConcurrentLogDisconnectAPIWebE2E` for existing SSE disconnect coverage.
+Track full resource measurements and runner baselines in [issue #49](https://gitlab.durp.info/durfy/apps/durpdeploy/-/work_items/49).
+
 ## Policy
 
 Browser and API connections support TLS 1.2 and TLS 1.3.
