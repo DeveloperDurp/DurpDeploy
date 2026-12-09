@@ -12,6 +12,8 @@ export DURPDEPLOY_GO_TEST_DIRECTORY=$session_dir
 export TESTCONTAINERS_SESSION_ID=${session_dir##*/}
 test_pid=
 provider_ready=0
+required_host=${DURPDEPLOY_GO_TEST_REQUIRED_DOCKER_HOST:-}
+cleanup_provider=1
 
 cleanup() {
     local status=$? directory child_pid session changed cleanup_status=0
@@ -53,12 +55,16 @@ cleanup() {
         done < <(find "$session_dir" -type d -name 'durpdeploy-go-test.*' -print0)
         if ((changed == 0)); then break; fi
     done
-    if [[ -x $session_dir/cleanup ]]; then
+    if ((cleanup_provider)) && [[ -x $session_dir/cleanup ]]; then
         "$session_dir/cleanup" "${sessions[@]}" >&2 || cleanup_status=$?
         # Unit-only runs can work without a provider. A provider that was
         # reachable before testing must remain reachable for cleanup.
         if ((status == 0 && cleanup_status != 0 && (cleanup_status != 2 || provider_ready))); then
             status=1
+        fi
+        if [[ -n $required_host ]] && ((cleanup_status != 0)); then
+            # An owning harness can retry removal using these session directories.
+            exit "$status"
         fi
     fi
     rm -rf -- "$session_dir"
@@ -71,8 +77,17 @@ trap 'exit 143' TERM
 
 go build -o "$session_dir/cleanup" "$script_dir/go_test_cleanup.go"
 if provider_host=$("$session_dir/cleanup" --host); then
+    if [[ -n $required_host && $required_host != "$provider_host" ]]; then
+        cleanup_provider=0
+        echo 'Go tests resolved a different Docker endpoint.' >&2
+        exit 1
+    fi
     export DOCKER_HOST=$provider_host
     provider_ready=1
+elif [[ -n $required_host ]]; then
+    cleanup_provider=0
+    echo 'Go tests could not verify the required Docker endpoint.' >&2
+    exit 1
 fi
 
 # Bash job control gives go and its test binaries their own process group.

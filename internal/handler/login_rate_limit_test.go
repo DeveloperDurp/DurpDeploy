@@ -55,6 +55,26 @@ func TestLoginLimiterReset(t *testing.T) {
 	}
 }
 
+func TestPasswordLoginHonorsIndependentIPLimit(t *testing.T) {
+	handler := NewAuthHandler(nil)
+	request := httptest.NewRequest(http.MethodPost, "/login",
+		strings.NewReader("email=control%40example.test&password=synthetic"))
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	request.RemoteAddr = "127.0.0.1:1234"
+	for range loginIPLimit {
+		if !handler.loginLimiter.allow("login-ip:127.0.0.1", loginIPLimit) {
+			t.Fatal("password login IP limit blocked before its boundary")
+		}
+	}
+	response := httptest.NewRecorder()
+	handler.LoginPost(response, request)
+	if response.Code != http.StatusUnprocessableEntity ||
+		response.Header().Get("Retry-After") != "900" {
+		t.Fatalf("password login IP throttle status=%d retry=%q",
+			response.Code, response.Header().Get("Retry-After"))
+	}
+}
+
 func TestLoginRateLimitMiddleware(t *testing.T) {
 	request := httptest.NewRequest("GET", "/login", nil)
 	request.RemoteAddr = "192.0.2.10:1234"

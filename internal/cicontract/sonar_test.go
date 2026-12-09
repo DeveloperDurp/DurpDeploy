@@ -47,6 +47,8 @@ func TestSonarPipelineEventsAndDependencies(t *testing.T) {
 		{"runtime-refresh", []string{"CI_PIPELINE_SOURCE=web", "CI_RUNTIME_REFRESH=true", "CI_FULL_TESTS=true"}, false, false},
 		{"security-web", []string{"CI_PIPELINE_SOURCE=web", "HTTPS_SECURITY_ONLY=true"}, false, false},
 		{"security-schedule", []string{"CI_PIPELINE_SOURCE=schedule", "HTTPS_SECURITY_ONLY=true"}, false, false},
+		{"resilience-web", []string{"CI_PIPELINE_SOURCE=web", "CI_RESILIENCE_ONLY=true", "CI_FULL_TESTS=true"}, false, false},
+		{"resilience-schedule", []string{"CI_PIPELINE_SOURCE=schedule", "CI_RESILIENCE_ONLY=true", "CI_FULL_TESTS=true"}, false, false},
 		{"cleanup", []string{"CI_PIPELINE_SOURCE=schedule", "CI_CACHE_CLEANUP=true"}, false, false},
 	} {
 		t.Run(fixture.name, func(t *testing.T) {

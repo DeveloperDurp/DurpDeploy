@@ -1,15 +1,20 @@
 package repository
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"durpdeploy/internal/migrate"
 	"durpdeploy/internal/testenv"
 	"durpdeploy/internal/testutil/dbfixture"
 	"durpdeploy/internal/testutil/sqlitefixture"
+	"github.com/testcontainers/testcontainers-go"
 )
 
 var repositoryPostgres, repositorySQLServer dbfixture.Server
@@ -21,6 +26,13 @@ const repositoryFixturePragmas = repositorySQLitePragmas +
 	"&_pragma=synchronous(NORMAL)"
 
 func TestMain(m *testing.M) {
+	if os.Getenv("DURPDEPLOY_RESILIENCE_PROFILE") == "controlled" {
+		if err := requireResilienceDockerEndpoint(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		repositoryPostgres.LoopbackOnly = true
+	}
 	status := testenv.Run(m)
 	for _, server := range []*dbfixture.Server{
 		&repositoryPostgres, &repositorySQLServer,
@@ -31,6 +43,41 @@ func TestMain(m *testing.M) {
 		}
 	}
 	os.Exit(status)
+}
+
+func requireResilienceDockerEndpoint() error {
+	socket := os.Getenv("DURPDEPLOY_CONTAINER_URL")
+	if !strings.HasPrefix(socket, "unix:///") ||
+		socket != os.Getenv("DOCKER_HOST") {
+		return errors.New("resilience requires its local Docker endpoint")
+	}
+	settings := testcontainers.ReadConfig().Config
+	if !settings.RyukDisabled ||
+		os.Getenv("TESTCONTAINERS_HOST_OVERRIDE") != "127.0.0.1" {
+		return errors.New(
+			"resilience requires loopback database fixtures without Ryuk",
+		)
+	}
+	for _, configured := range []string{settings.TestcontainersHost, settings.Host} {
+		if configured != "" && configured != socket {
+			return errors.New(
+				"Testcontainers overrides the resilience Docker endpoint",
+			)
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	runtime, err := testcontainers.NewDockerClientWithOpts(ctx)
+	if err != nil {
+		return errors.New("could not verify the resilience Docker endpoint")
+	}
+	host := runtime.DaemonHost()
+	if err := runtime.Close(); err != nil || host != socket {
+		return errors.New(
+			"Testcontainers could not confirm the resilience Docker endpoint",
+		)
+	}
+	return nil
 }
 
 // RepositoryDatabaseDSN returns a migrated database for repository tests.

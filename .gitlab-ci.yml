@@ -2,7 +2,7 @@ include:
   # Queue coverage first because SonarCloud waits for the whole matrix.
   - local: .gitlab/ci/sonarcloud.yml
     rules: &regular_pipeline_rules
-      - if: '$HTTPS_SECURITY_ONLY == "true"'
+      - if: '$HTTPS_SECURITY_ONLY == "true" || $CI_RESILIENCE_ONLY == "true"'
         when: never
       - if: '$CI_PIPELINE_SOURCE == "web" && $CI_RUNTIME_REFRESH == "true"'
         when: never
@@ -22,7 +22,7 @@ include:
     rules: *regular_pipeline_rules
   - local: .gitlab/ci/cache-cleanup.yml
     rules:
-      - if: '$HTTPS_SECURITY_ONLY == "true"'
+      - if: '$HTTPS_SECURITY_ONLY == "true" || $CI_RESILIENCE_ONLY == "true"'
         when: never
       - when: always
 
@@ -33,7 +33,7 @@ workflow:
     # Release pages tag an already-built development version.
     - if: '$CI_COMMIT_TAG =~ /^v0\.0\.0-dev\.[0-9]+\+g[0-9a-f]{12}$/'
       when: never
-    - if: '$HTTPS_SECURITY_ONLY == "true" && $CI_PIPELINE_SOURCE != "web" && $CI_PIPELINE_SOURCE != "schedule"'
+    - if: '($HTTPS_SECURITY_ONLY == "true" || $CI_RESILIENCE_ONLY == "true") && $CI_PIPELINE_SOURCE != "web" && $CI_PIPELINE_SOURCE != "schedule"'
       when: never
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       variables:
@@ -117,7 +117,7 @@ default:
 
 ci-runtime:
   rules:
-    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_RUNTIME_REFRESH == "true" && $HTTPS_SECURITY_ONLY != "true" && $CI_COMMIT_REF_PROTECTED == "true" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PROJECT_PATH == "durfy/apps/durpdeploy"'
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_RUNTIME_REFRESH == "true" && $HTTPS_SECURITY_ONLY != "true" && $CI_RESILIENCE_ONLY != "true" && $CI_COMMIT_REF_PROTECTED == "true" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PROJECT_PATH == "durfy/apps/durpdeploy"'
   stage: prepare
   resource_group: ci-runtime-refresh
   image: harbor.durp.info/dockerhub/library/docker:29.10.1-cli@sha256:4e60c31615e83523afbb59773b25d055c0da9edcd5f80a4c6a6eebad49de1a25

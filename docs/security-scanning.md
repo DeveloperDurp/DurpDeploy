@@ -27,7 +27,7 @@ The table records the issues and evidence inspected at main revision `30078c56`.
 | Secret and artifact boundaries | [#46](https://gitlab.durp.info/durfy/apps/durpdeploy/-/work_items/46) | Open. The bounded fuzz targets below cover redaction and archive paths. The issue tracks end-to-end gaps. |
 | Authenticated runtime scanning | [#47](https://gitlab.durp.info/durfy/apps/durpdeploy/-/work_items/47) | Open. Use the disposable transport fixture as the starting point for the planned scanner checks. |
 | Fuzzing and lifecycle races | [#48](https://gitlab.durp.info/durfy/apps/durpdeploy/-/work_items/48) | Closed. [MR !88](https://gitlab.durp.info/durfy/apps/durpdeploy/-/merge_requests/88) delivered the bounded checks described below. |
-| Authentication and deployment resilience | [#49](https://gitlab.durp.info/durfy/apps/durpdeploy/-/work_items/49) | Open. The issue tracks bounded load, resource measurements, and recovery checks. |
+| Authentication and deployment resilience | [#49](https://gitlab.durp.info/durfy/apps/durpdeploy/-/work_items/49) | Run the [bounded resilience checks](#bounded-resilience-checks) for authentication, streams, requests, and deployment recovery. |
 | HTTPS and exposed services | [#50](https://gitlab.durp.info/durfy/apps/durpdeploy/-/work_items/50) | Closed. [MR !106](https://gitlab.durp.info/durfy/apps/durpdeploy/-/merge_requests/106) delivered the checks. Run `make transport-security-quick` to reproduce the functional checks. |
 
 Record the tested revision, tool version, command, result, and job URL in each workstream issue.
@@ -49,6 +49,56 @@ The suite starts disposable SQLite instances for its HTTP and browser checks.
 make ci-browser-prepare swagger-ui-copy
 DURPDEPLOY_EMBEDDED_AGENT_ENABLED=false make auth-mfa-e2e-sqlite
 ```
+
+## Bounded resilience checks
+
+Run `make resilience-smoke` to repeat the small API and session checks.
+Merge request and main coverage run these tests with the regular API suite.
+Run `make resilience-full` on Linux AMD64 with Docker, Buildx, and the standard backend fixtures.
+For an isolated manual or scheduled GitLab pipeline, set `CI_RESILIENCE_ONLY=true`.
+This pipeline runs three calibration passes and one deployment and database recovery pass.
+It has no publication jobs.
+Apply the `full-ci` label before starting a merge request pipeline that changes the fixture.
+
+The harness owns its loopback listeners, data, containers, and staging volumes.
+Both API fixtures have one CPU, 512 MiB of memory, and a 256-process limit.
+The health generator has one CPU, 256 MiB of memory, and a 256-process limit.
+Its network namespace contains only the API fixture's loopback interface.
+The only generator target is the fixture's health endpoint.
+The deployment fixture uses the local Docker socket to run and inspect its own workloads.
+PostgreSQL and SQL Server publish their test ports on loopback.
+Each Bash workload has 0.25 CPU, 128 MiB of memory, and a 64-process limit.
+
+| Scenario | Bound | Required outcome |
+| --- | --- | --- |
+| Password verification | 14 synthetic invalid submissions, one valid control, and a ten-second deadline | Exactly four expected throttles with `Retry-After`. Concurrent and recovered health probes succeed. |
+| Stream lifecycle | 32 open bearer and session streams for at most 30 seconds. The smoke suite opens eight. | Every handler exits within three seconds of disconnect. Recovered descriptors return within eight of the warmed sample. |
+| Health during streaming | Ten GETs at two per second, one worker, and a one-second request deadline | All ten return HTTP 200. |
+| Request recovery | One malformed payload, the configured oversized-body cases, and one incomplete body with a 250 ms read deadline | Rejections preserve application state. The fixture serves health and accepts a valid request afterward. |
+| Deployment recovery | Three submissions, two concurrent writers, one active workload, and scripts that run at most 30 seconds | Cancellation preserves queue progress and audit attribution. The lane, containers, and staging volumes are released. |
+| Database contention | Four synchronized writers and held-lock regression checks on SQLite, PostgreSQL, and SQL Server | All concurrent writes persist and exactly one deployment owns the queue lane. Conflicting writes respect transaction locks. |
+
+After image preparation, the watchdog bounds the scenario sequence to ten minutes.
+The runner fails on missing required tests or metrics, OOM, unexpected responses, incomplete cleanup, or backend failures.
+On exit, the runner removes resources with the current run's ownership labels.
+If removal fails, use the private ownership record to retry cleanup.
+GitLab retains numeric measurements and phase results in a separate `artifacts/resilience/` directory for each run.
+Reports expire after seven days.
+The reports exclude raw requests, responses, and test logs.
+
+Compare three passes from the same runner class and configuration.
+Use `runner.json` to identify the revision, working tree state, runtime, resource caps, and pinned Vegeta version.
+The fixture measures CPU ticks, descriptors, and RSS while streams are live and after recovery.
+It measures settled RSS after 60 seconds and requires ten consecutive recovery probes within 30 seconds.
+Compare probe p95 with the larger of five times the warm p95 or one second.
+Use a 25 percent margin above the observed settled RSS envelope when proposing a regression threshold.
+RSS and latency remain observational during calibration.
+Expected authentication throttles are separate from health failures.
+
+Vegeta 12.13.0 is MIT-licensed and stays outside the application dependency graph.
+Its pinned Linux AMD64 archive and upstream license have verified SHA-256 checksums.
+The release binary's compiled dependencies use MIT, BSD, or Apache-2.0 licenses.
+The existing `artifact-stress` jobs retain the capacity and crash-recovery checks.
 
 ## Bounded fuzzing and race checks
 

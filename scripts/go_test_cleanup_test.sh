@@ -205,6 +205,29 @@ wait "$first_pid"
 wait "$second_pid"
 [[ $(cat "$test_dir/first/session") != "$(cat "$test_dir/second/session")" ]]
 
+# A parent harness can require its provider and retain failed session records.
+for fixture in mismatch cleanup-failed; do
+    case_dir="$test_dir/$fixture"
+    mkdir -p "$case_dir/runs"
+    required='unix:///fixture/expected.sock'
+    test_scenario=removal-failure
+    if [[ $fixture == mismatch ]]; then required='unix:///fixture/other.sock'; fi
+    status=0
+    PATH="$test_dir/bin:$PATH" CASE_DIR="$case_dir" SCENARIO="$test_scenario" \
+        DOCKER_HOST='unix:///fixture/expected.sock' \
+        DURPDEPLOY_GO_TEST_DIRECTORY="$case_dir/runs" \
+        DURPDEPLOY_GO_TEST_REQUIRED_DOCKER_HOST="$required" \
+        bash "$runner" -count=1 ./fixture >"$case_dir/output" 2>&1 || status=$?
+    [[ $status == 1 ]]
+    if [[ $fixture == mismatch ]]; then
+        [[ ! -e $case_dir/session ]]
+        [[ -z $(ls -A -- "$case_dir/runs") ]]
+    else
+        read -r session <"$case_dir/session"
+        [[ -d $case_dir/runs/$session && -f $case_dir/resources/$session ]]
+    fi
+done
+
 # A healthy provider needs no Docker/Podman CLI or Bash 4 features.
 for tool in bash dirname mktemp rm mkdir touch cp sleep; do
     ln -s "$(command -v "$tool")" "$test_dir/bin/$tool"

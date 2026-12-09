@@ -456,7 +456,10 @@ func TestEvidenceRetentionAndAMD64Coverage(t *testing.T) {
 	} {
 		current := jobs[name]
 		rulesValid := slices.Equal(current.Rules, []rule{
-			{If: `$HTTPS_SECURITY_ONLY == "true"`, When: "never"},
+			{
+				If:   `$HTTPS_SECURITY_ONLY == "true" || $CI_RESILIENCE_ONLY == "true"`,
+				When: "never",
+			},
 			{When: "on_success"},
 		})
 		if name == "images" {
@@ -488,6 +491,45 @@ func TestEvidenceRetentionAndAMD64Coverage(t *testing.T) {
 		strings.Index(script, "container_scan.sh image") >
 			strings.Index(script, `mv "$private/image.tar"`) {
 		t.Fatal("promotion must follow the AMD64 scan")
+	}
+}
+
+func TestResilienceCalibrationRunsOnlyWhenSelected(t *testing.T) {
+	jobs := pipeline(t)
+	calibration := jobs["resilience-calibration"]
+	for _, fixture := range []struct {
+		source, selection string
+		want              bool
+	}{
+		{"push", "", false},
+		{"web", "", false},
+		{"schedule", "", false},
+		{"web", "true", true},
+		{"schedule", "true", true},
+		{"push", "true", false},
+	} {
+		env := []string{"CI_PIPELINE_SOURCE=" + fixture.source,
+			"CI_RESILIENCE_ONLY=" + fixture.selection}
+		if got := rulesEnabled(t, calibration.Rules, env); got != fixture.want {
+			t.Errorf("source=%s selection=%s: enabled=%t, want %t",
+				fixture.source, fixture.selection, got, fixture.want)
+		}
+		if fixture.want {
+			for _, name := range []string{
+				"transport-security", "security-scan", "container-security",
+			} {
+				if rulesEnabled(t, jobs[name].Rules, env) {
+					t.Errorf("isolated calibration enabled %s", name)
+				}
+			}
+		}
+	}
+	rules := calibration.Rules
+	if len(rules) != 2 || rules[1].When != "on_success" ||
+		rules[1].AllowFailure == nil || *rules[1].AllowFailure ||
+		calibration.Environment.Name != "" ||
+		calibration.ResourceGroup != "resilience-calibration" {
+		t.Fatal("calibration must be isolated, serialized, and blocking")
 	}
 }
 

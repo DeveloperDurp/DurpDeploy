@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"errors"
+	"net/netip"
 	"net/url"
 	"strings"
 	"sync"
@@ -15,6 +16,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	mssql "github.com/microsoft/go-mssqldb"
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/network"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
 )
@@ -22,6 +25,8 @@ import (
 // Server owns one package fixture server and creates isolated test databases.
 // Use a separate instance per engine and close it after all package tests finish.
 type Server struct {
+	LoopbackOnly bool
+
 	once         sync.Once
 	container    testcontainers.Container
 	admin        *sql.DB
@@ -47,12 +52,26 @@ func (server *Server) start(name string) error {
 	if name == "PostgreSQL" {
 		driver = "pgx"
 		var pg *postgres.PostgresContainer
-		pg, err = postgres.Run(ctx,
-			"harbor.durp.info/dockerhub/library/postgres:16-alpine",
+		options := []testcontainers.ContainerCustomizer{
 			postgres.WithDatabase("postgres"),
 			postgres.WithUsername("fixture"),
 			postgres.WithPassword(rand.Text()),
 			postgres.BasicWaitStrategies(),
+		}
+		if server.LoopbackOnly {
+			options = append(options, testcontainers.WithHostConfigModifier(
+				func(config *container.HostConfig) {
+					config.PortBindings = network.PortMap{
+						network.MustParsePort("5432/tcp"): {
+							{HostIP: netip.MustParseAddr("127.0.0.1")},
+						},
+					}
+				},
+			))
+		}
+		pg, err = postgres.Run(ctx,
+			"harbor.durp.info/dockerhub/library/postgres:16-alpine",
+			options...,
 		)
 		server.container = pg
 		if err == nil {

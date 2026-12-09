@@ -7,8 +7,10 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -43,14 +45,21 @@ func TestConcurrentLogDisconnectAPIWebE2E(t *testing.T) {
 	router := server.NewRouter(h.repo, h.runner,
 		cron.NewParser(cron.Minute|cron.Hour|cron.Dom|cron.Month|cron.Dow),
 		handler.NewAuthHandler(h.repo))
-	finished := make(chan struct{}, 8)
-	srv := httptest.NewServer(http.HandlerFunc(
-		func(w http.ResponseWriter, r *http.Request) {
-			defer func() { finished <- struct{}{} }()
-			router.ServeHTTP(w, r)
-		}))
-	t.Cleanup(func() { closeStreamServer(t, srv) })
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	perTransport := 4
+	streamBudget := 5 * time.Second
+	measure := os.Getenv("DURPDEPLOY_RESILIENCE_PROFILE") == "controlled"
+	if measure {
+		perTransport = 16
+		streamBudget = 30 * time.Second
+	}
+	finished := make(chan bool, 2*perTransport)
+	probes := make(chan struct{}, 10)
+	srv := newLifecycleStreamServer(t, router, measure, finished, probes)
+	var warm resilienceSample
+	if measure {
+		warm = measureResilienceHealth(t, srv, "warm")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), streamBudget)
 	defer cancel()
 	streams := openLifecycleStreams(
 		t,
@@ -59,7 +68,23 @@ func TestConcurrentLogDisconnectAPIWebE2E(t *testing.T) {
 		deployment.ID,
 		token,
 		session.ID,
+		perTransport,
 	)
+	if measure {
+		observeLiveLifecycleStreams(
+			t,
+			ctx,
+			warm,
+			len(streams),
+			finished,
+			probes,
+		)
+	}
+	select {
+	case <-finished:
+		t.Fatal("a stream exited before the client disconnected")
+	default:
+	}
 	var workers sync.WaitGroup
 	for _, stream := range streams {
 		workers.Go(func() { _, _ = io.Copy(io.Discard, stream.Body) })
@@ -71,25 +96,107 @@ func TestConcurrentLogDisconnectAPIWebE2E(t *testing.T) {
 	})
 	// All streams replayed before cancellation races with live wakeups.
 	cancel()
+	disconnect := time.NewTimer(3 * time.Second)
+	defer disconnect.Stop()
 	for range streams {
 		select {
-		case <-finished:
-		case <-time.After(3 * time.Second):
+		case disconnected := <-finished:
+			if !disconnected {
+				t.Fatal("a stream returned without a client disconnect")
+			}
+		case <-disconnect.C:
 			t.Fatal("API or web stream retained a disconnected client")
 		}
 	}
 	workers.Wait()
 	h.broker.Broadcast(deployment.ID, "after disconnect")
+	if measure {
+		recovered := measureResilienceHealth(t, srv, "recovered")
+		if recovered.Descriptors > warm.Descriptors+8 {
+			t.Fatalf(
+				"stream recovery descriptors=%d warm=%d",
+				recovered.Descriptors,
+				warm.Descriptors,
+			)
+		}
+		// Measure retained RSS after the same recovery interval on each run.
+		time.Sleep(time.Minute)
+		logResilienceSample(t, readResilienceSample(t, "settled"))
+	}
+}
+
+func newLifecycleStreamServer(
+	t *testing.T,
+	router http.Handler,
+	measure bool,
+	finished chan<- bool,
+	probes chan<- struct{},
+) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasSuffix(r.URL.Path, "/logs/stream") {
+				defer func() { finished <- r.Context().Err() != nil }()
+			}
+			router.ServeHTTP(w, r)
+			if measure && r.URL.Path == "/api/v1/healthz" &&
+				r.UserAgent() == "durpdeploy-resilience" {
+				select {
+				case probes <- struct{}{}:
+				default:
+				}
+			}
+		}))
+	if measure {
+		if err := srv.Listener.Close(); err != nil {
+			t.Fatal(err)
+		}
+		var err error
+		srv.Listener, err = net.Listen("tcp4", "127.0.0.1:18080")
+		if err != nil {
+			t.Fatal("could not bind the isolated health probe listener")
+		}
+	}
+	srv.Start()
+	t.Cleanup(func() { closeStreamServer(t, srv) })
+	return srv
+}
+
+func observeLiveLifecycleStreams(
+	t *testing.T,
+	ctx context.Context,
+	warm resilienceSample,
+	streamCount int,
+	finished <-chan bool,
+	probes <-chan struct{},
+) {
+	t.Helper()
+	live := readResilienceSample(t, "live")
+	if live.Descriptors < warm.Descriptors+streamCount {
+		t.Fatal("the descriptor sample missed the active streams")
+	}
+	logResilienceSample(t, live)
+	t.Log("RESILIENCE_PROBE_READY")
+	for range cap(probes) {
+		select {
+		case <-probes:
+		case <-finished:
+			t.Fatal("a stream exited before the probes finished")
+		case <-ctx.Done():
+			t.Fatal("fixed health stream did not finish while SSE was live")
+		}
+	}
 }
 
 func openLifecycleStreams(
 	t *testing.T, ctx context.Context, srv *httptest.Server,
 	deploymentID int64, token, session string,
+	perTransport int,
 ) []*http.Response {
 	t.Helper()
 	var streams []*http.Response
 	for _, prefix := range []string{"/api/v1", ""} {
-		for range 4 {
+		for range perTransport {
 			path := fmt.Sprintf("%s/deployments/%d/logs/stream",
 				prefix, deploymentID)
 			streams = append(streams,

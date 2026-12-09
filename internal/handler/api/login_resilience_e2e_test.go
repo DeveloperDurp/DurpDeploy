@@ -1,12 +1,14 @@
 package api_test
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -39,13 +41,20 @@ func TestBoundedConcurrentLoginResilienceAPIWebE2E(t *testing.T) {
 	results := make(chan loginObservation, total)
 	var clients sync.WaitGroup
 	start := make(chan struct{})
+	firstFinished := make(chan struct{})
+	signalProgress := sync.OnceFunc(func() { close(firstFinished) })
 	for _, email := range emails {
 		for range attempts {
 			clients.Go(func() {
 				<-start
-				results <- observeResilienceLogin(
+				result := observeResilienceLogin(
 					ctx, &client, fixture.URL, email, "incorrect",
 				)
+				results <- result
+				if result.err == nil && result.retryAfter == "" &&
+					result.status == http.StatusUnprocessableEntity {
+					signalProgress()
+				}
 			})
 		}
 	}
@@ -59,10 +68,15 @@ func TestBoundedConcurrentLoginResilienceAPIWebE2E(t *testing.T) {
 			t.Fatal("login handlers did not start before the deadline")
 		}
 	}
-	probeStarted := time.Now()
-	healthErr := requestResilienceHealth(ctx, &client, fixture.URL)
-	healthTime := time.Since(probeStarted)
 	release()
+	select {
+	case <-firstFinished:
+	case <-ctx.Done():
+		clients.Wait()
+		t.Fatal("login requests did not make progress before the deadline")
+	}
+	healthTime, healthErr := probeDuringLoginBatch(ctx, &client, fixture.URL,
+		results, total)
 	clients.Wait()
 	close(results)
 	if healthErr != nil {
@@ -81,8 +95,13 @@ func TestBoundedConcurrentLoginResilienceAPIWebE2E(t *testing.T) {
 	if err := requestResilienceHealth(ctx, &client, fixture.URL); err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("login attempts=%d throttled=%d concurrent health=%s total=%s",
-		total, throttled, healthTime, time.Since(started))
+	t.Logf(
+		"RESILIENCE_LOGIN {\"attempts\":%d,\"throttled\":%d,\"health_us\":%d,\"elapsed_us\":%d}",
+		total,
+		throttled,
+		healthTime.Microseconds(),
+		time.Since(started).Microseconds(),
+	)
 }
 
 func newLoginResilienceFixture(
@@ -94,22 +113,66 @@ func newLoginResilienceFixture(
 	release := sync.OnceFunc(func() { close(ready) })
 	fixture := httptest.NewServer(http.HandlerFunc(
 		func(w http.ResponseWriter, r *http.Request) {
-			switch {
-			case r.Method == http.MethodPost && r.URL.Path == "/login":
+			if r.Method == http.MethodPost && r.URL.Path == "/login" {
 				entered <- struct{}{}
 				select {
 				case <-ready:
 				case <-r.Context().Done():
 					return
 				}
-			case r.Method == http.MethodGet && r.URL.Path == "/api/v1/healthz":
-				// Let the admitted batch start alongside the first probe.
-				release()
 			}
 			router.ServeHTTP(w, r)
 		}))
 	t.Cleanup(fixture.Close)
 	return fixture, entered, release
+}
+
+func probeDuringLoginBatch(
+	ctx context.Context, client *http.Client, base string,
+	results <-chan loginObservation, total int,
+) (time.Duration, error) {
+	ticker := time.NewTicker(25 * time.Millisecond)
+	defer ticker.Stop()
+	var longest time.Duration
+	var overlapped bool
+	for range 10 {
+		if len(results) == total {
+			break
+		}
+		verifying := activeResiliencePasswordVerification()
+		start := time.Now()
+		if err := requestResilienceHealth(ctx, client, base); err != nil {
+			return 0, err
+		}
+		if verifying {
+			overlapped = true
+			longest = max(longest, time.Since(start))
+		}
+		select {
+		case <-ticker.C:
+		case <-ctx.Done():
+			return 0, ctx.Err()
+		}
+	}
+	if !overlapped {
+		return 0, fmt.Errorf(
+			"no health probe started during Argon2 verification",
+		)
+	}
+	return longest, nil
+}
+
+func activeResiliencePasswordVerification() bool {
+	// Inspect only the owned Go test process. Never emit the stack sample.
+	var stacks [256 << 10]byte
+	n := runtime.Stack(stacks[:], true)
+	for stack := range bytes.SplitSeq(stacks[:n], []byte("\n\n")) {
+		if bytes.Contains(stack, []byte("argon2.IDKey(")) &&
+			bytes.Contains(stack, []byte("(*AuthHandler).verifyPassword")) {
+			return true
+		}
+	}
+	return false
 }
 
 func assertThrottledLoginResults(

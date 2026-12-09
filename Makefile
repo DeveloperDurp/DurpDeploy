@@ -412,6 +412,19 @@ transport-security-contract:
 	bash scripts/go_test.sh ./scripts/transportcheck
 	bash scripts/transport_tls_policy_test.sh
 
+.PHONY: resilience-smoke resilience-full resilience-contract
+resilience-smoke: templ-generate swagger-ui-copy
+	bash scripts/resilience_test.sh smoke
+
+resilience-full: templ-generate swagger-ui-copy
+	bash scripts/resilience_test.sh full
+
+resilience-contract:
+	bash -n scripts/resilience_test.sh
+	bash -n scripts/resilience_workload_runtime.sh
+	bash -n scripts/resilience_report_test.sh
+	bash scripts/resilience_report_test.sh
+
 # API, web, and browser E2E checks against the running server. Start `make dev`
 # first; this target never starts another app server. Browser tests use Podman.
 e2e-test: templ-generate swagger-ui-copy

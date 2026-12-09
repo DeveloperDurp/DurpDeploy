@@ -85,8 +85,35 @@ func newConfiguredArtifactE2E(
 	binary ...string,
 ) *artifactE2E {
 	t.Helper()
+	f := newNamespacedArtifactE2E(t, "artifact-e2e-"+uuid.NewString(),
+		container, binary...)
+	upstream, client, change, credential := artifactHTTPSFixture(t)
+	workspace, err := artifact.OpenWorkspace(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := workspace.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	client.TempDir = workspace.Directory
+	f.h.repo.ArtifactClient = client
+	f.upstream = upstream
+	f.changePackage = change
+	f.changeCredential = credential
+	return f
+}
+
+func newNamespacedArtifactE2E(
+	t *testing.T,
+	namespace string,
+	container *config.ContainerLimits,
+	binary ...string,
+) *artifactE2E {
+	t.Helper()
 	setArtifactRuntime(t)
-	t.Setenv("DURPDEPLOY_CONTAINER_NAMESPACE", "artifact-e2e-"+uuid.NewString())
+	t.Setenv("DURPDEPLOY_CONTAINER_NAMESPACE", namespace)
 	var settings *config.Config
 	if container != nil {
 		resolved, err := config.Load()
@@ -138,18 +165,6 @@ func newConfiguredArtifactE2E(
 	bus := events.NewBus(h.repo)
 	bus.Register(artifactNotifier{done})
 	h.runner.SetEventBus(bus)
-	upstream, client, change, credential := artifactHTTPSFixture(t)
-	workspace, err := artifact.OpenWorkspace(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := workspace.Close(); err != nil {
-			t.Error(err)
-		}
-	})
-	client.TempDir = workspace.Directory
-	h.repo.ArtifactClient = client
 	return &artifactE2E{
 		h:       h,
 		server:  srv,
@@ -163,10 +178,7 @@ func newConfiguredArtifactE2E(
 		csrf:              csrf,
 		project:           seedProject(t, h.repo),
 		environment:       seedEnv(t, h.repo),
-		upstream:          upstream,
 		done:              done,
-		changePackage:     change,
-		changeCredential:  credential,
 		completionTimeout: 30 * time.Second,
 	}
 }

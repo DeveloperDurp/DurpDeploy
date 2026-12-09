@@ -1,6 +1,6 @@
 container-security:
   rules:
-    - if: '$HTTPS_SECURITY_ONLY == "true"'
+    - if: '$HTTPS_SECURITY_ONLY == "true" || $CI_RESILIENCE_ONLY == "true"'
       when: never
     - when: on_success
   stage: scan
@@ -24,7 +24,7 @@ container-security:
 
 security-scan:
   rules:
-    - if: '$HTTPS_SECURITY_ONLY == "true"'
+    - if: '$HTTPS_SECURITY_ONLY == "true" || $CI_RESILIENCE_ONLY == "true"'
       when: never
     - when: on_success
   stage: scan
@@ -68,6 +68,8 @@ transport-security:
     DURPDEPLOY_E2E_IMAGE: localhost/durpdeploy-e2e:$CI_JOB_ID
     DURPDEPLOY_E2E_BINARY: $CI_PROJECT_DIR/.cache/e2e-app/durpdeploy
   rules:
+    - if: '$CI_RESILIENCE_ONLY == "true"'
+      when: never
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       needs: [version, images]
       variables:
@@ -89,3 +91,36 @@ transport-security:
     when: always
     expire_in: 7 days
     paths: [artifacts/transport/]
+
+resilience-calibration:
+  stage: validate
+  timeout: 25 minutes
+  resource_group: resilience-calibration
+  variables:
+    TESTCONTAINERS_RYUK_DISABLED: "true"
+  rules:
+    - if: '$CI_RESILIENCE_ONLY == "true" && ($CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "schedule")'
+      needs: []
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_LABELS =~ /(^|,)full-ci(,|$)/'
+      changes:
+        - scripts/resilience_*.sh
+        - .security/resilience-report.jq
+        - internal/handler/api/*resilience*test.go
+        - internal/handler/api/log_lifecycle_e2e_test.go
+      when: on_success
+      allow_failure: false
+      needs:
+        - job: lint
+          artifacts: false
+  script:
+    - unset DOCKER_CONTEXT
+    - export DOCKER_HOST=unix:///var/run/docker.sock
+    - test -S /var/run/docker.sock
+    - bash scripts/ci_fixture_images.sh staging docker --host=unix:///var/run/docker.sock
+    - bash scripts/ci_fixture_images.sh database docker --host=unix:///var/run/docker.sock
+    - bash scripts/ensure_fixture_image.sh harbor.durp.info/dockerhub/library/bash:5.2 docker --host=unix:///var/run/docker.sock
+    - make resilience-contract resilience-full
+  artifacts:
+    when: always
+    expire_in: 7 days
+    paths: [artifacts/resilience/]

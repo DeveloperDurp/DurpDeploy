@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"os"
 	"sync"
 	"testing"
 
@@ -20,12 +21,18 @@ func TestEnvironmentQueueConcurrentAdmission(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		writers := 8
+		if os.Getenv("DURPDEPLOY_RESILIENCE_PROFILE") == "controlled" {
+			writers = 4
+		}
 		start := make(chan struct{})
+		ready := make(chan struct{}, writers)
 		var wg sync.WaitGroup
-		failures := make(chan error, 8)
+		failures := make(chan error, writers)
 		// When: requests race across both connections and releases.
-		for i := range 8 {
+		for i := range writers {
 			wg.Go(func() {
+				ready <- struct{}{}
 				<-start
 				repo, releaseID := first, int64(1)
 				if i%2 == 1 {
@@ -37,6 +44,9 @@ func TestEnvironmentQueueConcurrentAdmission(t *testing.T) {
 				failures <- err
 			})
 		}
+		for range writers {
+			<-ready
+		}
 		close(start)
 		wg.Wait()
 		close(failures)
@@ -46,23 +56,42 @@ func TestEnvironmentQueueConcurrentAdmission(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		var admitted, queued int
-		if err := first.DB.QueryRowContext(
-			ctx,
-			`SELECT COUNT(*) FROM deployments WHERE status='pending'`,
-		).Scan(&admitted); err != nil {
-			t.Fatal(err)
-		}
-		if err := first.DB.QueryRowContext(
-			ctx,
-			`SELECT COUNT(*) FROM deployments WHERE status='queued'`,
-		).Scan(&queued); err != nil {
-			t.Fatal(err)
-		}
-		if admitted != 1 || queued != 7 {
-			t.Fatalf("admitted=%d queued=%d, want 1 and 7", admitted, queued)
-		}
+		assertConcurrentEnvironmentAdmission(t, first, writers)
 	})
+}
+
+func assertConcurrentEnvironmentAdmission(
+	t *testing.T, repo *Repository, writers int,
+) {
+	t.Helper()
+	ctx := t.Context()
+	var admitted, queued int
+	if err := repo.DB.QueryRowContext(
+		ctx,
+		`SELECT COUNT(*) FROM deployments WHERE status='pending'`,
+	).Scan(&admitted); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.DB.QueryRowContext(
+		ctx,
+		`SELECT COUNT(*) FROM deployments WHERE status='queued'`,
+	).Scan(&queued); err != nil {
+		t.Fatal(err)
+	}
+	if admitted != 1 || queued != writers-1 {
+		t.Fatalf("admitted=%d queued=%d, want 1 and %d",
+			admitted, queued, writers-1)
+	}
+	var pendingID int64
+	if err := repo.DB.QueryRowContext(ctx,
+		`SELECT id FROM deployments WHERE status='pending'`,
+	).Scan(&pendingID); err != nil {
+		t.Fatal(err)
+	}
+	slot, err := repo.Queries.GetDeploymentSlot(ctx, pendingID)
+	if err != nil || slot != pendingID {
+		t.Fatalf("slot=%d pending deployment=%d: %v", slot, pendingID, err)
+	}
 }
 
 func TestEnvironmentQueueFIFOApprovalCancellationAndRecovery(t *testing.T) {

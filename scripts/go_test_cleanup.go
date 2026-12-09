@@ -16,6 +16,19 @@ import (
 )
 
 func main() {
+	requiredHost := os.Getenv("DURPDEPLOY_GO_TEST_REQUIRED_DOCKER_HOST")
+	if requiredHost != "" {
+		settings := testcontainers.ReadConfig().Config
+		for _, configured := range []string{settings.TestcontainersHost, settings.Host} {
+			if configured != "" && configured != requiredHost {
+				fmt.Fprintln(
+					os.Stderr,
+					"Testcontainers overrides the required Docker endpoint",
+				)
+				os.Exit(2)
+			}
+		}
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	// Use the fixtures' SDK for both endpoint discovery and removal. This
@@ -23,6 +36,14 @@ func main() {
 	api, err := testcontainers.NewDockerClientWithOpts(ctx)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "test container provider unavailable:", err)
+		os.Exit(2)
+	}
+	if requiredHost != "" && api.DaemonHost() != requiredHost {
+		_ = api.Close()
+		fmt.Fprintln(
+			os.Stderr,
+			"Testcontainers resolved a different Docker endpoint",
+		)
 		os.Exit(2)
 	}
 	err = cleanup(context.Background(), api, os.Args[1:])
