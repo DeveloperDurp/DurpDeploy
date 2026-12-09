@@ -21,33 +21,36 @@ func TestForeignProjectResourcesAPIWebE2E(t *testing.T) {
 	repo := f.h.repo
 	project, foreign := seedProject(t, repo), seedProject(t, repo)
 	member := seedAPIUser(t, repo, "member@boundary.test", "maintainer")
-	admin := seedAPIUser(t, repo, "admin@boundary.test", "admin")
-	if err := repo.Queries.AddProjectMember(t.Context(),
-		db.AddProjectMemberParams{
-			ProjectID: project.ID, UserID: member.ID, Role: "maintainer",
-		},
-	); err != nil {
-		t.Fatal(err)
+	owner := seedAPIUser(t, repo, "owner@boundary.test", "maintainer")
+	for _, membership := range []db.AddProjectMemberParams{
+		{ProjectID: project.ID, UserID: member.ID, Role: "maintainer"},
+		{ProjectID: foreign.ID, UserID: owner.ID, Role: "maintainer"},
+	} {
+		require.NoError(
+			t,
+			repo.Queries.AddProjectMember(t.Context(), membership),
+		)
 	}
 	_, memberToken := seedAPIToken(t, repo, member.ID)
-	_, adminToken := seedAPIToken(t, repo, admin.ID)
+	_, ownerToken := seedAPIToken(t, repo, owner.ID)
 	memberAPI := permissionCredentials{token: memberToken}
-	adminAPI := permissionCredentials{token: adminToken}
+	ownerAPI := permissionCredentials{token: ownerToken}
 	memberWeb := permissionCredentials{
 		session: memberRoleSession(t, f.h, member.ID),
 	}
-	adminWeb := permissionCredentials{
-		session: memberRoleSession(t, f.h, admin.ID),
+	ownerWeb := permissionCredentials{
+		session: memberRoleSession(t, f.h, owner.ID),
 	}
 	release := seedRelease(t, repo, foreign.ID)
-	deployment := seedDeployment(t, repo, release.ID, seedEnv(t, repo).ID,
-		"succeeded")
+	pin := seedForeignArtifactPin(t, f, release)
+	env := seedEnv(t, repo)
+	deployment := seedDeployment(t, repo, release.ID, env.ID, "succeeded")
+	ownRelease := seedRelease(t, repo, project.ID)
+	ownDeployment := seedDeployment(t, repo, ownRelease.ID, env.ID, "succeeded")
 	const marker = "foreign-project-log"
-	if _, err := repo.Queries.CreateDeploymentLog(t.Context(),
-		db.CreateDeploymentLogParams{DeploymentID: deployment.ID, Line: marker},
-	); err != nil {
-		t.Fatal(err)
-	}
+	entry, err := repo.Queries.CreateDeploymentLog(t.Context(),
+		db.CreateDeploymentLogParams{DeploymentID: deployment.ID, Line: marker})
+	require.NoError(t, err)
 	variable, err := repo.Queries.CreateVariable(t.Context(),
 		db.CreateVariableParams{
 			ProjectID: foreign.ID, Name: "BOUNDARY_VALUE",
@@ -63,6 +66,7 @@ func TestForeignProjectResourcesAPIWebE2E(t *testing.T) {
 	variablePath := fmt.Sprintf("/variables/%d", variable.ID)
 	for _, test := range []struct{ path, marker string }{
 		{releasePath, release.Version},
+		{releasePath + "/artifact", pin.Url},
 		{variablePath, variable.Value.String},
 	} {
 		body := f.request(
@@ -70,7 +74,7 @@ func TestForeignProjectResourcesAPIWebE2E(t *testing.T) {
 			"GET",
 			foreignPath+test.path,
 			"",
-			adminAPI,
+			ownerAPI,
 			false,
 			200,
 		)
@@ -102,16 +106,39 @@ func TestForeignProjectResourcesAPIWebE2E(t *testing.T) {
 		}
 	}
 	f.request(t, "DELETE", projectPath+releasePath, "", memberAPI, false, 404)
-	f.request(t, "PUT", projectPath+variablePath,
-		`{"name":"BOUNDARY_VALUE","value":"forged"}`, memberAPI, false, 404)
+	f.request(t, "DELETE", foreignPath+releasePath, "", memberAPI, false, 403)
+	const variableUpdate = `{"name":"BOUNDARY_VALUE","value":"updated"}`
+	f.request(
+		t,
+		"PUT",
+		projectPath+variablePath,
+		variableUpdate,
+		memberAPI,
+		false,
+		404,
+	)
+	f.request(
+		t,
+		"PUT",
+		foreignPath+variablePath,
+		variableUpdate,
+		memberAPI,
+		false,
+		403,
+	)
 	deploymentPath := fmt.Sprintf("/deployments/%d", deployment.ID)
-	f.request(t, "GET", "/api/v1"+deploymentPath, "", adminAPI, false, 200)
+	entryPath := fmt.Sprintf("/logs/%d", entry.ID)
+	f.request(t, "GET", "/api/v1"+deploymentPath, "", ownerAPI, false, 200)
 	f.request(t, "GET", "/api/v1"+deploymentPath, "", memberAPI, false, 403)
 	assertForeignLogRoutes(t, f, "/api/v1"+deploymentPath,
-		memberAPI, adminAPI, marker,
-		[]string{"/logs", "/logs/page", "/logs.txt", "/logs/stream"})
-	assertForeignLogRoutes(t, f, deploymentPath, memberWeb, adminWeb, marker,
+		memberAPI, ownerAPI, marker,
+		[]string{"/logs", "/logs/page", "/logs.txt", "/logs/stream", entryPath})
+	assertForeignLogRoutes(t, f, deploymentPath, memberWeb, ownerWeb, marker,
 		[]string{"/logs.txt", "/logs/stream"})
+	ownPath := fmt.Sprintf("/api/v1/deployments/%d", ownDeployment.ID)
+	f.request(t, "GET", ownPath, "", memberAPI, false, 200)
+	body := f.request(t, "GET", ownPath+entryPath, "", memberAPI, false, 404)
+	require.False(t, strings.Contains(string(body), marker))
 
 	savedRelease, err := repo.Queries.GetRelease(t.Context(), release.ID)
 	if err != nil || savedRelease != release {
@@ -121,16 +148,83 @@ func TestForeignProjectResourcesAPIWebE2E(t *testing.T) {
 	if err != nil || savedVariable != variable {
 		t.Fatalf("foreign variable changed: %v", err)
 	}
+	savedPin, err := repo.Queries.GetReleaseArtifact(t.Context(), release.ID)
+	require.NoError(t, err)
+	require.Equal(t, pin, savedPin)
 	assertSecurityAuditCount(t, f, 0)
+
+	f.request(
+		t,
+		"PUT",
+		foreignPath+variablePath,
+		variableUpdate,
+		ownerAPI,
+		false,
+		200,
+	)
+	updated, err := repo.Queries.GetVariable(t.Context(), variable.ID)
+	require.NoError(t, err)
+	require.Equal(
+		t,
+		sql.NullString{String: "updated", Valid: true},
+		updated.Value,
+	)
+	f.request(t, "DELETE", foreignPath+releasePath, "", ownerAPI, false, 204)
+	_, err = repo.Queries.GetRelease(t.Context(), release.ID)
+	require.ErrorIs(t, err, sql.ErrNoRows)
+	assertSecurityAuditCount(t, f, 2)
+	for _, event := range []struct {
+		action   string
+		entityID int64
+	}{
+		{action: "update_variable", entityID: foreign.ID},
+		{action: "delete_release", entityID: release.ID},
+	} {
+		var matches int
+		require.NoError(t, repo.DB.QueryRowContext(t.Context(),
+			`SELECT COUNT(*) FROM audit_log
+			WHERE action = ? AND user_id = ? AND entity_id = ?
+			AND json_extract(details, '$.project_id') = ?`,
+			event.action, owner.ID, event.entityID, foreign.ID,
+		).Scan(&matches))
+		require.Equal(t, 1, matches, "audit action %s", event.action)
+	}
+}
+
+func seedForeignArtifactPin(
+	t *testing.T, f permissionFixture, release db.Release,
+) db.ReleaseArtifact {
+	t.Helper()
+	repo := f.h.repo
+	source, err := repo.CreatePackageRepository(t.Context(),
+		db.CreatePackageRepositoryParams{
+			ProjectID:   release.ProjectID,
+			Name:        "Foreign packages",
+			UrlTemplate: "https://repo.example/foreign-package-{version}.zip",
+			AuthType:    "noauth",
+		})
+	require.NoError(t, err)
+	require.NoError(t, repo.Queries.CreateReleaseArtifact(t.Context(),
+		db.CreateReleaseArtifactParams{
+			ReleaseID:    release.ID,
+			RepositoryID: source.ID,
+			Url:          "https://repo.example/foreign-package.zip",
+			Version:      release.Version,
+			Sha256:       strings.Repeat("a", 64),
+			Size:         123,
+		}))
+	pin, err := repo.Queries.GetReleaseArtifact(t.Context(), release.ID)
+	require.NoError(t, err)
+	return pin
 }
 
 func assertForeignLogRoutes(
 	t *testing.T, f permissionFixture, base string,
-	member, admin permissionCredentials, marker string, paths []string,
+	member, owner permissionCredentials, marker string, paths []string,
 ) {
 	t.Helper()
 	for _, path := range paths {
-		body := f.request(t, "GET", base+path, "", admin, false, 200)
+		body := f.request(t, "GET", base+path, "", owner, false, 200)
 		if !strings.Contains(string(body), marker) {
 			t.Fatalf("allowed log response for %s omitted fixture line", path)
 		}
@@ -253,4 +347,56 @@ func assertSecurityAuditCount(t *testing.T, f permissionFixture, want int) {
 	if got != want {
 		t.Fatalf("audit count=%d, want %d", got, want)
 	}
+}
+
+func TestBrowserSessionRevocationAPIWebE2E(t *testing.T) {
+	f := newPermissionFixture(t)
+	f.server.Client().CheckRedirect = func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+	repo := f.h.repo
+	user := seedAPIUser(t, repo, "session@boundary.test", "admin")
+	active := permissionCredentials{
+		session: memberRoleSession(t, f.h, user.ID),
+	}
+	const expired = "expired-browser-session"
+	const retained = "retained-browser-session"
+	for _, item := range []struct {
+		id     string
+		expiry time.Duration
+	}{{expired, -time.Hour}, {retained, time.Hour}} {
+		_, err := repo.Queries.CreateSession(
+			t.Context(),
+			db.CreateSessionParams{
+				ID: item.id, UserID: user.ID, CsrfToken: "session-fixture-csrf",
+				ExpiresAt: time.Now().Add(item.expiry).Unix(),
+			},
+		)
+		require.NoError(t, err)
+	}
+	_, token := seedAPIToken(t, repo, user.ID)
+	f.request(t, "GET", "/projects", "", active, false, 200)
+	f.request(t, "GET", "/projects", "",
+		permissionCredentials{session: expired}, false, 303)
+	f.request(t, "POST", "/logout", "", active, false, 303)
+	f.request(t, "GET", "/projects", "", active, false, 303)
+	f.request(t, "GET", "/projects", "",
+		permissionCredentials{session: retained}, false, 200)
+	f.request(t, "GET", "/api/v1/projects", "",
+		permissionCredentials{session: retained}, false, 401)
+	f.request(t, "GET", "/api/v1/projects", "",
+		permissionCredentials{token: token}, false, 200)
+	f.request(t, "GET", "/projects", "",
+		permissionCredentials{token: token}, false, 303)
+	_, err := repo.Queries.GetSession(t.Context(), db.GetSessionParams{
+		ID: active.session, ExpiresAt: 0,
+	})
+	require.ErrorIs(t, err, sql.ErrNoRows)
+	var actor, target int64
+	require.NoError(t, repo.DB.QueryRowContext(t.Context(),
+		"SELECT user_id, entity_id FROM audit_log WHERE action = 'logout'",
+	).Scan(&actor, &target))
+	require.Equal(t, user.ID, actor)
+	require.Equal(t, user.ID, target)
+	assertSecurityAuditCount(t, f, 1)
 }

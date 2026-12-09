@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strings"
 	"sync"
 	"testing"
 
@@ -21,6 +23,7 @@ import (
 	"durpdeploy/internal/secret"
 	"durpdeploy/internal/server"
 	"github.com/robfig/cron/v3"
+	"github.com/stretchr/testify/require"
 )
 
 type blockedGateNotifier struct{ release chan struct{} }
@@ -247,52 +250,142 @@ func TestArtifactGateBlocksInvalidArtifactsE2E(t *testing.T) {
 }
 
 func TestArtifactGateCancellationAndAccessE2E(t *testing.T) {
-	// Given: a pending gate and unauthorized users.
-	f, deployment, gate := newGateDeployment(t)
-	adminToken := f.token
-	for _, role := range []string{"viewer", "deployer"} {
-		user := seedAPIUser(t, f.h.repo, role+"@gate.example", role)
-		if role == "viewer" {
-			if err := f.h.repo.Queries.AddProjectMember(
-				t.Context(),
-				db.AddProjectMemberParams{
-					ProjectID: f.project.ID,
-					UserID:    user.ID,
-					Role:      "deployer",
-				},
-			); err != nil {
-				t.Fatal(err)
-			}
-		}
-		_, f.token = seedAPIToken(t, f.h.repo, user.ID)
-		f.api(t, "GET", gateAPIPath(deployment.ID)+"/0/artifact", nil, 403)
-		f.api(t, "GET", gateAPIPath(deployment.ID)+"/0/review", nil, 403)
-		f.api(
-			t,
-			"POST",
-			gateAPIPath(deployment.ID)+"/0/approve",
-			map[string]any{"sha256": gate.SHA256, "revision": gate.Revision},
-			403,
-		)
-	}
-	f.token = adminToken
-	// When: the authorized operator cancels pending work through the API.
-	body := f.api(
+	// Given: a pending gate and maintainers with matching roles in two projects.
+	fixture := newArtifactE2E(t)
+	fixture.omitFailurePayloads = true
+	repo := fixture.h.repo
+	other := fixture.project
+	fixture.project = seedProject(t, repo)
+	f, deployment, gate := createGateDeployment(t, fixture)
+	foreign, _ := gateProjectActor(
 		t,
-		"POST",
-		fmt.Sprintf("/api/v1/deployments/%d/cancel", deployment.ID),
+		f,
+		"foreign",
+		"maintainer",
+		"maintainer",
+		other.ID,
+	)
+	owner, ownerID := gateProjectActor(
+		t,
+		f,
+		"own",
+		"maintainer",
+		"maintainer",
+		f.project.ID,
+	)
+	require.NotEqual(t, deployment.ID, f.project.ID)
+	require.NotEqual(t, ownerID, f.project.ID)
+	viewer, _ := gateProjectActor(
+		t,
+		f,
+		"own",
+		"viewer",
+		"maintainer",
+		f.project.ID,
+	)
+	foreignAdmin := *f
+	foreignAdmin.token = mintProjectToken(t, f, "admin", other.ID).ID
+	foreignAdmin.api(
+		t,
+		"GET",
+		fmt.Sprintf("/api/v1/projects/%d", other.ID),
 		nil,
 		200,
 	)
-	if string(body) != "{\"status\":\"cancelled\"}\n" {
-		t.Fatalf("cancel response=%s", body)
-	}
-	// Then: cancellation is terminal and approval cannot start apply.
-	f.api(
-		t,
-		"POST",
-		gateAPIPath(deployment.ID)+"/0/approve",
-		map[string]any{"sha256": gate.SHA256, "revision": gate.Revision},
-		409,
+	apiPath := gateAPIPath(deployment.ID) + "/0"
+	webPath := strings.TrimPrefix(apiPath, "/api/v1")
+	apiCancel := fmt.Sprintf("/api/v1/deployments/%d/cancel", deployment.ID)
+	webCancel := strings.TrimPrefix(apiCancel, "/api/v1")
+	require.Equal(t, gateBytes,
+		string(owner.api(t, "GET", apiPath+"/artifact", nil, 200)))
+	require.Equal(t, gateBytes,
+		owner.web(t, "GET", webPath+"/artifact", nil, 200))
+	owner.api(t, "GET", apiPath+"/review", nil, 200)
+	owner.web(t, "GET", webPath+"/review", nil, 200)
+	key := db.GetArtifactGateParams{DeploymentID: deployment.ID, StepIndex: 0}
+	before, err := repo.Queries.GetArtifactGate(t.Context(), key)
+	require.NoError(t, err)
+	deploymentBefore, err := repo.Queries.GetDeployment(
+		t.Context(),
+		deployment.ID,
 	)
+	require.NoError(t, err)
+	approval := map[string]any{"sha256": gate.SHA256, "revision": gate.Revision}
+	for _, actor := range []*artifactE2E{foreign, viewer} {
+		apiBody := actor.api(t, "GET", apiPath+"/artifact", nil, 403)
+		webBody := actor.web(t, "GET", webPath+"/artifact", nil, 403)
+		require.False(t, bytes.Contains(apiBody, []byte(gateBytes)))
+		require.False(t, strings.Contains(webBody, gateBytes))
+		actor.api(t, "GET", apiPath+"/review", nil, 403)
+		actor.web(t, "GET", webPath+"/review", nil, 403)
+		actor.api(t, "POST", apiPath+"/approve", approval, 403)
+		actor.web(t, "POST", webPath+"/approve", url.Values{
+			"sha256": {gate.SHA256}, "revision": {fmt.Sprint(gate.Revision)},
+		}, 403)
+	}
+	foreignAdmin.api(t, "POST", apiPath+"/approve", approval, 403)
+	foreign.api(t, "POST", apiCancel, nil, 403)
+	foreign.web(t, "POST", webCancel, nil, 403)
+	after, err := repo.Queries.GetArtifactGate(t.Context(), key)
+	require.NoError(t, err)
+	require.Equal(t, before, after)
+	deploymentAfter, err := repo.Queries.GetDeployment(
+		t.Context(),
+		deployment.ID,
+	)
+	require.NoError(t, err)
+	require.Equal(t, deploymentBefore, deploymentAfter)
+	var writes int
+	require.NoError(t, repo.DB.QueryRowContext(t.Context(),
+		`SELECT COUNT(*) FROM audit_log
+		WHERE action IN ('approve_artifact', 'reject_artifact', 'cancel_deployment')`,
+	).Scan(&writes))
+	require.Zero(t, writes)
+	// The owning maintainer can cancel the same live deployment.
+	body := owner.api(t, "POST", apiCancel, nil, 200)
+	require.JSONEq(t, `{"status":"cancelled"}`, string(body))
+	cancelled, err := repo.Queries.GetDeployment(t.Context(), deployment.ID)
+	require.NoError(t, err)
+	require.Equal(t, "cancelled", cancelled.Status)
+	cancellations, err := repo.Queries.ListAuditLogsFiltered(t.Context(),
+		db.ListAuditLogsFilteredParams{
+			FAction:   sql.NullString{String: "cancel_deployment", Valid: true},
+			PageLimit: 2,
+		})
+	require.NoError(t, err)
+	require.Len(t, cancellations, 1)
+	event := cancellations[0]
+	require.Equal(t, sql.NullInt64{Int64: ownerID, Valid: true}, event.UserID)
+	require.Equal(t, "deployment", event.EntityType)
+	require.Equal(
+		t,
+		sql.NullInt64{Int64: deployment.ID, Valid: true},
+		event.EntityID,
+	)
+	var details struct {
+		ProjectID int64 `json:"project_id"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(event.Details.String), &details))
+	require.Equal(t, f.project.ID, details.ProjectID)
+	f.api(t, "POST", apiPath+"/approve", approval, 409)
+}
+
+func gateProjectActor(
+	t *testing.T,
+	f *artifactE2E,
+	name, role, memberRole string,
+	projectID int64,
+) (*artifactE2E, int64) {
+	t.Helper()
+	actor := *f
+	repo := f.h.repo
+	user := seedAPIUser(t, repo, name+"-"+role+"@gate.example", role)
+	require.NoError(t, repo.Queries.AddProjectMember(t.Context(),
+		db.AddProjectMemberParams{
+			ProjectID: projectID, UserID: user.ID, Role: memberRole,
+		}))
+	_, actor.token = seedAPIToken(t, repo, user.ID)
+	actor.session = memberRoleSession(t, f.h, user.ID)
+	actor.csrf = "member-role-csrf"
+	return &actor, user.ID
 }
