@@ -10,13 +10,53 @@ Image and chart publication require successful source and configuration scans fr
 The scanner fixture suite and API-token regression test run only for merge requests.
 See [GitLab CI](gitlab-ci.md) for schedule, credential, and runner setup.
 
+## Security workstreams
+
+Use the [security dashboard](https://gitlab.durp.info/durfy/apps/durpdeploy/-/work_items/42)
+to track security verification across the project.
+Use the linked issues for detailed acceptance criteria and follow-up work.
+The table records the issues and evidence inspected at main revision `30078c56`.
+
+| Workstream | GitLab issue | Verification and status |
+| --- | --- | --- |
+| Server-side container-only execution | [#3](https://gitlab.durp.info/durfy/apps/durpdeploy/-/work_items/3) | Closed. See the [runner isolation requirements](security.md#execution-boundary). |
+| SonarCloud security and reliability | [#40](https://gitlab.durp.info/durfy/apps/durpdeploy/-/work_items/40) | Open. The [main analysis](https://gitlab.durp.info/durfy/apps/durpdeploy/-/jobs/65415) passed at the inspected revision. Reconcile the historical findings in the issue. |
+| Source, dependency, and secret scanning | [#43](https://gitlab.durp.info/durfy/apps/durpdeploy/-/work_items/43) | Closed. The [source scan](https://gitlab.durp.info/durfy/apps/durpdeploy/-/jobs/65417) passed at the inspected revision. Run `make security-tools` before `make security-scan`. |
+| Production images and deployment configuration | [#44](https://gitlab.durp.info/durfy/apps/durpdeploy/-/work_items/44) | Closed. The [image scan](https://gitlab.durp.info/durfy/apps/durpdeploy/-/jobs/65408) and [configuration scan](https://gitlab.durp.info/durfy/apps/durpdeploy/-/jobs/65416) passed. Use the reproduction commands below. |
+| Authorization and session regression tests | [#45](https://gitlab.durp.info/durfy/apps/durpdeploy/-/work_items/45) | Open. Use the [SQLite regression commands](#sqlite-authorization-checks) for existing browser and HTTP coverage. The issue tracks the remaining API and web matrix. |
+| Secret and artifact boundaries | [#46](https://gitlab.durp.info/durfy/apps/durpdeploy/-/work_items/46) | Open. The bounded fuzz targets below cover redaction and archive paths. The issue tracks end-to-end gaps. |
+| Authenticated runtime scanning | [#47](https://gitlab.durp.info/durfy/apps/durpdeploy/-/work_items/47) | Open. Use the disposable transport fixture as the starting point for the planned scanner checks. |
+| Fuzzing and lifecycle races | [#48](https://gitlab.durp.info/durfy/apps/durpdeploy/-/work_items/48) | Closed. [MR !88](https://gitlab.durp.info/durfy/apps/durpdeploy/-/merge_requests/88) delivered the bounded checks described below. |
+| Authentication and deployment resilience | [#49](https://gitlab.durp.info/durfy/apps/durpdeploy/-/work_items/49) | Open. The issue tracks bounded load, resource measurements, and recovery checks. |
+| HTTPS and exposed services | [#50](https://gitlab.durp.info/durfy/apps/durpdeploy/-/work_items/50) | Closed. [MR !106](https://gitlab.durp.info/durfy/apps/durpdeploy/-/merge_requests/106) delivered the checks. Run `make transport-security-quick` to reproduce the functional checks. |
+
+Record the tested revision, tool version, command, result, and job URL in each workstream issue.
+If startup, authentication, scanning, or cleanup fails, record the whole check as failed.
+If discovery finds no targets, record the check as failed.
+Run active scans and load checks only on isolated, disposable instances.
+Use synthetic data and enforce resource limits.
+Exclude production agents from test fixtures.
+Clean up test resources after success, failure, or cancellation.
+Remove credentials, authorization headers, cookies, and sensitive deployment data from commands, issue comments, and retained reports.
+Record the owner, scope, reason, and expiration for each maintainer-approved exception.
+
+### SQLite authorization checks
+
+Run these commands in a disposable development environment.
+The suite starts disposable SQLite instances for its HTTP and browser checks.
+
+```bash
+make ci-browser-prepare swagger-ui-copy
+DURPDEPLOY_EMBEDDED_AGENT_ENABLED=false make auth-mfa-e2e-sqlite
+```
+
 ## Bounded fuzzing and race checks
 
 Merge request Go suites replay native fuzz seeds and committed regression inputs.
-Every merge request pipeline also runs bounded exploration across five offline targets.
+Merge request pipelines with the `full-ci` label run bounded exploration across five offline targets.
 Findings and timeouts fail the required `fuzz` job.
 Scheduled pipelines run the same exploration.
-Manual pipelines enable exploration when `CI_FUZZ=true`.
+Manual pipelines enable exploration when `CI_FUZZ=true` or `CI_FULL_TESTS=true`.
 Cache-cleanup schedules exclude these jobs.
 
 `FuzzReadJSON` checks closed-schema JSON, chunked input, stable errors, and bounded body reads.
