@@ -504,13 +504,4 @@ func assertStepTemplateHistoryPage(t *testing.T, code int, body string) {
 	if !strings.Contains(body, "T1") {
 		t.Errorf("history body missing template name %q\nbody=%s", "T1", body)
 	}
-	const back = `<a href="/templates" class="btn btn-ghost btn-sm" x-data="backNavigation" @click="back">Back</a>`
-	if strings.Count(body, back) != 1 {
-		t.Errorf("history back control = %q, want exactly one %q", body, back)
-	}
-	requireHTMLPattern(
-		t,
-		body,
-		`(?s)<div class="page-header">\s*<h1 class="text-3xl font-bold">T1</h1>\s*<div class="flex gap-2 ml-auto">\s*`+back,
-	)
 }

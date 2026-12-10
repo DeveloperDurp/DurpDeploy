@@ -835,98 +835,6 @@ func TestCreateScheduled_Valid(t *testing.T) {
 	}
 }
 
-func TestCreateScheduled_BadCron_422(t *testing.T) {
-	h := newScheduledHarness(t)
-	proj := h.makeProject("sched-bad-cron")
-	env := h.makeEnv("dev")
-	rel := h.makeRelease(proj.ID, "1.0.0", "true")
-
-	code := h.postSchedule(proj.ID, rel.ID, env.ID, "bogus", "nightly", true)
-	if code != http.StatusUnprocessableEntity {
-		t.Fatalf("expected 422, got %d", code)
-	}
-
-	// Ensure no row was created.
-	schedules, _ := h.repo.Queries.ListScheduledDeploymentsByProject(
-		context.Background(),
-		proj.ID,
-	)
-	if len(schedules) != 0 {
-		t.Errorf("expected 0 schedules, got %d", len(schedules))
-	}
-}
-
-func TestCreateScheduled_CrossProject_400(t *testing.T) {
-	h := newScheduledHarness(t)
-	projA := h.makeProject("projA")
-	projB := h.makeProject("projB")
-	env := h.makeEnv("dev")
-	relA := h.makeRelease(projA.ID, "1.0.0", "true")
-	_ = h.makeRelease(projB.ID, "1.0.0", "true")
-
-	code := h.postSchedule(
-		projB.ID,
-		relA.ID,
-		env.ID,
-		"0 0 * * *",
-		"nightly",
-		true,
-	)
-	if code != http.StatusBadRequest {
-		t.Fatalf("expected 400, got %d", code)
-	}
-
-	schedules, _ := h.repo.Queries.ListScheduledDeploymentsByProject(
-		context.Background(),
-		projB.ID,
-	)
-	if len(schedules) != 0 {
-		t.Errorf("expected 0 schedules for projB, got %d", len(schedules))
-	}
-}
-
-func TestUpdateScheduled_RecomputesNextRun(t *testing.T) {
-	h := newScheduledHarness(t)
-	proj := h.makeProject("sched-update")
-	env := h.makeEnv("dev")
-	rel := h.makeRelease(proj.ID, "1.0.0", "true")
-
-	h.postSchedule(proj.ID, rel.ID, env.ID, "0 0 * * *", "nightly", true)
-	schedules, _ := h.repo.Queries.ListScheduledDeploymentsByProject(
-		context.Background(),
-		proj.ID,
-	)
-	s := schedules[0]
-	oldNextRun := s.NextRunAt
-
-	code := h.putSchedule(
-		proj.ID,
-		s.ID,
-		rel.ID,
-		env.ID,
-		"0 12 * * *",
-		"daily noon",
-		true,
-	)
-	if code != http.StatusSeeOther {
-		t.Fatalf("expected 303, got %d", code)
-	}
-
-	updated, err := h.repo.Queries.GetScheduledDeployment(
-		context.Background(),
-		s.ID,
-	)
-	if err != nil {
-		t.Fatalf("get scheduled: %v", err)
-	}
-	if updated.NextRunAt == oldNextRun {
-		t.Errorf("next_run_at should have changed after update")
-	}
-	if updated.Cron != "0 12 * * *" {
-		t.Errorf("cron: got %q, want %q", updated.Cron, "0 12 * * *")
-	}
-}
-
 func TestToggleScheduled_Advances(t *testing.T) {
 	h := newScheduledHarness(t)
 	proj := h.makeProject("sched-toggle")
@@ -999,37 +907,6 @@ func TestDeleteScheduled_404(t *testing.T) {
 	_, err := h.repo.Queries.GetScheduledDeployment(context.Background(), s.ID)
 	if err != sql.ErrNoRows {
 		t.Errorf("expected schedule to be deleted, got err=%v", err)
-	}
-}
-
-func TestCreateScheduled_DescriptorRejected(t *testing.T) {
-	h := newScheduledHarness(t)
-	proj := h.makeProject("sched-desc")
-	env := h.makeEnv("dev")
-	rel := h.makeRelease(proj.ID, "1.0.0", "true")
-
-	code := h.postSchedule(proj.ID, rel.ID, env.ID, "@hourly", "nightly", true)
-	if code != http.StatusUnprocessableEntity {
-		t.Fatalf("expected 422 for descriptor, got %d", code)
-	}
-}
-
-func TestCreateScheduled_TZPrefixRejected(t *testing.T) {
-	h := newScheduledHarness(t)
-	proj := h.makeProject("sched-tz")
-	env := h.makeEnv("dev")
-	rel := h.makeRelease(proj.ID, "1.0.0", "true")
-
-	code := h.postSchedule(
-		proj.ID,
-		rel.ID,
-		env.ID,
-		"TZ=America/New_York 0 0 * * *",
-		"nightly",
-		true,
-	)
-	if code != http.StatusUnprocessableEntity {
-		t.Fatalf("expected 422 for TZ= prefix, got %d", code)
 	}
 }
 

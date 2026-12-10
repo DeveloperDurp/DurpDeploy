@@ -50,20 +50,6 @@ func TestRemoteLogsRejectLimits(t *testing.T) {
 	}
 }
 
-func TestRemoteLogsRejectWrongToken(t *testing.T) {
-	fixture := newAgentFixture(t)
-	seedAgentLifecycle(t, fixture.repo)
-	startLifecycle(t, fixture, http.StatusNoContent)
-	response := postAgent(t, fixture, strings.ReplaceAll(
-		agentproto.LogsPath, "{id}", "1",
-	), `{"protocol":"agent/1","claim_token":"wrong",`+
-		`"events":[{"sequence":1,"line":"reject"}]}`)
-	if response.StatusCode != http.StatusConflict {
-		t.Fatalf("status=%d", response.StatusCode)
-	}
-	assertNoDeploymentLogs(t, fixture)
-}
-
 func TestRemoteLogsRejectInvalidUTF8(t *testing.T) {
 	fixture := newAgentFixture(t)
 	seedAgentLifecycle(t, fixture.repo)

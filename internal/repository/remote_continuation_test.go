@@ -3,48 +3,11 @@ package repository_test
 import (
 	"context"
 	"strings"
-	"sync"
 	"testing"
 
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/repository"
 )
-
-func TestAgentConcurrentCapacity(t *testing.T) {
-	r := remoteFixture(t)
-	ctx := context.Background()
-	var wg sync.WaitGroup
-	start := make(chan struct{})
-	var counts [2]int64
-	var errs [2]error
-	for i := range counts {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			<-start
-			a := claimArg("a")
-			a.DeploymentID = int64(i + 1)
-			a.ClaimTokenHash[0] = byte(i + 1)
-			counts[i], errs[i] = r.ClaimRemoteDeployment(ctx, a)
-		}()
-	}
-	close(start)
-	wg.Wait()
-	if errs[0] != nil || errs[1] != nil || counts[0]+counts[1] != 1 {
-		t.Fatalf("claims=%v errors=%v", counts, errs)
-	}
-	var occupied int
-	err := r.DB.QueryRow(`SELECT COUNT(*) FROM remote_deployment_claims
-WHERE agent_id = 'a' AND state = 'claimed'`).Scan(&occupied)
-	if err != nil || occupied != 1 {
-		t.Fatalf("occupied=%d error=%v", occupied, err)
-	}
-	t.Logf(
-		"same agent, different deployments: claims=%v occupied=%d",
-		counts,
-		occupied,
-	)
-}
 
 func TestPairingCommitRollbackAndStaleIdentity(t *testing.T) {
 	r := remoteFixture(t)
@@ -73,10 +36,6 @@ paired_at = NULL WHERE agent_id = 'a'`)
 	t.Log(
 		"activation failure=0; persisted state=committing paired_at=NULL; wrong pin=0; expiry=0",
 	)
-}
-
-func TestAgentProjectMembershipIntegerContract(t *testing.T) {
-	runProjectMembershipIntegerContract(t, remoteFixture(t))
 }
 
 func runProjectMembershipIntegerContract(

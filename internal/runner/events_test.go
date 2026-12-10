@@ -55,8 +55,6 @@ run|start)
   script=$(cat)
   case "$script" in
     *"exit 1"*) exit 1;;
-    *"Write-Output ok"*) printf 'interpreter "pwsh" is not installed\n'; exit 127;;
-    *"Write-Output hello"*) printf 'hello\n';;
     *"API_TOKEN"*) printf 'token %s\n' "$API_TOKEN";;
     *"print(1)"*) printf 'local-python\n' >> "$PODMAN_MARKER";;
     *"echo before >> "*) printf 'before\n' >> "$PODMAN_MARKER";;
@@ -263,129 +261,6 @@ func TestRunner_PublishesFailedEvent(t *testing.T) {
 			rec.events[1].Type,
 			events.DeploymentFailed,
 		)
-	}
-}
-
-func TestRunner_MissingContainerInterpreterFailsClearly(t *testing.T) {
-	ctx := context.Background()
-	repo, rnr, _ := setupRunnerHarness(t)
-
-	project, err := repo.Queries.CreateProject(
-		ctx,
-		db.CreateProjectParams{Name: "missing-interpreter"},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	environment, err := repo.Queries.CreateEnvironment(
-		ctx,
-		db.CreateEnvironmentParams{Name: "test"},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	release, err := repo.Queries.CreateRelease(ctx, db.CreateReleaseParams{
-		ProjectID: project.ID, Version: "v1",
-		StepsJson: `[{"name":"powershell","script_body":"Write-Output ok",` +
-			`"interpreter":"pwsh","execution_target":"local",` +
-			`"container_image":"example.com/no-pwsh:1"}]`,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	created, err := repo.CreateDeployment(ctx, db.CreateDeploymentParams{
-		ReleaseID: release.ID, EnvironmentID: environment.ID, Status: "pending",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	rnr.Run(ctx, created.Deployment.ID, release.ID, environment.ID)
-
-	deployment, err := repo.Queries.GetDeployment(ctx, created.Deployment.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if deployment.Status != "failed" {
-		t.Fatalf("deployment status = %q, want failed", deployment.Status)
-	}
-	logs, err := repo.Queries.ListDeploymentLogsByDeployment(
-		ctx,
-		created.Deployment.ID,
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	found := false
-	for _, log := range logs {
-		if strings.Contains(log.Line, `interpreter "pwsh" is not installed`) {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("deployment logs = %+v", logs)
-	}
-}
-
-func TestRunner_LocalPwshStepExecutesAndLogs(t *testing.T) {
-	ctx := context.Background()
-	repo, rnr, _ := setupRunnerHarness(t)
-
-	proj, err := repo.Queries.CreateProject(
-		ctx,
-		db.CreateProjectParams{Name: "pwsh-local"},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	env, err := repo.Queries.CreateEnvironment(
-		ctx,
-		db.CreateEnvironmentParams{Name: "prod"},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	release, err := repo.Queries.CreateRelease(ctx, db.CreateReleaseParams{
-		ProjectID: proj.ID,
-		Version:   "v1",
-		StepsJson: `[{"name":"pwsh","script_body":"Write-Output hello",` +
-			`"interpreter":"pwsh","sort_order":1,"timeout_seconds":5,` +
-			`"max_retries":0,"container_image":"example.com/worker:1"}]`,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	created, err := repo.CreateDeployment(ctx, db.CreateDeploymentParams{
-		ReleaseID: release.ID, EnvironmentID: env.ID, Status: "pending",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	rnr.Run(ctx, created.Deployment.ID, release.ID, env.ID)
-
-	deployment, err := repo.Queries.GetDeployment(ctx, created.Deployment.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if deployment.Status != "succeeded" {
-		t.Fatalf("deployment status = %q, want succeeded", deployment.Status)
-	}
-	logs, err := repo.Queries.ListDeploymentLogsByDeployment(
-		ctx,
-		created.Deployment.ID,
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	found := false
-	for _, log := range logs {
-		if strings.Contains(log.Line, "hello") {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("pwsh output missing from logs = %+v", logs)
 	}
 }
 

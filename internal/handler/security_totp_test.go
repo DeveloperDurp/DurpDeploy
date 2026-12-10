@@ -124,31 +124,6 @@ func TestSecurity_TOTPEnrollmentRendersRecoveryCodesAfterOneSubmission(
 	}
 }
 
-func TestSecurity_TOTPEnrollmentRemovesVerificationRoute(t *testing.T) {
-	// Given
-	h := newAuthHarness(t)
-	configureMFA(t, h, mfa.Config{})
-	current := seedSession(t, h.repo, h.server, "admin")
-
-	// When
-	response := postSecurityValues(
-		t,
-		current,
-		h.server,
-		"/settings/security/totp/verify",
-		url.Values{"csrf_token": {current.csrfToken}},
-	)
-	defer response.Body.Close()
-
-	// Then
-	if response.StatusCode != http.StatusNotFound {
-		t.Fatalf(
-			"retired verification route status = %d, want 404",
-			response.StatusCode,
-		)
-	}
-}
-
 func TestSecurity_TOTPBeginRedirectsWhenSessionIsStale(t *testing.T) {
 	// Given
 	h := newAuthHarness(t)

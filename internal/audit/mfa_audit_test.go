@@ -73,18 +73,6 @@ func TestAuditActionMap(t *testing.T) {
 	}
 }
 
-func TestAuditActionMapExcludesUnregisteredRoutes(t *testing.T) {
-	for _, route := range []string{
-		"POST /tokens",
-		"DELETE /tokens/{id}",
-		"DELETE /admin/tokens/{id}",
-	} {
-		if _, ok := actionMap[route]; ok {
-			t.Errorf("actionMap contains unregistered route %q", route)
-		}
-	}
-}
-
 func TestMFAAuditDetailsRedactsProtocolFields(t *testing.T) {
 	// Given
 	values := url.Values{

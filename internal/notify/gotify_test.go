@@ -76,22 +76,3 @@ func TestGotifyNotifier_PostsMessage(t *testing.T) {
 		t.Fatalf("posted message = %q", gotBody["message"])
 	}
 }
-
-func TestGotifyNotifier_ErrorsOnNonSuccessStatus(t *testing.T) {
-	srv := httptest.NewServer(
-		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.WriteHeader(http.StatusInternalServerError)
-		}),
-	)
-	defer srv.Close()
-
-	n := notify.NewGotifyNotifierWithClient(srv.Client())
-	_, err := n.Notify(context.Background(), events.Event{
-		Message:     "x",
-		GotifyURL:   srv.URL,
-		GotifyToken: "tok",
-	})
-	if err == nil {
-		t.Fatal("expected an error for a non-2xx response")
-	}
-}

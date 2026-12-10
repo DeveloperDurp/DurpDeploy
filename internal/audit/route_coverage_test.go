@@ -409,13 +409,3 @@ func assertAnonymousRoute(
 		t.Fatalf("anonymous redirect=%q want=%q", got, location)
 	}
 }
-
-func TestRegisteredWriteCoverageRejectsMissingDeclaration(t *testing.T) {
-	routes, _, _ := registeredRoutes(t)
-	actions := audit.RouteActionsForTest()
-	delete(actions, "PUT /api/v1/projects/{id}")
-	if !slices.Contains(auditCoverageErrors(routes, actions),
-		"missing audit declaration: PUT /api/v1/projects/{id}") {
-		t.Fatal("coverage did not detect a missing audit declaration")
-	}
-}

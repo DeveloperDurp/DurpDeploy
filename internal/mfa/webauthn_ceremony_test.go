@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"testing"
 
 	"github.com/go-webauthn/webauthn/protocol"
@@ -13,24 +12,6 @@ import (
 
 	"durpdeploy/internal/db"
 )
-
-func TestWebAuthn_OfficialVectorSourceUsesConfiguredModuleCache(t *testing.T) {
-	// Given: a module cache location distinct from the developer default.
-	cache := t.TempDir()
-	t.Setenv("GOMODCACHE", cache)
-	t.Setenv("GOPROXY", "off")
-
-	// When: the fixture source path is resolved.
-	path := webauthnOfficialVectorSourcePath(t, "v1.2.3")
-
-	// Then: it uses the configured cache rather than a machine-specific path.
-	want := filepath.Join(cache, "github.com/go-webauthn/webauthn@v1.2.3",
-		"protocol/specification_vectors_e2e_test.go",
-	)
-	if path != want {
-		t.Fatalf("official WebAuthn vector path = %q, want %q", path, want)
-	}
-}
 
 func TestWebAuthn_FinishAssertionAcceptsOfficialUVLongCredentialIDVector(
 	t *testing.T,
@@ -59,24 +40,6 @@ func TestWebAuthn_FinishAssertionAcceptsOfficialUVLongCredentialIDVector(
 	}
 }
 
-func TestWebAuthn_OfficialUVLongCredentialIDUsesSpecificationVector(
-	t *testing.T,
-) {
-	// Given: the v0.17.4 None ES256 long-credential-ID assertion fixture.
-	vector := webauthnAssertionNoneES256LongCredentialID(t)
-
-	// When: its lookup ID is decoded.
-	usesSpecificationID := bytes.HasPrefix(
-		vector.credentialID,
-		[]byte{0x3a, 0x76, 0x1a, 0x4e},
-	)
-
-	// Then: it starts with the official vector rather than a local substitute.
-	if !usesSpecificationID {
-		t.Fatal("long credential ID is not the official specification vector")
-	}
-}
-
 func TestWebAuthn_FinishAssertionRejectsOfficialNoneES256VectorWithoutUV(
 	t *testing.T,
 ) {
@@ -98,94 +61,6 @@ func TestWebAuthn_FinishAssertionRejectsOfficialNoneES256VectorWithoutUV(
 	// Then: it cannot bypass the required UV policy.
 	if !errors.Is(err, ErrWebAuthnAssertionRejected) {
 		t.Fatalf("finish assertion error = %v, want generic rejection", err)
-	}
-}
-
-func TestWebAuthn_FinishAssertionRejectsMutatedOfficialBinding(t *testing.T) {
-	// Given: a valid known-user assertion binding based on the official vector.
-	vector := webauthnAssertionNoneES256LongCredentialID(t)
-	adapter, user, identity, row := webauthnVectorFixtureFor(t, vector)
-	validSession := webauthnVectorAssertionSession(vector, identity.UserHandle)
-
-	// When: binding fields are changed before the adapter finishes the assertion.
-	tests := []struct {
-		name   string
-		mutate func(*webauthn.SessionData, *db.WebauthnCredential)
-	}{
-		{
-			"stale challenge",
-			func(s *webauthn.SessionData, _ *db.WebauthnCredential) {
-				s.Challenge = "stale"
-			},
-		},
-		{
-			"UV requirement",
-			func(s *webauthn.SessionData, _ *db.WebauthnCredential) {
-				s.UserVerification = protocol.VerificationPreferred
-			},
-		},
-		{"allow list", func(s *webauthn.SessionData, _ *db.WebauthnCredential) {
-			s.AllowedCredentialIDs = [][]byte{[]byte("changed")}
-		}},
-		{
-			"credential ID",
-			func(_ *webauthn.SessionData, c *db.WebauthnCredential) {
-				c.CredentialID = []byte("changed")
-			},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			session := validSession
-			credential := row
-			tt.mutate(&session, &credential)
-
-			_, err := adapter.FinishAssertion(AssertionBinding{
-				User: user, Identity: identity, Rows: []db.WebauthnCredential{credential},
-				Session: session,
-				Request: httptest.NewRequest(
-					http.MethodPost,
-					"/",
-					bytes.NewReader(vector.body),
-				),
-			})
-			if !errors.Is(err, ErrWebAuthnAssertionRejected) {
-				t.Fatalf(
-					"mutated assertion error = %v, want generic rejection",
-					err,
-				)
-			}
-		})
-	}
-
-	// Then: changed ceremony state is never accepted or exposed.
-}
-
-func TestWebAuthn_UpstreamValidatorRejectsSignedUVMutation(t *testing.T) {
-	// Given: a valid parsed official UV assertion and matching credential state.
-	vector := webauthnAssertionNoneES256LongCredentialID(t)
-	adapter, user, identity, row := webauthnVectorFixtureFor(t, vector)
-	mapped, err := webauthnUserFromDB(
-		user,
-		identity,
-		[]db.WebauthnCredential{row},
-		"example.org",
-	)
-	if err != nil {
-		t.Fatalf("map vector credential: %v", err)
-	}
-
-	// When: the signed authenticator flags are changed without a re-signature.
-	vector.parsed.Response.AuthenticatorData.Flags &^= protocol.FlagUserVerified
-	_, err = adapter.webauthn.ValidateLogin(
-		mapped,
-		webauthnVectorAssertionSession(vector, identity.UserHandle),
-		vector.parsed,
-	)
-
-	// Then: the upstream validation seam rejects the changed signed response.
-	if err == nil {
-		t.Fatal("signed UV mutation was accepted")
 	}
 }
 

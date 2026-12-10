@@ -137,21 +137,6 @@ func TestChallenge_IssuePersistsOnlyHashes(t *testing.T) {
 	}
 }
 
-func TestChallenge_IssueAcceptsPendingLoginPurpose(t *testing.T) {
-	// Given
-	service, binding, _ := newChallengeServiceForTest(t)
-
-	// When
-	_, err := service.Issue(context.Background(), ChallengeIssue{
-		UserID: binding.UserID, Purpose: ChallengePurposeLoginMFA,
-	})
-
-	// Then
-	if err != nil {
-		t.Fatalf("issue pending login challenge: %v", err)
-	}
-}
-
 func TestChallenge_IssueFailureRollsBackExpiredCleanup(t *testing.T) {
 	service, binding, _ := newChallengeServiceForTest(t)
 	expiredAt := service.clock().Add(challengeTTL)

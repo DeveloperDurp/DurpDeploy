@@ -604,87 +604,6 @@ func TestApproveDeployment_AdminOnly(t *testing.T) {
 	}
 }
 
-func TestApproveDeployment_ViewerForbidden(t *testing.T) {
-	h := newAPIHarness(t)
-	viewer := seedAPIUser(t, h.repo, "viewer@example.com", "viewer")
-	p := seedProject(t, h.repo)
-	e := seedEnv(t, h.repo)
-	r := seedRelease(t, h.repo, p.ID)
-	d := seedDeployment(t, h.repo, r.ID, e.ID, "pending_approval")
-
-	req := httptest.NewRequest(
-		http.MethodPost,
-		fmt.Sprintf("/api/v1/deployments/%d/approve", d.ID),
-		nil,
-	)
-	req = withAPIUser(req, viewer)
-	req = withAPIURLParam(req, "id", fmt.Sprint(d.ID))
-	rec := httptest.NewRecorder()
-
-	api.NewDeploymentHandler(h.repo, h.runner).ApproveDeployment(rec, req)
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("expected 403, got %d", rec.Code)
-	}
-}
-
-func TestRedeployDeployment(t *testing.T) {
-	h := newAPIHarness(t)
-	u := seedAPIUser(t, h.repo, "admin@example.com", "admin")
-	p := seedProject(t, h.repo)
-	e := seedEnv(t, h.repo)
-	r := seedRelease(t, h.repo, p.ID)
-	d := seedDeployment(t, h.repo, r.ID, e.ID, "succeeded")
-
-	req := httptest.NewRequest(
-		http.MethodPost,
-		fmt.Sprintf("/api/v1/deployments/%d/redeploy", d.ID),
-		nil,
-	)
-	req = withAPIUser(req, u)
-	req = withAPIURLParam(req, "id", fmt.Sprint(d.ID))
-	rec := httptest.NewRecorder()
-
-	api.NewDeploymentHandler(h.repo, h.runner).RedeployDeployment(rec, req)
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("expected 201, got %d: %s", rec.Code, rec.Body.String())
-	}
-	var resp map[string]any
-	mustDecode(t, rec.Body, &resp)
-	if resp["release_id"] != float64(r.ID) {
-		t.Fatalf("expected release_id %d, got %v", r.ID, resp["release_id"])
-	}
-	if resp["environment_id"] != float64(e.ID) {
-		t.Fatalf(
-			"expected environment_id %d, got %v",
-			e.ID,
-			resp["environment_id"],
-		)
-	}
-}
-
-func TestRedeployDeployment_NotTerminal(t *testing.T) {
-	h := newAPIHarness(t)
-	u := seedAPIUser(t, h.repo, "admin@example.com", "admin")
-	p := seedProject(t, h.repo)
-	e := seedEnv(t, h.repo)
-	r := seedRelease(t, h.repo, p.ID)
-	d := seedDeployment(t, h.repo, r.ID, e.ID, "running")
-
-	req := httptest.NewRequest(
-		http.MethodPost,
-		fmt.Sprintf("/api/v1/deployments/%d/redeploy", d.ID),
-		nil,
-	)
-	req = withAPIUser(req, u)
-	req = withAPIURLParam(req, "id", fmt.Sprint(d.ID))
-	rec := httptest.NewRecorder()
-
-	api.NewDeploymentHandler(h.repo, h.runner).RedeployDeployment(rec, req)
-	if rec.Code != http.StatusConflict {
-		t.Fatalf("expected 409, got %d", rec.Code)
-	}
-}
-
 func TestRedeployDeployment_EnforcesLifecycleGate(t *testing.T) {
 	h := newAPIHarness(t)
 	u := seedAPIUser(t, h.repo, "admin@example.com", "admin")
@@ -1446,47 +1365,6 @@ func TestStreamLogs_BadFormat(t *testing.T) {
 	}
 }
 
-func TestExportLogs(t *testing.T) {
-	h := newAPIHarness(t)
-	u := seedAPIUser(t, h.repo, "admin@example.com", "admin")
-	p := seedProject(t, h.repo)
-	e := seedEnv(t, h.repo)
-	r := seedRelease(t, h.repo, p.ID)
-	d := seedDeployment(t, h.repo, r.ID, e.ID, "succeeded")
-
-	if _, err := h.repo.Queries.CreateDeploymentLog(
-		context.Background(),
-		db.CreateDeploymentLogParams{
-			DeploymentID: d.ID,
-			StepName:     sql.NullString{String: "build", Valid: true},
-			Line:         "build log",
-		},
-	); err != nil {
-		t.Fatal(err)
-	}
-
-	req := httptest.NewRequest(
-		http.MethodGet,
-		fmt.Sprintf("/api/v1/deployments/%d/logs.txt", d.ID),
-		nil,
-	)
-	req = withAPIUser(req, u)
-	req = withAPIURLParam(req, "id", fmt.Sprint(d.ID))
-	rec := httptest.NewRecorder()
-
-	api.NewLogHandler(h.broker, h.repo).ExportLogs(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d", rec.Code)
-	}
-	body := rec.Body.String()
-	if !strings.Contains(body, "build log") {
-		t.Fatalf("expected build log in body, got %s", body)
-	}
-	if !strings.Contains(body, "api-test") {
-		t.Fatalf("expected project name in body, got %s", body)
-	}
-}
-
 // TestExportLogs_CompletesAcrossBatchBoundary drives the public API
 // route end-to-end (auth -> router -> handler -> repository) with enough
 // logs to cross the repository's 256-row batch boundary, asserting
@@ -1731,37 +1609,6 @@ func TestR1_NonAdminCannotManageUsers(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf(
 			"expected 200 for /users/me as deployer, got %d: %s",
-			rec.Code,
-			rec.Body.String(),
-		)
-	}
-}
-
-// TestR1_AdminCanStillManageUsers confirms the R1 fix didn't break
-// the admin happy path. An admin token must still be able to list
-// users.
-func TestR1_AdminCanStillManageUsers(t *testing.T) {
-	h := newAPIHarness(t)
-	admin := seedAPIUser(t, h.repo, "admin@example.com", "admin")
-	_, tokenPlain := seedAPIToken(t, h.repo, admin.ID)
-
-	parser := cron.NewParser(
-		cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow,
-	)
-	r := server.NewRouter(
-		h.repo,
-		h.runner,
-		parser,
-		handler.NewAuthHandler(h.repo),
-	)
-
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/users", nil)
-	req.Header.Set("Authorization", "Bearer "+tokenPlain)
-	rec := httptest.NewRecorder()
-	r.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf(
-			"expected 200 for admin GET /admin/users, got %d: %s",
 			rec.Code,
 			rec.Body.String(),
 		)

@@ -148,26 +148,6 @@ func TestSteps_ExistingImagelessLocalUpdateRejected(t *testing.T) {
 	h.assertStatus(t, rec, 400)
 }
 
-func TestSteps_AgentStepRejectsContainerImage(t *testing.T) {
-	h := newHarness(t)
-	token := h.adminToken(t)
-	project := h.seedProject(t, h.seedUser(t, "owner@example.com", "admin"))
-	h.seedAgentLabel(t, "linux")
-
-	rec := h.request(
-		t,
-		"POST",
-		fmt.Sprintf("/api/v1/projects/%d/steps", project.ID),
-		token,
-		createStepBody(
-			"agent",
-			"harbor.durp.info/dockerhub/library/alpine:3.20",
-			nil,
-		),
-	)
-	h.assertStatus(t, rec, 400)
-}
-
 func TestSteps_VariableNamesValidation(t *testing.T) {
 	h := newHarness(t)
 	token := h.adminToken(t)
@@ -225,38 +205,6 @@ func TestSteps_VariableNamesValidation(t *testing.T) {
 			h.assertStatus(t, rec, 400)
 		})
 	}
-}
-
-func TestSteps_UpdateRejectsReservedVariableName(t *testing.T) {
-	h := newHarness(t)
-	token := h.adminToken(t)
-	project := h.seedProject(t, h.seedUser(t, "owner@example.com", "admin"))
-	path := fmt.Sprintf("/api/v1/projects/%d/steps", project.ID)
-	rec := h.request(
-		t,
-		"POST",
-		path,
-		token,
-		createStepBody(
-			"local",
-			"harbor.durp.info/dockerhub/library/alpine:3.20",
-			nil,
-		),
-	)
-	h.assertStatus(t, rec, 201)
-
-	rec = h.request(
-		t,
-		"PUT",
-		path+"/1",
-		token,
-		createStepBody(
-			"local",
-			"harbor.durp.info/dockerhub/library/alpine:3.20",
-			[]string{"HOME"},
-		),
-	)
-	h.assertStatus(t, rec, 400)
 }
 
 func TestSteps_AgentAllowsContainerReservedVariableName(t *testing.T) {
@@ -391,6 +339,15 @@ func TestSteps_ReorderPreservesContainerConfig(t *testing.T) {
 		`{"step_ids":[2,1]}`,
 	)
 	h.assertStatus(t, rec, 200)
+	var reordered []struct {
+		ID int64 `json:"id"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &reordered); err != nil {
+		t.Fatalf("decode reordered steps: %v (body=%s)", err, rec.Body.String())
+	}
+	if len(reordered) != 2 || reordered[0].ID != 2 || reordered[1].ID != 1 {
+		t.Fatalf("reordered step IDs = %+v, want [2 1]", reordered)
+	}
 	rec = h.request(t, "GET", path+"/1", token, "")
 	h.assertStatus(t, rec, 200)
 	assertStepContainerFields(

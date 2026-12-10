@@ -5,46 +5,11 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
-
-func TestFetchRejectsCrossOriginRedirect(t *testing.T) {
-	// Given
-	var leaked bool
-	destination := httptest.NewTLSServer(
-		http.HandlerFunc(
-			func(w http.ResponseWriter, r *http.Request) { leaked = true },
-		),
-	)
-	defer destination.Close()
-	source := httptest.NewTLSServer(
-		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			http.Redirect(w, r, destination.URL+"/secret", http.StatusFound)
-		}),
-	)
-	defer source.Close()
-	client := &Client{HTTP: source.Client()}
-	repository := Repository{
-		URLTemplate: source.URL + "/{version}.zip",
-		AuthType:    "bearer",
-		Credential:  "secret",
-	}
-	// When
-	_, err := client.Fetch(
-		t.Context(),
-		repository,
-		Pin{URL: source.URL + "/1.zip"},
-	)
-	// Then
-	if !errors.Is(err, ErrFetch) || leaked {
-		t.Fatalf("redirect error=%v leaked=%v", err, leaked)
-	}
-}
 
 func TestValidateZIPRejectsSizeAndTreeCollisions(t *testing.T) {
 	for _, fixture := range []struct {

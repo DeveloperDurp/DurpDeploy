@@ -140,8 +140,11 @@ func checkAgentArtifactAdmissionRelease(
 	)
 	require.True(t, ok, "handler retained admission")
 	done()
-	if status == 200 {
+	switch status {
+	case http.StatusOK:
 		require.Equal(t, data, body)
+	case http.StatusBadGateway:
+		require.Empty(t, body)
 	}
 	if scenario == "removed claim" ||
 		scenario == "lookup failure" {

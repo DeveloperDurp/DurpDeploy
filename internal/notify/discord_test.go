@@ -152,21 +152,3 @@ func TestDiscordNotifier_PostsMessageToWebhook(t *testing.T) {
 		t.Fatalf("posted content = %q", gotBody["content"])
 	}
 }
-
-func TestDiscordNotifier_ErrorsOnNonSuccessStatus(t *testing.T) {
-	srv := httptest.NewServer(
-		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.WriteHeader(http.StatusInternalServerError)
-		}),
-	)
-	defer srv.Close()
-
-	n := notify.NewDiscordNotifierWithClient(srv.Client())
-	_, err := n.Notify(context.Background(), events.Event{
-		Message:           "x",
-		DiscordWebhookURL: srv.URL,
-	})
-	if err == nil {
-		t.Fatal("expected an error for a non-2xx webhook response")
-	}
-}

@@ -2,7 +2,6 @@ package migrate
 
 import (
 	"database/sql"
-	"fmt"
 	"testing"
 
 	"durpdeploy/internal/db"
@@ -217,18 +216,5 @@ func assertPermissionRoleUser(
 	requireNoError(t, err, "read retained token project")
 	if len(ids) != 1 || ids[0] != projectID {
 		t.Fatal("token project was lost")
-	}
-}
-
-func TestPermissionRolesFreshSQLiteConstraints(t *testing.T) {
-	conn, err := Run(":memory:")
-	requireNoError(t, err, "fresh migration")
-	t.Cleanup(func() { testutil.Close(t, conn) })
-	for _, role := range roles.All() {
-		_, err := db.New(conn).CreateUser(t.Context(), db.CreateUserParams{
-			Email: fmt.Sprintf("%s@fresh.test", role), Name: role,
-			PasswordHash: "hash", Role: role,
-		})
-		requireNoError(t, err, "create role")
 	}
 }

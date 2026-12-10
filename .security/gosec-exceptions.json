@@ -200,11 +200,11 @@
   {
     "rule": "G118",
     "file": "cmd/server/main.go",
-    "line": "477",
-    "source_sha256": "4098fb3a18d60f83ff8c20dd93e3ba5baf94b038ad41de1a34c3a6f93aecf8c3",
+    "line": "467",
+    "source_sha256": "6b3065a1cc17b9146590c72e9fc57107212738c4f41498ef6f900ba3656344dc",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
-    "reason": "Detached persisted deployment must outlive its HTTP/scheduler/startup request. DeploymentRunner.Run owns cancel registration; Cancel and KillAll cancel/drain work. Evidence: runner_control.go, shutdown_test.go, runbook_cancel_test.go."
+    "reason": "Detached persisted deployment must outlive its HTTP/scheduler/startup request. DeploymentRunner.Run owns cancel registration; Cancel and KillAll cancel/drain work. Evidence: runner_control.go, shutdown_test.go, runbooks_test.go."
   },
   {
     "rule": "G124",

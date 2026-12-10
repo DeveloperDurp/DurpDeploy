@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"durpdeploy/internal/config"
 	agentproto "github.com/DeveloperDurp/durpdeploy-agent/protocol"
@@ -111,7 +112,11 @@ func TestPollResourcePolicyCustomIdle(t *testing.T) {
 	settings := config.Defaults()
 	settings.Limits.Execution.MaxRetries++
 	f := newAgentFixtureWithDSNAndPollInterval(
-		t, ":memory:?_pragma=foreign_keys(1)", shortPollInterval, nil, settings,
+		t,
+		":memory:?_pragma=foreign_keys(1)",
+		10*time.Millisecond,
+		nil,
+		settings,
 	)
 	defaults, err := resourcepolicy.Defaults().Advertisement()
 	require.NoError(t, err)

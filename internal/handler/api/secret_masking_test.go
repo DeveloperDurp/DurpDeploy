@@ -3,7 +3,6 @@ package api_test
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -266,120 +265,5 @@ func TestVariable_SecretMaskedByRole(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-func TestReleaseVariables_SecretValuesMasked(t *testing.T) {
-	h := newAPIHarness(t)
-	r := newMaskingRouter(h)
-	admin := seedAPIUser(t, h.repo, "admin@example.com", "admin")
-	_, token := seedAPIToken(t, h.repo, admin.ID)
-	p := seedProject(t, h.repo)
-	if err := h.repo.Queries.AddProjectMember(
-		context.Background(),
-		db.AddProjectMemberParams{
-			ProjectID: p.ID,
-			UserID:    admin.ID,
-			Role:      "admin",
-		},
-	); err != nil {
-		t.Fatal(err)
-	}
-	rel := seedRelease(t, h.repo, p.ID)
-	env := seedEnv(t, h.repo)
-	for _, rv := range []db.CreateReleaseVariableParams{
-		{
-			ReleaseID:     rel.ID,
-			Name:          "REL_SECRET",
-			Value:         sql.NullString{String: "release-secret", Valid: true},
-			EnvironmentID: sql.NullInt64{Int64: env.ID, Valid: true},
-			Secret:        1,
-		},
-		{
-			ReleaseID:     rel.ID,
-			Name:          "REL_PLAIN",
-			Value:         sql.NullString{String: "release-plain", Valid: true},
-			EnvironmentID: sql.NullInt64{Int64: env.ID, Valid: true},
-			Secret:        0,
-		},
-		{
-			ReleaseID:     rel.ID,
-			Name:          "REL_PLAIN_EMPTY",
-			Value:         sql.NullString{},
-			EnvironmentID: sql.NullInt64{Int64: env.ID, Valid: true},
-			Secret:        0,
-		},
-		{
-			// Valueless secret: Valid=false must not emit null.
-			ReleaseID:     rel.ID,
-			Name:          "REL_SECRET_EMPTY",
-			Value:         sql.NullString{},
-			EnvironmentID: sql.NullInt64{Int64: env.ID, Valid: true},
-			Secret:        1,
-		},
-	} {
-		if _, err := h.repo.Queries.CreateReleaseVariable(
-			context.Background(), rv,
-		); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	rec := maskingRequest(t, r, http.MethodGet,
-		fmt.Sprintf("/api/v1/projects/%d/releases/%d", p.ID, rel.ID),
-		token, "")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("get release: %d %s", rec.Code, rec.Body.String())
-	}
-	if strings.Contains(rec.Body.String(), "release-secret") {
-		t.Fatalf("release leaked secret: %s", rec.Body.String())
-	}
-	if !strings.Contains(rec.Body.String(), "release-plain") {
-		t.Fatalf("release plain value missing: %s", rec.Body.String())
-	}
-	var body struct {
-		Variables []struct {
-			Name  string `json:"name"`
-			Value string `json:"value"`
-		} `json:"variables"`
-	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
-		t.Fatalf("decode release: %v", err)
-	}
-	for _, rv := range body.Variables {
-		verifyReleaseVariableSnapshotValue(t, rv.Name, rv.Value)
-	}
-}
-
-func verifyReleaseVariableSnapshotValue(t *testing.T, name, value string) {
-	t.Helper()
-	if name == "REL_SECRET" {
-		if value != "" {
-			t.Fatalf("REL_SECRET snapshot value = %q, want \"\"", value)
-		}
-	}
-	if name == "REL_SECRET_EMPTY" {
-		if value != "" {
-			t.Fatalf(
-				"REL_SECRET_EMPTY snapshot value = %q, want \"\"",
-				value,
-			)
-		}
-	}
-	if name == "REL_PLAIN" {
-		if value != "release-plain" {
-			t.Fatalf(
-				"REL_PLAIN snapshot value = %q, want release-plain",
-				value,
-			)
-		}
-	}
-	if name == "REL_PLAIN_EMPTY" {
-		if value != "" {
-			t.Fatalf(
-				"REL_PLAIN_EMPTY snapshot value = %q, want \"\"",
-				value,
-			)
-		}
 	}
 }

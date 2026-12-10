@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"durpdeploy/internal/db"
@@ -188,47 +189,6 @@ func checkPasskeyLoginCounter(t *testing.T, counter int64, auditFailure bool) {
 	assertPasskeyWarningAudit(t, h, user.ID, "login", expected)
 }
 
-func TestLogin_WebAuthnAndDialogBindingsAreDelegated(t *testing.T) {
-	source, err := os.ReadFile(
-		filepath.Join("..", "..", "static", "js", "app.js"),
-	)
-	if err != nil {
-		t.Fatalf("read frontend source: %v", err)
-	}
-	content := string(source)
-	for _, initialBinding := range []string{
-		`document.querySelectorAll('[data-webauthn-register]')`,
-		`document.querySelectorAll('[data-webauthn-authenticate]')`,
-		`document.querySelectorAll('[data-mfa-reset-confirmation-dialog]')`,
-		`document.querySelectorAll('[data-passkey-delete-confirmation-dialog]')`,
-		`document.querySelectorAll('[data-security-disable-confirmation-dialog]')`,
-	} {
-		if strings.Contains(content, initialBinding) {
-			t.Errorf("frontend retains initial-load binding %q", initialBinding)
-		}
-	}
-	for _, delegatedBinding := range []string{
-		`target.closest('[data-webauthn-register]')`,
-		`target.closest('[data-webauthn-authenticate]')`,
-		`function registerSecurityConfirmation(prefix)`,
-		"form.getAttribute(dialogAttribute)",
-		"target.closest(`[data-${prefix}-confirm]`)",
-		`document.addEventListener('submit', (event) => {`,
-		`document.addEventListener('close', (event) => {`,
-		`document.addEventListener('cancel', (event) => {`,
-		`registerSecurityConfirmation('mfa-reset');`,
-		`registerSecurityConfirmation('passkey-delete');`,
-		`registerSecurityConfirmation('security-disable');`,
-	} {
-		if !strings.Contains(content, delegatedBinding) {
-			t.Errorf(
-				"frontend is missing delegated binding %q",
-				delegatedBinding,
-			)
-		}
-	}
-}
-
 func officialUVAssertion(t *testing.T) ([]byte, []byte, []byte) {
 	t.Helper()
 	credentialID := officialUVCredentialID(t)
@@ -268,34 +228,62 @@ func officialUVAssertion(t *testing.T) ([]byte, []byte, []byte) {
 	return credentialID, publicKey, body
 }
 
+var (
+	officialUVCredentialOnce sync.Once
+	officialUVCredentialRaw  []byte
+	officialUVCredentialErr  error
+)
+
 func officialUVCredentialID(t *testing.T) []byte {
 	t.Helper()
-	moduleDir, err := exec.Command(
-		"go", "list", "-m", "-f", "{{.Dir}}",
-		"github.com/go-webauthn/webauthn",
-	).Output()
-	if err != nil {
-		t.Fatalf("resolve WebAuthn module: %v", err)
+	officialUVCredentialOnce.Do(func() {
+		moduleDir, err := exec.Command(
+			"go", "list", "-m", "-f", "{{.Dir}}",
+			"github.com/go-webauthn/webauthn",
+		).Output()
+		if err != nil {
+			officialUVCredentialErr = fmt.Errorf(
+				"resolve WebAuthn module: %w",
+				err,
+			)
+			return
+		}
+		source, err := os.ReadFile(filepath.Join(
+			strings.TrimSpace(string(moduleDir)),
+			"protocol/specification_vectors_e2e_test.go",
+		))
+		if err != nil {
+			officialUVCredentialErr = fmt.Errorf(
+				"read official WebAuthn vector: %w",
+				err,
+			)
+			return
+		}
+		const marker = "name:                        \"NoneES256LongCredentialID\""
+		start := bytes.Index(source, []byte(marker))
+		if start < 0 {
+			officialUVCredentialErr = fmt.Errorf(
+				"official WebAuthn vector is unavailable",
+			)
+			return
+		}
+		const field = "credentialID:                \""
+		start += bytes.Index(source[start:], []byte(field)) + len(field)
+		end := bytes.IndexByte(source[start:], '"')
+		if end < 0 {
+			officialUVCredentialErr = fmt.Errorf(
+				"official WebAuthn credential ID is malformed",
+			)
+			return
+		}
+		officialUVCredentialRaw, officialUVCredentialErr = hex.DecodeString(
+			string(source[start : start+end]),
+		)
+	})
+	if officialUVCredentialErr != nil {
+		t.Fatal(officialUVCredentialErr)
 	}
-	source, err := os.ReadFile(filepath.Join(
-		strings.TrimSpace(string(moduleDir)),
-		"protocol/specification_vectors_e2e_test.go",
-	))
-	if err != nil {
-		t.Fatalf("read official WebAuthn vector: %v", err)
-	}
-	const marker = "name:                        \"NoneES256LongCredentialID\""
-	start := bytes.Index(source, []byte(marker))
-	if start < 0 {
-		t.Fatal("official WebAuthn vector is unavailable")
-	}
-	const field = "credentialID:                \""
-	start += bytes.Index(source[start:], []byte(field)) + len(field)
-	end := bytes.IndexByte(source[start:], '"')
-	if end < 0 {
-		t.Fatal("official WebAuthn credential ID is malformed")
-	}
-	return decodeHex(t, string(source[start:start+end]))
+	return append([]byte(nil), officialUVCredentialRaw...)
 }
 
 func decodeHex(t *testing.T, value string) []byte {

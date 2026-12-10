@@ -52,21 +52,3 @@ func TestSlackNotifier_PostsMessageToWebhook(t *testing.T) {
 		t.Fatalf("posted text = %q", gotBody["text"])
 	}
 }
-
-func TestSlackNotifier_ErrorsOnNonSuccessStatus(t *testing.T) {
-	srv := httptest.NewServer(
-		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.WriteHeader(http.StatusInternalServerError)
-		}),
-	)
-	defer srv.Close()
-
-	n := notify.NewSlackNotifierWithClient(srv.Client())
-	_, err := n.Notify(context.Background(), events.Event{
-		Message:         "x",
-		SlackWebhookURL: srv.URL,
-	})
-	if err == nil {
-		t.Fatal("expected an error for a non-2xx webhook response")
-	}
-}

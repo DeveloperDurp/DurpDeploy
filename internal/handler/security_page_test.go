@@ -4,8 +4,6 @@ import (
 	"context"
 	"io"
 	"net/http"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -64,21 +62,6 @@ func TestSecurityPage_renders_own_factor_state_for_every_role(t *testing.T) {
 			t.Error("viewer security page exposed Tokens")
 		}
 	}
-}
-
-func TestUsersList_renders_admin_mfa_reset_for_other_users(t *testing.T) {
-	// Given
-	fixture := newMobileStructuralFixture(t)
-
-	// When
-	body := fixture.getHTML(t, fixture.admin, "/admin/users")
-
-	// Then
-	requireHTMLPattern(
-		t,
-		body,
-		`(?s)<form method="post" action="/admin/users/\d+/mfa-reset"[^>]*>.*?name="reason" value="administrative_reset".*?>Reset MFA</button>`,
-	)
 }
 
 func TestSecurityPage_renders_enrolled_factor_metadata(t *testing.T) {
@@ -273,36 +256,4 @@ func enrollmentButton(content, action, label string) string {
 		return ""
 	}
 	return match[1]
-}
-
-func TestWebAuthnBrowserSource_uses_native_same_origin_ceremonies(
-	t *testing.T,
-) {
-	// Given
-	source, err := os.ReadFile(
-		filepath.Join("..", "..", "static", "js", "app.js"),
-	)
-	if err != nil {
-		t.Fatalf("read browser source: %v", err)
-	}
-
-	// When
-	content := string(source)
-
-	// Then
-	for _, marker := range []string{
-		"navigator.credentials.create",
-		"navigator.credentials.get",
-		"base64URLToBuffer",
-		"bufferToBase64URL",
-		"credentials: 'same-origin'",
-		"AbortError",
-	} {
-		if !strings.Contains(content, marker) {
-			t.Errorf("WebAuthn browser source omitted %q", marker)
-		}
-	}
-	if strings.Contains(content, "sessionStorage") {
-		t.Error("WebAuthn browser source must not use session storage")
-	}
 }

@@ -13,6 +13,14 @@ func TestHashPassword_BasicRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("hash password: %v", err)
 	}
+	const prefix = "$argon2id$v=19$m=65536,t=2,p=2$"
+	if !strings.HasPrefix(hash, prefix) {
+		t.Fatalf("expected hash to start with %q, got %q", prefix, hash)
+	}
+	parts := strings.Split(hash, "$")
+	if len(parts) != 6 || parts[4] == "" || parts[5] == "" {
+		t.Fatalf("malformed PHC hash %q", hash)
+	}
 	if !auth.VerifyPassword(hash, "hunter2") {
 		t.Fatal("expected hunter2 to verify against its hash")
 	}
@@ -48,41 +56,6 @@ func TestHashPassword_DifferentSalts(t *testing.T) {
 			"expected two hashes of the same password to differ (different random salts)",
 		)
 	}
-	if !auth.VerifyPassword(h1, "same") {
-		t.Fatal("expected h1 to verify as same")
-	}
-	if !auth.VerifyPassword(h2, "same") {
-		t.Fatal("expected h2 to verify as same")
-	}
-}
-
-func TestHashPassword_SameSaltSameOutput(t *testing.T) {
-	// Skipped: HashPassword does not expose salt injection, and the public
-	// API is intentionally stateless. Determinism is guaranteed by the
-	// argon2.IDKey contract (same salt + same params = same output), which
-	// is verified indirectly by the round-trip tests above.
-	t.Skip("salt injection not exposed by public API")
-}
-
-func TestHashPassword_PHCFormat(t *testing.T) {
-	hash, err := auth.HashPassword("hunter2")
-	if err != nil {
-		t.Fatalf("hash password: %v", err)
-	}
-	prefix := "$argon2id$v=19$m=65536,t=2,p=2$"
-	if !strings.HasPrefix(hash, prefix) {
-		t.Fatalf("expected hash to start with %q, got %q", prefix, hash)
-	}
-	parts := strings.Split(hash, "$")
-	if len(parts) != 6 {
-		t.Fatalf("expected 6 $-separated parts, got %d in %q", len(parts), hash)
-	}
-	if parts[4] == "" {
-		t.Fatal("expected non-empty salt part")
-	}
-	if parts[5] == "" {
-		t.Fatal("expected non-empty hash part")
-	}
 }
 
 func TestVerifyPassword_WrongAlgorithm(t *testing.T) {
@@ -104,23 +77,6 @@ func TestVerifyPassword_Malformed(t *testing.T) {
 		if auth.VerifyPassword(c, "hunter2") {
 			t.Fatalf("expected malformed hash %q to be rejected", c)
 		}
-	}
-}
-
-func TestVerifyPassword_TimingSafe(t *testing.T) {
-	// Timing safety is provided by crypto/subtle.ConstantTimeCompare in
-	// VerifyPassword. A direct unit-test assertion would require
-	// nanosecond-level timing control, so we rely on code review and the
-	// contract of subtle.ConstantTimeCompare.
-	hash, err := auth.HashPassword("hunter2")
-	if err != nil {
-		t.Fatalf("hash password: %v", err)
-	}
-	if auth.VerifyPassword(hash, "hunter2") != true {
-		t.Fatal("expected correct password to verify")
-	}
-	if auth.VerifyPassword(hash, "hunter3") != false {
-		t.Fatal("expected wrong password to fail verification")
 	}
 }
 

@@ -8,30 +8,12 @@ import (
 	"testing"
 )
 
-func TestRemoteDeploymentClaimMigrationBaseline(t *testing.T) {
-	forEachRemoteClaimDatabase(
-		t,
-		func(t *testing.T, fixture remoteClaimTestDB) {
-			conn := fixture.openBaseline(t)
-			fixture.seedRemoteClaimPrerequisites(t, conn, true)
-
-			var count int
-			err := conn.QueryRow(`SELECT COUNT(*)
-			FROM environment_agent_assignments WHERE environment_id=2`).Scan(&count)
-			requireNoError(t, err, "count baseline assignments")
-			if count != 2 {
-				t.Fatalf("baseline assignments=%d want=2", count)
-			}
-			assertRemoteClaimSchemaAbsent(t, conn)
-		},
-	)
-}
-
 func TestRemoteDeploymentClaimMigration(t *testing.T) {
 	forEachRemoteClaimDatabase(
 		t,
 		func(t *testing.T, fixture remoteClaimTestDB) {
 			conn := fixture.openBaseline(t)
+			assertRemoteClaimSchemaAbsent(t, conn)
 			fixture.seedRemoteClaimPrerequisites(t, conn, false)
 			requireNoError(t, conn.Close(), "close baseline connection")
 

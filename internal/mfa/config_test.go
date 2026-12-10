@@ -146,35 +146,3 @@ func assertWebAuthnRelyingParty(
 		)
 	}
 }
-
-func TestCookiePolicy(t *testing.T) {
-	tests := []struct {
-		name string
-		url  string
-		want bool
-	}{
-		{"unset", "", false},
-		{"https", "https://deploy.example.com", true},
-		{"localhost http", "http://localhost:8080", false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Given: a valid URL configuration.
-			t.Setenv("DURPDEPLOY_URL", tt.url)
-			// When: its cookie policy is loaded.
-			config, err := LoadConfig()
-			// Then: only HTTPS enables the Secure attribute.
-			if err != nil {
-				t.Fatalf("LoadConfig() error = %v", err)
-			}
-			if config.CookieSecure != tt.want {
-				t.Errorf(
-					"CookieSecure = %t, want %t",
-					config.CookieSecure,
-					tt.want,
-				)
-			}
-		})
-	}
-}

@@ -45,7 +45,7 @@ import (
 )
 
 // defaultDSN mirrors the historical hardcoded DSN. Production overrides it
-// via DURPDEPLOY_DB (see loadDSN).
+// via DURPDEPLOY_DB (see loadDSNWithLookup).
 const defaultDSN = startupconfig.DefaultDSN
 
 type oidcServicesConfig struct {
@@ -132,13 +132,8 @@ func main() {
 	runServer()
 }
 
-// loadDSN returns the SQLite DSN from DURPDEPLOY_DB, falling back to the
-// local-dev default. Both the server and the admin CLI route through here so
-// they always agree on which database is in use.
-func loadDSN() string {
-	return loadDSNWithLookup(os.LookupEnv)
-}
-
+// loadDSNWithLookup returns the SQLite DSN from DURPDEPLOY_DB, falling back to
+// the local-dev default.
 func loadDSNWithLookup(lookup startupconfig.Lookup) string {
 	if dsn, _ := lookup("DURPDEPLOY_DB"); dsn != "" {
 		return dsn
@@ -146,13 +141,8 @@ func loadDSNWithLookup(lookup startupconfig.Lookup) string {
 	return defaultDSN
 }
 
-// loadAddr returns the HTTP listen address. The default preserves the
-// historical :8080 behavior; tests can bind 127.0.0.1:0-style addresses by
-// setting DURPDEPLOY_ADDR.
-func loadAddr() string {
-	return loadAddrWithLookup(os.LookupEnv)
-}
-
+// loadAddrWithLookup returns the HTTP listen address from DURPDEPLOY_ADDR,
+// falling back to the default :8080 address.
 func loadAddrWithLookup(lookup startupconfig.Lookup) string {
 	if addr, _ := lookup("DURPDEPLOY_ADDR"); addr != "" {
 		return addr
@@ -484,7 +474,7 @@ func recoverPendingDeployments(
 const minAdminPasswordLen = 12
 
 // runAdmin implements `durpdeploy admin create --email X --password Y`.
-// It opens the same database the server uses (via loadDSN), runs migrations
+// It opens the same database the server uses (via loadDSNWithLookup), runs migrations
 // so a fresh install works without the server having run first, and creates
 // an admin user with an argon2id password hash. Returns the process exit code.
 //

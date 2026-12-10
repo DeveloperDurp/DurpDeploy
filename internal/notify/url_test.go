@@ -2,7 +2,6 @@ package notify_test
 
 import (
 	"context"
-	"net/http"
 	"strings"
 	"testing"
 
@@ -75,12 +74,5 @@ func TestSlackNotifierBlocksResolvedLocalhost(t *testing.T) {
 	})
 	if err == nil {
 		t.Fatal("expected localhost delivery to be blocked")
-	}
-}
-
-func TestNotifierWithClientAllowsTestServers(t *testing.T) {
-	n := notify.NewSlackNotifierWithClient(http.DefaultClient)
-	if n == nil {
-		t.Fatal("expected notifier")
 	}
 }

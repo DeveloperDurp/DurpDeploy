@@ -81,6 +81,12 @@ func TestMFASchema_PreservesBinaryCredentialsAndRollsBack(t *testing.T) {
 		t.Fatalf("get WebAuthn credential: %v", err)
 	}
 	if !bytes.Equal(credential.PublicKey, publicKey) ||
+		credential.AttestationType != "none" ||
+		credential.AttestationFormat != "none" ||
+		!bytes.Equal(credential.AttestationClientDataJson, []byte{12}) ||
+		!bytes.Equal(credential.AttestationClientDataHash, []byte{13}) ||
+		!bytes.Equal(credential.AttestationAuthenticatorData, []byte{14}) ||
+		credential.AttestationPublicKeyAlgorithm != -7 ||
 		!bytes.Equal(credential.AttestationObject, attestationObject) {
 		t.Fatalf("credential binary fields = %#v", credential)
 	}

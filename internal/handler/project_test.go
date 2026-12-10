@@ -486,78 +486,6 @@ func TestProjectPanel_FreeFloating(t *testing.T) {
 	}
 }
 
-func TestProjectPages_RenderExpectedBackControls(t *testing.T) {
-	// Given
-	h := newProjectHarness(t)
-	proj := h.makeProject("back-controls")
-	viewer := seedSession(t, h.repo, h.server.URL, "viewer")
-	if err := h.repo.Queries.AddProjectMember(
-		context.Background(),
-		db.AddProjectMemberParams{
-			ProjectID: proj.ID,
-			UserID:    viewer.user.ID,
-			Role:      "deployer",
-		},
-	); err != nil {
-		t.Fatalf("add viewer project member: %v", err)
-	}
-	projectBack := `<a href="/projects" class="btn btn-ghost btn-sm" x-data="backNavigation" @click="back">Back</a>`
-	notificationBack := fmt.Sprintf(
-		`<a href="/projects/%d" class="btn btn-ghost btn-sm" x-data="backNavigation" @click="back">Back</a>`,
-		proj.ID,
-	)
-
-	// When
-	projectPage := h.getProjectPage(proj.ID)
-	notificationPage := h.getProjectNotificationsPage(proj.ID)
-	h.sess = viewer
-	viewerNotificationPage := h.getProjectNotificationsPage(proj.ID)
-
-	// Then
-	if strings.Count(projectPage, projectBack) != 1 {
-		t.Errorf(
-			"project back control = %q, want exactly one %q",
-			projectPage,
-			projectBack,
-		)
-	}
-	requireHTMLPattern(
-		t,
-		projectPage,
-		`(?s)<div class="page-header">\s*<h1 class="text-3xl font-bold">back-controls</h1>\s*<div[^>]*>.*?`+projectBack,
-	)
-	if strings.Count(notificationPage, notificationBack) != 1 {
-		t.Errorf(
-			"notification back control = %q, want exactly one %q",
-			notificationPage,
-			notificationBack,
-		)
-	}
-	if !strings.Contains(notificationPage, `>Save</button>`) {
-		t.Error("writer notification page missing Save control")
-	}
-	requireHTMLPattern(
-		t,
-		notificationPage,
-		`(?s)<div class="page-header">\s*<h1 class="text-3xl font-bold">Notifications</h1>\s*<div class="flex gap-2">\s*<button type="submit" class="btn btn-primary btn-sm">Save</button>\s*`+notificationBack,
-	)
-	if strings.Count(viewerNotificationPage, notificationBack) != 1 {
-		t.Errorf(
-			"viewer notification back control = %q, want exactly one %q",
-			viewerNotificationPage,
-			notificationBack,
-		)
-	}
-	if strings.Contains(viewerNotificationPage, `>Save</button>`) {
-		t.Error("viewer notification page should not render Save control")
-	}
-	requireHTMLPattern(
-		t,
-		viewerNotificationPage,
-		`(?s)<div class="page-header">\s*<h1 class="text-3xl font-bold">Notifications</h1>\s*<div class="flex gap-2">\s*`+notificationBack,
-	)
-}
-
 // TestStepsPage_RendersFullPage verifies the new dedicated /steps-page
 // route renders both step names, an Add Step button, and breadcrumbs
 // pointing back to the project.
@@ -596,14 +524,6 @@ func TestStepsPage_RendersFullPage(t *testing.T) {
 			t.Errorf("steps page missing %q", marker)
 		}
 	}
-	requireHTMLPattern(
-		t,
-		body,
-		fmt.Sprintf(
-			`(?s)<div class="page-header">\s*<h1 class="min-w-0 w-full break-words sm:w-auto sm:flex-1 text-3xl font-bold">Steps for .*?</h1>\s*<div class="flex gap-2">\s*<button[^>]*data-show-step-variables[^>]*>View Variables</button>\s*<a href="/projects/%d" class="btn btn-ghost btn-sm" x-data="backNavigation" @click="back">Back</a>\s*</div>`,
-			proj.ID,
-		),
-	)
 }
 
 // TestVariablesPreview_ShowsTopVarsAndManageLink verifies the project
@@ -861,58 +781,6 @@ func assertProjectNotificationsPage(t *testing.T, notifPage string) {
 	}
 }
 
-func TestProjectPage_EditInMenuDeleteOnEditForm(t *testing.T) {
-	h := newProjectHarness(t)
-	proj := h.makeProject("placement")
-
-	listPage := h.getProjectsList()
-	detailPage := h.getProjectPage(proj.ID)
-	editPage, err := h.authedClient().Get(
-		fmt.Sprintf("%s/projects/%d/edit", h.server.URL, proj.ID),
-	)
-	if err != nil {
-		t.Fatalf("GET edit: %v", err)
-	}
-	defer editPage.Body.Close()
-	if editPage.StatusCode != 200 {
-		t.Fatalf("edit status %d", editPage.StatusCode)
-	}
-	editBuf := new(bytes.Buffer)
-	testutil.ReadFrom(t, editBuf, editPage.Body)
-	editBody := editBuf.String()
-
-	editLink := fmt.Sprintf(`href="/projects/%d/edit"`, proj.ID)
-	if strings.Count(detailPage, editLink) != 1 ||
-		!strings.Contains(detailPage, editLink+`>Edit Project</a>`) ||
-		strings.Contains(detailPage, `id="project-edit-dialog"`) {
-		t.Error("project detail should offer one full-page Edit Project link")
-	}
-	if strings.Contains(listPage, editLink) {
-		t.Errorf("projects list should not contain Edit link")
-	}
-
-	if !strings.Contains(
-		editBody,
-		fmt.Sprintf(`hx-delete="/projects/%d"`, proj.ID),
-	) {
-		t.Errorf("edit form should contain Delete button (hx-delete)")
-	}
-	if strings.Contains(
-		detailPage,
-		fmt.Sprintf(`hx-delete="/projects/%d"`, proj.ID),
-	) {
-		t.Errorf(
-			"project detail page should not contain Delete button (moved to edit form)",
-		)
-	}
-	if strings.Contains(
-		listPage,
-		fmt.Sprintf(`hx-delete="/projects/%d"`, proj.ID),
-	) {
-		t.Errorf("projects list should not contain Delete button")
-	}
-}
-
 // TestProjectDelete_FromProjectPageNavigatesAway verifies that deleting
 // from the project page navigates to /projects (not the in-place list
 // re-render that the list page uses).
@@ -967,25 +835,5 @@ func TestProjectDelete_FromProjectPageNavigatesAway(t *testing.T) {
 	}
 	if loc := nonHxResp.Header.Get("Location"); loc != "/projects" {
 		t.Errorf("non-HX Location: got %q, want /projects", loc)
-	}
-}
-
-// TestProjectsList_OmitsDeployButtonAndDetailHasIt verifies the new
-// placement: Deploy lives on the project detail page (paired with Edit
-// and Back), not on the projects list. The list is a read-only summary.
-func TestProjectsList_OmitsDeployButtonAndDetailHasIt(t *testing.T) {
-	h := newProjectHarness(t)
-	proj := h.makeProject("deploy-on-detail")
-
-	listPage := h.getProjectsList()
-	detailPage := h.getProjectPage(proj.ID)
-
-	want := fmt.Sprintf(`href="/projects/%d/deploy"`, proj.ID)
-
-	if strings.Contains(listPage, want) {
-		t.Errorf("projects list should not contain %s", want)
-	}
-	if !strings.Contains(detailPage, want) {
-		t.Errorf("project detail page should contain %s", want)
 	}
 }

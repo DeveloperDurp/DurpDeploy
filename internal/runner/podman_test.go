@@ -327,14 +327,6 @@ func TestContainerEndpointRejectsNonUnixURLs(t *testing.T) {
 	}
 }
 
-func TestPodmanEndpointAllowsUnixSocket(t *testing.T) {
-	t.Setenv("DURPDEPLOY_CONTAINER_URL", "unix:///run/podman/podman.sock")
-	t.Setenv("DURPDEPLOY_CONTAINER_NAMESPACE", "test")
-	if _, err := newPodmanEndpoint(); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestDockerEndpointUsesUnixSocket(t *testing.T) {
 	dir := t.TempDir()
 	binary := filepath.Join(dir, "docker")

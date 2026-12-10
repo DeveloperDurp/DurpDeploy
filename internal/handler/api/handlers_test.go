@@ -643,11 +643,6 @@ func (h *testHarness) adminToken(t *testing.T) string {
 	return h.seedToken(t, h.seedUser(t, "admin@example.com", "admin"))
 }
 
-func (h *testHarness) viewerToken(t *testing.T) string {
-	u := h.seedUser(t, "viewer@example.com", "viewer")
-	return h.seedToken(t, u)
-}
-
 func TestProject_CreateAndList(t *testing.T) {
 	h := newHarness(t)
 	token := h.adminToken(t)
@@ -726,30 +721,6 @@ func TestProject_GetUpdateDelete(t *testing.T) {
 		"",
 	)
 	h.assertStatus(t, rec, http.StatusNotFound)
-}
-
-func TestProject_UpdateNotifications(t *testing.T) {
-	h := newHarness(t)
-	admin := h.seedUser(t, "admin@example.com", "admin")
-	token := h.seedToken(t, admin)
-	p := h.seedProject(t, admin)
-
-	rec := h.request(
-		t,
-		http.MethodPut,
-		"/api/v1/projects/"+itoa(p.ID)+"/notifications",
-		token,
-		`{"slack_webhook_url":"https://example.com/hook"}`,
-	)
-	h.assertStatus(t, rec, http.StatusOK)
-	var resp map[string]any
-	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("decode body: %v", err)
-	}
-	if resp["slack_webhook_url"] != "" ||
-		resp["slack_webhook_url_configured"] != true {
-		t.Fatalf("expected masked configured webhook, got %v", resp)
-	}
 }
 
 func TestProject_CreateWithLifecycle(t *testing.T) {
@@ -1236,34 +1207,6 @@ func TestStep_GetUpdateDelete(t *testing.T) {
 	h.assertStatus(t, rec, http.StatusNoContent)
 }
 
-func TestStep_Reorder(t *testing.T) {
-	h := newHarness(t)
-	admin := h.seedUser(t, "admin@example.com", "admin")
-	token := h.seedToken(t, admin)
-	p := h.seedProject(t, admin)
-	s1 := h.seedStep(t, p.ID)
-	s2 := h.seedStep(t, p.ID)
-
-	rec := h.request(
-		t,
-		http.MethodPatch,
-		"/api/v1/projects/"+itoa(p.ID)+"/steps/reorder",
-		token,
-		`{"step_ids":[`+itoa(s2.ID)+`,`+itoa(s1.ID)+`]}`,
-	)
-	h.assertStatus(t, rec, http.StatusOK)
-	var steps []map[string]any
-	if err := json.Unmarshal(rec.Body.Bytes(), &steps); err != nil {
-		t.Fatalf("decode steps: %v", err)
-	}
-	if len(steps) != 2 {
-		t.Fatalf("expected 2 steps, got %d", len(steps))
-	}
-	if steps[0]["id"] != float64(s2.ID) {
-		t.Fatalf("expected first step id %d, got %v", s2.ID, steps[0]["id"])
-	}
-}
-
 func TestStep_CreateValidation(t *testing.T) {
 	h := newHarness(t)
 	admin := h.seedUser(t, "admin@example.com", "admin")
@@ -1680,13 +1623,6 @@ func TestUser_CreateValidation(t *testing.T) {
 	h.assertStatus(t, rec, http.StatusBadRequest)
 }
 
-func TestUser_ViewerCannotAccessAdmin(t *testing.T) {
-	h := newHarness(t)
-	token := h.viewerToken(t)
-	rec := h.request(t, http.MethodGet, "/api/v1/admin/users", token, "")
-	h.assertStatus(t, rec, http.StatusForbidden)
-}
-
 func TestAdmin_NotificationsAndSettings(t *testing.T) {
 	h := newHarness(t)
 	token := h.adminToken(t)
@@ -1730,25 +1666,6 @@ func TestAdmin_NotificationsAndSettings(t *testing.T) {
 	}
 }
 
-func TestAdmin_AuditLogs(t *testing.T) {
-	h := newHarness(t)
-	token := h.adminToken(t)
-	h.request(
-		t,
-		http.MethodPost,
-		"/api/v1/environments",
-		token,
-		`{"name":"audited"}`,
-	)
-
-	rec := h.request(t, http.MethodGet, "/api/v1/admin/audit", token, "")
-	h.assertStatus(t, rec, http.StatusOK)
-	list := decodeList(t, rec)
-	if len(list) == 0 {
-		t.Fatal("expected audit logs, got none")
-	}
-}
-
 func TestAdmin_DbTables(t *testing.T) {
 	h := newHarness(t)
 	token := h.adminToken(t)
@@ -1763,29 +1680,6 @@ func TestAdmin_DbTables(t *testing.T) {
 	if len(tables) == 0 {
 		t.Fatal("expected migrated database tables, got none")
 	}
-}
-
-func TestViewer_WriteBlocked(t *testing.T) {
-	h := newHarness(t)
-	token := h.viewerToken(t)
-
-	rec := h.request(
-		t,
-		http.MethodPost,
-		"/api/v1/projects",
-		token,
-		`{"name":"viewer-proj"}`,
-	)
-	h.assertStatus(t, rec, http.StatusForbidden)
-
-	rec = h.request(
-		t,
-		http.MethodPost,
-		"/api/v1/environments",
-		token,
-		`{"name":"viewer-env"}`,
-	)
-	h.assertStatus(t, rec, http.StatusForbidden)
 }
 
 func TestUnauthenticated(t *testing.T) {

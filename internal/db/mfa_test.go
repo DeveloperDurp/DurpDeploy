@@ -9,41 +9,6 @@ import (
 	"durpdeploy/internal/db"
 )
 
-func TestAuthDB_BaselineAuthArtifacts(t *testing.T) {
-	// Given a migrated database.
-	ctx := context.Background()
-	queries, _ := newAuthTestDB(t)
-	user, err := queries.CreateUser(ctx, db.CreateUserParams{
-		Email: "baseline@example.com", PasswordHash: "hash", Name: "Baseline", Role: "admin",
-	})
-	if err != nil {
-		t.Fatalf("create user: %v", err)
-	}
-
-	// When the existing user, session, and API token contracts are used.
-	_, err = queries.CreateSession(ctx, db.CreateSessionParams{
-		ID: "baseline-session", UserID: user.ID, CsrfToken: "csrf", ExpiresAt: 1_700_003_600,
-		IpAddress: sql.NullString{}, UserAgent: sql.NullString{},
-	})
-	if err != nil {
-		t.Fatalf("create session: %v", err)
-	}
-	_, err = queries.CreateApiToken(ctx, db.CreateApiTokenParams{
-		ID: "baseline-token", UserID: user.ID, Name: "Baseline", TokenPrefix: "ddp_pat_",
-		TokenHash: "baseline-token-hash", Scope: "global", ExpiresAt: sql.NullInt64{},
-	})
-	if err != nil {
-		t.Fatalf("create API token: %v", err)
-	}
-
-	// Then their baseline persistence contracts remain available.
-	if _, err := queries.GetSession(ctx, db.GetSessionParams{
-		ID: "baseline-session", ExpiresAt: 1_700_000_000,
-	}); err != nil {
-		t.Fatalf("get session: %v", err)
-	}
-}
-
 func TestMFASchema_RejectsInvalidAndDuplicateArtifacts(t *testing.T) {
 	// Given a migrated database and an MFA user.
 	ctx := context.Background()

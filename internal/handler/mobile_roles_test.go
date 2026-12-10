@@ -2,9 +2,21 @@ package handler_test
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 )
+
+func requireHTMLPattern(t *testing.T, body, pattern string) {
+	t.Helper()
+	matches, err := regexp.MatchString(pattern, body)
+	if err != nil {
+		t.Fatalf("compile pattern %q: %v", pattern, err)
+	}
+	if !matches {
+		t.Errorf("missing rendered HTML marker %q", pattern)
+	}
+}
 
 func TestMobile_RenderedHTML_renders_writer_controls_when_authorized(
 	t *testing.T,

@@ -160,10 +160,15 @@ func TestBus_PublishRecordsResultsAndFillsSettings(t *testing.T) {
 
 	ok := &fakeNotifier{name: "slack"}
 	skip := &fakeNotifier{name: "email", skip: true}
+	failing := &fakeNotifier{
+		name:    "discord",
+		failErr: context.DeadlineExceeded,
+	}
 
 	bus := events.NewBus(repo)
 	bus.Register(ok)
 	bus.Register(skip)
+	bus.Register(failing)
 
 	bus.Publish(ctx, events.Event{
 		Type:      events.DeploymentStarted,
@@ -200,43 +205,10 @@ func TestBus_PublishRecordsResultsAndFillsSettings(t *testing.T) {
 	if results["email"] != "skipped" {
 		t.Fatalf("email result = %q, want skipped", results["email"])
 	}
-}
-
-// TestBus_PublishRecordsFailure: a notifier returning an error is recorded
-// as "failed: <err>" rather than aborting the publish or the other notifiers.
-func TestBus_PublishRecordsFailure(t *testing.T) {
-	repo := newTestRepo(t)
-	ctx := context.Background()
-
-	proj, err := repo.Queries.CreateProject(
-		ctx,
-		db.CreateProjectParams{Name: "p1"},
-	)
-	if err != nil {
-		t.Fatalf("create project: %v", err)
-	}
-
-	failing := &fakeNotifier{name: "slack", failErr: context.DeadlineExceeded}
-
-	bus := events.NewBus(repo)
-	bus.Register(failing)
-	bus.Publish(ctx, events.Event{ProjectID: proj.ID, Message: "x"})
-
-	rows, err := repo.Queries.ListNotificationEvents(ctx, 10)
-	if err != nil {
-		t.Fatalf("list events: %v", err)
-	}
-	if len(rows) != 1 {
-		t.Fatalf("event rows = %d, want 1", len(rows))
-	}
-	var results map[string]string
-	if err := json.Unmarshal([]byte(rows[0].Results), &results); err != nil {
-		t.Fatalf("unmarshal results: %v", err)
-	}
-	if results["slack"] == "" || results["slack"] == "ok" {
+	if results["discord"] == "" || results["discord"] == "ok" {
 		t.Fatalf(
-			"slack result = %q, want a failed: ... status",
-			results["slack"],
+			"discord result = %q, want a failed: ... status",
+			results["discord"],
 		)
 	}
 }

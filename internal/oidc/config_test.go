@@ -7,8 +7,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-
-	"durpdeploy/internal/mfa"
 )
 
 const testClientSecret = "super-secret-client-value"
@@ -193,21 +191,6 @@ func TestLoadConfigEnabled(t *testing.T) {
 				t.Errorf("LoadConfig() = %#v, want %#v", config, tt.wantConfig)
 			}
 		})
-	}
-}
-
-func TestExistingPublicURLCharacterization(t *testing.T) {
-	// Given: the existing loopback HTTP development URL.
-	t.Setenv("DURPDEPLOY_URL", "http://localhost:8080")
-	// When: MFA loads the pre-existing public URL contract.
-	config, err := mfa.LoadConfig()
-	// Then: its historical local development behavior remains accepted.
-	if err != nil || !config.WebAuthn.Enabled || config.CookieSecure {
-		t.Fatalf(
-			"mfa config = %#v, %v; want enabled insecure loopback",
-			config,
-			err,
-		)
 	}
 }
 

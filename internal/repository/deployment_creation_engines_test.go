@@ -15,9 +15,10 @@ import (
 )
 
 type deploymentCreationEngine struct {
-	name   string
-	dsn    string
-	driver string
+	name     string
+	dsn      string
+	driver   string
+	migrated bool
 }
 
 func forEachDeploymentCreationEngine(
@@ -37,7 +38,9 @@ func newDeploymentCreationEngine(
 	name string,
 ) deploymentCreationEngine {
 	t.Helper()
-	return deploymentCreationEngineForDSN(t, name, RepositoryDatabaseDSN)
+	engine := deploymentCreationEngineForDSN(t, name, RepositoryDatabaseDSN)
+	engine.migrated = true
+	return engine
 }
 
 const repositoryLockTestDeadline = 150 * time.Millisecond
@@ -88,9 +91,23 @@ func openDeploymentCreationEngine(
 	engine deploymentCreationEngine,
 ) (*Repository, *Repository) {
 	t.Helper()
-	primary, err := migrate.Run(engine.dsn)
+	var (
+		primary *sql.DB
+		err     error
+	)
+	if engine.migrated {
+		primary, err = sql.Open(engine.driver, engine.dsn)
+		if err == nil {
+			err = primary.Ping()
+		}
+	} else {
+		primary, err = migrate.Run(engine.dsn)
+	}
 	if err != nil {
-		t.Fatalf("migrate %s: %v", engine.name, err)
+		if primary != nil {
+			_ = primary.Close()
+		}
+		t.Fatalf("open %s: %v", engine.name, err)
 	}
 	t.Cleanup(func() {
 		if err := primary.Close(); err != nil {

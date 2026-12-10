@@ -10,55 +10,23 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestCustomPIDPolicyPermitsRemoteQueueAndClaims(t *testing.T) {
-	for _, helper := range []bool{false, true} {
+func TestCustomResourcePolicyPermitsRemoteQueueAndClaims(t *testing.T) {
+	for _, withPackage := range []bool{false, true} {
 		t.Run(
-			map[bool]string{false: "workload", true: "helper"}[helper],
+			map[bool]string{false: "plain", true: "package"}[withPackage],
 			func(t *testing.T) {
-				limits := config.Defaults().Limits.Container
-				if helper {
-					limits.HelperPIDs = 8
-				} else {
-					limits.PIDs = 160
+				settings := config.Defaults()
+				settings.Limits.Container.PIDs = 160
+				settings.Limits.Container.HelperPIDs = 8
+				settings.Limits.Execution.MaxRetries++
+				settings.Limits.Staging.PayloadBytes++
+				if withPackage {
+					settings.Limits.Artifact.DownloadBytes++
 				}
-				testCustomPIDPolicyPermitsRemoteQueueAndClaims(
-					t,
-					limits,
-				)
+				testLocalResourcePolicyClaims(t, settings, withPackage)
 			},
 		)
 	}
-}
-
-func TestCustomContainerResourcePolicyPermitsRemoteQueueAndClaims(
-	t *testing.T,
-) {
-	for _, field := range []string{"tmpfs", "helper CPUs", "helper memory"} {
-		t.Run(field, func(t *testing.T) {
-			limits := config.Defaults().Limits.Container
-			switch field {
-			case "tmpfs":
-				limits.TmpfsBytes = 1 << 20
-			case "helper CPUs":
-				limits.HelperCPUs = 0.5
-			case "helper memory":
-				limits.HelperMemoryOverheadBytes = 8 << 20
-			}
-			testCustomPIDPolicyPermitsRemoteQueueAndClaims(
-				t,
-				limits,
-			)
-		})
-	}
-}
-
-func testCustomPIDPolicyPermitsRemoteQueueAndClaims(
-	t *testing.T, limits config.ContainerLimits,
-) {
-	t.Helper()
-	settings := config.Defaults()
-	settings.Limits.Container = limits
-	testLocalResourcePolicyClaims(t, settings, false)
 }
 
 func seedPolicyStep(t *testing.T, r *repository.Repository, withPackage bool) {

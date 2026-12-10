@@ -5,10 +5,12 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/go-webauthn/webauthn/protocol"
@@ -140,75 +142,110 @@ func webauthnAssertionNoneES256LongCredentialID(
 	}
 }
 
+var (
+	webauthnOfficialLongIDOnce sync.Once
+	webauthnOfficialLongID     []byte
+	webauthnOfficialLongIDErr  error
+)
+
 func webauthnOfficialLongCredentialID(t *testing.T) []byte {
 	t.Helper()
 
+	webauthnOfficialLongIDOnce.Do(func() {
+		webauthnOfficialLongID, webauthnOfficialLongIDErr =
+			loadWebAuthnOfficialLongCredentialID()
+	})
+	if webauthnOfficialLongIDErr != nil {
+		t.Fatal(webauthnOfficialLongIDErr)
+	}
+	return bytes.Clone(webauthnOfficialLongID)
+}
+
+func loadWebAuthnOfficialLongCredentialID() ([]byte, error) {
 	const (
 		caseMarker  = "name:                        \"NoneES256LongCredentialID\""
 		fieldMarker = "credentialID:                \""
 	)
 
-	version := webauthnModuleVersion(t)
-	source, err := os.ReadFile(webauthnOfficialVectorSourcePath(t, version))
+	version, err := webauthnModuleVersion()
 	if err != nil {
-		t.Fatalf("read official WebAuthn vector: %v", err)
+		return nil, err
+	}
+	path, err := webauthnOfficialVectorSourcePath(version)
+	if err != nil {
+		return nil, err
+	}
+	source, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read official WebAuthn vector: %w", err)
 	}
 	caseOffset := bytes.Index(source, []byte(caseMarker))
 	if caseOffset < 0 {
-		t.Fatal("official WebAuthn vector is unavailable")
+		return nil, fmt.Errorf("official WebAuthn vector is unavailable")
 	}
 	fieldOffset := bytes.Index(source[caseOffset:], []byte(fieldMarker))
 	if fieldOffset < 0 {
-		t.Fatal("official WebAuthn credential ID is unavailable")
+		return nil, fmt.Errorf(
+			"official WebAuthn credential ID is unavailable",
+		)
 	}
 	valueStart := caseOffset + fieldOffset + len(fieldMarker)
 	valueEnd := bytes.IndexByte(source[valueStart:], '"')
 	if valueEnd < 0 {
-		t.Fatal("official WebAuthn credential ID is malformed")
+		return nil, fmt.Errorf("official WebAuthn credential ID is malformed")
 	}
-	return webauthnDecodeHex(t, string(source[valueStart:valueStart+valueEnd]))
+	decoded, err := hex.DecodeString(
+		string(source[valueStart : valueStart+valueEnd]),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("decode upstream vector: %w", err)
+	}
+	return decoded, nil
 }
 
-func webauthnModuleVersion(t *testing.T) string {
-	t.Helper()
-
+func webauthnModuleVersion() (string, error) {
 	output, err := exec.Command(
 		"go", "list", "-m", "-f", "{{.Version}}",
 		"github.com/go-webauthn/webauthn",
 	).Output()
 	if err != nil {
 		if failure, ok := err.(*exec.ExitError); ok {
-			t.Fatalf("resolve WebAuthn module: %v\n%s", err, failure.Stderr)
+			return "", fmt.Errorf(
+				"resolve WebAuthn module: %w\n%s",
+				err,
+				failure.Stderr,
+			)
 		}
-		t.Fatalf("resolve WebAuthn module: %v", err)
+		return "", fmt.Errorf("resolve WebAuthn module: %w", err)
 	}
-	return strings.TrimSpace(string(output))
+	return strings.TrimSpace(string(output)), nil
 }
 
-func webauthnOfficialVectorSourcePath(t *testing.T, version string) string {
-	t.Helper()
+func webauthnOfficialVectorSourcePath(version string) (string, error) {
+	cache, err := webauthnModuleCache()
+	if err != nil {
+		return "", err
+	}
 	return filepath.Join(
-		webauthnModuleCache(t),
+		cache,
 		"github.com/go-webauthn/webauthn@"+version,
 		"protocol/specification_vectors_e2e_test.go",
-	)
+	), nil
 }
 
-func webauthnModuleCache(t *testing.T) string {
-	t.Helper()
-
+func webauthnModuleCache() (string, error) {
 	if cache := os.Getenv("GOMODCACHE"); cache != "" {
-		return cache
+		return cache, nil
 	}
 	output, err := exec.Command("go", "env", "GOMODCACHE").Output()
 	if err != nil {
-		t.Fatalf("resolve GOMODCACHE: %v", err)
+		return "", fmt.Errorf("resolve GOMODCACHE: %w", err)
 	}
 	cache := strings.TrimSpace(string(output))
 	if cache == "" {
-		t.Fatal("GOMODCACHE is empty")
+		return "", fmt.Errorf("GOMODCACHE is empty")
 	}
-	return cache
+	return cache, nil
 }
 
 type webauthnAssertionResponseFields struct {

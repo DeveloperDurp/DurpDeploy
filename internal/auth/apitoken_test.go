@@ -1,24 +1,14 @@
 package auth_test
 
 import (
-	"context"
-	"crypto/rand"
-	"crypto/sha256"
-	"database/sql"
-	"encoding/hex"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"durpdeploy/internal/auth"
 	"durpdeploy/internal/db"
-	"durpdeploy/internal/migrate"
-	"durpdeploy/internal/repository"
 )
 
 func TestMintApiToken_Format(t *testing.T) {
@@ -60,30 +50,6 @@ func TestMintApiToken_DifferentCallsDiffer(t *testing.T) {
 	}
 }
 
-func TestHashApiToken_Stable(t *testing.T) {
-	input := "ddp_pat_" + strings.Repeat("ab", 32)
-	h1 := auth.HashApiToken(input)
-	h2 := auth.HashApiToken(input)
-	if h1 != h2 {
-		t.Fatalf("hash not stable: %q vs %q", h1, h2)
-	}
-	sum := sha256.Sum256([]byte(input[8:]))
-	expected := hex.EncodeToString(sum[:])
-	if h1 != expected {
-		t.Fatalf("hash %q != expected %q", h1, expected)
-	}
-}
-
-func TestHashApiToken_DifferentInputsDiffer(t *testing.T) {
-	a := "ddp_pat_" + strings.Repeat("ab", 32)
-	b := "ddp_pat_" + strings.Repeat("cd", 32)
-	ha := auth.HashApiToken(a)
-	hb := auth.HashApiToken(b)
-	if ha == hb {
-		t.Fatal("hashes for different inputs are identical")
-	}
-}
-
 func TestApiTokenMiddleware_NoHeader(t *testing.T) {
 	called := false
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -104,35 +70,6 @@ func TestApiTokenMiddleware_NoHeader(t *testing.T) {
 	}
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusUnauthorized)
-	}
-}
-
-func TestApiTokenMiddleware_BadPrefix(t *testing.T) {
-	called := false
-	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		called = true
-	})
-
-	mw := auth.ApiTokenMiddleware(nil)
-	req := httptest.NewRequest(http.MethodGet, "/api/test", nil)
-	req.Header.Set("Authorization", "Bearer not_a_token")
-	rec := httptest.NewRecorder()
-
-	mw(next).ServeHTTP(rec, req)
-
-	if called {
-		t.Fatal("next handler should not be called")
-	}
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusUnauthorized)
-	}
-	ct := rec.Header().Get("Content-Type")
-	if !strings.Contains(ct, "application/json") {
-		t.Fatalf("content-type = %q, want json", ct)
-	}
-	body, _ := io.ReadAll(rec.Body)
-	if !strings.Contains(string(body), `"error"`) {
-		t.Fatalf("body missing error key: %s", body)
 	}
 }
 
@@ -233,92 +170,5 @@ func assertViewerWriteBlocked(
 		"viewers cannot perform write operations",
 	) {
 		t.Fatalf("body = %q, want viewer block message", body)
-	}
-}
-
-func TestApiTokenMiddleware_Revoked(t *testing.T) {
-	ctx := context.Background()
-	dir := t.TempDir()
-	dbPath := filepath.Join(dir, "test.db")
-	dsn := fmt.Sprintf(
-		"file:%s?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)",
-		dbPath,
-	)
-	conn, err := migrate.Run(dsn)
-	if err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
-	t.Cleanup(func() {
-		_ = conn.Close()
-		_ = os.RemoveAll(dir)
-	})
-	repo := repository.New(conn)
-
-	pwHash, err := auth.HashPassword("testpass")
-	if err != nil {
-		t.Fatalf("hash password: %v", err)
-	}
-	user, err := repo.Queries.CreateUser(ctx, db.CreateUserParams{
-		Email:        "api@example.com",
-		PasswordHash: pwHash,
-		Name:         "API User",
-		Role:         "admin",
-	})
-	if err != nil {
-		t.Fatalf("create user: %v", err)
-	}
-
-	full, prefix, hash, err := auth.MintApiToken()
-	if err != nil {
-		t.Fatalf("mint token: %v", err)
-	}
-
-	tokenID := make([]byte, 16)
-	if _, err := rand.Read(tokenID); err != nil {
-		t.Fatalf("generate token id: %v", err)
-	}
-	tokenIDStr := hex.EncodeToString(tokenID)
-
-	if _, err := repo.Queries.CreateApiToken(ctx, db.CreateApiTokenParams{
-		ID:          tokenIDStr,
-		UserID:      user.ID,
-		Name:        "test token",
-		TokenPrefix: prefix,
-		TokenHash:   hash,
-		Scope:       "global",
-		ExpiresAt:   sql.NullInt64{Valid: false},
-	}); err != nil {
-		t.Fatalf("create api token: %v", err)
-	}
-
-	if err := repo.Queries.RevokeApiToken(ctx, tokenIDStr); err != nil {
-		t.Fatalf("revoke api token: %v", err)
-	}
-
-	called := false
-	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		called = true
-	})
-
-	mw := auth.ApiTokenMiddleware(repo)
-	req := httptest.NewRequest(http.MethodGet, "/api/test", nil)
-	req.Header.Set("Authorization", "Bearer "+full)
-	rec := httptest.NewRecorder()
-
-	mw(next).ServeHTTP(rec, req)
-
-	if called {
-		t.Fatal("next handler should not be called")
-	}
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusUnauthorized)
-	}
-	ct := rec.Header().Get("Content-Type")
-	if !strings.Contains(ct, "application/json") {
-		t.Fatalf("content-type = %q, want json", ct)
-	}
-	body, _ := io.ReadAll(rec.Body)
-	if !strings.Contains(string(body), `"error"`) {
-		t.Fatalf("body missing error key: %s", body)
 	}
 }

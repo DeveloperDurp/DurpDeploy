@@ -130,3 +130,14 @@ func postAgent(
 	t.Cleanup(func() { response.Body.Close() })
 	return response
 }
+
+func releaseFirstClaim(t *testing.T, fixture agentFixture) {
+	t.Helper()
+	_, err := fixture.repo.DB.Exec(`UPDATE remote_deployment_claims SET
+		state='waiting',claim_token_hash=NULL,ciphertext=NULL,
+		claim_expires_at=NULL,last_heartbeat_at=NULL,updated_at=1
+		WHERE deployment_id=1`)
+	if err != nil {
+		t.Fatal(err)
+	}
+}

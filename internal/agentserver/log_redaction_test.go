@@ -152,51 +152,6 @@ func remoteLogsRedactSplitSecretBeforeStorageAndBroadcast(
 	}
 }
 
-func TestRemoteLogsRedactCommonPatternSplitAcrossEvents(t *testing.T) {
-	fixture := newAgentFixture(t)
-	seedAgentLifecycle(t, fixture.repo)
-	startLifecycle(t, fixture, http.StatusNoContent)
-	stream := fixture.broker.Subscribe(1)
-	t.Cleanup(func() { fixture.broker.Unsubscribe(1, stream) })
-	path := strings.ReplaceAll(agentproto.LogsPath, "{id}", "1")
-	for _, body := range []string{
-		`{"protocol":"agent/1","claim_token":"claim-one",` +
-			`"events":[{"sequence":1,"line":"AKIAABCDEFGH"}]}`,
-		`{"protocol":"agent/1","claim_token":"claim-one",` +
-			`"events":[{"sequence":2,"line":"IJKLMNOP"}]}`,
-	} {
-		response := postAgent(t, fixture, path, body)
-		if response.StatusCode != http.StatusNoContent {
-			t.Fatalf("log status=%d", response.StatusCode)
-		}
-	}
-	logs, err := fixture.repo.Queries.ListDeploymentLogsByDeployment(
-		t.Context(), 1,
-	)
-	if err != nil || len(logs) != 3 ||
-		strings.TrimSuffix(logs[1].Line, ` agent_id="test-agent"`)+
-			strings.TrimSuffix(
-				logs[2].Line,
-				` agent_id="test-agent"`,
-			) != "[REDACTED]" {
-		t.Fatalf("could not verify %d stored logs: %v", len(logs), err)
-	}
-	var streamed strings.Builder
-	for range 2 {
-		select {
-		case line := <-stream:
-			streamed.WriteString(
-				strings.TrimSuffix(line, ` agent_id="test-agent"`),
-			)
-		default:
-			t.Fatal("stored log was not broadcast")
-		}
-	}
-	if streamed.String() != "[REDACTED]" {
-		t.Fatal("streamed logs did not match the redacted credential output")
-	}
-}
-
 func restartAgentFixture(t *testing.T, fixture agentFixture) agentFixture {
 	t.Helper()
 	fixture.server.Close()

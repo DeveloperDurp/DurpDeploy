@@ -137,34 +137,6 @@ func seedReleases(
 	return out
 }
 
-func seedSchedules(
-	t *testing.T,
-	h *testHarness,
-	projectID, releaseID, envID int64,
-	n int,
-) []db.ScheduledDeployment {
-	t.Helper()
-	out := make([]db.ScheduledDeployment, n)
-	for i := 0; i < n; i++ {
-		s, err := h.repo.Queries.CreateScheduledDeployment(
-			context.Background(),
-			db.CreateScheduledDeploymentParams{
-				ProjectID:     projectID,
-				ReleaseID:     releaseID,
-				EnvironmentID: envID,
-				Cron:          "0 0 * * *",
-				NextRunAt:     0,
-				Enabled:       1,
-			},
-		)
-		if err != nil {
-			t.Fatalf("create sched %d: %v", i, err)
-		}
-		out[i] = s
-	}
-	return out
-}
-
 func callAPI(
 	method, path, token string,
 	handler http.HandlerFunc,
@@ -509,54 +481,6 @@ func TestPagination_ProjectSteps(t *testing.T) {
 	}
 }
 
-func TestPagination_ProjectReleases(t *testing.T) {
-	h := newHarness(t)
-	admin := h.seedUser(t, "admin@example.com", "admin")
-	p := h.seedProject(t, admin)
-	seedReleases(t, h, p.ID, 3)
-
-	relH := api.NewReleaseHandler(h.repo)
-	req := httptest.NewRequest(http.MethodGet,
-		fmt.Sprintf("/api/v1/projects/%d/releases", p.ID), nil)
-	req = withAPIUser(req, admin)
-	req = withAPIProjectID(req, p.ID)
-	req = withAPIURLParam(req, "id", strconv.FormatInt(p.ID, 10))
-	rec := httptest.NewRecorder()
-	relH.ListReleases(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
-	}
-	list := decodeList(t, rec)
-	if len(list) != 3 {
-		t.Fatalf("expected 3 releases, got %d", len(list))
-	}
-}
-
-func TestPagination_ProjectSchedules(t *testing.T) {
-	h := newHarness(t)
-	admin := h.seedUser(t, "admin@example.com", "admin")
-	p := h.seedProject(t, admin)
-	env := h.seedEnvironment(t, "prod")
-	rels := seedReleases(t, h, p.ID, 1)
-	seedSchedules(t, h, p.ID, rels[0].ID, env.ID, 2)
-
-	schedH := api.NewScheduleHandler(h.repo)
-	req := httptest.NewRequest(http.MethodGet,
-		fmt.Sprintf("/api/v1/projects/%d/schedules", p.ID), nil)
-	req = withAPIUser(req, admin)
-	req = withAPIProjectID(req, p.ID)
-	req = withAPIURLParam(req, "id", strconv.FormatInt(p.ID, 10))
-	rec := httptest.NewRecorder()
-	schedH.ListSchedules(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
-	}
-	list := decodeList(t, rec)
-	if len(list) != 2 {
-		t.Fatalf("expected 2 schedules, got %d", len(list))
-	}
-}
-
 func TestPagination_ProjectVariables_FilterByEnvironment(t *testing.T) {
 	h := newHarness(t)
 	admin := h.seedUser(t, "admin@example.com", "admin")
@@ -821,25 +745,6 @@ func TestAdmin_AuditLogFilters(t *testing.T) {
 		"",
 	)
 	h.assertStatus(t, rec, http.StatusBadRequest)
-}
-
-func TestPagination_Tokens(t *testing.T) {
-	h := newHarness(t)
-	u := h.seedUser(t, "owner@example.com", "admin")
-	h.seedToken(t, u)
-
-	tokH := api.NewAPITokenHandler(h.repo)
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/tokens?limit=2", nil)
-	req = withAPIUser(req, u)
-	rec := httptest.NewRecorder()
-	tokH.ListTokens(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
-	}
-	list := decodeList(t, rec)
-	if len(list) != 1 {
-		t.Fatalf("expected 1 token (the seed), got %d", len(list))
-	}
 }
 
 // Keep the strconv import used; future test expansions may use it.

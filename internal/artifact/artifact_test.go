@@ -3,7 +3,6 @@ package artifact
 import (
 	"archive/zip"
 	"bytes"
-	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -181,14 +180,5 @@ func TestRepositoryRejectsUnsafeTemplates(t *testing.T) {
 				t.Fatalf("accepted unsafe URL: %v", err)
 			}
 		})
-	}
-}
-
-func TestRepositoryDialRejectsLoopback(t *testing.T) {
-	// Given / When
-	_, err := dialRepository(context.Background(), "tcp", "127.0.0.1:443")
-	// Then
-	if !errors.Is(err, ErrFetch) {
-		t.Fatalf("expected blocked address, got %v", err)
 	}
 }

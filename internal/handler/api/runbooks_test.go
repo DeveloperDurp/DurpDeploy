@@ -375,6 +375,17 @@ func verifyRunbookDeletionAfterCancellation(
 		t.Fatalf("cancel status=%d body=%s", cancelled.Code,
 			cancelled.Body.String())
 	}
+	var cancelResp struct {
+		Status string `json:"status"`
+	}
+	if err := json.Unmarshal(cancelled.Body.Bytes(), &cancelResp); err != nil {
+		t.Fatalf("decode cancel response: %v (body=%s)", err,
+			cancelled.Body.String())
+	}
+	if cancelResp.Status != "cancellation_requested" {
+		t.Fatalf("cancel response status=%q want=cancellation_requested",
+			cancelResp.Status)
+	}
 	deadline = time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		deployment, err := h.repo.Queries.GetDeployment(context.Background(),

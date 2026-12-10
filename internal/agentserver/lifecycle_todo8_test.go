@@ -10,27 +10,6 @@ import (
 	agentproto "github.com/DeveloperDurp/durpdeploy-agent/protocol"
 )
 
-func TestStartRemoteDeployment(t *testing.T) {
-	fixture := newAgentFixture(t)
-	seedAgentLifecycle(t, fixture.repo)
-
-	response := postAgent(t, fixture, strings.ReplaceAll(
-		agentproto.StartPath, "{id}", "1",
-	), `{"protocol":"agent/1","claim_token":"claim-one"}`)
-	if response.StatusCode != http.StatusNoContent {
-		t.Fatalf("start status=%d", response.StatusCode)
-	}
-	claim, err := fixture.repo.Queries.GetRemoteDeploymentClaim(t.Context(), 1)
-	if err != nil || claim.State != "started" || !claim.StartedAt.Valid {
-		t.Fatalf("started claim=%+v error=%v", claim, err)
-	}
-	deployment, err := fixture.repo.Queries.GetDeployment(t.Context(), 1)
-	if err != nil || deployment.Status != "running" ||
-		!deployment.StartedAt.Valid {
-		t.Fatalf("running deployment=%+v error=%v", deployment, err)
-	}
-}
-
 func TestDuplicateLifecycleDoesNotResetTimestamps(t *testing.T) {
 	t.Run("Start", func(t *testing.T) {
 		fixture := newAgentFixture(t)

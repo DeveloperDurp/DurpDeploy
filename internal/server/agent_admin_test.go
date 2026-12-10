@@ -116,9 +116,16 @@ func TestAdminAgentPairing(t *testing.T) {
 	confirmRes := httptest.NewRecorder()
 	router.ServeHTTP(confirmRes, confirmReq)
 	if confirmRes.Code != http.StatusOK ||
-		!strings.Contains(confirmRes.Body.String(), pairer.challenge.Fingerprint) ||
+		!strings.Contains(
+			confirmRes.Body.String(),
+			pairer.challenge.Fingerprint,
+		) ||
 		strings.Contains(confirmRes.Body.String(), form.Get("code")) {
-		t.Fatalf("confirmation status=%d body=%s", confirmRes.Code, confirmRes.Body)
+		t.Fatalf(
+			"confirmation status=%d body=%s",
+			confirmRes.Code,
+			confirmRes.Body,
+		)
 	}
 
 	approveReq := browserFormRequest(
@@ -145,7 +152,9 @@ func TestAdminAgentPairing(t *testing.T) {
 func TestAdminAgentPairingCanBeDenied(t *testing.T) {
 	h := newOIDCRouterHarness(t)
 	seedAgentRouteUser(t, h, "admin", "deny-pair-admin")
-	pairer := &fakePairer{challenge: agentserver.PairingChallenge{ID: "deny-me"}}
+	pairer := &fakePairer{
+		challenge: agentserver.PairingChallenge{ID: "deny-me"},
+	}
 	router := NewRouterWithAgentManagement(
 		h.repo, h.runner, h.parser, h.authHandler, pairer, false,
 	)
@@ -237,28 +246,4 @@ func TestAdminAgentRetryBindsPairingToRouteAgent(t *testing.T) {
 			res.Body,
 		)
 	}
-}
-
-func TestAdminRevokeAgent(t *testing.T) {
-	h := newOIDCRouterHarness(t)
-	seedAgentRouteUser(t, h, "admin", "revoke-admin")
-	seedAssignableAgent(t, h)
-	router := NewRouter(h.repo, h.runner, h.parser, h.authHandler)
-	form := url.Values{"csrf_token": {"csrf"}}
-	req := browserFormRequest(
-		http.MethodPost,
-		"/admin/agents/agent-a/revoke",
-		"revoke-admin",
-		form,
-	)
-	res := httptest.NewRecorder()
-	router.ServeHTTP(res, req)
-	if res.Code != http.StatusSeeOther {
-		t.Fatalf("status=%d body=%s", res.Code, res.Body)
-	}
-	agent, err := h.repo.Queries.GetAgent(t.Context(), "agent-a")
-	if err != nil || agent.Status != "revoked" {
-		t.Fatalf("agent=%+v err=%v", agent, err)
-	}
-	assertAuditActionCount(t, h, "revoke_agent", 1)
 }

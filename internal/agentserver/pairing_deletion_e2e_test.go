@@ -116,7 +116,10 @@ func testAgentPairingDeletionConflict(
 		admin = httptest.NewServer(
 			http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.Method == "POST" && strings.Contains(r.URL.Path, "pair") {
-					ctx, cancel := context.WithTimeout(r.Context(), time.Second)
+					ctx, cancel := context.WithTimeout(
+						r.Context(),
+						100*time.Millisecond,
+					)
 					defer cancel()
 					r = r.WithContext(ctx)
 				}

@@ -12,22 +12,6 @@ import (
 	"durpdeploy/internal/secret"
 )
 
-func TestNewOIDCServices_LeavesOIDCDisabled_when_config_disabled(t *testing.T) {
-	// Given
-	services, err := newOIDCServices(oidcServicesConfig{})
-	if err != nil {
-		t.Fatalf("construct disabled OIDC services: %v", err)
-	}
-
-	// When
-	enabled := services.enabled
-
-	// Then
-	if enabled || services.provider != nil || services.transactions != nil {
-		t.Fatalf("disabled OIDC services = %#v, want empty services", services)
-	}
-}
-
 func TestNewOIDCServices_DoesNotDiscover_when_constructed(t *testing.T) {
 	// Given
 	fixture, err := oidctest.New(oidctest.Options{})

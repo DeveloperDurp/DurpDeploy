@@ -40,52 +40,6 @@ func migratedServerDSN(t *testing.T) string {
 	)
 }
 
-func TestLoadDSN_defaultsToLocalDev(t *testing.T) {
-	// Given: DURPDEPLOY_DB is unset (enforced by t.Setenv empty + clear)
-	t.Setenv("DURPDEPLOY_DB", "")
-	// When:
-	dsn := loadDSN()
-	// Then: the local-dev default is used, with the expected pragmas.
-	if dsn != defaultDSN {
-		t.Fatalf("loadDSN() = %q, want %q", dsn, defaultDSN)
-	}
-}
-
-func TestLoadDSN_respectsEnvOverride(t *testing.T) {
-	// Given: production-style override.
-	t.Setenv("DURPDEPLOY_DB", "/var/lib/durpdeploy/durpdeploy.db")
-	// When:
-	dsn := loadDSN()
-	// Then: the override wins.
-	if dsn != "/var/lib/durpdeploy/durpdeploy.db" {
-		t.Fatalf("loadDSN() = %q, want production path", dsn)
-	}
-}
-
-func TestLoadAddr_defaultsAndRespectsEnvOverride(t *testing.T) {
-	t.Run("default", func(t *testing.T) {
-		// Given: DURPDEPLOY_ADDR is unset.
-		t.Setenv("DURPDEPLOY_ADDR", "")
-		// When:
-		addr := loadAddr()
-		// Then: the historical listener remains unchanged.
-		if addr != ":8080" {
-			t.Fatalf("loadAddr() = %q, want %q", addr, ":8080")
-		}
-	})
-
-	t.Run("override", func(t *testing.T) {
-		// Given: a test-safe ephemeral listener override.
-		t.Setenv("DURPDEPLOY_ADDR", "127.0.0.1:0")
-		// When:
-		addr := loadAddr()
-		// Then: the override wins.
-		if addr != "127.0.0.1:0" {
-			t.Fatalf("loadAddr() = %q, want override", addr)
-		}
-	})
-}
-
 func TestRunAdminCreate_success(t *testing.T) {
 	// Given: a fresh temp DB.
 	dsn := tempDSN(t)
@@ -1255,27 +1209,4 @@ func TestPruneAuditLogs_preservesLiveDeploymentAndReleaseRows(t *testing.T) {
 			}
 		}
 	}
-}
-
-func TestRecoverPendingDeployments_noopWhenNonePending(t *testing.T) {
-	// Given: a fresh DB with no deployments.
-	dsn := migratedServerDSN(t)
-	conn, err := migrate.Run(dsn)
-	if err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
-	defer testutil.Close(t, conn)
-	repo := repository.New(conn)
-	ctx := context.Background()
-
-	// When: recovery runs.
-	broker := runner.NewLogBroker()
-	rnr := runner.New(repo, broker)
-	recoverPendingDeployments(ctx, rnr, repo)
-
-	// Then: no panic, no error, no goroutine spawned. We can't directly
-	// assert "no goroutine" but the function returning cleanly with no
-	// rows to iterate is the observable signal. Wait briefly to be sure
-	// nothing async was kicked off.
-	time.Sleep(100 * time.Millisecond)
 }
