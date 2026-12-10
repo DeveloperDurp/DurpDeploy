@@ -14,9 +14,7 @@ import (
 
 const transportZapOrigin = "https://durpdeploy-fixture.invalid"
 
-func writeTransportZapHAR(
-	t *testing.T, path string, login, page, identity *http.Response,
-) {
+func writeTransportZapHAR(t *testing.T, path string, entries []map[string]any) {
 	t.Helper()
 	control := &http.Response{
 		StatusCode: http.StatusOK,
@@ -30,12 +28,8 @@ func writeTransportZapHAR(
 	archive := map[string]any{"log": map[string]any{
 		"version": "1.2",
 		"creator": map[string]string{"name": "DurpDeploy", "version": "1"},
-		"entries": []map[string]any{
-			transportZapEntry(t, "POST", "/login", login),
-			transportZapEntry(t, "GET", "/", page),
-			transportZapEntry(t, "GET", "/api/v1/users/me", identity),
-			transportZapEntry(t, "GET", "/detection-fixture", control),
-		},
+		"entries": append(entries, transportZapEntry(t,
+			"GET", "/detection-fixture", control)),
 	}}
 	data, err := json.Marshal(archive)
 	if err != nil || os.WriteFile(path, data, 0o600) != nil {

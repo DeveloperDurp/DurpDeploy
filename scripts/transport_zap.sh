@@ -1,5 +1,20 @@
 #!/usr/bin/env bash
-# Sourced by https_security_test.sh after authenticated fixture requests.
+# Sourced by https_security_test.sh to prepare and analyze the isolated fixture.
+prepare_transport_zap() {
+    local role
+    stage=passive-zap-setup
+    HTTPS_SECURITY_FIXTURE="$private/fixture.json" HTTPS_SECURITY_ZAP_PROVISION="$private/zap-projects.json" \
+        bash scripts/go_test.sh -tags=e2e,transportsecurity -count=1 -timeout=90s -v \
+        -run '^TestTransportZapProvisionRoles$' ./internal/handler/api >"$private/zap-setup.log" 2>&1
+    grep -Eq '^--- PASS: TestTransportZapProvisionRoles \(' "$private/zap-setup.log"
+    for role in viewer deployer maintainer; do
+        engine exec --user=10001 "$app" sh -c '
+            DURPDEPLOY_SECRET_KEY=$(cat /data/secret-key); export DURPDEPLOY_SECRET_KEY
+            exec /usr/local/bin/container-entrypoint tokens create --user "$1@transport.test" --name zap --scope global --role "$1"
+        ' bootstrap "$role" >"$private/zap-$role.token" 2>"$private/zap-$role.log"
+    done
+}
+
 run_transport_zap() {
     local name=$stack-zap
     local image=harbor.durp.info/github/zaproxy/zaproxy@sha256:e9421ba95e28b0a901738be36ef3bc5697844185b839e1ae12ff1089a85821bc
@@ -8,14 +23,8 @@ run_transport_zap() {
     [[ -s $private/fixture.har ]]
     fixture_size=$(wc -c < "$private/fixture.har")
     [[ $fixture_size -le 262144 ]]
-    jq -e '
-        [.log.entries[] | [.request.method, .request.url, .response.status]] == [
-          ["POST", "https://durpdeploy-fixture.invalid/login", 303],
-          ["GET", "https://durpdeploy-fixture.invalid/", 200],
-          ["GET", "https://durpdeploy-fixture.invalid/api/v1/users/me", 200],
-          ["GET", "https://durpdeploy-fixture.invalid/detection-fixture", 200]
-        ]
-    ' "$private/fixture.har" >/dev/null
+    jq -e -L .security/zap 'include "coverage"; valid_fixture_requests' \
+        "$private/fixture.har" >/dev/null
     cp .security/zap/passive.yml "$private/passive.yml"
     if ! engine image inspect "$image" >/dev/null 2>&1 &&
         ! timeout --signal=TERM --kill-after=5s 5m "$runtime" "${engine_args[@]}" \
@@ -48,7 +57,7 @@ run_transport_zap() {
         echo 'ZAP did not complete its offline plan' >&2
         return 1
     fi
-    jq -e -s --arg commit "$(git rev-parse HEAD)" -f .security/zap/summary.jq \
+    jq -e -s -L .security/zap --arg commit "$(git rev-parse HEAD)" -f .security/zap/summary.jq \
         "$private/zap.json" >"$private/zap-summary.json"
     mv "$private/zap-summary.json" "$report/passive-zap.json"
     jq -e '.passed' "$report/passive-zap.json" >/dev/null

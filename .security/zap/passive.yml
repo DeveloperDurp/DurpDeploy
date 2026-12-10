@@ -33,22 +33,32 @@ jobs:
       type: har
       fileName: /tmp/fixture.har
       sendRequests: false
-      maxMessages: 4
+      maxMessages: 18
     tests:
-      - name: all four fixture responses imported
+      - name: all fixture responses imported
         type: stats
         statistic: stats.exim.import.automation.message
         operator: '=='
-        value: 4
+        value: 18
         onFail: error
-      - name: protected web page
+      - name: administrator home
         type: url
-        url: https://durpdeploy-fixture.invalid/
+        url: https://durpdeploy-fixture.invalid/roles/admin/
         operator: or
         onFail: error
-      - name: authenticated API identity
+      - name: viewer web catalog
         type: url
-        url: https://durpdeploy-fixture.invalid/api/v1/users/me
+        url: https://durpdeploy-fixture.invalid/roles/viewer/projects
+        operator: or
+        onFail: error
+      - name: deployer API identity
+        type: url
+        url: https://durpdeploy-fixture.invalid/roles/deployer/api/v1/users/me
+        operator: or
+        onFail: error
+      - name: maintainer API catalog
+        type: url
+        url: https://durpdeploy-fixture.invalid/roles/maintainer/api/v1/projects
         operator: or
         onFail: error
   - type: passiveScan-wait

@@ -152,8 +152,8 @@ func TestZAPPlanOnlyAnalyzesRecordedTraffic(t *testing.T) {
 	params := plan.Jobs[1].Parameters
 	if params.Type != "har" || params.FileName != "/tmp/fixture.har" ||
 		params.SendRequests == nil || *params.SendRequests ||
-		params.MaxMessages != 4 {
-		t.Fatal("ZAP must analyze four recorded messages without sending them")
+		params.MaxMessages != 18 {
+		t.Fatal("ZAP must analyze all recorded messages without sending them")
 	}
 	waitLimit := plan.Jobs[2].Parameters.MaxDuration
 	if plan.Env.Parameters.MaxDuration != nil ||

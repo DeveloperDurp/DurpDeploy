@@ -25,7 +25,7 @@ The table records the issues and evidence inspected at main revision `30078c56`.
 | Production images and deployment configuration | [#44](https://gitlab.durp.info/durfy/apps/durpdeploy/-/work_items/44) | Closed. The [image scan](https://gitlab.durp.info/durfy/apps/durpdeploy/-/jobs/65408) and [configuration scan](https://gitlab.durp.info/durfy/apps/durpdeploy/-/jobs/65416) passed. Use the reproduction commands below. |
 | Authorization and session regression tests | [#45](https://gitlab.durp.info/durfy/apps/durpdeploy/-/work_items/45) | Open. Use the [SQLite regression commands](#sqlite-authorization-checks) for existing browser and HTTP coverage. The issue tracks the remaining API and web matrix. |
 | Secret and artifact boundaries | [#46](https://gitlab.durp.info/durfy/apps/durpdeploy/-/work_items/46) | Open. The bounded fuzz targets below cover redaction and archive paths. The issue tracks end-to-end gaps. |
-| Authenticated runtime scanning | [#47](https://gitlab.durp.info/durfy/apps/durpdeploy/-/work_items/47) | Open. The disposable transport fixture provides [authenticated route evidence](#authenticated-route-evidence). |
+| Authenticated runtime scanning | [#47](https://gitlab.durp.info/durfy/apps/durpdeploy/-/work_items/47) | The disposable transport fixture provides [offline passive coverage](#offline-zap-analysis) for all four roles. |
 | Fuzzing and lifecycle races | [#48](https://gitlab.durp.info/durfy/apps/durpdeploy/-/work_items/48) | Closed. [MR !88](https://gitlab.durp.info/durfy/apps/durpdeploy/-/merge_requests/88) delivered the bounded checks described below. |
 | Authentication and deployment resilience | [#49](https://gitlab.durp.info/durfy/apps/durpdeploy/-/work_items/49) | Run the [bounded resilience checks](#bounded-resilience-checks) for authentication, streams, requests, and deployment recovery. |
 | HTTPS and exposed services | [#50](https://gitlab.durp.info/durfy/apps/durpdeploy/-/work_items/50) | Closed. [MR !106](https://gitlab.durp.info/durfy/apps/durpdeploy/-/merge_requests/106) delivered the checks. Run `make transport-security-quick` to reproduce the functional checks. |
@@ -53,13 +53,19 @@ A missing, duplicate, or incorrect required header fails the transport job.
 The job runs a synthetic detection case for every required header.
 Read the routes, authentication methods, and failed checks in `artifacts/transport/passive-headers.json`.
 
-The checks cover the fixture administrator.
-Use the authorization matrix below to verify role and project isolation.
+The native header checks cover the fixture administrator.
+Use the separate authorization matrix below for additional permission checks.
 
 ### Offline ZAP analysis
 
-GitLab transport CI also runs ZAP against four recorded responses.
-These are the fixture login, the two authenticated GET requests, and a synthetic detection control.
+GitLab transport CI runs ZAP against 18 recorded responses.
+The fixture covers the administrator, maintainer, deployer, and viewer roles.
+Each role signs in and reads the web project list, API identity, and API project list.
+The fixture verifies the signed-in browser account and the bearer identity.
+The administrator also reads the home page.
+The project lists must include the member project and restrict the other project to the administrator.
+The fixture checks the selected API reads against the served OpenAPI specification.
+The final record is a synthetic detection control.
 Each record contains selected headers and a synthetic body.
 The input replaces session cookie values and excludes credentials and raw response bodies.
 The ZAP container runs with networking disabled and receives its input on standard input.
@@ -68,7 +74,7 @@ The [versioned plan](../.security/zap/passive.yml) imports the records without r
 ZAP checks cookie attributes, security headers, and server information disclosure.
 A medium or high alert with medium or higher confidence fails the job.
 The job also fails if ZAP cannot analyze the records or detect the synthetic control.
-Read the rule IDs and counts in `artifacts/transport/passive-zap.json`.
+Read the roles, routes, rule IDs, and counts in `artifacts/transport/passive-zap.json`.
 
 CI pulls the official Linux AMD64 ZAP 2.17.1 image by digest through Harbor.
 The DurpDeploy CI maintainers own the bundled `json-lib` license exception.

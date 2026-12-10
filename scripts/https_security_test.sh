@@ -216,11 +216,15 @@ for service in app caddy; do
 done
 "$private/transportcheck" listeners <"$private/listeners.json" >"$report/listeners.json"
 
-stage=api-web
 zap_har=
-if [[ ${HTTPS_SECURITY_PASSIVE_ZAP:-false} == true ]]; then zap_har="$private/fixture.har"; fi
+if [[ ${HTTPS_SECURITY_PASSIVE_ZAP:-false} == true ]]; then
+    source scripts/transport_zap.sh
+    prepare_transport_zap
+    zap_har="$private/fixture.har"
+fi
+stage=api-web
 HTTPS_SECURITY_FIXTURE="$private/fixture.json" HTTPS_SECURITY_PASSIVE_REPORT="$report/passive-headers.json" \
-    HTTPS_SECURITY_ZAP_HAR="$zap_har" \
+    HTTPS_SECURITY_ZAP_HAR="$zap_har" HTTPS_SECURITY_ZAP_PROVISION= \
     DURPDEPLOY_PACKAGE_UI_EVIDENCE="$report/screenshots" bash scripts/go_test.sh \
     -tags=e2e,transportsecurity -count=1 -timeout=3m -v -run '^TestTransport' ./internal/handler/api \
     >"$private/api.log" 2>&1
@@ -240,11 +244,12 @@ jq -se '
 ' "$report/passive-headers.json" >/dev/null
 printf '{"api_web":true,"tls":true,"cookies":true,"forwarding":true,"agent_rejection":true}\n' >"$report/application.json"
 if [[ -n $zap_har ]]; then
-    grep -Eq '^--- PASS: TestTransportZapRedactsCredentials \(' "$private/api.log" || {
-        echo 'ZAP input redaction check did not pass' >&2
-        exit 1
-    }
-    source scripts/transport_zap.sh
+    for zap_test in TestTransportZapRoleCoverage TestTransportZapRedactsCredentials; do
+        grep -Eq "^--- PASS: $zap_test \\(" "$private/api.log" || {
+            echo "Required fixture test $zap_test did not pass" >&2
+            exit 1
+        }
+    done
     run_transport_zap
 fi
 

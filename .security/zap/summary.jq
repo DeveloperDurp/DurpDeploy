@@ -1,12 +1,14 @@
+include "coverage";
+
 def check($condition; $message):
   if $condition then . else error($message) end;
 
-def route:
-  if .method == "POST" and .uri == "https://durpdeploy-fixture.invalid/login" then "/login"
-  elif .method == "GET" and .uri == "https://durpdeploy-fixture.invalid/" then "/"
-  elif .method == "GET" and .uri == "https://durpdeploy-fixture.invalid/api/v1/users/me" then "/api/v1/users/me"
-  elif .method == "GET" and .uri == "https://durpdeploy-fixture.invalid/detection-fixture" then "/detection-fixture"
-  else error("unexpected passive finding location")
+def finding_route:
+  . as $instance
+  | if .method == "GET" and .uri == control_url then {route: "/detection-fixture"}
+    else (first(fixture_coverage[] | select(
+      .method == $instance.method and fixture_url == $instance.uri))
+      // error("unexpected passive finding location")) | {role, route}
   end;
 
 check(length == 1; "expected one passive report") | .[0]
@@ -24,7 +26,7 @@ check(length == 1; "expected one passive report") | .[0]
         "invalid passive alert")
     | { id: .pluginid, risk: (.riskcode | tonumber), confidence: (.confidence | tonumber) } as $alert
     | .instances[]
-    | $alert + {route: route}
+    | $alert + finding_route
   ] as $alerts
 | $alerts
 | check(all(("10010", "10011", "10021", "10054");
@@ -34,14 +36,9 @@ check(length == 1; "expected one passive report") | .[0]
 | {
     version: "2.17.1",
     commit: $commit,
-    coverage: [
-      {auth: "admin-login", route: "/login"},
-      {auth: "admin-web", route: "/"},
-      {auth: "admin-api", route: "/api/v1/users/me"}
-    ],
+    coverage: (fixture_coverage | map({role, method, auth, route})),
     detection_control: true,
-    findings: (sort_by(.id, .route, .risk, .confidence)
-      | group_by(.id, .route, .risk, .confidence)
+    findings: (group_by(.id, .role, .route, .risk, .confidence)
       | map(.[0] + {count: length})),
     passed: all(.[]; .risk < 2 or .confidence < 2)
   }

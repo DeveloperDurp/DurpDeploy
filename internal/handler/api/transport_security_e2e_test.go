@@ -186,16 +186,13 @@ func TestTransportCookiesAPIWebE2E(t *testing.T) {
 	}
 	transportResponse(t, client,
 		transportRequest(t, "GET", f.URL+"/", ""), 303)
-	identity := checkTransportBearerIdentity(t, f)
+	identity := checkTransportBearerIdentity(t, f, "admin")
 	checkTransportLoginAudit(t, f)
 	verifyTransportPassiveRoutes(t, page, identity)
-	if path := os.Getenv("HTTPS_SECURITY_ZAP_HAR"); path != "" {
-		writeTransportZapHAR(t, path, login, page, identity)
-	}
 }
 
 func checkTransportBearerIdentity(
-	t *testing.T, f transportFixture,
+	t *testing.T, f transportFixture, role string,
 ) *http.Response {
 	t.Helper()
 	client := f.client(t)
@@ -212,8 +209,8 @@ func checkTransportBearerIdentity(
 		Role  string `json:"role"`
 	}
 	if json.Unmarshal(body, &identity) != nil || identity.ID <= 0 ||
-		identity.Email != f.Email || identity.Role != "admin" {
-		t.Fatal("bearer identity did not match the fixture administrator")
+		identity.Email != f.Email || identity.Role != role {
+		t.Fatal("bearer identity did not match the fixture user and role")
 	}
 	return res
 }
