@@ -400,17 +400,23 @@ security-scan-test:
 	bash scripts/security_scan_test.sh
 
 .PHONY: transport-security transport-security-quick transport-security-contract
-transport-security: templ-generate swagger-ui-copy
+transport-security:
+	bash scripts/https_security_test.sh clear-evidence
+	$(MAKE) templ-generate swagger-ui-copy
 	bash scripts/https_security_test.sh full
 	bash scripts/transport_cleanup_test.sh
 
-transport-security-quick: templ-generate swagger-ui-copy
+transport-security-quick:
+	bash scripts/https_security_test.sh clear-evidence
+	$(MAKE) templ-generate swagger-ui-copy
 	bash scripts/https_security_test.sh quick
 
 transport-security-contract:
 	bash -n scripts/https_security_test.sh scripts/transport_tls_policy.sh scripts/transport_testssl_report.sh scripts/transport_cleanup_test.sh scripts/transport_forwarding.sh scripts/transport_browser.sh
+	bash -n scripts/transport_zap.sh
 	bash scripts/go_test.sh ./scripts/transportcheck
 	bash scripts/transport_tls_policy_test.sh
+	bash scripts/transport_zap_test.sh
 
 .PHONY: resilience-smoke resilience-full resilience-contract
 resilience-smoke: templ-generate swagger-ui-copy

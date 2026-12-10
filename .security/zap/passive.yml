@@ -1,0 +1,62 @@
+env:
+  contexts:
+    - name: recorded-responses
+      urls: [https://durpdeploy-fixture.invalid]
+  parameters:
+    failOnError: true
+    failOnWarning: true
+    progressToStdout: false
+jobs:
+  - type: passiveScan-config
+    parameters:
+      disableAllRules: true
+      scanOnlyInScope: true
+    rules:
+      - id: 10010 # Cookie HttpOnly
+        threshold: Medium
+      - id: 10011 # Cookie Secure
+        threshold: Medium
+      - id: 10020 # Framing protection
+        threshold: Medium
+      - id: 10021 # MIME sniffing protection
+        threshold: Medium
+      - id: 10035 # Strict Transport Security
+        threshold: Medium
+      - id: 10036 # Server version disclosure
+        threshold: Medium
+      - id: 10037 # Framework disclosure
+        threshold: Medium
+      - id: 10054 # Cookie SameSite
+        threshold: Medium
+  - type: import
+    parameters:
+      type: har
+      fileName: /tmp/fixture.har
+      sendRequests: false
+      maxMessages: 4
+    tests:
+      - name: all four fixture responses imported
+        type: stats
+        statistic: stats.exim.import.automation.message
+        operator: '=='
+        value: 4
+        onFail: error
+      - name: protected web page
+        type: url
+        url: https://durpdeploy-fixture.invalid/
+        operator: or
+        onFail: error
+      - name: authenticated API identity
+        type: url
+        url: https://durpdeploy-fixture.invalid/api/v1/users/me
+        operator: or
+        onFail: error
+  - type: passiveScan-wait
+    parameters:
+      # The wrapper fails the run if the queue does not drain in time.
+      maxDuration: 0
+  - type: report
+    parameters:
+      template: traditional-json
+      reportDir: /tmp
+      reportFile: findings.json

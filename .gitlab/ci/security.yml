@@ -83,6 +83,7 @@ transport-security:
       variables:
         TRANSPORT_MODE: full
   script:
+    - bash scripts/https_security_test.sh clear-evidence
     - |
       if [[ $TRANSPORT_MODE == quick ]]; then
         bash scripts/ci_e2e_app.sh
@@ -90,8 +91,8 @@ transport-security:
       fi
     - make templ-generate swagger-ui-copy
     - make transport-security-contract
-    - bash scripts/https_security_test.sh "$TRANSPORT_MODE"
-    - if [[ $TRANSPORT_MODE == full ]]; then bash scripts/transport_cleanup_test.sh; fi
+    - HTTPS_SECURITY_PASSIVE_ZAP=true bash scripts/https_security_test.sh "$TRANSPORT_MODE"
+    - if [[ $TRANSPORT_MODE == full ]]; then HTTPS_SECURITY_PASSIVE_ZAP=false bash scripts/transport_cleanup_test.sh; fi
   artifacts:
     when: always
     expire_in: 7 days

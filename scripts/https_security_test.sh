@@ -5,7 +5,17 @@ umask 077
 root=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$root"
 mode=${1:-full}
-case $mode in quick|full) ;; *) echo 'Use quick or full' >&2; exit 2 ;; esac
+case $mode in
+    quick|full|clear-evidence) ;;
+    *) echo 'Use quick, full, or clear-evidence' >&2; exit 2 ;;
+esac
+report=$root/artifacts/transport
+mkdir -p "$report"
+for old in summary publication probes listeners application browser forwarding tls-rsa tls-ecdsa framing passive-headers passive-zap; do
+    rm -f -- "$report/$old.json"
+done
+rm -f -- "$report/failed-tests.txt" "$report/screenshots/transport-authenticated-https.png" "$report/screenshots/transport-logout.png"
+if [[ $mode == clear-evidence ]]; then exit 0; fi
 for tool in jq openssl go timeout git sha256sum tar; do command -v "$tool" >/dev/null; done
 source_digest() {
     git ls-files -z --cached --others --exclude-standard | sort -z |
@@ -29,12 +39,6 @@ engine() { timeout --signal=TERM --kill-after=5s 60s "$runtime" "${engine_args[@
 private=$(mktemp -d "${TMPDIR:-/tmp}/durpdeploy-transport.XXXXXXXXXXXX")
 state=$private/stack
 run=$(openssl rand -hex 12)
-report=$root/artifacts/transport
-mkdir -p "$report"
-for old in summary publication probes listeners application browser forwarding tls-rsa tls-ecdsa framing; do
-    rm -f -- "$report/$old.json"
-done
-rm -f -- "$report/failed-tests.txt" "$report/screenshots/transport-authenticated-https.png" "$report/screenshots/transport-logout.png"
 tools_image=${HTTPS_SECURITY_TOOLS_IMAGE:-localhost/durpdeploy-transport-tools:$run}
 payload_image=localhost/durpdeploy-transport-payload:$run
 build_tools=1
@@ -213,10 +217,36 @@ done
 "$private/transportcheck" listeners <"$private/listeners.json" >"$report/listeners.json"
 
 stage=api-web
-HTTPS_SECURITY_FIXTURE="$private/fixture.json" DURPDEPLOY_PACKAGE_UI_EVIDENCE="$report/screenshots" bash scripts/go_test.sh \
-    -tags=e2e,transportsecurity -count=1 -timeout=3m -run '^TestTransport' ./internal/handler/api \
+zap_har=
+if [[ ${HTTPS_SECURITY_PASSIVE_ZAP:-false} == true ]]; then zap_har="$private/fixture.har"; fi
+HTTPS_SECURITY_FIXTURE="$private/fixture.json" HTTPS_SECURITY_PASSIVE_REPORT="$report/passive-headers.json" \
+    HTTPS_SECURITY_ZAP_HAR="$zap_har" \
+    DURPDEPLOY_PACKAGE_UI_EVIDENCE="$report/screenshots" bash scripts/go_test.sh \
+    -tags=e2e,transportsecurity -count=1 -timeout=3m -v -run '^TestTransport' ./internal/handler/api \
     >"$private/api.log" 2>&1
+grep -Eq '^--- PASS: TestTransportCookiesAPIWebE2E \(' "$private/api.log" || {
+    echo 'Authenticated transport case did not pass' >&2
+    exit 1
+}
+grep -Eq '^--- PASS: TestTransportPassiveHeaderDetection \(' "$private/api.log" || {
+    echo 'Passive header detection control did not pass' >&2
+    exit 1
+}
+jq -se '
+    . == [[
+        {method:"GET", path:"/", role:"admin", auth:"session", failed_checks:[]},
+        {method:"GET", path:"/api/v1/users/me", role:"admin", auth:"bearer", failed_checks:[]}
+    ]]
+' "$report/passive-headers.json" >/dev/null
 printf '{"api_web":true,"tls":true,"cookies":true,"forwarding":true,"agent_rejection":true}\n' >"$report/application.json"
+if [[ -n $zap_har ]]; then
+    grep -Eq '^--- PASS: TestTransportZapRedactsCredentials \(' "$private/api.log" || {
+        echo 'ZAP input redaction check did not pass' >&2
+        exit 1
+    }
+    source scripts/transport_zap.sh
+    run_transport_zap
+fi
 
 stage=browser
 spki=$(openssl x509 -in "$state/tls/cert.pem" -pubkey -noout |

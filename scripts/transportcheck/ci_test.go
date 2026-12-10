@@ -32,6 +32,7 @@ type ciRule struct {
 type ciJob struct {
 	Rules     []ciRule `yaml:"rules"`
 	Needs     []string `yaml:"needs"`
+	Script    []string `yaml:"script"`
 	Artifacts struct {
 		Paths []string `yaml:"paths"`
 	} `yaml:"artifacts"`
@@ -108,6 +109,59 @@ func firstRuleDisables(rules []ciRule, condition string) bool {
 		rules[0].When == "never"
 }
 
+func TestZAPPlanOnlyAnalyzesRecordedTraffic(t *testing.T) {
+	path := filepath.Join("..", "..", ".security", "zap", "passive.yml")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var plan struct {
+		Env struct {
+			Parameters struct {
+				MaxDuration *int `yaml:"maxDuration"`
+			} `yaml:"parameters"`
+		} `yaml:"env"`
+		Jobs []struct {
+			Type       string `yaml:"type"`
+			Parameters struct {
+				Type         string `yaml:"type"`
+				FileName     string `yaml:"fileName"`
+				SendRequests *bool  `yaml:"sendRequests"`
+				MaxMessages  int    `yaml:"maxMessages"`
+				MaxDuration  *int   `yaml:"maxDuration"`
+			} `yaml:"parameters"`
+		} `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal(data, &plan); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"passiveScan-config",
+		"import",
+		"passiveScan-wait",
+		"report",
+	}
+	if len(plan.Jobs) != len(want) {
+		t.Fatal("unexpected number of jobs in the offline ZAP plan")
+	}
+	for i, name := range want {
+		if plan.Jobs[i].Type != name {
+			t.Fatalf("unexpected offline ZAP job at position %d", i)
+		}
+	}
+	params := plan.Jobs[1].Parameters
+	if params.Type != "har" || params.FileName != "/tmp/fixture.har" ||
+		params.SendRequests == nil || *params.SendRequests ||
+		params.MaxMessages != 4 {
+		t.Fatal("ZAP must analyze four recorded messages without sending them")
+	}
+	waitLimit := plan.Jobs[2].Parameters.MaxDuration
+	if plan.Env.Parameters.MaxDuration != nil ||
+		waitLimit == nil || *waitLimit != 0 {
+		t.Fatal("ZAP must wait until the passive queue drains")
+	}
+}
+
 func TestTransportScanOnlyPipelineRetainsEvidenceAndExcludesCredentials(
 	t *testing.T,
 ) {
@@ -129,11 +183,11 @@ func TestTransportScanOnlyPipelineRetainsEvidenceAndExcludesCredentials(
 	if err := node.Decode(&job); err != nil {
 		t.Fatal(err)
 	}
-	if len(job.Needs) != 0 ||
-		len(
-			job.Artifacts.Paths,
-		) != 1 || job.Artifacts.Paths[0] != "artifacts/transport/" {
-		t.Fatal("transport job must retain only its sanitized evidence")
+	runZAP := "HTTPS_SECURITY_PASSIVE_ZAP=true " +
+		`bash scripts/https_security_test.sh "$TRANSPORT_MODE"`
+	if len(job.Needs) != 0 || !slices.Contains(job.Script, runZAP) ||
+		!slices.Equal(job.Artifacts.Paths, []string{"artifacts/transport/"}) {
+		t.Fatal("transport must run passive ZAP and retain sanitized evidence")
 	}
 	// Match the protected-main rule as written in security.yml.
 	quick := `$CI_PIPELINE_SOURCE == "merge_request_event"` +

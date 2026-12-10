@@ -142,9 +142,9 @@ func transportLogin(
 func TestTransportCookiesAPIWebE2E(t *testing.T) {
 	f := loadTransportFixture(t)
 	client := f.client(t)
-	res := transportLogin(t, f, client)
+	login := transportLogin(t, f, client)
 	found := false
-	for _, cookie := range res.Cookies() {
+	for _, cookie := range login.Cookies() {
 		if cookie.Name != "session" {
 			continue
 		}
@@ -158,7 +158,7 @@ func TestTransportCookiesAPIWebE2E(t *testing.T) {
 	if !found {
 		t.Fatal("login did not issue a final session")
 	}
-	_, body := transportResponse(t, client,
+	page, body := transportResponse(t, client,
 		transportRequest(t, "GET", f.URL+"/", ""), 200)
 	marker := `<meta name="csrf-token" content="`
 	_, rest, ok := strings.Cut(string(body), marker)
@@ -166,10 +166,13 @@ func TestTransportCookiesAPIWebE2E(t *testing.T) {
 		t.Fatal("authenticated page lacks CSRF metadata")
 	}
 	csrf, _, _ := strings.Cut(rest, `"`)
+	if csrf == "" {
+		t.Fatal("authenticated page returned an empty CSRF token")
+	}
 	transportResponse(t, client,
 		transportRequest(t, "POST", f.URL+"/projects", "name=forbidden"),
 		403)
-	res, _ = transportResponse(t, client, transportRequest(t, "POST",
+	res, _ := transportResponse(t, client, transportRequest(t, "POST",
 		f.URL+"/logout", url.Values{"csrf_token": {csrf}}.Encode()), 303)
 	deleted := false
 	for _, cookie := range res.Cookies() {
@@ -183,7 +186,36 @@ func TestTransportCookiesAPIWebE2E(t *testing.T) {
 	}
 	transportResponse(t, client,
 		transportRequest(t, "GET", f.URL+"/", ""), 303)
+	identity := checkTransportBearerIdentity(t, f)
 	checkTransportLoginAudit(t, f)
+	verifyTransportPassiveRoutes(t, page, identity)
+	if path := os.Getenv("HTTPS_SECURITY_ZAP_HAR"); path != "" {
+		writeTransportZapHAR(t, path, login, page, identity)
+	}
+}
+
+func checkTransportBearerIdentity(
+	t *testing.T, f transportFixture,
+) *http.Response {
+	t.Helper()
+	client := f.client(t)
+	target := f.URL + "/api/v1/users/me"
+	transportResponse(t, client, transportRequest(t, "GET", target, ""),
+		http.StatusUnauthorized)
+
+	req := transportRequest(t, "GET", target, "")
+	req.Header.Set("Authorization", "Bearer "+f.Token)
+	res, body := transportResponse(t, client, req, http.StatusOK)
+	var identity struct {
+		ID    int64  `json:"id"`
+		Email string `json:"email"`
+		Role  string `json:"role"`
+	}
+	if json.Unmarshal(body, &identity) != nil || identity.ID <= 0 ||
+		identity.Email != f.Email || identity.Role != "admin" {
+		t.Fatal("bearer identity did not match the fixture administrator")
+	}
+	return res
 }
 
 func checkTransportLoginAudit(t *testing.T, f transportFixture) {
