@@ -343,8 +343,8 @@ The image retains wheel license notices in `/opt/ansible-notices/THIRD_PARTY_NOT
 | MarkupSafe | 3.0.4 | BSD-3-Clause |
 | pycparser | 3.12 | BSD-3-Clause |
 
-OpenSSH `10.3_p1-r2` uses SSH-OpenSSH terms.
-libedit `20260508.3.1-r1` uses BSD-3-Clause terms.
+OpenSSH `10.6_p2-r0` uses SSH-OpenSSH terms.
+libedit `20260512.3.1-r0` uses BSD-3-Clause terms.
 The base image contains Python under PSF terms and Alpine packages under their individual open-source licenses.
 The test image is built locally and is not published by this change.
 Retain required license notices and corresponding-source obligations when distributing derived images.
