@@ -189,20 +189,14 @@ func TestTransportScanOnlyPipelineRetainsEvidenceAndExcludesCredentials(
 		!slices.Equal(job.Artifacts.Paths, []string{"artifacts/transport/"}) {
 		t.Fatal("transport must run passive ZAP and retain sanitized evidence")
 	}
-	// Match the protected-main rule as written in security.yml.
-	quick := `$CI_PIPELINE_SOURCE == "merge_request_event"` +
-		` || ($CI_PIPELINE_SOURCE == "push"` +
-		` && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH` +
-		` && $CI_COMMIT_REF_PROTECTED == "true" && $CI_COMMIT_TAG == null` +
-		" && " + canonicalProject + ")"
 	if len(job.Rules) != 3 || !firstRuleDisables(job.Rules, resilienceOnly) ||
-		job.Rules[1].If != quick ||
+		job.Rules[1].If != `$CI_PIPELINE_SOURCE == "merge_request_event"` ||
 		job.Rules[1].Variables["TRANSPORT_MODE"] != "quick" ||
 		!slices.Equal(job.Rules[1].Needs, []string{"version", "images"}) ||
 		job.Rules[2].If != manualOrScheduled ||
 		job.Rules[2].Variables["TRANSPORT_MODE"] != "full" ||
 		len(job.Rules[2].Needs) != 0 {
-		t.Fatal("only quick transport checks need the built image")
+		t.Fatal("only merge request transport checks need the built image")
 	}
 	assertUnrelatedScannersExcluded(t, jobs)
 	var raw map[string]any

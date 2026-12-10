@@ -27,8 +27,7 @@ The extended pipeline runs the default functional checks and the specialized sui
 Manual extended pipelines skip product publication.
 
 Main pushes, tags, manual pipelines, and scheduled pipelines run the shared build and security checks.
-Protected default-branch pushes run the standard and extended test jobs.
-Default-branch pushes in `durfy/apps/durpdeploy` run the coverage builds, full coverage matrix, and SonarCloud.
+Protected default-branch pushes in `durfy/apps/durpdeploy` also run the coverage builds, six coverage shards, and SonarCloud.
 Protected main pushes, protected tags, and protected manual pipelines can publish verified images and charts.
 Scheduled pipelines never publish.
 Feature branch pushes do not create duplicate pipelines.
@@ -270,8 +269,6 @@ For a cancellation failure, the artifact contains a snapshot of the final record
 Verify the `sonar` and `production` credential scopes before running the canary.
 Disable parent-project pipelines for fork merge requests before enabling the canary.
 Confirm that both runtime jobs pass before enabling the daily schedule.
-
-The `main-test-gate` job waits for default-branch validation before image publication.
 
 #### Cancellation fault fixture
 

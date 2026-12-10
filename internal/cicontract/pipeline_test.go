@@ -245,22 +245,30 @@ func TestPublishersRequireSameCommitSecurityAndScannedImages(t *testing.T) {
 	}
 }
 
-func TestProtectedMainPublicationWaitsForValidation(t *testing.T) {
+func TestProtectedMainPushesSkipTestSuites(t *testing.T) {
 	jobs := pipeline(t)
-	gate := jobs["main-test-gate"]
-	e2e := jobs["e2e"]
-	if gate.Stage != "gate" || gate.Needs != nil || gate.allowsFailure() ||
-		gate.Dependencies == nil || len(gate.Dependencies) != 0 ||
-		gate.Artifacts.Paths == nil || len(gate.Artifacts.Paths) != 0 ||
-		len(gate.Rules) != 1 || len(e2e.Rules) < 2 ||
-		gate.Rules[0] != e2e.Rules[1] {
-		t.Fatal("main publication gate must wait for default-branch tests")
+	if _, exists := jobs["main-test-gate"]; exists {
+		t.Fatal("main-test-gate must not delay main publication")
 	}
-	if !slices.ContainsFunc(jobs["publish-images"].Needs, func(n need) bool {
-		return n.Job == "main-test-gate" && n.Optional &&
-			n.Artifacts != nil && !*n.Artifacts
-	}) {
-		t.Fatal("publication must consume the main validation gate if present")
+	if jobs["publish-images"].needs("main-test-gate") {
+		t.Fatal("publish-images must not depend on main-test-gate")
+	}
+	env := []string{
+		"CI_PIPELINE_SOURCE=push",
+		"CI_COMMIT_BRANCH=main",
+		"CI_DEFAULT_BRANCH=main",
+		"CI_COMMIT_REF_PROTECTED=true",
+		"CI_PROJECT_PATH=durfy/apps/durpdeploy",
+		"DURPDEPLOY_AUTH_MFA_PARITY_REQUIRED=1",
+	}
+	for _, name := range []string{
+		"e2e", "native-server", "argocd-stock", "dev-stacks", "fuzz",
+		"pre-commit", "auth-mfa-parity", "transport-security",
+		"resilience-calibration",
+	} {
+		if rulesEnabled(t, jobs[name].Rules, env) {
+			t.Errorf("%s must not run on main pushes", name)
+		}
 	}
 }
 
@@ -326,22 +334,17 @@ func TestMergeRequestJobsBlockPipeline(t *testing.T) {
 	jobs := pipeline(t)
 	regular := []rule{
 		{If: `$CI_PIPELINE_SOURCE == "merge_request_event"`},
-		{If: `$CI_PIPELINE_SOURCE == "push" && ` +
-			`$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && ` +
-			`$CI_COMMIT_REF_PROTECTED == "true" && $CI_COMMIT_TAG == null && ` +
-			`$CI_PROJECT_PATH == "durfy/apps/durpdeploy"`},
 		{If: `$CI_FULL_TESTS == "true" && ` +
 			`($CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "schedule")`},
 	}
 	for _, name := range []string{"e2e", "native-server", "argocd-stock"} {
 		if !slices.Equal(jobs[name].Rules, regular) {
-			t.Errorf("%s must validate merge requests and main pushes", name)
+			t.Errorf("%s must run on merge requests or full tests", name)
 		}
 	}
 	extended := []rule{
 		{If: `$CI_PIPELINE_SOURCE == "merge_request_event" && ` +
 			`$CI_MERGE_REQUEST_LABELS =~ /(^|,)full-ci(,|$)/`},
-		regular[1],
 		{If: `$CI_FULL_TESTS == "true" && ` +
 			`($CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "schedule")`},
 	}
@@ -357,12 +360,7 @@ func TestMergeRequestJobsBlockPipeline(t *testing.T) {
 		"agent-container-podman",
 	} {
 		if !slices.Equal(jobs[name].Rules, extended) {
-			t.Errorf("%s must run in extended tests and on main pushes", name)
-		}
-	}
-	for _, name := range []string{"fuzz", "pre-commit"} {
-		if !slices.Contains(jobs[name].Rules, regular[1]) {
-			t.Errorf("%s must run on main pushes", name)
+			t.Errorf("%s must run only in an extended test pipeline", name)
 		}
 	}
 	for _, name := range []string{

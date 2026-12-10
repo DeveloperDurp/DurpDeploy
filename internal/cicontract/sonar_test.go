@@ -61,9 +61,7 @@ func TestSonarPipelineEventsAndDependencies(t *testing.T) {
 				"CI_MERGE_REQUEST_SOURCE_PROJECT_ID=3",
 				"CI_COMMIT_REF_PROTECTED=true",
 			}, fixture.env...)
-			extended := fixture.name == "main" ||
-				fixture.name == "renamed-default" ||
-				strings.HasPrefix(fixture.name, "full-")
+			extended := strings.HasPrefix(fixture.name, "full-")
 			included := map[string]bool{}
 			for _, include := range root.Include {
 				addIncludedJobs(t, include.Local, include.Rules, env, included)

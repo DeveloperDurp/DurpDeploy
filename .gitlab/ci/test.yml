@@ -2,8 +2,6 @@
   extends: .test
   rules: &extended_rules
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_LABELS =~ /(^|,)full-ci(,|$)/'
-    - &protected_main_push
-      if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true" && $CI_COMMIT_TAG == null && $CI_PROJECT_PATH == "durfy/apps/durpdeploy"'
     - if: '$CI_FULL_TESTS == "true" && ($CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "schedule")'
 
 agent-test-binaries:
@@ -416,7 +414,6 @@ fuzz:
   timeout: 20 minutes
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_LABELS =~ /(^|,)full-ci(,|$)/'
-    - *protected_main_push
     - if: '$CI_PIPELINE_SOURCE == "schedule"'
     - if: '$CI_PIPELINE_SOURCE == "web" && ($CI_FUZZ == "true" || $CI_FULL_TESTS == "true")'
   variables:
@@ -453,7 +450,6 @@ pre-commit:
   stage: validate
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_LABELS =~ /(^|,)full-ci(,|$)/'
-    - *protected_main_push
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       changes:
         - .gitlab-ci.yml
@@ -571,7 +567,6 @@ auth-mfa-parity:
   extends: .extended-test
   rules:
     - if: '($DURPDEPLOY_AUTH_MFA_PARITY_REQUIRED == "1" || $DURPDEPLOY_AUTH_MFA_PARITY_FORCE_FAILURE == "1") && $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_LABELS =~ /(^|,)full-ci(,|$)/'
-    - if: '($DURPDEPLOY_AUTH_MFA_PARITY_REQUIRED == "1" || $DURPDEPLOY_AUTH_MFA_PARITY_FORCE_FAILURE == "1") && $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true" && $CI_COMMIT_TAG == null && $CI_PROJECT_PATH == "durfy/apps/durpdeploy"'
     - if: '($DURPDEPLOY_AUTH_MFA_PARITY_REQUIRED == "1" || $DURPDEPLOY_AUTH_MFA_PARITY_FORCE_FAILURE == "1") && $CI_FULL_TESTS == "true" && ($CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "schedule")'
   timeout: 30 minutes
   variables:

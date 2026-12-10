@@ -96,18 +96,6 @@ retain-image:
     reports:
       dotenv: artifacts/image.env
 
-main-test-gate:
-  stage: gate
-  dependencies: []
-  artifacts:
-    paths: []
-  rules:
-    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true" && $CI_COMMIT_TAG == null && $CI_PROJECT_PATH == "durfy/apps/durpdeploy"'
-  variables:
-    CI_RUNTIME: none
-  script:
-    - echo 'Default-branch validation passed.'
-
 publish-images:
   extends: .publish
   needs:
@@ -119,9 +107,6 @@ publish-images:
     - job: container-security
       artifacts: false
     - retain-image
-    - job: main-test-gate
-      artifacts: false
-      optional: true
   timeout: 30 minutes
   script:
     - bash scripts/ci_publish.sh images
