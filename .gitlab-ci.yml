@@ -141,7 +141,7 @@ ci-runtime:
   resource_group: ci-runtime-refresh
   image: harbor.durp.info/dockerhub/library/docker:29.10.1-cli@sha256:4e60c31615e83523afbb59773b25d055c0da9edcd5f80a4c6a6eebad49de1a25
   services:
-    - name: harbor.durp.info/dockerhub/library/docker:29.10.1-dind@sha256:788c403e819858c41171119a6fa32ac79431d3ea5b50596a9712a5a7db5a1679
+    - name: harbor.durp.info/dockerhub/library/docker:29.10.1-dind@sha256:637dfe00c0d4978768f4037864ecf8cb35f7a7ca6125f588fda21846f324141f
       entrypoint: ["/bin/sh", "-ec"]
       command:
         - |
