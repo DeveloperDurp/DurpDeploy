@@ -1,8 +1,8 @@
 CI tooling sources and licenses
 
-Docker Engine and CLI 29.10.1 use Apache-2.0.
-The CLI source is https://github.com/docker/cli/tree/v29.10.1.
-The engine source is https://github.com/moby/moby/tree/docker-v29.10.1.
+Docker Engine and CLI 29.10.2 use Apache-2.0.
+The CLI source is https://github.com/docker/cli/tree/v29.10.2.
+The engine source is https://github.com/moby/moby/tree/docker-v29.10.2.
 Docker Buildx and Compose retain their Apache-2.0 upstream distribution licenses.
 The image exporter uses the pinned Apache-2.0 Moby BuildKit distribution.
 The pinned Docker distribution already supplies the release transport test tool.

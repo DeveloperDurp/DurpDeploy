@@ -138,9 +138,9 @@ ci-runtime:
     - if: '$CI_PIPELINE_SOURCE == "web" && $CI_RUNTIME_REFRESH == "true" && $HTTPS_SECURITY_ONLY != "true" && $CI_RESILIENCE_ONLY != "true" && $CI_COMMIT_REF_PROTECTED == "true" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PROJECT_PATH == "durfy/apps/durpdeploy"'
   stage: prepare
   resource_group: ci-runtime-refresh
-  image: harbor.durp.info/dockerhub/library/docker:29.10.1-cli@sha256:f65e9c50deb9606383e317aabf6ea5336a5e81721ff038de7ec988b998a6336c
+  image: harbor.durp.info/dockerhub/library/docker:29.10.2-cli@sha256:04cbc2724f4e80bad1647a05ba727c85e1dc6f48a75022438d5865a593109798
   services:
-    - name: harbor.durp.info/dockerhub/library/docker:29.10.1-dind@sha256:637dfe00c0d4978768f4037864ecf8cb35f7a7ca6125f588fda21846f324141f
+    - name: harbor.durp.info/dockerhub/library/docker:29.10.2-dind@sha256:ea4198646b458d9ba65d6d44df09d10552b16f0daf72d19444efbaa0f1c5728e
       entrypoint: ["/bin/sh", "-ec"]
       command:
         - |
