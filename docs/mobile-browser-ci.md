@@ -8,7 +8,7 @@ The ordinary lint and Go test jobs do not run this suite.
 
 `Dockerfile.mobile-browser` uses `harbor.durp.info/microsoft/playwright:v1.65.2-noble`.
 This version matches Playwright 1.65.2 in `package-lock.json`.
-It copies Go 1.26.11 and supplies the templ build cache.
+It copies Go 1.26.12 and supplies the templ build cache.
 It installs Node dependencies with `npm ci --ignore-scripts`.
 It supplies the locked Chromium and its OS dependencies.
 In CI, the job uses the checkout's Go and npm locks to prepare the browser and assets.

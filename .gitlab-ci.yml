@@ -67,7 +67,7 @@ variables:
   CI_RUNTIME_IMAGE: registry.durp.info/durfy/apps/durpdeploy/ci@sha256:dbdbbb6068a01a1b647e5020e847ab3091ab965b38b2cd592acceba767d35cae
   GOFLAGS: -mod=readonly -p=2
   GOMAXPROCS: "2"
-  GOTOOLCHAIN: go1.26.11
+  GOTOOLCHAIN: go1.26.12
   GOMODCACHE: /opt/go-mod
   GOCACHE: /opt/go-build
   TESTCONTAINERS_HUB_IMAGE_NAME_PREFIX: harbor.durp.info/dockerhub

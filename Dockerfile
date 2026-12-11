@@ -7,8 +7,8 @@
 # Node.js 24.22.3 on Alpine 3.24 retains its bundled license notices.
 FROM harbor.durp.info/dockerhub/library/node:24.22.3-alpine3.24@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS node
 
-# Stage 1: Go 1.26.11 Alpine builder, pinned by digest.
-FROM harbor.durp.info/dockerhub/library/golang:1.26.11-alpine3.24@sha256:ecb67f987aa1a57794c91d19ade7ae0209f2f0f5496aaef9e6ae85ddf92d02ab AS builder
+# Stage 1: Go 1.26.12 Alpine builder, pinned by digest.
+FROM harbor.durp.info/dockerhub/library/golang:1.26.12-alpine3.24@sha256:331a6c8bb44067c328e5bf9b1dece056b1583432ece8f14fd160166c12fc98ef AS builder
 
 # Install build tooling (Node/npm for Tailwind/esbuild, make for the Makefile, git
 # and ca-certificates for Go module proxy / npm registry HTTPS fetches).

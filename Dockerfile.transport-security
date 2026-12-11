@@ -13,8 +13,8 @@ RUN export SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt && \
     apt-get update --error-on=any && \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends --no-upgrade \
       busybox-static=1:1.37.0-6+b9 ca-certificates \
-      chromium-common=156.0.8078.129-1~deb13u1 \
-      chromium-headless-shell=156.0.8078.129-1~deb13u1 \
+      chromium-common=156.0.8078.149-1~deb13u1 \
+      chromium-headless-shell=156.0.8078.149-1~deb13u1 \
       curl procps=2:4.0.4-9 && \
     ln -s /bin/busybox /usr/local/bin/hexdump && \
     ln -s /bin/busybox /usr/local/bin/nslookup && \
