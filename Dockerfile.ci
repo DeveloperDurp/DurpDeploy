@@ -11,7 +11,7 @@ FROM ${BROWSER_IMAGE}
 # hadolint ignore=DL3008
 RUN apt-get update && \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-        curl fuse-overlayfs gcc iptables jq libc6-dev openssl podman python3 python3-yaml \
+        curl fuse-overlayfs gcc iptables jq libc6-dev openssl passt podman python3 python3-yaml \
         shellcheck skopeo slirp4netns sudo uidmap unzip util-linux zip && \
     rm -rf /var/lib/apt/lists/*
 

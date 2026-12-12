@@ -6,8 +6,8 @@ It pulls the shared CI image pinned in `.gitlab-ci.yml`.
 The job runs the shared `scripts/mobile-browser-container.sh` entrypoint.
 The ordinary lint and Go test jobs do not run this suite.
 
-`Dockerfile.mobile-browser` uses `harbor.durp.info/microsoft/playwright:v1.65.2-noble`.
-This version matches Playwright 1.65.2 in `package-lock.json`.
+`Dockerfile.mobile-browser` uses `harbor.durp.info/microsoft/playwright:v1.66.0-resolute`.
+This version matches Playwright 1.66.0 in `package-lock.json`.
 It copies Go 1.26.12 and supplies the templ build cache.
 It installs Node dependencies with `npm ci --ignore-scripts`.
 It supplies the locked Chromium and its OS dependencies.

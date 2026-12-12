@@ -89,7 +89,7 @@ func containerBrowserCommand(t *testing.T) (*exec.Cmd, func(context.Context)) {
 		"--security-opt=no-new-privileges",
 		"--shm-size=256m",
 		"--entrypoint=/bin/bash",
-		"harbor.durp.info/microsoft/playwright:v1.65.2-noble",
+		"harbor.durp.info/microsoft/playwright:v1.66.0-resolute",
 		"-lc",
 		"exec /ms-playwright/chromium-*/chrome-linux*/chrome --headless --no-sandbox --disable-dev-shm-usage --remote-debugging-address=127.0.0.1 --remote-debugging-port=0 --user-data-dir=/tmp/package-browser about:blank",
 	)

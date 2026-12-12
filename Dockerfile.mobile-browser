@@ -1,17 +1,29 @@
 # syntax=harbor.durp.info/dockerhub/docker/dockerfile:1
 # Go 1.26.12 is copied into Playwright's pinned runtime image so its bundled
-# Chromium and Linux dependencies match package-lock.json's Playwright 1.65.2.
+# Chromium and Linux dependencies match package-lock.json's Playwright 1.66.0.
 FROM harbor.durp.info/dockerhub/library/golang:1.26.12-bookworm@sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff AS go
 
 # Node.js 24.22.3 uses the official glibc distribution.
 FROM harbor.durp.info/dockerhub/library/node:24.22.3-bookworm@sha256:49f7adaf9f1574bc45c20ea317139b39a59d7e758d0e93745e112fd85cb42623 AS node
 
-FROM harbor.durp.info/microsoft/playwright:v1.65.2-noble
+FROM harbor.durp.info/microsoft/playwright:v1.66.0-resolute
 
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 
+# Remove the base image's preinstalled Node/npm/yarn files before copying the
+# pinned Node distribution. Keep its Node and npm dependency license notices.
 # hadolint ignore=DL3008
-RUN apt-get purge -y nodejs && \
+RUN rm -rf \
+        /usr/local/bin/node \
+        /usr/local/bin/npm \
+        /usr/local/bin/npx \
+        /usr/local/bin/corepack \
+        /usr/local/bin/yarn \
+        /usr/local/bin/yarnpkg \
+        /usr/local/include/node \
+        /usr/local/lib/node_modules \
+        /usr/local/share/doc/node \
+        /usr/local/share/man/man1/node.1 && \
     apt-get update && \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         ca-certificates \
@@ -20,8 +32,6 @@ RUN apt-get purge -y nodejs && \
         sqlite3 && \
     rm -rf /var/lib/apt/lists/*
 
-# Remove the older Node package before copying the patched distribution.
-# Keep its Node and npm dependency license notices with the tools.
 COPY --from=node /usr/local/ /usr/local/
 RUN node --version && npm --version
 

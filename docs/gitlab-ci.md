@@ -119,7 +119,7 @@ The browser image installs templ from `go.mod` and `go.sum` with `-mod=readonly`
 It disables npm lifecycle scripts with `npm ci --ignore-scripts`.
 
 The application builder and CI tools use Node.js 24.22.3 from digest-pinned official images.
-The browser image removes its older Node package before copying the patched distribution.
+The browser image removes its preinstalled Node distribution before copying the pinned distribution.
 The copied distribution retains Node and npm dependency license notices.
 The independent cache cleanup job uses the same pinned Node version.
 

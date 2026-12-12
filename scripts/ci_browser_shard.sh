@@ -70,11 +70,11 @@ else
   # Local callers without the helper image retain the container runtime.
   unset DURPDEPLOY_TEST_BROWSER_EXECUTABLE
   bash "$(dirname -- "${BASH_SOURCE[0]}")/ensure_fixture_image.sh" \
-    harbor.durp.info/microsoft/playwright:v1.65.2-noble "$engine"
+    harbor.durp.info/microsoft/playwright:v1.66.0-resolute "$engine"
   "$engine" run --detach --rm --pull=missing --name "$name" \
     --network=host --cap-drop=ALL --security-opt=no-new-privileges \
     --shm-size=256m --entrypoint=/bin/bash \
-    harbor.durp.info/microsoft/playwright:v1.65.2-noble -lc \
+    harbor.durp.info/microsoft/playwright:v1.66.0-resolute -lc \
     'exec /ms-playwright/chromium-*/chrome-linux*/chrome --headless --no-sandbox --disable-dev-shm-usage --remote-debugging-address=127.0.0.1 --remote-debugging-port=0 --user-data-dir=/tmp/package-browser about:blank' >/dev/null
   container_started=1
 fi

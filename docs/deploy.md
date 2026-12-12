@@ -391,6 +391,7 @@ DurpDeploy checks the volume before starting the step.
 For an eligible final script, the initialized workload holds the mount while DurpDeploy removes its helper.
 DurpDeploy uses the configured Podman socket to create and inspect bounded single-use volumes.
 DurpDeploy uses the client when the native API route is unavailable.
+Podman container execution requires Podman 5 or newer.
 The staging path is exercised against a rootless Podman 5.8.7 Unix-socket
 service, including kernel byte/inode bounds and success, failure, and cancel
 cleanup. To verify another rootless installation, run the real API test against

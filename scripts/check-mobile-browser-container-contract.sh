@@ -125,7 +125,7 @@ for file in "$dockerfile" "$entrypoint" "$runner" "$receipt" "$strictness" \
 	require_file "$file"
 done
 
-require_active_text docker "$dockerfile" 'harbor.durp.info/microsoft/playwright:v1.65.2-noble' \
+require_active_text docker "$dockerfile" 'harbor.durp.info/microsoft/playwright:v1.66.0-resolute' \
 	'Playwright image pin is missing'
 require_active_text docker "$dockerfile" 'COPY go.mod go.sum /opt/go-tools/' \
 	'Go tool lock files are missing'

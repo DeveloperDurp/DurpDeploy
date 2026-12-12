@@ -337,7 +337,7 @@ DURPDEPLOY_AGENT_CONTAINER_RUNTIME=podman
 DURPDEPLOY_AGENT_CONTAINER_SOCKET=unix:///run/user/10001/podman/podman.sock
 ```
 
-Use `docker` with its local Unix socket instead where appropriate. The runtime
+Use `docker` with its local Unix socket instead where appropriate. Podman container execution requires Podman 5 or newer. The runtime
 must enforce the agent's CPU, memory, PID, seccomp, and filesystem limits.
 For an agent in a container, mount the local socket into that agent and set
 the socket URL to the mounted path. Container-mode workloads receive no runtime
