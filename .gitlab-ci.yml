@@ -6,7 +6,7 @@ include:
         when: never
       - if: '$HTTPS_SECURITY_ONLY == "true" || $CI_RESILIENCE_ONLY == "true"'
         when: never
-      - if: '$CI_PIPELINE_SOURCE == "web" && $CI_RUNTIME_REFRESH == "true"'
+      - if: '($CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api") && $CI_RUNTIME_REFRESH == "true"'
         when: never
       - if: '$CI_PIPELINE_SOURCE == "schedule" && $CI_CACHE_CLEANUP == "true"'
         when: never
@@ -15,7 +15,7 @@ include:
     rules:
       - if: '$CI_AGENT_CANARY == "true"'
         when: never
-      - if: '$CI_PIPELINE_SOURCE == "web" && $CI_RUNTIME_REFRESH == "true"'
+      - if: '($CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api") && $CI_RUNTIME_REFRESH == "true"'
         when: never
       - if: '$CI_PIPELINE_SOURCE == "schedule" && $CI_CACHE_CLEANUP == "true"'
         when: never
@@ -53,6 +53,9 @@ workflow:
       auto_cancel:
         on_new_commit: none
     - if: '$CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "schedule"'
+      auto_cancel:
+        on_new_commit: none
+    - if: '$CI_PIPELINE_SOURCE == "api" && $CI_RUNTIME_REFRESH == "true" && $CI_COMMIT_REF_PROTECTED == "true" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PROJECT_PATH == "durfy/apps/durpdeploy"'
       auto_cancel:
         on_new_commit: none
 
@@ -137,7 +140,7 @@ ci-runtime:
   rules:
     - if: '$CI_AGENT_CANARY == "true"'
       when: never
-    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_RUNTIME_REFRESH == "true" && $HTTPS_SECURITY_ONLY != "true" && $CI_RESILIENCE_ONLY != "true" && $CI_COMMIT_REF_PROTECTED == "true" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PROJECT_PATH == "durfy/apps/durpdeploy"'
+    - if: '($CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api") && $CI_RUNTIME_REFRESH == "true" && $HTTPS_SECURITY_ONLY != "true" && $CI_RESILIENCE_ONLY != "true" && $CI_COMMIT_REF_PROTECTED == "true" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PROJECT_PATH == "durfy/apps/durpdeploy"'
   stage: prepare
   resource_group: ci-runtime-refresh
   image: harbor.durp.info/dockerhub/library/docker:29.10.2-cli@sha256:04cbc2724f4e80bad1647a05ba727c85e1dc6f48a75022438d5865a593109798

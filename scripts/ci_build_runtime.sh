@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Refresh the shared CI runtime from the protected default branch.
 set -euo pipefail
-[[ ${GITLAB_CI:-} == true && ${CI_PIPELINE_SOURCE:-} == web &&
+[[ ${GITLAB_CI:-} == true &&
+  (${CI_PIPELINE_SOURCE:-} == web || ${CI_PIPELINE_SOURCE:-} == api) &&
   ${CI_RUNTIME_REFRESH:-} == true && ${CI_COMMIT_REF_PROTECTED:-} == true &&
   ${CI_COMMIT_BRANCH:?} == "${CI_DEFAULT_BRANCH:?}" &&
   ${CI_PROJECT_PATH:-} == durfy/apps/durpdeploy ]]

@@ -44,7 +44,7 @@ The npm setup reuses bundled dependencies when both package files match.
 Browser E2E jobs install locked Chromium when the shared image lacks that revision.
 Merge request jobs write zero helper images or build caches to the registry.
 
-To refresh the image, start a manual pipeline on protected `main` with `CI_RUNTIME_REFRESH=true`.
+To refresh the image, start a web or API pipeline on protected `main` with `CI_RUNTIME_REFRESH=true`.
 The `ci-runtime` job builds the browser base in its temporary Docker daemon.
 It tests and pushes one `ci:toolchain-<commit>-<pipeline>` image.
 Copy the digest from `artifacts/runtime.env` to `CI_RUNTIME_IMAGE` in a reviewed MR.
