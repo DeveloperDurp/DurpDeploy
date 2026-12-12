@@ -22,9 +22,15 @@ terraform_approval_e2e() {
             runtime_args=("--host=$DURPDEPLOY_CONTAINER_URL")
         fi
     fi
+    local dockerhub_prefix="${DURPDEPLOY_DOCKERHUB_MIRROR:-docker.io}"
+    dockerhub_prefix="${dockerhub_prefix%/}"
+    local terraform_image="${TERRAFORM_IMAGE:-${DURPDEPLOY_E2E_TERRAFORM_IMAGE:-$dockerhub_prefix/hashicorp/terraform:1.13.5}}"
+    local bash_image="${BASH_IMAGE:-${DURPDEPLOY_E2E_BASH_IMAGE:-$dockerhub_prefix/library/bash:5.2}}"
     image="localhost/durpdeploy-gate-terraform:e2e-$E2E_RUN_ID"
     echo '=== Persistent Terraform approval examples ==='
     "$engine" "${runtime_args[@]}" build --tag "$image" \
+        --build-arg "TERRAFORM_IMAGE=$terraform_image" \
+        --build-arg "BASH_IMAGE=$bash_image" \
         --file "$script_dir/testdata/artifact-gate-terraform.Dockerfile" \
         "$script_dir/.." >/dev/null
     project=$(api_post "{\"name\":\"$prefix\",\"description\":\"Real Terraform plan/apply approval demo; built-in terraform_data only, no cloud resources.\"}" \

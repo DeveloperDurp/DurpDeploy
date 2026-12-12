@@ -33,9 +33,13 @@ trap 'exit 143' INT TERM
 
 ADMIN_EMAIL="${DURPDEPLOY_ADMIN_EMAIL:-e2e-admin@test.local}"
 ADMIN_PASS="${DURPDEPLOY_ADMIN_PASSWORD:-e2e-admin-password-1234}"
-BASH_IMAGE=harbor.durp.info/dockerhub/library/bash:5.2
-PYTHON_IMAGE=harbor.durp.info/dockerhub/library/python:3.12-alpine
-PWSH_IMAGE=harbor.durp.info/microsoft/powershell:latest
+DOCKERHUB_PREFIX="${DURPDEPLOY_DOCKERHUB_MIRROR:-docker.io}"
+DOCKERHUB_PREFIX="${DOCKERHUB_PREFIX%/}"
+MCR_PREFIX="${DURPDEPLOY_MCR_MIRROR:-mcr.microsoft.com}"
+MCR_PREFIX="${MCR_PREFIX%/}"
+BASH_IMAGE="${DURPDEPLOY_E2E_BASH_IMAGE:-$DOCKERHUB_PREFIX/library/bash:5.2}"
+PYTHON_IMAGE="${DURPDEPLOY_E2E_PYTHON_IMAGE:-$DOCKERHUB_PREFIX/library/python:3.12-alpine}"
+PWSH_IMAGE="${DURPDEPLOY_E2E_PWSH_IMAGE:-$MCR_PREFIX/powershell:latest}"
 CONTROL_PLANE_PORT=${DURPDEPLOY_E2E_CONTROL_PLANE_PORT:-$PORT}
 
 if [[ "$CLIENT_ONLY" == "1" ]]; then

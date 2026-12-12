@@ -240,7 +240,8 @@ func (r *DeploymentRunner) createStage(
 		"--cpus=" + strconv.FormatFloat(
 			r.repo.ResourceLimits().Container.HelperCPUs, 'f', -1, 64),
 		"--volume=" + keeperMount,
-		"--entrypoint=/usr/bin/tail", artifactHelperImage,
+		"--entrypoint=/usr/bin/tail",
+		r.engine.dockerHubImage(artifactHelperImage),
 		"-f", "/dev/null",
 	}
 	if _, err := r.engine.command(setupCtx, args...).

@@ -8,7 +8,9 @@ engine=${DURPDEPLOY_CONTAINER_RUNTIME:-docker}
 case ${1:?browser shard is required} in
   browser-navigation)
     if [[ ${GITLAB_CI:-} == true ]]; then
-      bash scripts/ensure_fixture_image.sh harbor.durp.info/dockerhub/library/caddy:2-alpine "$engine"
+      dockerhub_prefix=${DURPDEPLOY_DOCKERHUB_MIRROR:-docker.io}
+      caddy_image=${DURPDEPLOY_E2E_CADDY_IMAGE:-${dockerhub_prefix%/}/library/caddy:2-alpine}
+      bash scripts/ensure_fixture_image.sh "$caddy_image" "$engine"
     fi
     ;;
   browser-execution)
@@ -69,12 +71,14 @@ if [[ -x $executable ]]; then
 else
   # Local callers without the helper image retain the container runtime.
   unset DURPDEPLOY_TEST_BROWSER_EXECUTABLE
+  mcr_prefix=${DURPDEPLOY_MCR_MIRROR:-mcr.microsoft.com}
+  playwright_image=${DURPDEPLOY_E2E_PLAYWRIGHT_IMAGE:-${mcr_prefix%/}/playwright:v1.66.0-resolute}
   bash "$(dirname -- "${BASH_SOURCE[0]}")/ensure_fixture_image.sh" \
-    harbor.durp.info/microsoft/playwright:v1.66.0-resolute "$engine"
+    "$playwright_image" "$engine"
   "$engine" run --detach --rm --pull=missing --name "$name" \
     --network=host --cap-drop=ALL --security-opt=no-new-privileges \
     --shm-size=256m --entrypoint=/bin/bash \
-    harbor.durp.info/microsoft/playwright:v1.66.0-resolute -lc \
+    "$playwright_image" -lc \
     'exec /ms-playwright/chromium-*/chrome-linux*/chrome --headless --no-sandbox --disable-dev-shm-usage --remote-debugging-address=127.0.0.1 --remote-debugging-port=0 --user-data-dir=/tmp/package-browser about:blank' >/dev/null
   container_started=1
 fi

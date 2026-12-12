@@ -3,9 +3,16 @@
 set -euo pipefail
 [[ ${CI_COMMIT_REF_PROTECTED:-} == true ]]
 [[ ${CI_PIPELINE_SOURCE:-} == push || ${CI_PIPELINE_SOURCE:-} == web ]]
-[[ ${CI_COMMIT_BRANCH:-} == "${CI_DEFAULT_BRANCH:?}" || -n ${CI_COMMIT_TAG:-} ]]
+[[ ${CI_FULL_TESTS:-false} != true && ${HTTPS_SECURITY_ONLY:-false} != true ]]
 export BUILD_VERSION=${software_version:?} BUILD_NUMBER=${build_number:?}
 export IS_RELEASE=${is_release:?}
+if [[ $IS_RELEASE == true ]]; then
+  [[ -n ${CI_COMMIT_TAG:-} ]]
+elif [[ $IS_RELEASE == false ]]; then
+  [[ -z ${CI_COMMIT_TAG:-} && ${CI_COMMIT_BRANCH:-} == "${CI_DEFAULT_BRANCH:?}" ]]
+else
+  exit 1
+fi
 private=$(mktemp -d)
 trap 'rm -rf "$private"' EXIT
 case ${1:?usage: ci_publish.sh images|chart} in

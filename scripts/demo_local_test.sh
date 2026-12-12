@@ -34,8 +34,10 @@ WATCH
 cat >"$fixture/server" <<'SERVER'
 #!/usr/bin/env bash
 [[ ${1:-} == admin ]] && exit 0
-printf 'http=%s\nagent=%s\nurl=%s\n' "$DURPDEPLOY_ADDR" \
-    "$DURPDEPLOY_AGENT_LISTEN_ADDR" "$DURPDEPLOY_URL" >"$DEMO_TEST_STATE/settings"
+printf 'http=%s\nagent=%s\nurl=%s\nmirror=%s\nsecret=%s\n' "$DURPDEPLOY_ADDR" \
+    "$DURPDEPLOY_AGENT_LISTEN_ADDR" "$DURPDEPLOY_URL" \
+    "${DURPDEPLOY_DOCKERHUB_MIRROR-unset}" "${DURPDEPLOY_SECRET_KEY-unset}" \
+    >"$DEMO_TEST_STATE/settings"
 printf '%s\n' '{"msg":"server starting","addr":"127.0.0.1:12345"}'
 exec sleep 300
 SERVER
@@ -122,18 +124,48 @@ openssl x509 -in "${certificate[0]}" -noout -checkip 127.0.0.1 \
 rm -rf "$fixture/tmp"
 rm "$fixture/commands"
 env -u DEMO_HOSTNAME -u DEMO_LOCAL_ONLY -u DOCKER_HOST \
+    -u DURPDEPLOY_DOCKERHUB_MIRROR -u DURPDEPLOY_HTTPS_PROXY_IMAGE \
     PATH="$fixture/tools:$PATH" DURPDEPLOY_CONTAINER_RUNTIME=docker \
     bash "$fixture/scripts/demo.sh" >"$fixture/output" 2>&1 && exit 1
 grep -q 'Start the selected local runtime socket' "$fixture/output"
 grep -q -- '--publish 127.0.0.1::8443' "$fixture/commands"
+grep -Fq 'docker.io/library/caddy:2-alpine@sha256:eb4d35b7452d1ab6171fbdbe8d9275b2301dad6dad92115d91e19fb9b24d510f' "$fixture/commands"
+if grep -Fq 'harbor.durp.info' "$fixture/commands"; then
+    echo 'FAIL: default demo launcher referenced private Harbor mirror' >&2; exit 1
+fi
 grep -Fxq http=172.17.0.1:0 "$fixture/settings"
 grep -Eq '^agent=0\.0\.0\.0:[0-9]+$' "$fixture/settings"
 grep -Fxq url=https://localhost:34567 "$fixture/settings"
+grep -Fxq mirror=unset "$fixture/settings"
 [[ ! -e "$fixture/firewall-called" ]]
 assert_no_hsts
 certificate=("$fixture"/tmp/demo.*/tls/cert.pem)
 openssl x509 -in "${certificate[0]}" -noout -checkhost localhost \
     | grep -q 'does match certificate'
+
+# Mirror and proxy image overrides survive the DURPDEPLOY_* scrub, while secrets do not.
+rm -rf "$fixture/tmp"
+rm "$fixture/commands"
+env -u DEMO_HOSTNAME -u DEMO_LOCAL_ONLY -u DOCKER_HOST \
+    -u DURPDEPLOY_HTTPS_PROXY_IMAGE \
+    DURPDEPLOY_SECRET_KEY=must-not-inherit \
+    DURPDEPLOY_DOCKERHUB_MIRROR=harbor.durp.info/dockerhub/ \
+    PATH="$fixture/tools:$PATH" DURPDEPLOY_CONTAINER_RUNTIME=docker \
+    bash "$fixture/scripts/demo.sh" >"$fixture/output" 2>&1 && exit 1
+grep -Fq 'harbor.durp.info/dockerhub/library/caddy:2-alpine@sha256:eb4d35b7452d1ab6171fbdbe8d9275b2301dad6dad92115d91e19fb9b24d510f' "$fixture/commands"
+grep -Fxq mirror=harbor.durp.info/dockerhub "$fixture/settings"
+if grep -Fxq secret=must-not-inherit "$fixture/settings"; then
+    echo 'FAIL: demo inherited caller secret key' >&2; exit 1
+fi
+
+rm -rf "$fixture/tmp"
+rm "$fixture/commands"
+env -u DEMO_HOSTNAME -u DEMO_LOCAL_ONLY -u DOCKER_HOST \
+    DURPDEPLOY_DOCKERHUB_MIRROR=harbor.durp.info/dockerhub \
+    DURPDEPLOY_HTTPS_PROXY_IMAGE=localhost/custom-demo-caddy:test \
+    PATH="$fixture/tools:$PATH" DURPDEPLOY_CONTAINER_RUNTIME=docker \
+    bash "$fixture/scripts/demo.sh" >"$fixture/output" 2>&1 && exit 1
+grep -Fq 'localhost/custom-demo-caddy:test' "$fixture/commands"
 
 # The certificate SAN accepts long DNS names and digit-leading labels.
 rm -rf "$fixture/tmp"

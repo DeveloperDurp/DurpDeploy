@@ -89,7 +89,7 @@ func containerBrowserCommand(t *testing.T) (*exec.Cmd, func(context.Context)) {
 		"--security-opt=no-new-privileges",
 		"--shm-size=256m",
 		"--entrypoint=/bin/bash",
-		"harbor.durp.info/microsoft/playwright:v1.66.0-resolute",
+		e2ePlaywrightImage(),
 		"-lc",
 		"exec /ms-playwright/chromium-*/chrome-linux*/chrome --headless --no-sandbox --disable-dev-shm-usage --remote-debugging-address=127.0.0.1 --remote-debugging-port=0 --user-data-dir=/tmp/package-browser about:blank",
 	)
@@ -99,6 +99,17 @@ func containerBrowserCommand(t *testing.T) (*exec.Cmd, func(context.Context)) {
 			t.Errorf("remove test browser: %v: %s", err, output)
 		}
 	}
+}
+
+func e2ePlaywrightImage() string {
+	if image := os.Getenv("DURPDEPLOY_E2E_PLAYWRIGHT_IMAGE"); image != "" {
+		return image
+	}
+	prefix := strings.TrimRight(os.Getenv("DURPDEPLOY_MCR_MIRROR"), "/")
+	if prefix == "" {
+		prefix = "mcr.microsoft.com"
+	}
+	return prefix + "/playwright:v1.66.0-resolute"
 }
 
 func waitForPackageBrowser(t *testing.T, stderr io.Reader) string {

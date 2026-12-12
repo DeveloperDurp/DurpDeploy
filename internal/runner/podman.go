@@ -24,6 +24,7 @@ type containerEndpoint struct {
 	binary          string
 	url             string
 	namespace       string
+	dockerHubMirror string
 	podmanAPI       *http.Client
 	localPodman     bool
 	sessionlessExec bool
@@ -100,6 +101,7 @@ func newContainerEndpointWithLookup(
 	}
 	endpoint := containerEndpoint{
 		kind: kind, binary: binary, url: raw, namespace: settings.Namespace,
+		dockerHubMirror: settings.DockerHubMirror,
 	}
 	if kind == "podman" && raw != "" && binaryOverride == "" {
 		socket, _ := url.Parse(raw) // The container URL was validated above.
@@ -140,8 +142,14 @@ func LoadContainerConfig(lookup config.Lookup) (config.Container, error) {
 			"DURPDEPLOY_EMBEDDED_AGENT_ENABLED must be true or false",
 		)
 	}
+	mirror := get("DURPDEPLOY_DOCKERHUB_MIRROR")
+	if err := config.ValidateDockerHubMirror(mirror); err != nil {
+		return config.Container{}, err
+	}
 	if !enabled {
-		return config.Container{Enabled: "false"}, nil
+		return config.Container{
+			Enabled: "false", DockerHubMirror: mirror,
+		}, nil
 	}
 	kind := get("DURPDEPLOY_CONTAINER_RUNTIME")
 	if kind != "" && kind != "docker" && kind != "podman" {
@@ -164,6 +172,7 @@ func LoadContainerConfig(lookup config.Lookup) (config.Container, error) {
 	}
 	return config.Container{
 		Enabled: "true", Runtime: kind, URL: raw, Namespace: namespace,
+		DockerHubMirror: mirror,
 	}, nil
 }
 
@@ -258,6 +267,10 @@ func (p containerEndpoint) removalError(output []byte, err error) error {
 
 func (p containerEndpoint) scope() string {
 	return p.kind + ":" + p.namespace
+}
+
+func (p containerEndpoint) dockerHubImage(defaultImage string) string {
+	return config.DockerHubImage(defaultImage, p.dockerHubMirror)
 }
 
 // NewWithPodmanBinaryForTest injects a fake client before startup reconciliation.

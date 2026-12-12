@@ -51,6 +51,7 @@ func TestNativePodmanAttachmentE2E(t *testing.T) {
 			})
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
+			helperImage := p.dockerHubImage(artifactHelperImage)
 			create := []string{
 				"create",
 				"--pull=never",
@@ -65,12 +66,12 @@ func TestNativePodmanAttachmentE2E(t *testing.T) {
 				"--interactive",
 				"--log-driver=none",
 				"--entrypoint=/bin/sh",
-				artifactHelperImage,
+				helperImage,
 				"-s",
 			}
 			// The runner resolves cold images before submitting create.
-			if !p.hasImage(ctx, artifactHelperImage) {
-				if err := p.command(ctx, "pull", "--quiet", artifactHelperImage).
+			if !p.hasImage(ctx, helperImage) {
+				if err := p.command(ctx, "pull", "--quiet", helperImage).
 					Run(); err != nil {
 					t.Fatal(err)
 				}

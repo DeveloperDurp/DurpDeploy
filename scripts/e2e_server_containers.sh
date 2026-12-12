@@ -65,21 +65,28 @@ docker info >/dev/null
 
 cd "$root"
 bash scripts/npm_install.sh
-# Resolve the pinned verification image before its execution deadline starts.
+# Resolve the pinned staging and verification images before execution deadlines start.
+bash scripts/ci_fixture_images.sh staging docker
 bash scripts/ci_fixture_images.sh verification docker
+dockerhub_prefix=${DURPDEPLOY_DOCKERHUB_MIRROR:-docker.io}
+dockerhub_prefix=${dockerhub_prefix%/}
+mcr_prefix=${DURPDEPLOY_MCR_MIRROR:-mcr.microsoft.com}
+mcr_prefix=${mcr_prefix%/}
+bash_fixture=${DURPDEPLOY_E2E_BASH_IMAGE:-$dockerhub_prefix/library/bash:5.2}
+python_fixture=${DURPDEPLOY_E2E_PYTHON_IMAGE:-$dockerhub_prefix/library/python:3.12-alpine}
+pwsh_fixture=${DURPDEPLOY_E2E_PWSH_IMAGE:-$mcr_prefix/powershell:latest}
 # Client-only scenarios must not depend on a previous host scenario's pulls.
 for fixture_image in \
-	harbor.durp.info/dockerhub/library/bash:5.2 \
-	harbor.durp.info/dockerhub/library/python:3.12-alpine \
-	harbor.durp.info/microsoft/powershell:latest; do
+	"$bash_fixture" \
+	"$python_fixture" \
+	"$pwsh_fixture"; do
 	bash scripts/ensure_fixture_image.sh "$fixture_image" docker
 done
 export DURPDEPLOY_SECRET_KEY
 DURPDEPLOY_SECRET_KEY=$(openssl rand -base64 32)
 
 if [[ $scenario == all || $scenario == existing-server ]]; then
-	terraform_fixture=$(awk 'NR == 1 && $1 == "FROM" { print $2 }' \
-		scripts/testdata/artifact-gate-terraform.Dockerfile)
+	terraform_fixture=${DURPDEPLOY_E2E_TERRAFORM_IMAGE:-$dockerhub_prefix/hashicorp/terraform:1.13.5}
 	bash scripts/ensure_fixture_image.sh "$terraform_fixture" docker
 	scenario_started=$SECONDS
 	bash scripts/e2e_build_server.sh "$tmp/durpdeploy"
@@ -120,7 +127,7 @@ if [[ $scenario == all || $scenario == existing-server ]]; then
 		python3 -c 'import sys,json; print(json.load(sys.stdin)["id"])')
 	environment=$(api '{"name":"runtime-probe"}' environments |
 		python3 -c 'import sys,json; print(json.load(sys.stdin)["id"])')
-	api '{"name":"probe","script_body":"echo must-not-run","container_image":"harbor.durp.info/dockerhub/library/bash:5.2"}' \
+	api "{\"name\":\"probe\",\"script_body\":\"echo must-not-run\",\"container_image\":\"$bash_fixture\"}" \
 		"projects/$project/steps" >/dev/null
 	release=$(api '{"version":"v1"}' "projects/$project/releases" |
 		python3 -c 'import sys,json; print(json.load(sys.stdin)["id"])')
@@ -215,6 +222,7 @@ if [[ $scenario == all || $scenario == container ]]; then
 		-p "127.0.0.1:${base##*:}:8080" \
 		-e DURPDEPLOY_SECRET_KEY -e DURPDEPLOY_CONTAINER_RUNTIME \
 		-e DURPDEPLOY_CONTAINER_NAMESPACE \
+		-e DURPDEPLOY_DOCKERHUB_MIRROR \
 		-e DURPDEPLOY_CONTAINER_URL=unix:///var/run/durpdeploy-runtime.sock \
 		-e DURPDEPLOY_DB=/data/durpdeploy.db \
 		-e DURPDEPLOY_ADDR=0.0.0.0:8080 \

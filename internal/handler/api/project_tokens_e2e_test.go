@@ -214,7 +214,7 @@ func verifyProjectTokenRoleWrites(
 		map[string]string{
 			"name":            "token-" + role,
 			"script_body":     "echo scoped",
-			"container_image": "harbor.durp.info/dockerhub/library/bash:5.2",
+			"container_image": e2eBashImage(),
 		},
 		writeStatus,
 	)

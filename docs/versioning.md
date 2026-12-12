@@ -40,13 +40,18 @@ CI replaces `+` with `_` only in the image tag and Helm `appVersion`.
 For example, the development version above uses this image tag:
 
 ```text
-harbor.durp.info/github/developerdurp/durpdeploy:v0.0.0-dev.742_g0123456789ab
+ghcr.io/developerdurp/durpdeploy:v0.0.0-dev.742_g0123456789ab
 ```
 
 CI builds and scans Linux AMD64 before publication.
 Publication uses the current pipeline's scanned image and does not require matching merge request artifacts.
 The publisher verifies the current build metadata and publishes the scanned image bytes.
 It refuses to replace an existing version tag with different image bytes.
+
+Before a tagged release exists, protected `main` publications advance `latest` when the commit descends from the previous `latest` commit.
+When a protected tagged release publishes, it supersedes a `main` `latest` alias.
+After a tagged release owns `latest`, protected `main` builds still publish immutable development tags without replacing `latest`.
+Later protected tagged releases advance `latest` only when the commit descends from the previous tagged release commit.
 
 ## Tagged releases
 

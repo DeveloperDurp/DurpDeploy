@@ -4,7 +4,12 @@ set -euo pipefail
 container=${DURPDEPLOY_HTTPS_PROXY_CONTAINER:-durpdeploy-dev-https}
 port=${DURPDEPLOY_HTTPS_PROXY_PORT:-8443}
 backend=${DURPDEPLOY_HTTPS_PROXY_BACKEND:-host.docker.internal:8080}
-image=${DURPDEPLOY_HTTPS_PROXY_IMAGE:-harbor.durp.info/dockerhub/library/caddy:2-alpine@sha256:eb4d35b7452d1ab6171fbdbe8d9275b2301dad6dad92115d91e19fb9b24d510f}
+dockerhub_mirror=${DURPDEPLOY_DOCKERHUB_MIRROR:-}
+default_image='docker.io/library/caddy:2-alpine@sha256:eb4d35b7452d1ab6171fbdbe8d9275b2301dad6dad92115d91e19fb9b24d510f'
+if [[ -n "$dockerhub_mirror" ]]; then
+	default_image="${dockerhub_mirror%/}/${default_image#docker.io/}"
+fi
+image=${DURPDEPLOY_HTTPS_PROXY_IMAGE:-$default_image}
 health_url="https://localhost:${port}/healthz"
 container_engine=""
 config=""

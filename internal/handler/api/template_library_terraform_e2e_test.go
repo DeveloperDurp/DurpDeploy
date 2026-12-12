@@ -280,6 +280,10 @@ func libraryTerraformImage(t *testing.T, context string) string {
 		"build",
 		"--tag",
 		image,
+		"--build-arg",
+		"TERRAFORM_IMAGE="+e2eTerraformImage(),
+		"--build-arg",
+		"PYTHON_IMAGE="+e2ePythonImage(),
 		"--file",
 		filepath.Join(
 			"..",

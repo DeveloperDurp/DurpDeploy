@@ -216,7 +216,7 @@ func (r *DeploymentRunner) verifyBash(
 		ScriptBody:      script,
 		Interpreter:     "bash",
 		ExecutionTarget: "local",
-		ContainerImage:  verification.BashImage,
+		ContainerImage:  r.engine.dockerHubImage(verification.BashImage),
 		TimeoutSeconds:  frozen.TimeoutSeconds,
 	}
 	if err := json.Unmarshal([]byte(frozen.VariableNames),

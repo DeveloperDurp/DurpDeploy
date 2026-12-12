@@ -119,7 +119,7 @@ emit follow first-live 0 10
 emit trim first-live 10 25
 emit hidden first-live 25 40
 emit transition first-live 40 100`,
-			"container_image": "harbor.durp.info/dockerhub/library/bash:5.2",
+			"container_image": e2eBashImage(),
 		},
 		{
 			"name": "Second output",
@@ -137,7 +137,7 @@ printf '%s\n' '` + strings.Repeat(
 phase finish
 if ((!gated)); then sleep 8; fi
 echo final-follow-marker`,
-			"container_image": "harbor.durp.info/dockerhub/library/bash:5.2",
+			"container_image": e2eBashImage(),
 		},
 	}
 	for _, step := range steps {

@@ -192,9 +192,14 @@ trap cleanup EXIT
 echo "=== Preparing E2E checks against the running server ==="
 ADMIN_EMAIL="${E2E_ADMIN_EMAIL:-e2e-admin@test.local}"
 ADMIN_PASS="${E2E_ADMIN_PASSWORD:-e2e-admin-password-1234}"
-BASH_IMAGE=harbor.durp.info/dockerhub/library/bash:5.2
-PYTHON_IMAGE=harbor.durp.info/dockerhub/library/python:3.12-alpine
-PWSH_IMAGE=harbor.durp.info/microsoft/powershell:latest
+DOCKERHUB_PREFIX="${DURPDEPLOY_DOCKERHUB_MIRROR:-docker.io}"
+DOCKERHUB_PREFIX="${DOCKERHUB_PREFIX%/}"
+MCR_PREFIX="${DURPDEPLOY_MCR_MIRROR:-mcr.microsoft.com}"
+MCR_PREFIX="${MCR_PREFIX%/}"
+BASH_IMAGE="${DURPDEPLOY_E2E_BASH_IMAGE:-$DOCKERHUB_PREFIX/library/bash:5.2}"
+PYTHON_IMAGE="${DURPDEPLOY_E2E_PYTHON_IMAGE:-$DOCKERHUB_PREFIX/library/python:3.12-alpine}"
+PWSH_IMAGE="${DURPDEPLOY_E2E_PWSH_IMAGE:-$MCR_PREFIX/powershell:latest}"
+TERRAFORM_IMAGE="${DURPDEPLOY_E2E_TERRAFORM_IMAGE:-$DOCKERHUB_PREFIX/hashicorp/terraform:1.13.5}"
 ensure_test_admin "$ADMIN_EMAIL" "$ADMIN_PASS" "configured primary E2E admin"
 ensure_test_admin "$E2E_TASK3_ADMIN_EMAIL" "$E2E_TASK3_ADMIN_PASSWORD" "task-3 fixed admin"
 

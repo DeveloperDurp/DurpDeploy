@@ -353,7 +353,7 @@ func startBodyCaddy(
 		t.Context(),
 		testcontainers.GenericContainerRequest{
 			ContainerRequest: testcontainers.ContainerRequest{
-				Image: "harbor.durp.info/dockerhub/library/caddy:2-alpine", ExposedPorts: []string{port + "/tcp"},
+				Image: e2eCaddyImage(), ExposedPorts: []string{port + "/tcp"},
 				Files: containerFiles,
 				HostConfigModifier: func(config *containertypes.HostConfig) {
 					// The SSH host-access tunnel closes both directions at the

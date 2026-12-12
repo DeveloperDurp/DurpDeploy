@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"durpdeploy/internal/config"
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/events"
 	"durpdeploy/internal/verification"
@@ -75,7 +76,11 @@ func verificationAttackImage(t *testing.T) string {
 	t.Helper()
 	directory := t.TempDir()
 	image := "localhost/verification-attack-" + uuid.NewString()
-	dockerfile := "FROM " + verification.BashImage + `
+	baseImage := config.DockerHubImage(
+		verification.BashImage,
+		os.Getenv("DURPDEPLOY_DOCKERHUB_MIRROR"),
+	)
+	dockerfile := "FROM " + baseImage + `
 COPY --chmod=755 bash /usr/local/bin/bash
 `
 	script := `#!/bin/sh

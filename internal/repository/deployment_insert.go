@@ -203,7 +203,9 @@ func (r *Repository) createDeploymentWithSteps(
 			return DeploymentResult{}, err
 		}
 	}
-	steps, err = snapshotVerification(ctx, q, deployment, steps)
+	steps, err = snapshotVerification(
+		ctx, q, deployment, steps, r.VerificationBashImage(),
+	)
 	if err != nil {
 		return DeploymentResult{}, err
 	}

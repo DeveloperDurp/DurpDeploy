@@ -9,17 +9,23 @@ cd "$root"
 case $suite in
   staging)
     image=$(sed -n 's/^const artifactHelperImage = "\([^"]*\)"$/\1/p' internal/runner/artifact_staging.go)
-    if [[ ! $image =~ ^harbor\.durp\.info/[^[:space:]]+@sha256:[a-f0-9]{64}$ ]]; then
+    if [[ ! $image =~ ^docker\.io/[^[:space:]]+@sha256:[a-f0-9]{64}$ ]]; then
       echo 'Could not resolve the pinned staging helper image.' >&2
       exit 1
+    fi
+    if [[ -n ${DURPDEPLOY_DOCKERHUB_MIRROR:-} ]]; then
+      image="${DURPDEPLOY_DOCKERHUB_MIRROR%/}/${image#docker.io/}"
     fi
     bash scripts/ensure_fixture_image.sh "$image" "$@"
     ;;
   verification)
     image=$(sed -n 's/^[[:space:]]*BashImage = "\([^"]*\)"$/\1/p' internal/verification/settings.go)
-    if [[ ! $image =~ ^harbor\.durp\.info/[^[:space:]]+@sha256:[a-f0-9]{64}$ ]]; then
+    if [[ ! $image =~ ^docker\.io/[^[:space:]]+@sha256:[a-f0-9]{64}$ ]]; then
       echo 'Could not resolve the pinned Bash verification image.' >&2
       exit 1
+    fi
+    if [[ -n ${DURPDEPLOY_DOCKERHUB_MIRROR:-} ]]; then
+      image="${DURPDEPLOY_DOCKERHUB_MIRROR%/}/${image#docker.io/}"
     fi
     bash scripts/ensure_fixture_image.sh "$image" "$@"
     ;;

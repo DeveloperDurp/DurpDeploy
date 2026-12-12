@@ -20,8 +20,8 @@
 #   4. Edit deploy/litestream.example.yml, which the sidecar mounts directly.
 #      Set the S3 bucket, path, region, and credentials.
 #   5. Set BACKEND=app:8080 in compose.caddy.env so Caddy reaches the app.
-#   6. Build and start the stack:
-#        docker compose up -d --build
+#   6. Pull images and start the stack:
+#        docker compose up -d
 #
 # Caddy env file (compose.caddy.env) required:
 #   DURPDEPLOY_URL=https://durpdeploy.example.com
@@ -73,9 +73,8 @@
 
 services:
   app:
-    # The Go binary image built from ./Dockerfile.
-    build: .
-    image: durpdeploy:latest
+    # Published GHCR image; set DURPDEPLOY_IMAGE in .env to pin a release or local tag.
+    image: ${DURPDEPLOY_IMAGE:-ghcr.io/developerdurp/durpdeploy:latest}
     restart: unless-stopped
     # Port 8080 is internal only — Caddy talks to it over the compose network.
     # Don't publish it to the host.
@@ -133,7 +132,7 @@ services:
         max-file: "3"
 
   caddy:
-    image: harbor.durp.info/dockerhub/library/caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    image: ${DURPDEPLOY_CADDY_IMAGE:-docker.io/library/caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0}
     restart: unless-stopped
     ports:
       - "80:80"
@@ -167,7 +166,7 @@ services:
         max-file: "3"
 
   litestream:
-    image: harbor.durp.info/dockerhub/litestream/litestream:0.3
+    image: ${DURPDEPLOY_LITESTREAM_IMAGE:-docker.io/litestream/litestream:0.3}
     restart: unless-stopped
     command: replicate -config /etc/litestream.yml
     env_file:

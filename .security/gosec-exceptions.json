@@ -326,8 +326,8 @@
   {
     "rule": "G204",
     "file": "internal/runner/podman.go",
-    "line": "224",
-    "source_sha256": "db1e39c6cc0245fea03d8758bfb46c3042745220182b8a125c701a33d7e8ba9e",
+    "line": "233",
+    "source_sha256": "c0c0ee9fc41864efd2a36f3566aa0aa83db146ea8c9862c2bb4776be1890706d",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "The runner invokes the startup-resolved Docker or Podman binary with separate arguments and no host shell. The local Podman flag is constant. Explicit endpoints use a validated Unix socket. The native create path uses a private Unix proxy. The runner validates image references, applies isolation flags, and passes scripts on stdin. Evidence: local_step.go, podman.go, podman_create.go, podman_test.go."

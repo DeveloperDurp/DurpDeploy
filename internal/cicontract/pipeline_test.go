@@ -229,7 +229,7 @@ func TestPublishersRequireSameCommitSecurityAndScannedImages(t *testing.T) {
 				If: `$HTTPS_SECURITY_ONLY == "true"`, When: "never",
 			}) ||
 			current.Rules[1] != (rule{
-				If:   `$CI_PIPELINE_SOURCE == "web" && $CI_FULL_TESTS == "true"`,
+				If:   `$CI_FULL_TESTS == "true"`,
 				When: "never",
 			}) ||
 			!strings.Contains(current.Rules[2].If,

@@ -116,8 +116,30 @@ if [[ "$local_only" == 1 && $("$engine" info --format '{{.Host.Security.Rootless
     exit 1
 fi
 
+# Capture explicit registry/image overrides before clearing application settings.
+dockerhub_mirror=${DURPDEPLOY_DOCKERHUB_MIRROR:-}
+mcr_mirror=${DURPDEPLOY_MCR_MIRROR:-}
+proxy_image=${DURPDEPLOY_HTTPS_PROXY_IMAGE:-}
+e2e_bash_image=${DURPDEPLOY_E2E_BASH_IMAGE:-}
+e2e_python_image=${DURPDEPLOY_E2E_PYTHON_IMAGE:-}
+e2e_pwsh_image=${DURPDEPLOY_E2E_PWSH_IMAGE:-}
+e2e_terraform_image=${DURPDEPLOY_E2E_TERRAFORM_IMAGE:-}
+e2e_playwright_image=${DURPDEPLOY_E2E_PLAYWRIGHT_IMAGE:-}
+
 # Never inherit a production database, encryption key, identity or SSO settings.
 for variable in ${!DURPDEPLOY_@}; do unset "$variable"; done
+dockerhub_mirror=${dockerhub_mirror%/}
+dockerhub_prefix=${dockerhub_mirror:-docker.io}
+mcr_mirror=${mcr_mirror%/}
+mcr_prefix=${mcr_mirror:-mcr.microsoft.com}
+proxy_image=${proxy_image:-$dockerhub_prefix/library/caddy:2-alpine@sha256:eb4d35b7452d1ab6171fbdbe8d9275b2301dad6dad92115d91e19fb9b24d510f}
+bash_image=${e2e_bash_image:-$dockerhub_prefix/library/bash:5.2}
+python_image=${e2e_python_image:-$dockerhub_prefix/library/python:3.12-alpine}
+pwsh_image=${e2e_pwsh_image:-$mcr_prefix/powershell:latest}
+terraform_image=${e2e_terraform_image:-$dockerhub_prefix/hashicorp/terraform:1.13.5}
+if [[ -n "$dockerhub_mirror" ]]; then
+    export DURPDEPLOY_DOCKERHUB_MIRROR="$dockerhub_mirror"
+fi
 mkdir -p "$ROOT/tmp"
 directory=$(mktemp -d "$ROOT/tmp/demo.XXXXXX")
 container="durpdeploy-demo-${directory##*.}"
@@ -201,7 +223,7 @@ fi
     --security-opt=no-new-privileges:true \
     --tmpfs /data:size=64m --tmpfs /config:size=64m --tmpfs /tmp:size=64m \
     --publish "$https_publish" --volume "$directory/tls:/demo:ro,Z" \
-    harbor.durp.info/dockerhub/library/caddy:2-alpine@sha256:eb4d35b7452d1ab6171fbdbe8d9275b2301dad6dad92115d91e19fb9b24d510f \
+    "$proxy_image" \
     caddy run --config /demo/Caddyfile --adapter caddyfile \
     >"$directory/proxy.log" 2>&1
 https_address=$("$engine" port "$proxy" 8443/tcp | head -1)
@@ -350,12 +372,12 @@ project_id=$(api POST projects '{"name":"Demo agent execution"}' | \
     python3 -c "$read_id")
 api POST "projects/$project_id/steps" \
     '{"name":"Agent hello","script_body":"echo demo-agent-connected","execution_target":"agent","agent_selectors":["demo"]}' >/dev/null
-api POST "projects/$project_id/steps" \
-    '{"name":"Agent Bash container","script_body":"test \"$(id -u)\" = 65534; test ! -e /run/durpdeploy/runtime.sock; echo demo-agent-container-bash","interpreter":"bash","container_image":"harbor.durp.info/dockerhub/library/bash:5.2","execution_target":"agent","agent_execution_mode":"container","agent_selectors":["demo"]}' >/dev/null
-api POST "projects/$project_id/steps" \
-    '{"name":"Agent Python container","script_body":"import os\nassert os.getuid() == 65534\nassert not os.path.exists(\"/run/durpdeploy/runtime.sock\")\nprint(\"demo-agent-container-python\")","interpreter":"python3","container_image":"harbor.durp.info/dockerhub/library/python:3.12-alpine","execution_target":"agent","agent_execution_mode":"container","agent_selectors":["demo"]}' >/dev/null
-api POST "projects/$project_id/steps" \
-    '{"name":"Agent PowerShell container","script_body":"if (Test-Path /run/durpdeploy/runtime.sock) { throw \"Unexpected runtime socket\" }; Write-Output demo-agent-container-pwsh","interpreter":"pwsh","container_image":"harbor.durp.info/microsoft/powershell:latest","execution_target":"agent","agent_execution_mode":"container","agent_selectors":["demo"]}' >/dev/null
+bash_step=$(python3 -c 'import json,sys; print(json.dumps({"name":"Agent Bash container","script_body":"test \"$(id -u)\" = 65534; test ! -e /run/durpdeploy/runtime.sock; echo demo-agent-container-bash","interpreter":"bash","container_image":sys.argv[1],"execution_target":"agent","agent_execution_mode":"container","agent_selectors":["demo"]}))' "$bash_image")
+api POST "projects/$project_id/steps" "$bash_step" >/dev/null
+python_step=$(python3 -c 'import json,sys; print(json.dumps({"name":"Agent Python container","script_body":"import os\nassert os.getuid() == 65534\nassert not os.path.exists(\"/run/durpdeploy/runtime.sock\")\nprint(\"demo-agent-container-python\")","interpreter":"python3","container_image":sys.argv[1],"execution_target":"agent","agent_execution_mode":"container","agent_selectors":["demo"]}))' "$python_image")
+api POST "projects/$project_id/steps" "$python_step" >/dev/null
+pwsh_step=$(python3 -c 'import json,sys; print(json.dumps({"name":"Agent PowerShell container","script_body":"if (Test-Path /run/durpdeploy/runtime.sock) { throw \"Unexpected runtime socket\" }; Write-Output demo-agent-container-pwsh","interpreter":"pwsh","container_image":sys.argv[1],"execution_target":"agent","agent_execution_mode":"container","agent_selectors":["demo"]}))' "$pwsh_image")
+api POST "projects/$project_id/steps" "$pwsh_step" >/dev/null
 release_id=$(api POST "projects/$project_id/releases" '{"version":"demo-v1"}' | \
     python3 -c "$read_id")
 deployment_id=$(api POST "projects/$project_id/deployments" \
@@ -381,6 +403,13 @@ export DURPDEPLOY_E2E_CLI="$directory/bin/durpdeploy"
 export DURPDEPLOY_E2E_CA_FILE="$directory/tls/cert.pem"
 E2E_ADMIN_EMAIL=admin@durp.info E2E_ADMIN_PASSWORD="$password" \
     DURPDEPLOY_DB="$directory/durpdeploy.db" \
+    DURPDEPLOY_DOCKERHUB_MIRROR="$dockerhub_mirror" \
+    DURPDEPLOY_MCR_MIRROR="$mcr_mirror" \
+    DURPDEPLOY_E2E_BASH_IMAGE="$bash_image" \
+    DURPDEPLOY_E2E_PYTHON_IMAGE="$python_image" \
+    DURPDEPLOY_E2E_PWSH_IMAGE="$pwsh_image" \
+    DURPDEPLOY_E2E_TERRAFORM_IMAGE="$terraform_image" \
+    DURPDEPLOY_E2E_PLAYWRIGHT_IMAGE="$e2e_playwright_image" \
     make --no-print-directory e2e-test >"$directory/e2e.log" 2>&1 &
 e2e_pid=$!
 wait "$e2e_pid"

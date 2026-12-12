@@ -307,11 +307,11 @@ document.querySelector('.page-header a[href=%q]').click(); true`,
  root.querySelector('[name=name]').value = %q;
  const image = root.querySelector('[name=container_image]');
  const script = root.querySelector('[name=script_body]');
- if (image) image.value = 'harbor.durp.info/dockerhub/library/bash:5.2';
+ if (image) image.value = %q;
  if (script) script.value = 'echo live-template';
  window.liveModalSentinel = true;
  root.querySelector('button[form]').click(); return true;
-})()`, name))
+})()`, name, e2eBashImage()))
 	b.wait(
 		t,
 		fmt.Sprintf(
@@ -371,13 +371,13 @@ func verifyRunningProjectStepModal(
 		t,
 		`!document.querySelector('.htmx-settling, .htmx-request')`,
 	)
-	b.evaluate(t, `(() => {
+	b.evaluate(t, fmt.Sprintf(`(() => {
  const form = document.querySelector('#step-edit-content form');
  form.querySelector('[name=name]').value = 'live-step';
  form.querySelector('[name=script_body]').value = 'echo live-step';
- form.querySelector('[name=container_image]').value = 'harbor.durp.info/dockerhub/library/bash:5.2';
+ form.querySelector('[name=container_image]').value = %q;
  form.querySelector('[type=submit]').click(); return true;
-})()`)
+})()`, e2eBashImage()))
 	b.wait(
 		t,
 		`!document.querySelector('#step-edit-dialog').open && document.querySelector('#step-edit-content').children.length === 0 && document.querySelector('[data-step-action=edit]')`,

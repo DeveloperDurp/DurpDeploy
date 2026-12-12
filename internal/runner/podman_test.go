@@ -15,6 +15,7 @@ import (
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/migrate"
 	"durpdeploy/internal/repository"
+	"durpdeploy/internal/verification"
 )
 
 func TestPodmanEndpointIgnoresPoisonedPATH(t *testing.T) {
@@ -835,5 +836,130 @@ esac
 	}
 	if _, err := os.Stat(trace); !os.IsNotExist(err) {
 		t.Fatalf("Podman ran for unknown target: %v", err)
+	}
+}
+
+func TestContainerHelperImagesDefaultPublicAndSupportMirror(t *testing.T) {
+	if !strings.HasPrefix(
+		artifactHelperImage,
+		"docker.io/library/alpine@sha256:",
+	) {
+		t.Fatalf("artifactHelperImage = %q", artifactHelperImage)
+	}
+	if !strings.HasPrefix(
+		verification.BashImage,
+		"docker.io/library/bash@sha256:",
+	) {
+		t.Fatalf("verification.BashImage = %q", verification.BashImage)
+	}
+	newKeeperFixture := func(t *testing.T, mirror string) (*DeploymentRunner, *repository.Repository, string) {
+		t.Helper()
+		dir := t.TempDir()
+		trace := filepath.Join(dir, "trace")
+		binary := filepath.Join(dir, "podman")
+		cli := "#!/bin/sh\n" + testutil.FakePodmanStageVolume + `
+case "$3" in
+inspect) printf 'true\n'; exit 0;;
+run) printf '%s\n' "$*" > "$PODMAN_TRACE"; exit 0;;
+esac
+`
+		if err := os.WriteFile(binary, []byte(cli), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PODMAN_TRACE", trace)
+		t.Setenv("DURPDEPLOY_CONTAINER_RUNTIME", "podman")
+		t.Setenv("DURPDEPLOY_CONTAINER_URL", "unix:///run/podman/podman.sock")
+		t.Setenv("DURPDEPLOY_CONTAINER_NAMESPACE", "test-suite")
+		t.Setenv("DURPDEPLOY_DOCKERHUB_MIRROR", mirror)
+		conn, err := migrate.Run(":memory:?_pragma=foreign_keys(1)")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { testutil.Close(t, conn) })
+		conn.SetMaxOpenConns(1)
+		repo := repository.New(conn)
+		r := NewWithPodmanBinaryForTest(repo, NewLogBroker(), binary)
+		if r.localErr != nil {
+			t.Fatal(r.localErr)
+		}
+		return r, repo, trace
+	}
+
+	r, repo, trace := newKeeperFixture(t, "")
+	if _, err := r.createStagingVolume(t.Context(), 101, artifactMount); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(trace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(got), artifactHelperImage) {
+		t.Fatalf(
+			"default staging command = %q, want %q",
+			got,
+			artifactHelperImage,
+		)
+	}
+	if gotBash := repo.VerificationBashImage(); gotBash != verification.BashImage {
+		t.Fatalf(
+			"default verification image = %q, want %q",
+			gotBash,
+			verification.BashImage,
+		)
+	}
+
+	const mirror = "harbor.durp.info/dockerhub"
+	rMirrored, repoMirrored, mirrorTrace := newKeeperFixture(t, mirror)
+	if _, err := rMirrored.createStagingVolume(
+		t.Context(), 102, artifactMount,
+	); err != nil {
+		t.Fatal(err)
+	}
+	wantAlpine := mirror + "/" + strings.TrimPrefix(
+		artifactHelperImage, "docker.io/",
+	)
+	wantBash := mirror + "/" + strings.TrimPrefix(
+		verification.BashImage, "docker.io/",
+	)
+	gotMirrored, err := os.ReadFile(mirrorTrace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(gotMirrored), wantAlpine) {
+		t.Fatalf(
+			"mirrored staging command = %q, want %q",
+			gotMirrored,
+			wantAlpine,
+		)
+	}
+	if gotBash := repoMirrored.VerificationBashImage(); gotBash != wantBash {
+		t.Fatalf(
+			"mirrored verification image = %q, want %q",
+			gotBash,
+			wantBash,
+		)
+	}
+	if gotRunnerBash := rMirrored.engine.dockerHubImage(
+		verification.BashImage,
+	); gotRunnerBash != wantBash {
+		t.Fatalf(
+			"mirrored runner verification image = %q, want %q",
+			gotRunnerBash,
+			wantBash,
+		)
+	}
+
+	t.Setenv(
+		"DURPDEPLOY_DOCKERHUB_MIRROR",
+		"https://harbor.durp.info/dockerhub",
+	)
+	if _, err := newContainerEndpointWith("podman", "/usr/bin/podman"); err == nil {
+		t.Fatal("accepted invalid DURPDEPLOY_DOCKERHUB_MIRROR")
+	}
+	t.Setenv("DURPDEPLOY_EMBEDDED_AGENT_ENABLED", "false")
+	if _, err := LoadContainerConfig(os.LookupEnv); err == nil {
+		t.Fatal(
+			"accepted invalid DURPDEPLOY_DOCKERHUB_MIRROR with embedded agent disabled",
+		)
 	}
 }

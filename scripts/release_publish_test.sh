@@ -96,52 +96,137 @@ exec "$TEST_ENGINE" run --rm --network host --entrypoint docker \
 SH
 chmod +x "$transport/bin/"*
 export PATH="$transport/bin:$PATH"
-export REGISTRY_OWNER=fixture IMAGE_NAME=project IS_RELEASE=true
+unset CI_FULL_TESTS HTTPS_SECURITY_ONLY CI_COMMIT_TAG CI_COMMIT_BRANCH \
+	CI_COMMIT_REF_PROTECTED CI_PIPELINE_SOURCE
+export CI_DEFAULT_BRANCH=main
+export REGISTRY_OWNER=fixture IMAGE_NAME=project IS_RELEASE=false
 export CI_REGISTRY_IMAGE=registry.gitlab.example/fixture/project
+unrelated_tree=$(git rev-parse "$older^{tree}")
+unrelated=$(printf 'unrelated commit\n' | git commit-tree "$unrelated_tree")
 
-# Given verified image archives, publish and verify the AMD64 platform digest.
+# Uneligible pipelines must never publish or promote latest.
 export CI_COMMIT_SHA="$older"
+for rejected in \
+	'CI_COMMIT_REF_PROTECTED=false CI_PIPELINE_SOURCE=push CI_COMMIT_BRANCH=main IS_RELEASE=false' \
+	'CI_COMMIT_REF_PROTECTED=true CI_PIPELINE_SOURCE=merge_request_event CI_COMMIT_BRANCH=main IS_RELEASE=false' \
+	'CI_COMMIT_REF_PROTECTED=true CI_PIPELINE_SOURCE=schedule CI_COMMIT_BRANCH=main IS_RELEASE=false' \
+	'CI_COMMIT_REF_PROTECTED=true CI_PIPELINE_SOURCE=push CI_COMMIT_BRANCH=feature/other IS_RELEASE=false' \
+	'CI_COMMIT_REF_PROTECTED=true CI_PIPELINE_SOURCE=web CI_COMMIT_BRANCH=main CI_FULL_TESTS=true IS_RELEASE=false' \
+	'CI_COMMIT_REF_PROTECTED=true CI_PIPELINE_SOURCE=web CI_COMMIT_BRANCH=main HTTPS_SECURITY_ONLY=true IS_RELEASE=false'; do
+	read -ra rejected_env <<< "$rejected"
+	if env "${rejected_env[@]}" software_version="$BUILD_VERSION" build_number="$BUILD_NUMBER" \
+		is_release=false version=v0.0.0-dev.1_untrusted \
+		GHCR_TOKEN=fixture-token GHCR_USER=fixture CI_REGISTRY_PASSWORD=fixture-token \
+		CI_REGISTRY=registry.gitlab.example CI_REGISTRY_USER=fixture \
+		bash "$root/scripts/ci_publish.sh" images > "$transport/rejected.log" 2>&1; then
+		echo "Untrusted pipeline was accepted by ci_publish.sh: $rejected" >&2
+		exit 1
+	fi
+	env "${rejected_env[@]}" bash "$root/scripts/publish_release_images.sh" "$work/verified" v0.0.0-dev.0_unpromoted
+	if skopeo list-tags docker://ghcr.io/fixture/project |
+		jq -e '.Tags | index("latest") != null' > /dev/null; then
+		echo "Uneligible pipeline promoted latest: $rejected" >&2
+		exit 1
+	fi
+done
+echo 'PASS: merge request, scheduled, unprotected, full-test, and feature pipelines never promote latest'
+
+# Given verified image archives on protected main, publish and promote latest.
 publish_current_pipeline() {
-  CI_COMMIT_REF_PROTECTED=true CI_PIPELINE_SOURCE=push \
-    software_version="$BUILD_VERSION" build_number="$BUILD_NUMBER" is_release=true version=v1.0.0 \
-    GHCR_TOKEN=fixture-token GHCR_USER=fixture CI_REGISTRY_PASSWORD=fixture-token \
-    CI_REGISTRY=registry.gitlab.example CI_REGISTRY_USER=fixture \
-    bash "$root/scripts/ci_publish.sh" images
+	CI_COMMIT_REF_PROTECTED=true \
+		software_version="$BUILD_VERSION" build_number="$BUILD_NUMBER" \
+		GHCR_TOKEN=fixture-token GHCR_USER=fixture CI_REGISTRY_PASSWORD=fixture-token \
+		CI_REGISTRY=registry.gitlab.example CI_REGISTRY_USER=fixture \
+		bash "$root/scripts/ci_publish.sh" images
 }
-CI_COMMIT_BRANCH=main publish_current_pipeline
-skopeo inspect --raw docker://ghcr.io/fixture/project:v1.0.0 > "$transport/index.json"
+CI_PIPELINE_SOURCE=push CI_COMMIT_BRANCH=main is_release=false \
+	version=v0.0.0-dev.1_g111111111111 publish_current_pipeline
+skopeo inspect --raw docker://ghcr.io/fixture/project:v0.0.0-dev.1_g111111111111 > "$transport/main-index.json"
+skopeo inspect --raw docker://ghcr.io/fixture/project:latest > "$transport/main-latest.json"
+cmp "$transport/main-index.json" "$transport/main-latest.json"
+jq -e --arg older "$older" \
+	'.annotations["org.opencontainers.image.revision"] == $older and .annotations["info.durpdeploy.release"] == "false"' \
+	"$transport/main-latest.json" > /dev/null
+skopeo inspect --raw "docker://$CI_REGISTRY_IMAGE:latest" > "$transport/gitlab-main-latest.json"
+cmp "$transport/main-index.json" "$transport/gitlab-main-latest.json"
 for arch in amd64; do
 	expected="sha256:$(sha256sum "$work/verified/$arch/manifest.json" | cut -d ' ' -f 1)"
 	jq -e --arg arch "$arch" --arg digest "$expected" \
 		'any(.manifests[]; .platform.architecture == $arch and .digest == $digest)' \
-		"$transport/index.json" > /dev/null
+		"$transport/main-index.json" > /dev/null
 done
-echo 'PASS: real registry retains the scanned AMD64 platform digest'
+echo 'PASS: protected main publication promotes verified latest in both registries'
 echo 'PASS: main publication uses the current pipeline image without MR artifacts or remote branch refs'
 
+# Newer protected main advances latest; older or unrelated main commits cannot roll it back.
+export CI_COMMIT_SHA="$newer"
+CI_COMMIT_REF_PROTECTED=true CI_PIPELINE_SOURCE=web CI_COMMIT_BRANCH=main IS_RELEASE=false \
+	bash "$root/scripts/publish_release_images.sh" "$work/verified" v0.0.0-dev.2_g222222222222
+skopeo inspect --raw docker://ghcr.io/fixture/project:latest |
+	jq -e --arg newer "$newer" \
+		'.annotations["org.opencontainers.image.revision"] == $newer and .annotations["info.durpdeploy.release"] == "false"' \
+		> /dev/null
+export CI_COMMIT_SHA="$older"
+CI_COMMIT_REF_PROTECTED=true CI_PIPELINE_SOURCE=push CI_COMMIT_BRANCH=main IS_RELEASE=false \
+	bash "$root/scripts/publish_release_images.sh" "$work/verified" v0.0.0-dev.1_retry
+export CI_COMMIT_SHA="$unrelated"
+CI_COMMIT_REF_PROTECTED=true CI_PIPELINE_SOURCE=push CI_COMMIT_BRANCH=main IS_RELEASE=false \
+	bash "$root/scripts/publish_release_images.sh" "$work/verified" v0.0.0-dev.9_unrelated
+skopeo inspect --raw docker://ghcr.io/fixture/project:latest |
+	jq -e --arg newer "$newer" \
+		'.annotations["org.opencontainers.image.revision"] == $newer and .annotations["info.durpdeploy.release"] == "false"' \
+		> /dev/null
+echo 'PASS: protected main advances latest monotonically and rejects older or unrelated revisions'
+
+# A protected tagged release supersedes a main development latest, even from an earlier commit.
+export CI_COMMIT_SHA="$older"
+CI_PIPELINE_SOURCE=push CI_COMMIT_TAG=v1.0.0 is_release=true version=v1.0.0 publish_current_pipeline
+skopeo inspect --raw docker://ghcr.io/fixture/project:v1.0.0 > "$transport/index.json"
+skopeo inspect --raw docker://ghcr.io/fixture/project:latest > "$transport/release-latest.json"
+cmp "$transport/index.json" "$transport/release-latest.json"
+jq -e --arg older "$older" \
+	'.annotations["org.opencontainers.image.revision"] == $older and .annotations["info.durpdeploy.release"] == "true"' \
+	"$transport/release-latest.json" > /dev/null
+echo 'PASS: real registry retains the scanned AMD64 platform digest and tagged release supersedes main latest'
+
+# Once latest points to a tagged release, subsequent main dev builds publish version tags without replacing latest.
+export CI_COMMIT_SHA="$newer"
+CI_COMMIT_REF_PROTECTED=true CI_PIPELINE_SOURCE=push CI_COMMIT_BRANCH=main IS_RELEASE=false \
+	bash "$root/scripts/publish_release_images.sh" "$work/verified" v0.0.0-dev.3_postrelease
+skopeo inspect --raw docker://ghcr.io/fixture/project:v0.0.0-dev.3_postrelease |
+	jq -e --arg newer "$newer" \
+		'.annotations["org.opencontainers.image.revision"] == $newer and .annotations["info.durpdeploy.release"] == "false"' \
+		> /dev/null
+skopeo inspect --raw docker://ghcr.io/fixture/project:latest |
+	jq -e --arg older "$older" \
+		'.annotations["org.opencontainers.image.revision"] == $older and .annotations["info.durpdeploy.release"] == "true"' \
+		> /dev/null
+echo 'PASS: main development builds do not overwrite a tagged release latest'
+
 # Given a normalized SemVer build tag, publish the same scanned manifests.
-bash "$root/scripts/publish_release_images.sh" "$work/verified" v1.0.0_build.4
+export CI_COMMIT_SHA="$older" IS_RELEASE=true CI_COMMIT_REF_PROTECTED=true CI_PIPELINE_SOURCE=push
+CI_COMMIT_TAG=v1.0.0+build.4 bash "$root/scripts/publish_release_images.sh" "$work/verified" v1.0.0_build.4
 skopeo inspect --raw docker://ghcr.io/fixture/project:v1.0.0_build.4 > "$transport/build.json"
 cmp "$transport/index.json" "$transport/build.json"
 echo 'PASS: normalized SemVer build metadata publishes the scanned images'
 
 # Given a newer release already exists, an older publisher cannot replace latest.
 export CI_COMMIT_SHA="$newer"
-bash "$root/scripts/publish_release_images.sh" "$work/verified" v1.0.0-build.4
+CI_COMMIT_TAG=v1.0.0-build.4 bash "$root/scripts/publish_release_images.sh" "$work/verified" v1.0.0-build.4
 skopeo inspect --raw docker://ghcr.io/fixture/project:v1.0.0-build.4 |
 	jq -e --arg newer "$newer" '.annotations["org.opencontainers.image.revision"] == $newer' > /dev/null
 skopeo inspect --raw docker://ghcr.io/fixture/project:v1.0.0_build.4 |
 	jq -e --arg older "$older" '.annotations["org.opencontainers.image.revision"] == $older' > /dev/null
 echo 'PASS: build metadata and prerelease tags publish separate source revisions'
-bash "$root/scripts/publish_release_images.sh" "$work/verified" v2.0.0
+CI_COMMIT_TAG=v2.0.0 bash "$root/scripts/publish_release_images.sh" "$work/verified" v2.0.0
 export CI_COMMIT_SHA="$older"
-bash "$root/scripts/publish_release_images.sh" "$work/verified" v1.1.0
+CI_COMMIT_TAG=v1.1.0 bash "$root/scripts/publish_release_images.sh" "$work/verified" v1.1.0
 skopeo inspect --raw docker://ghcr.io/fixture/project:latest |
 	jq -e --arg newer "$newer" '.annotations["org.opencontainers.image.revision"] == $newer' > /dev/null
 echo 'PASS: an older publisher cannot roll back latest'
 
 # Given an immutable version exists, another source revision cannot replace it.
-if bash "$root/scripts/publish_release_images.sh" "$work/verified" v2.0.0 > "$transport/conflict.log" 2>&1; then
+if CI_COMMIT_TAG=v2.0.0 bash "$root/scripts/publish_release_images.sh" "$work/verified" v2.0.0 > "$transport/conflict.log" 2>&1; then
 	echo 'An existing version was overwritten.' >&2
 	exit 1
 fi
@@ -150,10 +235,10 @@ skopeo inspect --raw docker://ghcr.io/fixture/project:v2.0.0 |
 echo 'PASS: existing version tags reject different images'
 
 # The second registry receives the same verified platform and index bytes.
-bash "$root/scripts/publish_release_images.sh" "$work/verified" v1.0.0 "$CI_REGISTRY_IMAGE"
+CI_COMMIT_TAG=v1.0.0 bash "$root/scripts/publish_release_images.sh" "$work/verified" v1.0.0 "$CI_REGISTRY_IMAGE"
 skopeo inspect --raw "docker://$CI_REGISTRY_IMAGE:v1.0.0" > "$transport/gitlab.json"
 cmp "$transport/index.json" "$transport/gitlab.json"
-if bash "$root/scripts/publish_release_images.sh" "$work/verified" v1.0.0 registry.other.example/project \
+if CI_COMMIT_TAG=v1.0.0 bash "$root/scripts/publish_release_images.sh" "$work/verified" v1.0.0 registry.other.example/project \
   > "$transport/unrelated.log" 2>&1; then
 	echo 'An unrelated publication target was accepted.' >&2
 	exit 1

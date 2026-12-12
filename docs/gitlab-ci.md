@@ -107,6 +107,8 @@ Product images are published to both the GitLab registry and GHCR.
 Application images use `$CI_REGISTRY_IMAGE` and `ghcr.io/developerdurp/durpdeploy`.
 Helm charts are published only to `$CI_REGISTRY_IMAGE/charts/durpdeploy`.
 The image publisher verifies the same scanned image digests in both registries.
+Protected `main` pipelines promote `latest` monotonically along `main` ancestry until a tagged release exists.
+A protected tagged release supersedes a `main` `latest` tag, and later `main` builds preserve a tagged `latest` release.
 The chart publisher uploads one package and compares its downloaded bytes from the GitLab registry.
 
 The disposable CI images use root to prepare checkout ownership and test fixtures.
@@ -142,8 +144,10 @@ Package browser shards use Chromium already installed in the helper image.
 Standalone container browser checks pull Playwright before browser startup deadlines start.
 Testcontainers uses the Docker Hub proxy for its auxiliary images.
 Trivy downloads its databases and check bundle through the GHCR proxy.
-Compose builds the application image locally.
-Helm and development defaults pull published application and agent images through the GHCR proxy.
+Compose builds the application image locally and defaults supporting services to Docker Hub.
+Helm defaults pull published application images through the GHCR proxy.
+Development agent defaults pull from GHCR directly unless `DEV_AGENT_IMAGE` overrides them.
+CI sets `DURPDEPLOY_DOCKERHUB_MIRROR` and `DURPDEPLOY_MCR_MIRROR` so helper and E2E pulls use Harbor proxies.
 Publication checks access GHCR directly to verify current tags before pushing.
 The protected tooling refresh job writes to the GitLab registry.
 The agent dependency owns additional image references outside this repository.

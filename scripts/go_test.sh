@@ -4,7 +4,9 @@ set -euo pipefail
 # Each invocation owns a unique Testcontainers session, including on Podman
 # where Ryuk may be disabled. Never prune resources from another test or demo.
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-export TESTCONTAINERS_HUB_IMAGE_NAME_PREFIX=${TESTCONTAINERS_HUB_IMAGE_NAME_PREFIX:-harbor.durp.info/dockerhub}
+if [[ -n ${DURPDEPLOY_DOCKERHUB_MIRROR:-} && -z ${TESTCONTAINERS_HUB_IMAGE_NAME_PREFIX:-} ]]; then
+    export TESTCONTAINERS_HUB_IMAGE_NAME_PREFIX=${DURPDEPLOY_DOCKERHUB_MIRROR%/}
+fi
 
 session_dir=$(mktemp -d \
     "${DURPDEPLOY_GO_TEST_DIRECTORY:-${TMPDIR:-/tmp}}/durpdeploy-go-test.XXXXXXXX")

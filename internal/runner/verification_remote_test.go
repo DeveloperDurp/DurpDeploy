@@ -9,7 +9,6 @@ import (
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/repository"
 	"durpdeploy/internal/secret"
-	"durpdeploy/internal/verification"
 )
 
 func startRemoteVerification(t *testing.T, legacy bool) (
@@ -62,7 +61,7 @@ func startRemoteVerification(t *testing.T, legacy bool) (
 	steps, err := repo.Queries.ListDeploymentSteps(ctx, created.Deployment.ID)
 	if err != nil || len(steps) != 2 ||
 		steps[1].ExecutionTarget != "local" ||
-		steps[1].ContainerImage != verification.BashImage {
+		steps[1].ContainerImage != repo.VerificationBashImage() {
 		t.Fatalf("verification snapshot=%+v err=%v", steps, err)
 	}
 	if legacy {

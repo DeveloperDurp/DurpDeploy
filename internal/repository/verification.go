@@ -6,13 +6,19 @@ import (
 	"errors"
 	"fmt"
 
+	"durpdeploy/internal/config"
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/verification"
 )
 
+func (r *Repository) VerificationBashImage() string {
+	mirror, _ := r.StartupLookup("DURPDEPLOY_DOCKERHUB_MIRROR")
+	return config.DockerHubImage(verification.BashImage, mirror)
+}
+
 func snapshotVerification(
 	ctx context.Context, q *db.Queries, deployment db.Deployment,
-	steps []DeploymentStepSnapshot,
+	steps []DeploymentStepSnapshot, bashImage string,
 ) ([]DeploymentStepSnapshot, error) {
 	if deployment.Kind != "deployment" {
 		return steps, nil
@@ -43,7 +49,7 @@ func snapshotVerification(
 		step.ScriptBody = ""
 		step.Interpreter = "bash"
 		step.ExecutionTarget = "local"
-		step.ContainerImage = verification.BashImage
+		step.ContainerImage = bashImage
 		step.Selectors = nil
 		step.TimeoutSeconds = environment.VerificationTimeoutSeconds
 		step.MaxRetries = 0

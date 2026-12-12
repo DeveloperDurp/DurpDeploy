@@ -271,6 +271,7 @@ The loader records explicit presence for existing validators, including OIDC val
 | `container.runtime` | `DURPDEPLOY_CONTAINER_RUNTIME` | Auto-detect Docker or Podman |
 | `container.url` | `DURPDEPLOY_CONTAINER_URL` | Selected runtime's existing socket fallback |
 | `container.namespace` | `DURPDEPLOY_CONTAINER_NAMESPACE` | `durpdeploy` |
+| `container.dockerhub_mirror` | `DURPDEPLOY_DOCKERHUB_MIRROR` | Empty uses `docker.io` for pinned staging and verification helpers |
 | `agent_listener.listen_addr` | `DURPDEPLOY_AGENT_LISTEN_ADDR` | `0.0.0.0:23187` |
 | `agent_listener.public_url` | `DURPDEPLOY_AGENT_PUBLIC_URL` | `https://localhost:23187` |
 | `agent_listener.identity_dir` | `DURPDEPLOY_AGENT_IDENTITY_DIR` | `.agent-identity` |

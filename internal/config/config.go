@@ -48,10 +48,11 @@ type SMTP struct {
 }
 
 type Container struct {
-	Enabled   string `yaml:"enabled"   env:"DURPDEPLOY_EMBEDDED_AGENT_ENABLED"`
-	Runtime   string `yaml:"runtime"   env:"DURPDEPLOY_CONTAINER_RUNTIME"`
-	URL       string `yaml:"url"       env:"DURPDEPLOY_CONTAINER_URL"`
-	Namespace string `yaml:"namespace" env:"DURPDEPLOY_CONTAINER_NAMESPACE"`
+	Enabled         string `yaml:"enabled"          env:"DURPDEPLOY_EMBEDDED_AGENT_ENABLED"`
+	Runtime         string `yaml:"runtime"          env:"DURPDEPLOY_CONTAINER_RUNTIME"`
+	URL             string `yaml:"url"              env:"DURPDEPLOY_CONTAINER_URL"`
+	Namespace       string `yaml:"namespace"        env:"DURPDEPLOY_CONTAINER_NAMESPACE"`
+	DockerHubMirror string `yaml:"dockerhub_mirror" env:"DURPDEPLOY_DOCKERHUB_MIRROR"`
 }
 
 type AgentListener struct {

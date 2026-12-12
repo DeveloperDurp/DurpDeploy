@@ -24,7 +24,7 @@ func artifactStagingCapacity(limits config.ArtifactLimits) int64 {
 	return limits.ExtractedBytes + limits.StagingNodes*int64(os.Getpagesize())
 }
 
-const artifactHelperImage = "harbor.durp.info/dockerhub/library/alpine@sha256:ce64758a109eb420d874a118f87920e625e12d3634e03b4a5573fd9f6e5d3507"
+const artifactHelperImage = "docker.io/library/alpine@sha256:ce64758a109eb420d874a118f87920e625e12d3634e03b4a5573fd9f6e5d3507"
 
 type artifactStage struct {
 	volume, keeper       string

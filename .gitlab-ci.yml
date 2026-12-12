@@ -71,6 +71,8 @@ variables:
   GOMODCACHE: /opt/go-mod
   GOCACHE: /opt/go-build
   TESTCONTAINERS_HUB_IMAGE_NAME_PREFIX: harbor.durp.info/dockerhub
+  DURPDEPLOY_DOCKERHUB_MIRROR: harbor.durp.info/dockerhub
+  DURPDEPLOY_MCR_MIRROR: harbor.durp.info/microsoft
   NODE_PATH: /opt/mobile-browser/node_modules
   CI_RUNTIME: docker
   CI_JOB_TEMP: /tmp/durpdeploy-ci
@@ -127,7 +129,7 @@ default:
   rules:
     - if: '$HTTPS_SECURITY_ONLY == "true"'
       when: never
-    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_FULL_TESTS == "true"'
+    - if: '$CI_FULL_TESTS == "true"'
       when: never
     - if: '$CI_COMMIT_REF_PROTECTED == "true" && ($CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "web") && ($CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH || $CI_COMMIT_TAG)'
 

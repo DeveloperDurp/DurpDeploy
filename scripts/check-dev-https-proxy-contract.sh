@@ -263,9 +263,11 @@ bash -n "$root/scripts/dev_https_proxy.sh" "$root/scripts/e2e_db_test.sh" \
 	"$root/scripts/https_proxy_config.sh"
 make -C "$root" -n dev dev-postgres dev-mssql >/dev/null
 
-grep -Fq \
-	'image=${DURPDEPLOY_HTTPS_PROXY_IMAGE:-harbor.durp.info/dockerhub/library/caddy:2-alpine@sha256:eb4d35b7452d1ab6171fbdbe8d9275b2301dad6dad92115d91e19fb9b24d510f}' \
-	"$root/scripts/dev_https_proxy.sh"
+	grep -Fq \
+		"default_image='docker.io/library/caddy:2-alpine@sha256:eb4d35b7452d1ab6171fbdbe8d9275b2301dad6dad92115d91e19fb9b24d510f'" \
+		"$root/scripts/dev_https_proxy.sh"
+	grep -Fq 'image=${DURPDEPLOY_HTTPS_PROXY_IMAGE:-$default_image}' \
+		"$root/scripts/dev_https_proxy.sh"
 grep -Fq -- '--add-host host.docker.internal:host-gateway' "$root/scripts/dev_https_proxy.sh"
 grep -Fq 'trap cleanup EXIT' "$root/scripts/dev_https_proxy.sh"
 grep -Fq 'dev-agent-identity' "$root/Makefile"
@@ -286,10 +288,52 @@ if grep -Eq 'go (build|run)|\$TMP/durpdeploy' "$root/scripts/e2e_db_test.sh"; th
     exit 1
 fi
 grep -Fq '/settings/security/recovery/continue' "$root/scripts/e2e_test.sh"
+test_proxy_image_selection() {
+	local tmp
+	tmp=$(mktemp -d "${TMPDIR:-/tmp}/durpdeploy-proxy-image.XXXXXX")
+	cleanup_proxy_image_test() {
+		rm -rf "$tmp"
+	}
+	trap cleanup_proxy_image_test RETURN
+
+	mkdir "$tmp/bin"
+	cat >"$tmp/bin/docker" <<'EOF'
+#!/usr/bin/env bash
+case "$1" in
+	info) exit 0 ;;
+	container) exit 1 ;;
+	run) printf '%s\n' "${@: -1}" >"$DURPDEPLOY_PROXY_TEST_IMAGE"; exit 0 ;;
+	rm) exit 0 ;;
+esac
+exit 1
+EOF
+	printf '#!/usr/bin/env bash\nexit 0\n' >"$tmp/bin/curl"
+	printf '#!/usr/bin/env bash\nexit 0\n' >"$tmp/server"
+	chmod +x "$tmp/bin/docker" "$tmp/bin/curl" "$tmp/server"
+
+	env -u DURPDEPLOY_HTTPS_PROXY_IMAGE -u DURPDEPLOY_DOCKERHUB_MIRROR \
+		DURPDEPLOY_PROXY_TEST_IMAGE="$tmp/image" \
+		PATH="$tmp/bin:$PATH" "$root/scripts/dev_https_proxy.sh" "$tmp/server"
+	grep -Fxq 'docker.io/library/caddy:2-alpine@sha256:eb4d35b7452d1ab6171fbdbe8d9275b2301dad6dad92115d91e19fb9b24d510f' "$tmp/image"
+
+	env -u DURPDEPLOY_HTTPS_PROXY_IMAGE \
+		DURPDEPLOY_DOCKERHUB_MIRROR=harbor.durp.info/dockerhub \
+		DURPDEPLOY_PROXY_TEST_IMAGE="$tmp/image" \
+		PATH="$tmp/bin:$PATH" "$root/scripts/dev_https_proxy.sh" "$tmp/server"
+	grep -Fxq 'harbor.durp.info/dockerhub/library/caddy:2-alpine@sha256:eb4d35b7452d1ab6171fbdbe8d9275b2301dad6dad92115d91e19fb9b24d510f' "$tmp/image"
+
+	DURPDEPLOY_DOCKERHUB_MIRROR=harbor.durp.info/dockerhub \
+		DURPDEPLOY_HTTPS_PROXY_IMAGE=localhost/custom-caddy:dev \
+		DURPDEPLOY_PROXY_TEST_IMAGE="$tmp/image" \
+		PATH="$tmp/bin:$PATH" "$root/scripts/dev_https_proxy.sh" "$tmp/server"
+	grep -Fxq 'localhost/custom-caddy:dev' "$tmp/image"
+}
+
 test_shutdown_tree
 test_podman_fallback
 test_existing_unhealthy_proxy_is_replaced
 test_selinux_labeled_proxy_mounts
 test_tls_host_addresses
+test_proxy_image_selection
 
 echo 'dev HTTPS proxy contract: OK'

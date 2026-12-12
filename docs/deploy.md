@@ -119,18 +119,23 @@ EOF
 chmod 0600 compose.app.env compose.caddy.env compose.litestream.env
 # Keep AWS credentials in compose.litestream.env, not .env or compose.app.env.
 
-# 4. Build and verify key access without printing the key
-docker compose build app
+# 4. Pull the published Linux AMD64 image and verify key access without printing the key
+# Set DURPDEPLOY_IMAGE in .env to pin a release tag.
+# For ARM64 or custom local images, build and tag your image locally,
+# set DURPDEPLOY_IMAGE in .env, and skip `docker compose pull app`.
+docker compose pull app
 docker compose run --rm --no-deps --entrypoint /bin/sh app -ec \
   'su-exec 10001:10001 test -r /etc/durpdeploy/key'
 
 # 5. Cache the staging helper in the execution runtime, then start
-STAGING_HELPER_IMAGE=harbor.durp.info/dockerhub/library/alpine@sha256:ce64758a109eb420d874a118f87920e625e12d3634e03b4a5573fd9f6e5d3507
+STAGING_HELPER_IMAGE=docker.io/library/alpine@sha256:ce64758a109eb420d874a118f87920e625e12d3634e03b4a5573fd9f6e5d3507
 docker pull "$STAGING_HELPER_IMAGE"
+# For a private Docker Hub mirror, set DURPDEPLOY_DOCKERHUB_MIRROR in compose.app.env.
+# Pull the mirrored image reference before starting Compose.
 docker compose up -d
 # With rootless Podman, use instead:
 # podman pull "$STAGING_HELPER_IMAGE"
-# podman compose -f compose.yml -f compose.podman.yml up -d --build
+# podman compose -f compose.yml -f compose.podman.yml up -d
 
 # 6. Bootstrap the first admin
 docker compose run --rm --no-deps app admin create \
@@ -143,7 +148,8 @@ container UID 10001 without granting other users access. Rootless engines and
 user-namespace remapping require the corresponding mapped host ownership;
 the Podman command above applies ownership inside its user namespace.
 For Podman, use `podman compose -f compose.yml -f compose.podman.yml` for all
-Compose commands, including the build, key-access check, and admin creation.
+Compose commands, including pulling images, checking key access, and creating
+the admin user.
 Keep `BACKEND=app:8080` in Caddy's environment; its default `localhost:8080`
 is for a reverse proxy on the same host as a bare server binary.
 

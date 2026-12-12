@@ -2670,9 +2670,11 @@ The script validates that certificate and hostname on its API calls without
 disabling TLS verification, and passes the certificate to `make e2e-test`
 through `DURPDEPLOY_E2E_CA_FILE`. Requirements: Linux with `setsid`, Go, Node/npm,
 make, OpenSSL,
-Python 3, SQLite CLI, curl, and working local Podman or Docker. The existing development agent
-image is pulled by `make dev-agent`; Caddy uses the existing development
-proxy image `harbor.durp.info/dockerhub/library/caddy:2-alpine@sha256:eb4d35b7452d1ab6171fbdbe8d9275b2301dad6dad92115d91e19fb9b24d510f`.
+Python 3, SQLite CLI, curl, and working local Podman or Docker.
+The `make dev-agent` target pulls `ghcr.io/developerdurp/durpdeploy-agent:4110429` by default.
+Caddy uses `docker.io/library/caddy:2-alpine@sha256:eb4d35b7452d1ab6171fbdbe8d9275b2301dad6dad92115d91e19fb9b24d510f` by default.
+Step and E2E fixtures default to public Docker Hub and Microsoft Container Registry images.
+Set `DURPDEPLOY_DOCKERHUB_MIRROR`, `DURPDEPLOY_MCR_MIRROR`, `DEV_AGENT_IMAGE`, `DURPDEPLOY_HTTPS_PROXY_IMAGE`, or `DURPDEPLOY_E2E_*_IMAGE` to use private mirrors or custom images.
 
 ### LAN demo
 

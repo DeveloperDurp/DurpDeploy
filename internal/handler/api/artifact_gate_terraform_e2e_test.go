@@ -29,6 +29,10 @@ func TestArtifactGateTerraformNetworkE2E(t *testing.T) {
 		"build",
 		"--tag",
 		image,
+		"--build-arg",
+		"TERRAFORM_IMAGE="+e2eTerraformImage(),
+		"--build-arg",
+		"BASH_IMAGE="+e2eBashImage(),
 		"--file",
 		filepath.Join(
 			"..",
