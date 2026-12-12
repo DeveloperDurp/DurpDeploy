@@ -78,7 +78,7 @@ func verificationAttackImage(t *testing.T) string {
 	image := "localhost/verification-attack-" + uuid.NewString()
 	baseImage := config.DockerHubImage(
 		verification.BashImage,
-		os.Getenv("DURPDEPLOY_DOCKERHUB_MIRROR"),
+		e2eBuildMirror(),
 	)
 	dockerfile := "FROM " + baseImage + `
 COPY --chmod=755 bash /usr/local/bin/bash

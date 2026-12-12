@@ -251,8 +251,9 @@ runbooks, charts, themes, and mobile layouts. Browser checks require Docker or
 Podman. Fixtures remain available and test schedules stay disabled. See
 [manual checks](manual-e2e.md) for retained examples and expected results.
 
-The harness builds a pinned Terraform test image on the server's engine. Set
-`DURPDEPLOY_CONTAINER_RUNTIME` and `DURPDEPLOY_CONTAINER_URL` to match a
+The harness builds a pinned Terraform test image on the server's engine.
+Local container image builds use `harbor.durp.info` for base images by default.
+Set `DURPDEPLOY_CONTAINER_RUNTIME` and `DURPDEPLOY_CONTAINER_URL` to match a
 non-default engine or socket. Pending artifact plans expire after 24 hours.
 Re-run the retained release to produce a fresh plan.
 

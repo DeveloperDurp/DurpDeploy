@@ -136,7 +136,6 @@ proxy_image=${proxy_image:-$dockerhub_prefix/library/caddy:2-alpine@sha256:eb4d3
 bash_image=${e2e_bash_image:-$dockerhub_prefix/library/bash:5.2}
 python_image=${e2e_python_image:-$dockerhub_prefix/library/python:3.12-alpine}
 pwsh_image=${e2e_pwsh_image:-$mcr_prefix/powershell:latest}
-terraform_image=${e2e_terraform_image:-$dockerhub_prefix/hashicorp/terraform:1.13.5}
 if [[ -n "$dockerhub_mirror" ]]; then
     export DURPDEPLOY_DOCKERHUB_MIRROR="$dockerhub_mirror"
 fi
@@ -405,10 +404,10 @@ E2E_ADMIN_EMAIL=admin@durp.info E2E_ADMIN_PASSWORD="$password" \
     DURPDEPLOY_DB="$directory/durpdeploy.db" \
     DURPDEPLOY_DOCKERHUB_MIRROR="$dockerhub_mirror" \
     DURPDEPLOY_MCR_MIRROR="$mcr_mirror" \
-    DURPDEPLOY_E2E_BASH_IMAGE="$bash_image" \
+    DURPDEPLOY_E2E_BASH_IMAGE="$e2e_bash_image" \
     DURPDEPLOY_E2E_PYTHON_IMAGE="$python_image" \
     DURPDEPLOY_E2E_PWSH_IMAGE="$pwsh_image" \
-    DURPDEPLOY_E2E_TERRAFORM_IMAGE="$terraform_image" \
+    DURPDEPLOY_E2E_TERRAFORM_IMAGE="$e2e_terraform_image" \
     DURPDEPLOY_E2E_PLAYWRIGHT_IMAGE="$e2e_playwright_image" \
     make --no-print-directory e2e-test >"$directory/e2e.log" 2>&1 &
 e2e_pid=$!

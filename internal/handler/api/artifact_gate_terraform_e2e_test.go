@@ -24,6 +24,11 @@ import (
 func TestArtifactGateTerraformNetworkE2E(t *testing.T) {
 	setArtifactRuntime(t)
 	image := "localhost/durpdeploy-gate-terraform:" + uuid.NewString()
+	bashImage := e2eDockerHubImage(
+		"DURPDEPLOY_E2E_BASH_IMAGE",
+		"docker.io/library/bash:5.2",
+		e2eBuildMirror(),
+	)
 	stagingRuntime(
 		t,
 		"build",
@@ -32,7 +37,7 @@ func TestArtifactGateTerraformNetworkE2E(t *testing.T) {
 		"--build-arg",
 		"TERRAFORM_IMAGE="+e2eTerraformImage(),
 		"--build-arg",
-		"BASH_IMAGE="+e2eBashImage(),
+		"BASH_IMAGE="+bashImage,
 		"--file",
 		filepath.Join(
 			"..",
