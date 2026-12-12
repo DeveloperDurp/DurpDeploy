@@ -124,7 +124,7 @@ func main() {
 			os.Exit(0)
 		case "help", "--help", "-h":
 			fmt.Println(
-				"Usage: durpdeploy [admin create --email X --password Y] [audit prune [--days N]] [secret-key rotate [--plaintext]] [tokens create/list/revoke] [version] [help]",
+				"Usage: durpdeploy [admin create --email X --password Y | admin queue list/resolve] [audit prune [--days N]] [secret-key rotate [--plaintext]] [tokens create/list/revoke] [version] [help]",
 			)
 			fmt.Println("With no subcommand, starts the HTTP server.")
 			os.Exit(0)
@@ -492,14 +492,18 @@ func runAdmin(args []string) int {
 	if fs.NArg() == 0 {
 		fmt.Fprintln(
 			os.Stderr,
-			"Usage: durpdeploy admin create --email X --password Y",
+			"Usage: durpdeploy admin <create|queue> ...",
 		)
 		return 1
 	}
-	if fs.Arg(0) != "create" {
+	switch fs.Arg(0) {
+	case "create":
+	case "queue":
+		return runAdminQueue(fs.Args()[1:])
+	default:
 		fmt.Fprintf(
 			os.Stderr,
-			"unknown admin subcommand %q; only \"create\" is supported\n",
+			"unknown admin subcommand %q; use \"create\" or \"queue\"\n",
 			fs.Arg(0),
 		)
 		return 1

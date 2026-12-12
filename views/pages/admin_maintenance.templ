@@ -1,0 +1,269 @@
+package pages
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+
+	"durpdeploy/internal/auth"
+	"durpdeploy/internal/db"
+	"durpdeploy/internal/repository"
+	"durpdeploy/views/layouts"
+)
+
+func formatBlockerIDs(ids []int64) string {
+	if len(ids) == 0 {
+		return "None"
+	}
+	parts := make([]string, len(ids))
+	for i, id := range ids {
+		parts[i] = "#" + strconv.FormatInt(id, 10)
+	}
+	return strings.Join(parts, ", ")
+}
+
+func activeBlockingAgentIDs(runs []db.ListDeploymentRecoveryRunsRow) []string {
+	seen := map[string]struct{}{}
+	out := []string{}
+	for _, run := range runs {
+		if run.AgentStatus == "revoked" || run.AgentStatus == "missing" {
+			continue
+		}
+		needsResolution := run.HasBufferedLogs != 0 ||
+			run.State == "claimed" || run.State == "started" ||
+			run.State == "cancel_requested" ||
+			((run.State == "lost" || run.State == "cancel_unconfirmed") &&
+				!run.CleanupOverriddenAt.Valid) ||
+			(run.State == "cleanup_unconfirmed" &&
+				!run.CleanupConfirmedAt.Valid && !run.CleanupOverriddenAt.Valid)
+		if !needsResolution {
+			continue
+		}
+		if _, ok := seen[run.AgentID]; ok {
+			continue
+		}
+		seen[run.AgentID] = struct{}{}
+		out = append(out, run.AgentID)
+	}
+	return out
+}
+
+func agentStatusBadgeClass(status string) string {
+	switch status {
+	case "revoked", "missing":
+		return "badge-warning"
+	case "active":
+		return "badge-success"
+	default:
+		return "badge-ghost"
+	}
+}
+
+templ AdminMaintenancePage(
+	slots []repository.QueueRecovery,
+	orphaned []repository.QueueRecovery,
+	notice string,
+	errMsg string,
+	currentPath string,
+) {
+	@layouts.Base("Queue Maintenance", currentPath) {
+		<div class="space-y-6">
+			<div class="flex flex-wrap items-start justify-between gap-3">
+				<div class="space-y-1">
+					<h1 class="text-3xl font-bold">Queue Maintenance</h1>
+					<p class="text-sm opacity-75">
+						Inspect persisted deployment queue slots and resolve orphaned remote work after revoking permanently lost agents.
+					</p>
+				</div>
+				<a href="/admin/audit?action=resolve_queue_slot" class="btn btn-outline btn-sm">Override audit log</a>
+			</div>
+			if notice != "" {
+				<div role="status" class="alert alert-success" data-maintenance-notice>
+					<span>{ notice }</span>
+				</div>
+			}
+			if errMsg != "" {
+				<div role="alert" class="alert alert-error" data-maintenance-error>
+					<span>{ errMsg }</span>
+				</div>
+			}
+			<section class="space-y-3" aria-labelledby="active-slots-heading">
+				<h2 id="active-slots-heading" class="text-xl font-semibold">Active queue slots</h2>
+				if len(slots) == 0 {
+					<p class="rounded-box bg-base-200 p-6 text-center opacity-70" data-empty-slots>
+						No deployment queue slots are currently held.
+					</p>
+				} else {
+					@QueueRecoveryTable(slots, "slots")
+				}
+			</section>
+			<section class="space-y-3" aria-labelledby="orphaned-work-heading">
+				<h2 id="orphaned-work-heading" class="text-xl font-semibold">Orphaned remote work (outside queue slots)</h2>
+				<p class="text-sm opacity-75">
+					Unresolved remote claims or step runs on revoked or missing agents can still block agent re-pairing, agent deletion, or project deletion.
+				</p>
+				if len(orphaned) == 0 {
+					<p class="rounded-box bg-base-200 p-6 text-center opacity-70" data-empty-orphaned>
+						No orphaned remote deployments found outside active queue slots.
+					</p>
+				} else {
+					@QueueRecoveryTable(orphaned, "orphaned")
+				}
+			</section>
+		</div>
+	}
+}
+
+templ QueueRecoveryTable(rows []repository.QueueRecovery, section string) {
+	<div class="hidden lg:block" data-maintenance-desktop={ section }>
+		<table class="table table-zebra table-fixed w-full">
+			<thead>
+				<tr>
+					<th class="w-1/5">Deployment</th>
+					<th class="w-1/6">Status &amp; Cleanup</th>
+					<th class="w-1/4">Remote Runs</th>
+					<th class="w-1/6">Blockers</th>
+					<th class="w-auto">Recovery Action</th>
+				</tr>
+			</thead>
+			<tbody>
+				for _, slot := range rows {
+					<tr class="align-top" data-slot-deployment={ strconv.FormatInt(slot.DeploymentID, 10) }>
+						<td class="wrap-anywhere">
+							<a class="link link-primary font-semibold" href={ templ.SafeURL(fmt.Sprintf("/deployments/%d", slot.DeploymentID)) }>
+								{ fmt.Sprintf("Deployment #%d", slot.DeploymentID) }
+							</a>
+							<div class="text-xs opacity-75 truncate" title={ slot.ProjectName + " / " + slot.EnvironmentName }>
+								{ slot.ProjectName } / { slot.EnvironmentName }
+							</div>
+						</td>
+						<td class="space-y-1">
+							<div><span class="badge badge-sm badge-outline">{ slot.Status }</span></div>
+							<div class="text-xs opacity-80">
+								if slot.CleanupConfirmed {
+									<span class="badge badge-xs badge-success">cleanup confirmed</span>
+								} else if slot.CleanupOverridden {
+									<span class="badge badge-xs badge-warning">operator overridden</span>
+								} else if slot.Status != "queued" && slot.Status != "pending" && slot.Status != "pending_approval" && slot.Status != "running" {
+									<span class="badge badge-xs badge-ghost">cleanup unconfirmed</span>
+								}
+							</div>
+							if slot.LocalNamespace {
+								<div class="text-xs text-warning">Local container namespace active</div>
+							}
+							if slot.BufferedLogs > 0 {
+								<div class="text-xs text-warning">{ fmt.Sprintf("Buffered remote logs: %d", slot.BufferedLogs) }</div>
+							}
+						</td>
+						<td>
+							@QueueRemoteRunsList(slot.RemoteRuns)
+						</td>
+						<td class="text-xs wrap-anywhere">
+							{ formatBlockerIDs(slot.BlockerIDs) }
+						</td>
+						<td>
+							@QueueRecoveryActions(slot)
+						</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+	<ol class="space-y-3 lg:hidden" data-maintenance-mobile={ section }>
+		for _, slot := range rows {
+			<li class="rounded-box bg-base-200 p-4 space-y-3" data-slot-deployment-mobile={ strconv.FormatInt(slot.DeploymentID, 10) }>
+				<div class="flex flex-wrap items-start justify-between gap-2">
+					<div class="min-w-0">
+						<a class="link link-primary font-semibold" href={ templ.SafeURL(fmt.Sprintf("/deployments/%d", slot.DeploymentID)) }>
+							{ fmt.Sprintf("Deployment #%d", slot.DeploymentID) }
+						</a>
+						<p class="text-xs opacity-75 wrap-anywhere">{ slot.ProjectName } / { slot.EnvironmentName }</p>
+					</div>
+					<span class="badge badge-sm badge-outline">{ slot.Status }</span>
+				</div>
+				<div class="text-xs space-y-1">
+					<p>Blockers: { formatBlockerIDs(slot.BlockerIDs) }</p>
+					if slot.BufferedLogs > 0 {
+						<p class="text-warning">{ fmt.Sprintf("Buffered remote logs: %d", slot.BufferedLogs) }</p>
+					}
+				</div>
+				@QueueRemoteRunsList(slot.RemoteRuns)
+				@QueueRecoveryActions(slot)
+			</li>
+		}
+	</ol>
+}
+
+templ QueueRemoteRunsList(runs []db.ListDeploymentRecoveryRunsRow) {
+	if len(runs) == 0 {
+		<span class="text-xs opacity-60">None</span>
+	} else {
+		<ul class="space-y-1 text-xs">
+			for _, run := range runs {
+				<li class="flex flex-wrap items-center gap-1 wrap-anywhere">
+					if run.AgentStatus != "missing" {
+						<a class="link font-mono" href={ templ.SafeURL("/admin/agents/" + run.AgentID) }>{ run.AgentID }</a>
+					} else {
+						<span class="font-mono">{ run.AgentID }</span>
+					}
+					<span class={ "badge badge-xs " + agentStatusBadgeClass(run.AgentStatus) }>{ run.AgentStatus }</span>
+					<span class="badge badge-xs badge-outline">{ run.State }</span>
+					if run.CleanupConfirmedAt.Valid {
+						<span class="badge badge-xs badge-success">confirmed</span>
+					} else if run.CleanupOverriddenAt.Valid {
+						<span class="badge badge-xs badge-warning">overridden</span>
+					}
+				</li>
+			}
+		</ul>
+	}
+}
+
+templ QueueRecoveryActions(slot repository.QueueRecovery) {
+	if !CanWrite(ctx) {
+		<span class="text-xs opacity-60">Read-only</span>
+	} else if slot.CanReconcile {
+		<form method="post" action={ templ.SafeURL(fmt.Sprintf("/admin/maintenance/deployments/%d/reconcile", slot.DeploymentID)) } class="inline">
+			if sess := auth.SessionFromContext(ctx); sess != nil && sess.CsrfToken != "" {
+				<input type="hidden" name="csrf_token" value={ sess.CsrfToken }/>
+			}
+			<button type="submit" class="btn btn-primary btn-xs whitespace-nowrap">Reconcile slot</button>
+		</form>
+	} else if slot.CanResolveOrphaned {
+		<details class="collapse collapse-arrow bg-base-200 border border-warning/40 rounded-box" data-resolve-disclosure={ strconv.FormatInt(slot.DeploymentID, 10) }>
+			<summary class="collapse-title min-h-0 py-2 ps-3 pe-9 text-xs font-semibold text-warning cursor-pointer">
+				Resolve orphaned slot
+			</summary>
+			<div class="collapse-content px-3 pb-3 space-y-2">
+				<p class="text-xs opacity-80">
+					All blocking remote agents are revoked or missing. Resolving marks them operator-overridden without setting cleanup_confirmed_at and records a resolve_queue_slot audit event.
+				</p>
+				<form method="post" action={ templ.SafeURL(fmt.Sprintf("/admin/maintenance/deployments/%d/resolve", slot.DeploymentID)) } class="space-y-2" data-resolve-form={ strconv.FormatInt(slot.DeploymentID, 10) }>
+					if sess := auth.SessionFromContext(ctx); sess != nil && sess.CsrfToken != "" {
+						<input type="hidden" name="csrf_token" value={ sess.CsrfToken }/>
+					}
+					<label class="flex items-start gap-2 text-xs cursor-pointer">
+						<input type="checkbox" name="acknowledge_unconfirmed_cleanup" value="true" required class="checkbox checkbox-warning checkbox-xs mt-0.5"/>
+						<span>I acknowledge unconfirmed remote cleanup and accept responsibility for releasing this deployment.</span>
+					</label>
+					<label class="form-control gap-1">
+						<span class="label-text text-xs">Audit reason (required)</span>
+						<input type="text" name="reason" required maxlength="500" placeholder="e.g. Revoked agent host destroyed; verified stopped" class="input input-bordered input-xs w-full"/>
+					</label>
+					<button type="submit" class="btn btn-warning btn-xs whitespace-nowrap">Confirm override</button>
+				</form>
+			</div>
+		</details>
+	} else if activeAgents := activeBlockingAgentIDs(slot.RemoteRuns); len(activeAgents) > 0 {
+		<div class="text-xs opacity-80 space-y-1">
+			<p>Revoke blocking agent first or wait for cleanup confirmation:</p>
+			<div class="flex flex-wrap gap-1">
+				for _, agentID := range activeAgents {
+					<a class="link link-warning font-mono" href={ templ.SafeURL("/admin/agents/" + agentID) }>{ agentID }</a>
+				}
+			</div>
+		</div>
+	} else {
+		<span class="text-xs opacity-60">Awaiting execution or cleanup confirmation</span>
+	}
+}

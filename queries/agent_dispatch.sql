@@ -46,11 +46,11 @@ WHERE c.agent_id = sqlc.arg(agent_id) AND c.state = 'waiting'
             AND capability.interpreter = s.interpreter
             AND capability.execution_mode = s.agent_execution_mode))
   AND NOT EXISTS (SELECT 1 FROM remote_step_runs busy WHERE busy.agent_id = c.agent_id
-      AND ((busy.state = 'cleanup_unconfirmed' AND busy.cleanup_confirmed_at IS NULL)
+      AND ((busy.state = 'cleanup_unconfirmed' AND busy.cleanup_confirmed_at IS NULL AND busy.cleanup_overridden_at IS NULL)
         OR (busy.state = 'cancel_requested' AND busy.started_at IS NULL
           AND busy.prestart_input = 1)))
   AND NOT EXISTS (SELECT 1 FROM remote_deployment_claims busy WHERE busy.agent_id = c.agent_id
-      AND busy.state = 'cleanup_unconfirmed' AND busy.cleanup_confirmed_at IS NULL)
+      AND busy.state = 'cleanup_unconfirmed' AND busy.cleanup_confirmed_at IS NULL AND busy.cleanup_overridden_at IS NULL)
 ORDER BY c.created_at ASC, c.deployment_id ASC;
 
 -- name: FailUnsupportedWaitingRemoteDeploymentClaims :exec
@@ -129,12 +129,12 @@ WHERE remote_deployment_claims.deployment_id = sqlc.arg(deployment_id)
               AND capability.execution_mode = s.agent_execution_mode))
   AND NOT EXISTS (SELECT 1 FROM remote_step_runs busy
       WHERE busy.agent_id = remote_deployment_claims.agent_id
-        AND ((busy.state = 'cleanup_unconfirmed' AND busy.cleanup_confirmed_at IS NULL)
+        AND ((busy.state = 'cleanup_unconfirmed' AND busy.cleanup_confirmed_at IS NULL AND busy.cleanup_overridden_at IS NULL)
           OR (busy.state = 'cancel_requested' AND busy.started_at IS NULL
             AND busy.prestart_input = 1)))
   AND NOT EXISTS (SELECT 1 FROM remote_deployment_claims busy
       WHERE busy.agent_id = remote_deployment_claims.agent_id
-        AND busy.state = 'cleanup_unconfirmed' AND busy.cleanup_confirmed_at IS NULL);
+        AND busy.state = 'cleanup_unconfirmed' AND busy.cleanup_confirmed_at IS NULL AND busy.cleanup_overridden_at IS NULL);
 
 -- name: ExpireRemoteClaim :execrows
 UPDATE remote_deployment_claims SET

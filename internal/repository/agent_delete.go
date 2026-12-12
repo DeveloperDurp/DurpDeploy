@@ -10,7 +10,9 @@ import (
 )
 
 var ErrAgentDeletionBlocked = errors.New(
-	"agent has unresolved remote work or buffered logs; reconcile execution, cleanup, and logs before deleting",
+	"agent has unresolved remote work or buffered logs; " +
+		"reconcile or resolve orphaned work in Queue Maintenance " +
+		"(/admin/maintenance) before deleting",
 )
 
 // DeleteAgent removes the registration and detaches retained deployment history.
@@ -48,6 +50,7 @@ func (r *Repository) DeleteAgent(ctx context.Context, agentID string) error {
 			}
 			for _, remove := range []func(context.Context, string) error{
 				q.PreserveAgentDeploymentCleanup,
+				q.PreserveAgentDeploymentCleanupOverride,
 				q.DeleteAgentRemoteLogSequences,
 				q.DeleteAgentRemoteStepRuns,
 				q.DeleteAgentRemoteClaims,

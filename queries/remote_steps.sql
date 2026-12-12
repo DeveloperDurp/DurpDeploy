@@ -39,11 +39,11 @@ WHERE r.agent_id = sqlc.arg(agent_id) AND r.state = 'waiting'
         AND legacy.state IN ('claimed', 'started', 'cancel_requested')
   )
   AND NOT EXISTS (SELECT 1 FROM remote_step_runs busy WHERE busy.agent_id = r.agent_id
-      AND ((busy.state = 'cleanup_unconfirmed' AND busy.cleanup_confirmed_at IS NULL)
+      AND ((busy.state = 'cleanup_unconfirmed' AND busy.cleanup_confirmed_at IS NULL AND busy.cleanup_overridden_at IS NULL)
         OR (busy.state = 'cancel_requested' AND busy.started_at IS NULL
           AND busy.prestart_input = 1)))
   AND NOT EXISTS (SELECT 1 FROM remote_deployment_claims busy WHERE busy.agent_id = r.agent_id
-      AND busy.state = 'cleanup_unconfirmed' AND busy.cleanup_confirmed_at IS NULL)
+      AND busy.state = 'cleanup_unconfirmed' AND busy.cleanup_confirmed_at IS NULL AND busy.cleanup_overridden_at IS NULL)
 ORDER BY r.created_at ASC, r.deployment_id ASC, r.step_index ASC;
 
 -- name: ClaimRemoteStepRun :execrows
@@ -68,12 +68,12 @@ WHERE remote_step_runs.deployment_id = sqlc.arg(deployment_id)
   )
   AND NOT EXISTS (SELECT 1 FROM remote_step_runs busy
       WHERE busy.agent_id = remote_step_runs.agent_id
-        AND ((busy.state = 'cleanup_unconfirmed' AND busy.cleanup_confirmed_at IS NULL)
+        AND ((busy.state = 'cleanup_unconfirmed' AND busy.cleanup_confirmed_at IS NULL AND busy.cleanup_overridden_at IS NULL)
           OR (busy.state = 'cancel_requested' AND busy.started_at IS NULL
             AND busy.prestart_input = 1)))
   AND NOT EXISTS (SELECT 1 FROM remote_deployment_claims busy
       WHERE busy.agent_id = remote_step_runs.agent_id
-        AND busy.state = 'cleanup_unconfirmed' AND busy.cleanup_confirmed_at IS NULL);
+        AND busy.state = 'cleanup_unconfirmed' AND busy.cleanup_confirmed_at IS NULL AND busy.cleanup_overridden_at IS NULL);
 
 -- name: FailUnsupportedWaitingRemoteStepRuns :execrows
 UPDATE remote_step_runs SET state = 'failed',
@@ -141,7 +141,7 @@ WHERE state = 'started'
   AND last_heartbeat_at <= sqlc.arg(stale_before);
 
 -- name: GetRemoteStepRunByClaim :one
-SELECT deployment_id, step_index, agent_id, state, claim_token_hash, ciphertext, claim_expires_at, last_heartbeat_at, started_at, finished_at, cancel_requested_at, created_at, updated_at, log_buffer_ciphertext, recovery_cancelled, cleanup_confirmed_at, expired_claims, prestart_input FROM remote_step_runs
+SELECT deployment_id, step_index, agent_id, state, claim_token_hash, ciphertext, claim_expires_at, last_heartbeat_at, started_at, finished_at, cancel_requested_at, created_at, updated_at, log_buffer_ciphertext, recovery_cancelled, cleanup_confirmed_at, expired_claims, prestart_input, cleanup_overridden_at FROM remote_step_runs
 WHERE deployment_id = sqlc.arg(deployment_id)
   AND agent_id = sqlc.arg(agent_id)
   AND claim_token_hash = sqlc.arg(claim_token_hash);

@@ -1226,12 +1226,32 @@ An audit storage failure must leave the slot and queued work unchanged.
 Repository tests inject stale state and audit failures into disposable databases.
 Do not modify retained production or demo records to create these conditions.
 
-Run the focused HTTP and repository regressions:
+Run the focused HTTP, repository, CLI, and browser regressions:
 
 ```sh
-bash scripts/go_test.sh -race -count=1 -timeout=8m -run 'TestQueueRecovery' ./internal/repository ./internal/server
+bash scripts/go_test.sh -race -count=1 -timeout=8m -run 'TestQueueRecovery' ./internal/repository ./internal/server ./cmd/server
+bash scripts/go_test.sh -tags=e2e,agentbrowser -race -count=1 -timeout=8m -run 'TestQueueMaintenanceBrowserE2E' ./internal/handler/api
 ```
 
+## Orphaned remote queue resolution (#192)
+
+Use an isolated stack and a disposable project, environment, and agent for this check.
+Keep all schedules disabled.
+
+1. Start a remote deployment on a disposable paired agent and queue a second deployment behind it.
+2. Revoke the agent mid-run through `POST /api/v1/admin/agents/{id}/revoke` or **Admin, Agents**.
+3. Confirm that the deployment fails and the queued deployment stays pinned behind it.
+4. Confirm that `POST /api/v1/admin/maintenance/deployments/{id}/reconcile`, `retry-pair`, and agent deletion return `409`.
+5. Call `POST /api/v1/admin/maintenance` and confirm that the slot reports `can_resolve_orphaned: true`.
+6. Open `/admin/maintenance` as an administrator and inspect the blocked slot and revoked agent badge.
+7. Submit the override form without checking acknowledgment or without a reason and expect `422`.
+8. Submit the override with `acknowledge_unconfirmed_cleanup: true` and a clear reason through the UI, API, or `durpdeploy admin queue resolve`.
+9. Confirm that the queued deployment advances to `pending` and `cleanup_confirmed_at` remains unset.
+10. Inspect `/admin/audit?action=resolve_queue_slot` for one operator-attributed event containing the reason and agent ID.
+11. Confirm that `retry-pair` or `DELETE /api/v1/admin/agents/{id}` now succeeds for the revoked agent.
+12. Repeat the resolve request and expect `changed: false`.
+
+If a blocking agent is still active, expect `409` from `POST /api/v1/admin/maintenance/deployments/{id}/resolve`.
 The historical delete-mid-run sequence does not reproduce through current deletion routes.
 Deletion returns a conflict while remote work or logs remain unresolved.
 Permanent identity loss without cleanup evidence remains outside this bounded recovery path.

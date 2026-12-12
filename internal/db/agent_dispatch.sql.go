@@ -95,12 +95,12 @@ WHERE remote_deployment_claims.deployment_id = ?5
               AND capability.execution_mode = s.agent_execution_mode))
   AND NOT EXISTS (SELECT 1 FROM remote_step_runs busy
       WHERE busy.agent_id = remote_deployment_claims.agent_id
-        AND ((busy.state = 'cleanup_unconfirmed' AND busy.cleanup_confirmed_at IS NULL)
+        AND ((busy.state = 'cleanup_unconfirmed' AND busy.cleanup_confirmed_at IS NULL AND busy.cleanup_overridden_at IS NULL)
           OR (busy.state = 'cancel_requested' AND busy.started_at IS NULL
             AND busy.prestart_input = 1)))
   AND NOT EXISTS (SELECT 1 FROM remote_deployment_claims busy
       WHERE busy.agent_id = remote_deployment_claims.agent_id
-        AND busy.state = 'cleanup_unconfirmed' AND busy.cleanup_confirmed_at IS NULL)
+        AND busy.state = 'cleanup_unconfirmed' AND busy.cleanup_confirmed_at IS NULL AND busy.cleanup_overridden_at IS NULL)
 `
 
 type ClaimRemoteDeploymentParams struct {
@@ -434,7 +434,7 @@ func (q *Queries) FinishRemoteDeploymentStatus(ctx context.Context, arg FinishRe
 }
 
 const getRemoteDeploymentClaim = `-- name: GetRemoteDeploymentClaim :one
-SELECT deployment_id, agent_id, state, reason, claim_token_hash, ciphertext, claim_expires_at, last_heartbeat_at, started_at, finished_at, cancel_requested_at, created_at, updated_at, log_buffer_ciphertext, cleanup_confirmed_at, expired_claims FROM remote_deployment_claims WHERE deployment_id = ?
+SELECT deployment_id, agent_id, state, reason, claim_token_hash, ciphertext, claim_expires_at, last_heartbeat_at, started_at, finished_at, cancel_requested_at, created_at, updated_at, log_buffer_ciphertext, cleanup_confirmed_at, expired_claims, cleanup_overridden_at FROM remote_deployment_claims WHERE deployment_id = ?
 `
 
 func (q *Queries) GetRemoteDeploymentClaim(ctx context.Context, deploymentID int64) (RemoteDeploymentClaim, error) {
@@ -457,6 +457,7 @@ func (q *Queries) GetRemoteDeploymentClaim(ctx context.Context, deploymentID int
 		&i.LogBufferCiphertext,
 		&i.CleanupConfirmedAt,
 		&i.ExpiredClaims,
+		&i.CleanupOverriddenAt,
 	)
 	return i, err
 }
@@ -543,11 +544,11 @@ WHERE c.agent_id = ?1 AND c.state = 'waiting'
             AND capability.interpreter = s.interpreter
             AND capability.execution_mode = s.agent_execution_mode))
   AND NOT EXISTS (SELECT 1 FROM remote_step_runs busy WHERE busy.agent_id = c.agent_id
-      AND ((busy.state = 'cleanup_unconfirmed' AND busy.cleanup_confirmed_at IS NULL)
+      AND ((busy.state = 'cleanup_unconfirmed' AND busy.cleanup_confirmed_at IS NULL AND busy.cleanup_overridden_at IS NULL)
         OR (busy.state = 'cancel_requested' AND busy.started_at IS NULL
           AND busy.prestart_input = 1)))
   AND NOT EXISTS (SELECT 1 FROM remote_deployment_claims busy WHERE busy.agent_id = c.agent_id
-      AND busy.state = 'cleanup_unconfirmed' AND busy.cleanup_confirmed_at IS NULL)
+      AND busy.state = 'cleanup_unconfirmed' AND busy.cleanup_confirmed_at IS NULL AND busy.cleanup_overridden_at IS NULL)
 ORDER BY c.created_at ASC, c.deployment_id ASC
 `
 

@@ -324,10 +324,23 @@ func (h *AdminHandler) Maintenance(w http.ResponseWriter, r *http.Request) {
 		)
 		return
 	}
+	orphaned, err := h.repo.OrphanedRemoteDeployments(r.Context())
+	if err != nil {
+		RespondError(
+			w,
+			http.StatusInternalServerError,
+			"Could not diagnose orphaned remote deployments",
+		)
+		return
+	}
 	RespondJSON(
 		w,
 		http.StatusOK,
-		QueueMaintenanceResponse{Status: "ok", Slots: slots},
+		QueueMaintenanceResponse{
+			Status:              "ok",
+			Slots:               slots,
+			OrphanedDeployments: orphaned,
+		},
 	)
 }
 

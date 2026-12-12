@@ -41,6 +41,7 @@ SELECT CASE WHEN EXISTS (
       AND d.status = 'cleanup_unconfirmed'
       AND (d.container_namespace IS NOT NULL OR (
       d.cleanup_confirmed_at IS NULL AND
+      d.cleanup_overridden_at IS NULL AND
       NOT EXISTS (SELECT 1 FROM remote_step_runs s
           WHERE s.deployment_id = d.id AND s.state = 'cleanup_unconfirmed')
       AND NOT EXISTS (SELECT 1 FROM remote_deployment_claims c
@@ -50,10 +51,10 @@ SELECT CASE WHEN EXISTS (
       AND a.state IN ('submitting', 'observing', 'uncertain')
 ) OR EXISTS (
     SELECT 1 FROM remote_step_runs s WHERE s.deployment_id = sqlc.arg(deployment_id)
-      AND s.state = 'cleanup_unconfirmed' AND s.cleanup_confirmed_at IS NULL
+      AND s.state = 'cleanup_unconfirmed' AND s.cleanup_confirmed_at IS NULL AND s.cleanup_overridden_at IS NULL
 ) OR EXISTS (
     SELECT 1 FROM remote_deployment_claims c WHERE c.deployment_id = sqlc.arg(deployment_id)
-      AND c.state = 'cleanup_unconfirmed' AND c.cleanup_confirmed_at IS NULL
+      AND c.state = 'cleanup_unconfirmed' AND c.cleanup_confirmed_at IS NULL AND c.cleanup_overridden_at IS NULL
 ) THEN 1 ELSE 0 END;
 
 -- name: RecordContainerNamespace :execrows
@@ -76,7 +77,7 @@ WHERE status IN ('running', 'publishing_artifact') AND assigned_agent_id IS NULL
 RETURNING *;
 
 -- name: ListDeployments :many
-SELECT id, release_id, environment_id, status, started_at, finished_at, created_at, forced, note, assigned_agent_id, kind, container_namespace, cleanup_confirmed_at, environment_name_snapshot, ansible_check_mode, operation FROM deployments WHERE kind = 'deployment' ORDER BY created_at DESC;
+SELECT id, release_id, environment_id, status, started_at, finished_at, created_at, forced, note, assigned_agent_id, kind, container_namespace, cleanup_confirmed_at, environment_name_snapshot, ansible_check_mode, operation, cleanup_overridden_at FROM deployments WHERE kind = 'deployment' ORDER BY created_at DESC;
 
 -- name: ListDeploymentsWithRefs :many
 SELECT

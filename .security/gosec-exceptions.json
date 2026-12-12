@@ -92,8 +92,8 @@
   {
     "rule": "G101",
     "file": "internal/audit/routes.go",
-    "line": "6-266",
-    "source_sha256": "3895663585bb4c48dfe7d472fc1739d14ff3d05334edabf3ab052e66d805bfd2",
+    "line": "6-269",
+    "source_sha256": "06480f152ffef7d4a0330d66ad7fd9844c30e511af038620ffaa18e5937a5878",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "Cookie name or audit action/route metadata, not a credential value. Evidence: passkey binding readers/setters or internal/audit/audit.go consumers."
@@ -201,7 +201,7 @@
     "rule": "G118",
     "file": "cmd/server/main.go",
     "line": "471",
-    "source_sha256": "98d372ff6933378502f23b48f476e72d11f71c9201bc8c9af642174c5b0a79bf",
+    "source_sha256": "40b0ef8dad464da87ee70cf30f5a887d1cabb27186dba7fc0a17bd7ecbf4a697",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "Detached persisted deployment must outlive its HTTP/scheduler/startup request. DeploymentRunner.Run owns cancel registration; Cancel and KillAll cancel/drain work. Evidence: runner_control.go, shutdown_test.go, runbooks_test.go."

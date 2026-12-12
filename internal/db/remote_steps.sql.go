@@ -81,12 +81,12 @@ WHERE remote_step_runs.deployment_id = ?5
   )
   AND NOT EXISTS (SELECT 1 FROM remote_step_runs busy
       WHERE busy.agent_id = remote_step_runs.agent_id
-        AND ((busy.state = 'cleanup_unconfirmed' AND busy.cleanup_confirmed_at IS NULL)
+        AND ((busy.state = 'cleanup_unconfirmed' AND busy.cleanup_confirmed_at IS NULL AND busy.cleanup_overridden_at IS NULL)
           OR (busy.state = 'cancel_requested' AND busy.started_at IS NULL
             AND busy.prestart_input = 1)))
   AND NOT EXISTS (SELECT 1 FROM remote_deployment_claims busy
       WHERE busy.agent_id = remote_step_runs.agent_id
-        AND busy.state = 'cleanup_unconfirmed' AND busy.cleanup_confirmed_at IS NULL)
+        AND busy.state = 'cleanup_unconfirmed' AND busy.cleanup_confirmed_at IS NULL AND busy.cleanup_overridden_at IS NULL)
 `
 
 type ClaimRemoteStepRunParams struct {
@@ -432,7 +432,7 @@ func (q *Queries) GetRemoteStepLogBySequence(ctx context.Context, arg GetRemoteS
 }
 
 const getRemoteStepRunByClaim = `-- name: GetRemoteStepRunByClaim :one
-SELECT deployment_id, step_index, agent_id, state, claim_token_hash, ciphertext, claim_expires_at, last_heartbeat_at, started_at, finished_at, cancel_requested_at, created_at, updated_at, log_buffer_ciphertext, recovery_cancelled, cleanup_confirmed_at, expired_claims, prestart_input FROM remote_step_runs
+SELECT deployment_id, step_index, agent_id, state, claim_token_hash, ciphertext, claim_expires_at, last_heartbeat_at, started_at, finished_at, cancel_requested_at, created_at, updated_at, log_buffer_ciphertext, recovery_cancelled, cleanup_confirmed_at, expired_claims, prestart_input, cleanup_overridden_at FROM remote_step_runs
 WHERE deployment_id = ?1
   AND agent_id = ?2
   AND claim_token_hash = ?3
@@ -466,6 +466,7 @@ func (q *Queries) GetRemoteStepRunByClaim(ctx context.Context, arg GetRemoteStep
 		&i.CleanupConfirmedAt,
 		&i.ExpiredClaims,
 		&i.PrestartInput,
+		&i.CleanupOverriddenAt,
 	)
 	return i, err
 }
@@ -501,7 +502,7 @@ func (q *Queries) HeartbeatRemoteStepRun(ctx context.Context, arg HeartbeatRemot
 }
 
 const listRemoteStepRuns = `-- name: ListRemoteStepRuns :many
-SELECT deployment_id, step_index, agent_id, state, claim_token_hash, ciphertext, claim_expires_at, last_heartbeat_at, started_at, finished_at, cancel_requested_at, created_at, updated_at, log_buffer_ciphertext, recovery_cancelled, cleanup_confirmed_at, expired_claims, prestart_input FROM remote_step_runs
+SELECT deployment_id, step_index, agent_id, state, claim_token_hash, ciphertext, claim_expires_at, last_heartbeat_at, started_at, finished_at, cancel_requested_at, created_at, updated_at, log_buffer_ciphertext, recovery_cancelled, cleanup_confirmed_at, expired_claims, prestart_input, cleanup_overridden_at FROM remote_step_runs
 WHERE deployment_id = ? AND step_index = ? ORDER BY agent_id
 `
 
@@ -538,6 +539,7 @@ func (q *Queries) ListRemoteStepRuns(ctx context.Context, arg ListRemoteStepRuns
 			&i.CleanupConfirmedAt,
 			&i.ExpiredClaims,
 			&i.PrestartInput,
+			&i.CleanupOverriddenAt,
 		); err != nil {
 			return nil, err
 		}
@@ -643,11 +645,11 @@ WHERE r.agent_id = ?1 AND r.state = 'waiting'
         AND legacy.state IN ('claimed', 'started', 'cancel_requested')
   )
   AND NOT EXISTS (SELECT 1 FROM remote_step_runs busy WHERE busy.agent_id = r.agent_id
-      AND ((busy.state = 'cleanup_unconfirmed' AND busy.cleanup_confirmed_at IS NULL)
+      AND ((busy.state = 'cleanup_unconfirmed' AND busy.cleanup_confirmed_at IS NULL AND busy.cleanup_overridden_at IS NULL)
         OR (busy.state = 'cancel_requested' AND busy.started_at IS NULL
           AND busy.prestart_input = 1)))
   AND NOT EXISTS (SELECT 1 FROM remote_deployment_claims busy WHERE busy.agent_id = r.agent_id
-      AND busy.state = 'cleanup_unconfirmed' AND busy.cleanup_confirmed_at IS NULL)
+      AND busy.state = 'cleanup_unconfirmed' AND busy.cleanup_confirmed_at IS NULL AND busy.cleanup_overridden_at IS NULL)
 ORDER BY r.created_at ASC, r.deployment_id ASC, r.step_index ASC
 `
 

@@ -11,7 +11,7 @@ cleanup() {
 trap cleanup EXIT
 export DEMO_TEST_LOG="$tmp/commands"
 export DEMO_TEST_SQLITE=$(command -v sqlite3)
-export DEMO_TEST_ADMIT_SQL="INSERT INTO deployments VALUES (2, 'pending', NULL, NULL);"
+export DEMO_TEST_ADMIT_SQL="INSERT INTO deployments VALUES (2, 'pending', NULL, NULL, NULL);"
 cat >"$tmp/engine" <<'ENGINE'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$DEMO_TEST_LOG"
@@ -94,13 +94,13 @@ grep -q 'confirm agent cleanup' "$tmp/output"
 # Lost remote work remains unresolved even after its parent has failed.
 rm "$tmp/demo/durpdeploy.db"
 sqlite3 "$tmp/demo/durpdeploy.db" <<'SQL'
-CREATE TABLE deployments (id INTEGER, status TEXT, container_namespace TEXT, cleanup_confirmed_at INTEGER);
-CREATE TABLE remote_step_runs (deployment_id INTEGER, state TEXT, cleanup_confirmed_at INTEGER);
-CREATE TABLE remote_deployment_claims (deployment_id INTEGER, state TEXT, cleanup_confirmed_at INTEGER);
-INSERT INTO deployments VALUES (1, 'failed', NULL, NULL);
+CREATE TABLE deployments (id INTEGER, status TEXT, container_namespace TEXT, cleanup_confirmed_at INTEGER, cleanup_overridden_at INTEGER);
+CREATE TABLE remote_step_runs (deployment_id INTEGER, state TEXT, cleanup_confirmed_at INTEGER, cleanup_overridden_at INTEGER);
+CREATE TABLE remote_deployment_claims (deployment_id INTEGER, state TEXT, cleanup_confirmed_at INTEGER, cleanup_overridden_at INTEGER);
+INSERT INTO deployments VALUES (1, 'failed', NULL, NULL, NULL);
 SQL
 for table in remote_step_runs remote_deployment_claims; do
-    sqlite3 "$tmp/demo/durpdeploy.db" "INSERT INTO $table VALUES (1, 'lost', NULL);"
+    sqlite3 "$tmp/demo/durpdeploy.db" "INSERT INTO $table VALUES (1, 'lost', NULL, NULL);"
     if PATH="$tmp/tools:$PATH" DEMO_TEST_REAL_DB=1 bash "$root/scripts/demo-server-refresh.sh" "$tmp/demo" >"$tmp/output" 2>&1; then
         echo "FAIL: refresh interrupted lost work in $table" >&2; exit 1
     fi
@@ -162,9 +162,11 @@ printf '%s\n' https://citadel.durp.loc:12345 >"$tmp/demo/url"
 printf '%s\n' 'retained login' >"$tmp/demo/login.txt"
 rm "$tmp/demo/durpdeploy.db"
 sqlite3 "$tmp/demo/durpdeploy.db" <<'SQL'
-CREATE TABLE deployments (id INTEGER, status TEXT, container_namespace TEXT, cleanup_confirmed_at INTEGER);
-CREATE TABLE remote_step_runs (deployment_id INTEGER, state TEXT, cleanup_confirmed_at INTEGER);
-CREATE TABLE remote_deployment_claims (deployment_id INTEGER, state TEXT, cleanup_confirmed_at INTEGER);
+CREATE TABLE deployments (id INTEGER, status TEXT, container_namespace TEXT, cleanup_confirmed_at INTEGER, cleanup_overridden_at INTEGER);
+CREATE TABLE remote_step_runs (deployment_id INTEGER, state TEXT, cleanup_confirmed_at INTEGER, cleanup_overridden_at INTEGER);
+CREATE TABLE remote_deployment_claims (deployment_id INTEGER, state TEXT, cleanup_confirmed_at INTEGER, cleanup_overridden_at INTEGER);
+INSERT INTO deployments VALUES (1, 'cleanup_unconfirmed', NULL, NULL, 123);
+INSERT INTO remote_deployment_claims VALUES (1, 'lost', NULL, 123);
 SQL
 if PATH="$tmp/tools:$PATH" DEMO_TEST_BUILD_OK=1 DEMO_TEST_REAL_DB=1 \
     DEMO_TEST_BUSY_AFTER_BUILD=1 DEMO_TEST_DB="$tmp/demo/durpdeploy.db" \

@@ -2,13 +2,13 @@
 SELECT r.deployment_id, r.step_index, r.state FROM remote_step_runs r
 WHERE r.agent_id = sqlc.arg(agent_id)
   AND (r.state IN ('claimed', 'started', 'cancel_requested')
-      OR (r.state = 'cleanup_unconfirmed' AND r.cleanup_confirmed_at IS NULL))
+      OR (r.state = 'cleanup_unconfirmed' AND r.cleanup_confirmed_at IS NULL AND r.cleanup_overridden_at IS NULL))
 UNION ALL
 SELECT c.deployment_id, CAST(-1 AS INTEGER) AS step_index, c.state
 FROM remote_deployment_claims c
 WHERE c.agent_id = sqlc.arg(agent_id)
   AND (c.state IN ('claimed', 'started', 'cancel_requested')
-      OR (c.state = 'cleanup_unconfirmed' AND c.cleanup_confirmed_at IS NULL))
+      OR (c.state = 'cleanup_unconfirmed' AND c.cleanup_confirmed_at IS NULL AND c.cleanup_overridden_at IS NULL))
 ORDER BY deployment_id ASC, step_index ASC;
 
 -- name: CountAgentQueuedWork :one

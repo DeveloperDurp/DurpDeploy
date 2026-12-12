@@ -447,7 +447,7 @@ func (q *Queries) ListAvailableAgentLabels(ctx context.Context) ([]string, error
 }
 
 const listRevocableAgentClaims = `-- name: ListRevocableAgentClaims :many
-SELECT deployment_id, agent_id, state, reason, claim_token_hash, ciphertext, claim_expires_at, last_heartbeat_at, started_at, finished_at, cancel_requested_at, created_at, updated_at, log_buffer_ciphertext, cleanup_confirmed_at, expired_claims FROM remote_deployment_claims
+SELECT deployment_id, agent_id, state, reason, claim_token_hash, ciphertext, claim_expires_at, last_heartbeat_at, started_at, finished_at, cancel_requested_at, created_at, updated_at, log_buffer_ciphertext, cleanup_confirmed_at, expired_claims, cleanup_overridden_at FROM remote_deployment_claims
 WHERE agent_id = ? AND state IN ('waiting', 'claimed', 'started', 'cancel_requested')
 ORDER BY deployment_id
 `
@@ -478,6 +478,7 @@ func (q *Queries) ListRevocableAgentClaims(ctx context.Context, agentID string) 
 			&i.LogBufferCiphertext,
 			&i.CleanupConfirmedAt,
 			&i.ExpiredClaims,
+			&i.CleanupOverriddenAt,
 		); err != nil {
 			return nil, err
 		}
@@ -514,12 +515,12 @@ UPDATE agents SET endpoint = ?1, status = 'pending',
 WHERE id = ?2 AND status = 'revoked'
   AND NOT EXISTS (SELECT 1 FROM remote_step_runs s
       WHERE s.agent_id = agents.id
-        AND (s.state IN ('lost', 'cancel_unconfirmed')
-          OR (s.state = 'cleanup_unconfirmed' AND s.cleanup_confirmed_at IS NULL)))
+        AND ((s.state IN ('lost', 'cancel_unconfirmed') AND s.cleanup_overridden_at IS NULL)
+          OR (s.state = 'cleanup_unconfirmed' AND s.cleanup_confirmed_at IS NULL AND s.cleanup_overridden_at IS NULL)))
   AND NOT EXISTS (SELECT 1 FROM remote_deployment_claims c
       WHERE c.agent_id = agents.id
-        AND (c.state IN ('lost', 'cancel_unconfirmed')
-          OR (c.state = 'cleanup_unconfirmed' AND c.cleanup_confirmed_at IS NULL)))
+        AND ((c.state IN ('lost', 'cancel_unconfirmed') AND c.cleanup_overridden_at IS NULL)
+          OR (c.state = 'cleanup_unconfirmed' AND c.cleanup_confirmed_at IS NULL AND c.cleanup_overridden_at IS NULL)))
 `
 
 type ResetRevokedAgentForPairingParams struct {

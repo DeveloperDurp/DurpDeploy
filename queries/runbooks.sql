@@ -109,13 +109,18 @@ SELECT CASE WHEN EXISTS (
     SELECT 1 FROM runbook_executions x
     JOIN deployments d ON d.id = x.deployment_id
     WHERE x.schedule_id = ?
-      AND (d.status IN ('queued', 'pending', 'running', 'pending_approval', 'cleanup_unconfirmed')
+      AND (d.status IN ('queued', 'pending', 'running', 'pending_approval')
+        OR (d.status = 'cleanup_unconfirmed'
+            AND d.cleanup_confirmed_at IS NULL
+            AND d.cleanup_overridden_at IS NULL)
         OR EXISTS (SELECT 1 FROM remote_deployment_claims c
                    WHERE c.deployment_id = d.id
-                     AND c.state IN ('lost', 'cancel_unconfirmed'))
+                     AND c.state IN ('lost', 'cancel_unconfirmed')
+                     AND c.cleanup_overridden_at IS NULL)
         OR EXISTS (SELECT 1 FROM remote_step_runs s
                    WHERE s.deployment_id = d.id
-                      AND s.state IN ('lost', 'cancel_unconfirmed')))
+                      AND s.state IN ('lost', 'cancel_unconfirmed')
+                      AND s.cleanup_overridden_at IS NULL))
 ) THEN 1 ELSE 0 END;
 
 -- name: HasUnconfirmedRunbookRemoteOutcome :one
@@ -123,10 +128,12 @@ SELECT CASE WHEN EXISTS (
     SELECT 1 FROM remote_deployment_claims
     WHERE remote_deployment_claims.deployment_id = sqlc.arg(source_deployment_id)
       AND remote_deployment_claims.state IN ('lost', 'cancel_unconfirmed')
+      AND remote_deployment_claims.cleanup_overridden_at IS NULL
 ) OR EXISTS (
     SELECT 1 FROM remote_step_runs
     WHERE remote_step_runs.deployment_id = sqlc.arg(source_deployment_id)
       AND remote_step_runs.state IN ('lost', 'cancel_unconfirmed')
+      AND remote_step_runs.cleanup_overridden_at IS NULL
 ) THEN 1 ELSE 0 END;
 
 -- name: DisableRunbookSchedule :exec

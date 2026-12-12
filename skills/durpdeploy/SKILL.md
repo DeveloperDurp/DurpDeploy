@@ -162,7 +162,7 @@ Read `docs/argocd.md` for the complete contract and recovery steps.
 ## Diagnose deployment queues
 
 Call `POST /api/v1/admin/maintenance` with an administrator token and an empty body.
-Read `slots` for deployment IDs, blockers, local namespace presence, cleanup markers, buffered-log counts, and remote run states.
+Read `slots` and `orphaned_deployments` for deployment IDs, blockers, cleanup flags, buffered logs, and remote runs.
 The response describes persisted state and does not perform cleanup.
 `cleanup_evidence` identifies recorded cleanup confirmation, subject to the reported execution and log barriers.
 If existing evidence permits release, call `POST /api/v1/admin/maintenance/deployments/{id}/reconcile` with an empty body or `{}`.
@@ -177,8 +177,14 @@ An audit failure rolls back the release.
 Restore the same agent identity, state directory, and runtime for remote cleanup.
 Let the agent confirm process and managed staging cleanup before polling.
 Do not synthesize readiness, remove state, or reset pairing to release a queue.
-Permanently lost identities without cleanup evidence remain blocked.
-Reconciliation does not change terminal outcomes or cleanup timestamps.
+
+If a remote agent is permanently lost or revoked mid-run, verify externally that workloads stopped.
+Revoke any still-active lost agent first through `POST /api/v1/admin/agents/{id}/revoke`.
+Then call `POST /api/v1/admin/maintenance/deployments/{id}/resolve` as an administrator with `{"acknowledge_unconfirmed_cleanup": true, "reason": "<reason>"}`.
+This operation stamps `cleanup_overridden_at`, clears unrecoverable buffered logs, keeps `cleanup_confirmed_at` unset, and advances unblocked slots.
+Each override commits an atomic `resolve_queue_slot` audit event and rolls back if audit storage fails.
+Active deployments, active agents, local container namespaces, and active ArgoCD syncs return `409`.
+Operators can also use `/admin/maintenance` or `durpdeploy admin queue resolve`.
 
 ## Analyze caller-supplied script text
 

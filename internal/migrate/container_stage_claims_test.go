@@ -62,6 +62,7 @@ func TestStageClaimUpgradeAndRecoveryParity(t *testing.T) {
 			)
 			require.NoError(t, err)
 			require.EqualValues(t, 1, n)
+			require.NoError(t, goose.Up(conn, "."))
 			confirm := db.ConfirmContainerCleanupParams{
 				Now: sql.NullInt64{Int64: 1, Valid: true},
 				Namespace: sql.NullString{

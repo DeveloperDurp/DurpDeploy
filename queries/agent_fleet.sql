@@ -15,12 +15,12 @@ ORDER BY agent_id ASC, kind ASC, value ASC;
 -- name: ListFleetCurrentWork :many
 SELECT agent_id, deployment_id, step_index, state FROM remote_step_runs
 WHERE state IN ('claimed', 'started', 'cancel_requested')
-    OR (state = 'cleanup_unconfirmed' AND cleanup_confirmed_at IS NULL)
+    OR (state = 'cleanup_unconfirmed' AND cleanup_confirmed_at IS NULL AND cleanup_overridden_at IS NULL)
 UNION ALL
 SELECT agent_id, deployment_id, CAST(-1 AS INTEGER) AS step_index, state
 FROM remote_deployment_claims
 WHERE state IN ('claimed', 'started', 'cancel_requested')
-    OR (state = 'cleanup_unconfirmed' AND cleanup_confirmed_at IS NULL)
+    OR (state = 'cleanup_unconfirmed' AND cleanup_confirmed_at IS NULL AND cleanup_overridden_at IS NULL)
 ORDER BY agent_id ASC, deployment_id ASC, step_index ASC;
 
 -- name: ListFleetQueuedWork :many

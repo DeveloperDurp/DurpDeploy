@@ -304,6 +304,7 @@ type Deployment struct {
 	EnvironmentNameSnapshot sql.NullString `json:"-"`
 	AnsibleCheckMode        sql.NullInt64  `json:"ansible_check_mode"`
 	Operation               string         `json:"operation"`
+	CleanupOverriddenAt     sql.NullInt64  `json:"cleanup_overridden_at"`
 }
 
 type DeploymentApproval struct {
@@ -695,6 +696,7 @@ type RemoteDeploymentClaim struct {
 	LogBufferCiphertext sql.NullString `json:"log_buffer_ciphertext"`
 	CleanupConfirmedAt  sql.NullInt64  `json:"cleanup_confirmed_at"`
 	ExpiredClaims       int64          `json:"expired_claims"`
+	CleanupOverriddenAt sql.NullInt64  `json:"cleanup_overridden_at"`
 }
 
 type RemoteStepLogSequence struct {
@@ -724,6 +726,7 @@ type RemoteStepRun struct {
 	CleanupConfirmedAt  sql.NullInt64  `json:"cleanup_confirmed_at"`
 	ExpiredClaims       int64          `json:"expired_claims"`
 	PrestartInput       int64          `json:"prestart_input"`
+	CleanupOverriddenAt sql.NullInt64  `json:"cleanup_overridden_at"`
 }
 
 type Runbook struct {

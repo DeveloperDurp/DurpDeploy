@@ -1830,6 +1830,106 @@
         ]
       }
     },
+    "/admin/maintenance/deployments/{id}/resolve": {
+      "post": {
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Resolve orphaned remote work for revoked or missing agents with explicit administrator attestation, without fabricating cleanup_confirmed_at.",
+        "operationId": "resolveDeploymentQueue",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "ID",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/ResolveQueueRequest"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "QueueResolutionResponse reports the result of an operator-attested override.",
+            "schema": {
+              "$ref": "#/definitions/QueueResolutionResponse"
+            }
+          },
+          "400": {
+            "description": "Bad request error response.",
+            "schema": {
+              "$ref": "#/definitions/BadRequestError"
+            }
+          },
+          "401": {
+            "description": "Unauthorized error response.",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "403": {
+            "description": "Forbidden error response.",
+            "schema": {
+              "$ref": "#/definitions/ForbiddenError"
+            }
+          },
+          "404": {
+            "description": "Not found error response.",
+            "schema": {
+              "$ref": "#/definitions/NotFoundError"
+            }
+          },
+          "409": {
+            "description": "Conflict error response.",
+            "schema": {
+              "$ref": "#/definitions/ConflictError"
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the 4 MiB encoded byte ceiling.",
+            "schema": {
+              "$ref": "#/definitions/RequestEntityTooLargeError"
+            }
+          },
+          "415": {
+            "description": "Bad request error response.",
+            "schema": {
+              "$ref": "#/definitions/BadRequestError"
+            }
+          },
+          "422": {
+            "description": "Validation error response.",
+            "schema": {
+              "$ref": "#/definitions/ValidationError"
+            }
+          },
+          "500": {
+            "description": "Server error response.",
+            "schema": {
+              "$ref": "#/definitions/ServerError"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/admin/notifications": {
       "get": {
         "produces": [
@@ -18487,6 +18587,14 @@
         "cleanup_confirmed_at": {
           "$ref": "#/definitions/NullInt64"
         },
+        "cleanup_overridden_at": {
+          "$ref": "#/definitions/NullInt64"
+        },
+        "has_buffered_logs": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "HasBufferedLogs"
+        },
         "state": {
           "type": "string",
           "x-go-name": "State"
@@ -19545,6 +19653,13 @@
       "type": "object",
       "title": "QueueMaintenanceResponse reports current queue owners and persisted blockers.",
       "properties": {
+        "orphaned_deployments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/QueueRecovery"
+          },
+          "x-go-name": "OrphanedDeployments"
+        },
         "slots": {
           "type": "array",
           "items": {
@@ -19592,6 +19707,14 @@
           "format": "int64",
           "x-go-name": "BufferedLogs"
         },
+        "can_reconcile": {
+          "type": "boolean",
+          "x-go-name": "CanReconcile"
+        },
+        "can_resolve_orphaned": {
+          "type": "boolean",
+          "x-go-name": "CanResolveOrphaned"
+        },
         "cleanup_confirmed": {
           "type": "boolean",
           "x-go-name": "CleanupConfirmed"
@@ -19600,14 +19723,36 @@
           "type": "boolean",
           "x-go-name": "CleanupEvidence"
         },
+        "cleanup_overridden": {
+          "type": "boolean",
+          "x-go-name": "CleanupOverridden"
+        },
         "deployment_id": {
           "type": "integer",
           "format": "int64",
           "x-go-name": "DeploymentID"
         },
+        "environment_id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "EnvironmentID"
+        },
+        "environment_name": {
+          "type": "string",
+          "x-go-name": "EnvironmentName"
+        },
         "local_namespace": {
           "type": "boolean",
           "x-go-name": "LocalNamespace"
+        },
+        "project_id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "ProjectID"
+        },
+        "project_name": {
+          "type": "string",
+          "x-go-name": "ProjectName"
         },
         "remote_runs": {
           "type": "array",
@@ -19622,6 +19767,59 @@
         }
       },
       "x-go-package": "durpdeploy/internal/repository"
+    },
+    "QueueResolutionResponse": {
+      "type": "object",
+      "title": "QueueResolutionResponse reports the result of an operator-attested override.",
+      "properties": {
+        "changed": {
+          "type": "boolean",
+          "x-go-name": "Changed"
+        },
+        "deployment_id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "DeploymentID"
+        },
+        "overridden_agent_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "x-go-name": "OverriddenAgentIDs"
+        },
+        "overridden_remote_runs": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "OverriddenRuns"
+        },
+        "slot_released": {
+          "type": "boolean",
+          "x-go-name": "SlotReleased"
+        }
+      },
+      "x-go-package": "durpdeploy/internal/handler/api"
+    },
+    "ResolveQueueRequest": {
+      "type": "object",
+      "title": "ResolveQueueRequest attests operator responsibility for unconfirmed cleanup on revoked or missing remote agents.",
+      "required": [
+        "acknowledge_unconfirmed_cleanup",
+        "reason"
+      ],
+      "properties": {
+        "acknowledge_unconfirmed_cleanup": {
+          "description": "Explicit confirmation accepting unconfirmed remote cleanup.",
+          "type": "boolean",
+          "x-go-name": "AcknowledgeUnconfirmedCleanup"
+        },
+        "reason": {
+          "description": "Operator-supplied audit reason (1 to 500 bytes, no control characters).",
+          "type": "string",
+          "x-go-name": "Reason"
+        }
+      },
+      "x-go-package": "durpdeploy/internal/handler/api"
     },
     "Release": {
       "type": "object",

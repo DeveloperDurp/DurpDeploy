@@ -23,17 +23,19 @@ check_idle() {
         "SELECT (SELECT count(*) FROM deployments d
           WHERE status IN ('pending','running','publishing_artifact') OR
           (status='cleanup_unconfirmed' AND (container_namespace IS NOT NULL OR
-            (cleanup_confirmed_at IS NULL AND
+            (cleanup_confirmed_at IS NULL AND cleanup_overridden_at IS NULL AND
              NOT EXISTS (SELECT 1 FROM remote_step_runs s
                WHERE s.deployment_id=d.id AND s.state='cleanup_unconfirmed') AND
              NOT EXISTS (SELECT 1 FROM remote_deployment_claims c
                WHERE c.deployment_id=d.id AND c.state='cleanup_unconfirmed')))))
         + (SELECT count(*) FROM remote_step_runs
-          WHERE state IN ('waiting','claimed','started','cancel_requested','lost','cancel_unconfirmed')
-          OR (state='cleanup_unconfirmed' AND cleanup_confirmed_at IS NULL))
+          WHERE state IN ('waiting','claimed','started','cancel_requested')
+          OR (state IN ('lost','cancel_unconfirmed') AND cleanup_overridden_at IS NULL)
+          OR (state='cleanup_unconfirmed' AND cleanup_confirmed_at IS NULL AND cleanup_overridden_at IS NULL))
         + (SELECT count(*) FROM remote_deployment_claims
-          WHERE state IN ('waiting','claimed','started','cancel_requested','lost','cancel_unconfirmed')
-          OR (state='cleanup_unconfirmed' AND cleanup_confirmed_at IS NULL));") == 0 ]] || {
+          WHERE state IN ('waiting','claimed','started','cancel_requested')
+          OR (state IN ('lost','cancel_unconfirmed') AND cleanup_overridden_at IS NULL)
+          OR (state='cleanup_unconfirmed' AND cleanup_confirmed_at IS NULL AND cleanup_overridden_at IS NULL));") == 0 ]] || {
         echo 'Finish/cancel deployments and confirm agent cleanup before refreshing.' >&2
         return 1
     }

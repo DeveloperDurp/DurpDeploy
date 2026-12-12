@@ -367,12 +367,11 @@ a substitute for cleanup.
 ### Diagnose and reconcile queue slots
 
 Call `POST /api/v1/admin/maintenance` with an administrator token and an empty body.
-The response keeps `status: "ok"` and adds `slots`.
+The response keeps `status: "ok"` and includes `slots` and `orphaned_deployments`.
 This operation reports persisted state without performing cleanup.
-Each slot includes its deployment, blocker IDs, local namespace presence, cleanup marker, buffered-log count, and remote run states.
-Remote run entries include the agent ID, registration status, and nullable cleanup timestamp.
+Each entry includes project and environment context, blocker IDs, cleanup flags, buffered logs, and remote runs.
+Remote run entries include the agent ID, registration status, `cleanup_confirmed_at`, and `cleanup_overridden_at`.
 `cleanup_evidence` reports a recorded deployment confirmation or a remote cleanup confirmation without a local namespace barrier.
-Blocker IDs and buffered logs can still prevent release when this field is true.
 
 Restore the same paired agent, state directory, and runtime before remote recovery.
 Let the agent reconcile processes and managed staging before it polls.
@@ -384,18 +383,28 @@ Only administrators can use this operation.
 The operation checks the selected queue pair under its environment lock.
 Unresolved execution, cleanup, or buffered logs return `409`.
 Missing cleanup confirmation also returns `409`, even when the deployment status is terminal.
-A missing deployment returns `404`.
-Success returns `deployment_id` and `changed`.
-A retry after release returns `changed: false`.
 Each release commits an operator-attributed `reconcile_deployment_queue` audit event with the queue change.
-An audit failure rolls back the release.
 
-The operation does not set cleanup timestamps or change terminal outcomes.
-Admin acknowledgment cannot prove that external processes stopped.
-A permanently lost identity without cleanup evidence remains blocked.
-The deleted-agent orphan sequence from issue #192 does not reproduce through current deletion routes.
-Current deletion guards preserve unresolved work and its identity.
-Re-pairing a deleted registration creates a different registration and cannot recover its old claims.
+### Resolve orphaned remote work for lost or revoked agents
+
+If an agent is permanently lost or revoked mid-run, its unresolved claims block queues, re-pairing, and deletion.
+Before you override a blocked deployment, verify externally that all workloads on the lost host stopped.
+If the agent is still registered as active, revoke it first through **Admin, Agents** or `POST /api/v1/admin/agents/{id}/revoke`.
+Revocation cuts off mTLS access before the queue opens for new work.
+Active deployments, active agents, local container namespaces, and active ArgoCD syncs return `409`.
+
+To override via API, send `POST /api/v1/admin/maintenance/deployments/{id}/resolve` as a global administrator.
+Send a JSON body with `acknowledge_unconfirmed_cleanup: true` and a non-empty `reason` up to 500 bytes.
+To override via CLI, run `durpdeploy admin queue resolve <deployment-id> --actor <admin-email> --acknowledge-unconfirmed-cleanup --reason "<reason>"`.
+Run `durpdeploy admin queue list` to inspect active queue slots and orphaned deployments from the CLI.
+To override via the web interface, open `/admin/maintenance` as an administrator and submit the confirmation form.
+
+This override stamps `cleanup_overridden_at` and clears unrecoverable buffered remote logs without setting `cleanup_confirmed_at`.
+The original terminal deployment status remains unchanged.
+Each override commits an atomic `resolve_queue_slot` audit event with the operator, reason, and overridden agent IDs.
+An audit failure rolls back the override and queue release.
+After all orphaned work for a revoked agent is resolved, administrators can run **Retry pairing** or delete the agent.
+Re-pairing a deleted registration still creates a new registration and cannot recover old claims.
 
 ## Development container
 

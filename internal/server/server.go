@@ -717,6 +717,15 @@ func newRouter(
 			)
 			adminH := handler.NewAdminHandler(repo)
 			ar.Get("/admin/audit", adminH.ListAudit)
+			ar.Get("/admin/maintenance", adminH.QueueMaintenance)
+			ar.Post(
+				"/admin/maintenance/deployments/{id}/reconcile",
+				adminH.ReconcileDeploymentQueue,
+			)
+			ar.Post(
+				"/admin/maintenance/deployments/{id}/resolve",
+				adminH.ResolveDeploymentQueue,
+			)
 			ar.Get("/admin/notifications", adminH.ListNotifications)
 			ar.Get(
 				"/admin/notifications/settings",
@@ -838,6 +847,10 @@ func newRouter(
 			aar.Post("/admin/maintenance", api.EmptyBody(adminH.Maintenance))
 			aar.Post("/admin/maintenance/deployments/{id}/reconcile",
 				api.EmptyBody(adminH.ReconcileDeploymentQueue))
+			aar.Post(
+				"/admin/maintenance/deployments/{id}/resolve",
+				adminH.ResolveDeploymentQueue,
+			)
 			aar.Get("/admin/db-tables", adminH.DbTables)
 			aar.Get("/admin/notifications", adminH.ListNotifications)
 			aar.Get(

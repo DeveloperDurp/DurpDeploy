@@ -51,7 +51,7 @@ func (q *Queries) GetDeploymentRollback(ctx context.Context, deploymentID int64)
 }
 
 const getLatestProjectEnvironmentDeployment = `-- name: GetLatestProjectEnvironmentDeployment :one
-SELECT d.id, d.release_id, d.environment_id, d.status, d.started_at, d.finished_at, d.created_at, d.forced, d.note, d.assigned_agent_id, d.kind, d.container_namespace, d.cleanup_confirmed_at, d.environment_name_snapshot, d.ansible_check_mode, d.operation FROM deployments d JOIN releases r ON r.id = d.release_id
+SELECT d.id, d.release_id, d.environment_id, d.status, d.started_at, d.finished_at, d.created_at, d.forced, d.note, d.assigned_agent_id, d.kind, d.container_namespace, d.cleanup_confirmed_at, d.environment_name_snapshot, d.ansible_check_mode, d.operation, d.cleanup_overridden_at FROM deployments d JOIN releases r ON r.id = d.release_id
 WHERE r.project_id = ? AND d.environment_id = ? AND d.kind = 'deployment' AND COALESCE(d.ansible_check_mode, 0) = 0
   AND NOT EXISTS (SELECT 1 FROM deployment_steps s WHERE d.ansible_check_mode IS NULL AND s.deployment_id = d.id AND s.kind = 'ansible' AND s.ansible_json LIKE '%"check":true%')
 ORDER BY d.created_at DESC, d.id DESC LIMIT 1
@@ -82,12 +82,13 @@ func (q *Queries) GetLatestProjectEnvironmentDeployment(ctx context.Context, arg
 		&i.EnvironmentNameSnapshot,
 		&i.AnsibleCheckMode,
 		&i.Operation,
+		&i.CleanupOverriddenAt,
 	)
 	return i, err
 }
 
 const getRollbackTarget = `-- name: GetRollbackTarget :one
-SELECT d.id, d.release_id, d.environment_id, d.status, d.started_at, d.finished_at, d.created_at, d.forced, d.note, d.assigned_agent_id, d.kind, d.container_namespace, d.cleanup_confirmed_at, d.environment_name_snapshot, d.ansible_check_mode, d.operation FROM deployments d JOIN releases r ON r.id = d.release_id
+SELECT d.id, d.release_id, d.environment_id, d.status, d.started_at, d.finished_at, d.created_at, d.forced, d.note, d.assigned_agent_id, d.kind, d.container_namespace, d.cleanup_confirmed_at, d.environment_name_snapshot, d.ansible_check_mode, d.operation, d.cleanup_overridden_at FROM deployments d JOIN releases r ON r.id = d.release_id
 JOIN deployments source ON source.id = ?1
 JOIN releases source_release ON source_release.id = source.release_id
 WHERE r.project_id = source_release.project_id
@@ -120,6 +121,7 @@ func (q *Queries) GetRollbackTarget(ctx context.Context, sourceDeploymentID int6
 		&i.EnvironmentNameSnapshot,
 		&i.AnsibleCheckMode,
 		&i.Operation,
+		&i.CleanupOverriddenAt,
 	)
 	return i, err
 }
@@ -132,20 +134,25 @@ SELECT CASE WHEN EXISTS (
         OR (d.status = 'cleanup_unconfirmed' -- NOSONAR: schema-constrained sqlc state literals; PL/SQL constants are not portable
             AND (d.container_namespace IS NOT NULL OR (
             d.cleanup_confirmed_at IS NULL AND
+            d.cleanup_overridden_at IS NULL AND
             NOT EXISTS (SELECT 1 FROM remote_step_runs s
                 WHERE s.deployment_id = d.id AND s.state = 'cleanup_unconfirmed')
             AND NOT EXISTS (SELECT 1 FROM remote_deployment_claims c
                 WHERE c.deployment_id = d.id AND c.state = 'cleanup_unconfirmed'))))
         OR EXISTS (SELECT 1 FROM remote_deployment_claims c
                    WHERE c.deployment_id = d.id
-                     AND (c.state IN ('claimed', 'started', 'cancel_requested', 'lost', 'cancel_unconfirmed')
+                     AND (c.state IN ('claimed', 'started', 'cancel_requested')
+                       OR (c.state IN ('lost', 'cancel_unconfirmed') AND c.cleanup_overridden_at IS NULL)
                        OR (c.state = 'cleanup_unconfirmed'
-                           AND c.cleanup_confirmed_at IS NULL)))
+                           AND c.cleanup_confirmed_at IS NULL
+                           AND c.cleanup_overridden_at IS NULL)))
         OR EXISTS (SELECT 1 FROM remote_step_runs s
                    WHERE s.deployment_id = d.id
-                     AND (s.state IN ('claimed', 'started', 'cancel_requested', 'lost', 'cancel_unconfirmed')
+                     AND (s.state IN ('claimed', 'started', 'cancel_requested')
+                       OR (s.state IN ('lost', 'cancel_unconfirmed') AND s.cleanup_overridden_at IS NULL)
                        OR (s.state = 'cleanup_unconfirmed'
-                           AND s.cleanup_confirmed_at IS NULL))))
+                           AND s.cleanup_confirmed_at IS NULL
+                           AND s.cleanup_overridden_at IS NULL))))
 ) THEN 1 ELSE 0 END
 `
 
