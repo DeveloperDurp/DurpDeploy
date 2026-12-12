@@ -19,8 +19,17 @@ func projectFormID(project db.Project, isEdit bool) string {
 	return "project-form-new"
 }
 
-templ ProjectForm(project db.Project, isEdit bool, errorMsg string, lifecycles []db.Lifecycle, groups []db.ListAccessibleProjectGroupsRow, members []db.ListProjectMembersRow, availableUsers []db.ListUsersRow, canManage bool) {
-	<div id="project-settings-panel" data-project-form class="max-w-2xl mx-auto">
+templ ProjectSettingsSection(id string, title string, open bool) {
+	<details id={ id } class="collapse collapse-arrow border border-base-300 bg-base-200" open?={ open }>
+		<summary class="collapse-title font-semibold">{ title }</summary>
+		<div class="collapse-content min-w-0">
+			{ children... }
+		</div>
+	</details>
+}
+
+templ ProjectForm(project db.Project, isEdit bool, errorMsg string, lifecycles []db.Lifecycle, groups []db.ListAccessibleProjectGroupsRow, members []db.ListProjectMembersRow, availableUsers []db.ListUsersRow, canManage bool, gitSteps templ.Component) {
+	<div id="project-settings-panel" data-project-form class={ "w-full", templ.KV("max-w-2xl mx-auto", !isEdit) }>
 		<div class="page-header">
 			<h1 class="text-3xl font-bold">
 				if isEdit {
@@ -41,35 +50,76 @@ templ ProjectForm(project db.Project, isEdit bool, errorMsg string, lifecycles [
 				</div>
 			}
 		</div>
-		<form
-			x-data="projectSaveFeedback"
-			x-on:make-toast.camel="notify"
-			method="post"
-			if isEdit {
-				id={ projectFormID(project, isEdit) }
-				hx-put={ fmt.Sprintf("/projects/%d", project.ID) }
-				hx-target="#project-settings-panel"
-				hx-swap="outerHTML"
-				data-toast-success="Project updated"
-				data-toast-error="Failed to update project"
-			} else {
-				id={ projectFormID(project, isEdit) }
-				action="/projects"
-				hx-post="/projects"
-				hx-target="#project-settings-panel"
-				hx-swap="outerHTML"
-				data-toast-success="Project created"
-			}
-			class="space-y-4"
-		>
-			<template x-if="error">
-				<p x-text="error" class="text-error" role="alert"></p>
-			</template>
+		if isEdit {
+			<div class="space-y-3">
+				@ProjectSettingsSection("project-details", "Project Details", true) {
+					@projectFields(project, isEdit, errorMsg, lifecycles, groups, canManage)
+				}
+				if gitSteps != nil {
+					@gitSteps
+				}
+				@ProjectSettingsSection("project-member-settings", "Members", true) {
+					@ProjectMembersSection(project, members, availableUsers, canManage, "")
+				}
+				@ProjectSettingsSection("project-danger-zone", "Danger Zone", false) {
+					<div class="flex flex-wrap items-center justify-between gap-4">
+						<div>
+							<div class="font-medium">Delete this project</div>
+							<div class="text-sm opacity-70">Steps, variables, and releases will be deleted too.</div>
+						</div>
+						<button
+							class="btn btn-error btn-sm"
+							hx-delete={ fmt.Sprintf("/projects/%d", project.ID) }
+							hx-confirm="Delete this project? Steps, variables, and releases will also be deleted."
+							data-toast-success="Project deleted"
+							data-toast-error="Failed to delete project"
+						>Delete project</button>
+					</div>
+				}
+			</div>
+		} else {
+			@projectFields(project, isEdit, errorMsg, lifecycles, groups, canManage)
+		}
+	</div>
+}
+
+templ projectFields(project db.Project, isEdit bool, errorMsg string, lifecycles []db.Lifecycle, groups []db.ListAccessibleProjectGroupsRow, canManage bool) {
+	<form
+		x-data="projectSaveFeedback"
+		x-on:make-toast.camel="notify"
+		method="post"
+		if isEdit {
+			id={ projectFormID(project, isEdit) }
+			hx-put={ fmt.Sprintf("/projects/%d", project.ID) }
+			hx-target="#project-settings-panel"
+			hx-swap="outerHTML"
+			data-toast-success="Project updated"
+			data-toast-error="Failed to update project"
+		} else {
+			id={ projectFormID(project, isEdit) }
+			action="/projects"
+			hx-post="/projects"
+			hx-target="#project-settings-panel"
+			hx-swap="outerHTML"
+			data-toast-success="Project created"
+		}
+		class="space-y-4"
+	>
+		<template x-if="error">
+			<p x-text="error" class="text-error" role="alert"></p>
+		</template>
+		<div class={ templ.KV("grid gap-x-6 gap-y-3 lg:grid-cols-2", isEdit), templ.KV("space-y-4", !isEdit) }>
 			<div class="form-control">
 				<label class="label" for="project-name">
 					<span class="label-text">Name</span>
 				</label>
-				<input id="project-name" type="text" name="name" class="input input-bordered" value={ project.Name } required
+				<input
+					id="project-name"
+					type="text"
+					name="name"
+					class="input input-bordered w-full"
+					value={ project.Name }
+					required
 					if errorMsg == "Name is required" {
 						aria-invalid="true"
 						aria-describedby="project-name-error"
@@ -78,12 +128,6 @@ templ ProjectForm(project db.Project, isEdit bool, errorMsg string, lifecycles [
 				if errorMsg != "" {
 					<span id="project-name-error" class="text-error text-sm mt-1" data-form-error role="alert" tabindex="-1">{ errorMsg }</span>
 				}
-			</div>
-			<div class="form-control">
-				<label class="label" for="project-description">
-					<span class="label-text">Description</span>
-				</label>
-				<textarea id="project-description" name="description" class="textarea textarea-bordered" rows="4">{ project.Description.String }</textarea>
 			</div>
 			<div class="form-control">
 				<label class="label" for="project-default-repository-url">
@@ -116,25 +160,24 @@ templ ProjectForm(project db.Project, isEdit bool, errorMsg string, lifecycles [
 				<label class="label" for="project-lifecycle">
 					<span class="label-text">Lifecycle</span>
 				</label>
-				<p class="text-sm opacity-70 mb-2">Optional. Gates deployments to environments in order and grants access to shared variables.</p>
 				if CanManageLifecycleVariables(ctx) {
-					<select id="project-lifecycle" name="lifecycle_id" class="select select-bordered">
-					<option value="">— No lifecycle —</option>
-					for _, lc := range lifecycles {
-						<option
-							value={ strconv.FormatInt(lc.ID, 10) }
-							if project.LifecycleID.Valid && project.LifecycleID.Int64 == lc.ID {
-								selected
-							}
-						>
-							{ lc.Name }
-						</option>
-					}
+					<select id="project-lifecycle" name="lifecycle_id" class="select select-bordered w-full">
+						<option value="">— No lifecycle —</option>
+						for _, lc := range lifecycles {
+							<option
+								value={ strconv.FormatInt(lc.ID, 10) }
+								if project.LifecycleID.Valid && project.LifecycleID.Int64 == lc.ID {
+									selected
+								}
+							>
+								{ lc.Name }
+							</option>
+						}
 					</select>
 				} else {
 					if project.LifecycleID.Valid {
 						if canManage {
-							<select id="project-lifecycle" name="lifecycle_id" class="select select-bordered">
+							<select id="project-lifecycle" name="lifecycle_id" class="select select-bordered w-full">
 								for _, lc := range lifecycles {
 									if lc.ID == project.LifecycleID.Int64 {
 										<option value={ strconv.FormatInt(lc.ID, 10) } selected>{ lc.Name }</option>
@@ -153,27 +196,16 @@ templ ProjectForm(project db.Project, isEdit bool, errorMsg string, lifecycles [
 					}
 					<p class="text-sm opacity-70">A global admin manages lifecycle assignment.</p>
 				}
+				<p class="text-sm opacity-70 mt-1">Optional. Gates deployments to environments in order and grants access to shared variables.</p>
 			</div>
-		</form>
-		if isEdit {
-			@ProjectMembersSection(project, members, availableUsers, canManage, "")
-			<div class="mt-8 pt-6 border-t border-base-300 flex flex-wrap items-center justify-between gap-4">
-				<div>
-					<div class="font-medium">Delete this project</div>
-					<div class="text-sm text-gray-500">Steps, variables, and releases will be deleted too.</div>
-				</div>
-				<button
-					class="btn btn-error"
-					hx-delete={ fmt.Sprintf("/projects/%d", project.ID) }
-					hx-confirm="Delete this project? Steps, variables, and releases will also be deleted."
-					data-toast-success="Project deleted"
-					data-toast-error="Failed to delete project"
-				>
-					Delete project
-				</button>
+			<div class="form-control">
+				<label class="label" for="project-description">
+					<span class="label-text">Description</span>
+				</label>
+				<textarea id="project-description" name="description" class="textarea textarea-bordered" rows="3">{ project.Description.String }</textarea>
 			</div>
-		}
-	</div>
+		</div>
+	</form>
 }
 
 templ ResourceFormDialog(title string, selector string) {
@@ -189,7 +221,7 @@ templ resourceFormDialog(title string, selector string, width string) {
 	</dialog>
 }
 
-templ ProjectFormPage(project db.Project, isEdit bool, errorMsg string, lifecycles []db.Lifecycle, groups []db.ListAccessibleProjectGroupsRow, members []db.ListProjectMembersRow, availableUsers []db.ListUsersRow, canManage bool, currentPath string) {
+templ ProjectFormPage(project db.Project, isEdit bool, errorMsg string, lifecycles []db.Lifecycle, groups []db.ListAccessibleProjectGroupsRow, members []db.ListProjectMembersRow, availableUsers []db.ListUsersRow, canManage bool, currentPath string, gitSteps templ.Component) {
 	if !CanWrite(ctx) {
 		@ViewerForbiddenMessage(
 			projectFormTitle(isEdit),
@@ -199,12 +231,19 @@ templ ProjectFormPage(project db.Project, isEdit bool, errorMsg string, lifecycl
 			currentPath,
 		) {
 			if isEdit {
-				@ProjectMembersSection(project, members, nil, false, "")
+				<div class="mt-4 space-y-3">
+					if gitSteps != nil {
+						@gitSteps
+					}
+					@ProjectSettingsSection("project-member-settings", "Members", true) {
+						@ProjectMembersSection(project, members, nil, false, "")
+					}
+				</div>
 			}
 		}
 	} else {
 		@layouts.Base("Project Form", currentPath) {
-			@ProjectForm(project, isEdit, errorMsg, lifecycles, groups, members, availableUsers, canManage)
+			@ProjectForm(project, isEdit, errorMsg, lifecycles, groups, members, availableUsers, canManage, gitSteps)
 		}
 	}
 }
@@ -228,7 +267,6 @@ func projectFormBackHref(isEdit bool) string {
 	// path there's no project detail to return to.
 	return "/projects"
 }
-
 
 templ NewResourceButton(path string, title string) {
 	<a href={ templ.SafeURL(path) } hx-get={ path } hx-target="#project-edit-content" hx-select="[data-create-form], [data-project-form]" hx-swap="innerHTML" hx-push-url="false" hx-boost="false" x-ref="editButton" class="btn btn-primary">{ title }</a>

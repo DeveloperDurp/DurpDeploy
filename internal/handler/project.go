@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/a-h/templ"
 	"github.com/go-chi/chi/v5"
 
 	"durpdeploy/internal/auth"
@@ -24,11 +25,15 @@ const projectNameRequired = "Name is required"
 const projectNameConflict = "A project with this name already exists"
 
 type ProjectHandler struct {
-	repo *repository.Repository
+	repo     *repository.Repository
+	gitSteps func(bool) templ.Component
 }
 
-func NewProjectHandler(repo *repository.Repository) *ProjectHandler {
-	return &ProjectHandler{repo: repo}
+func NewProjectHandler(
+	repo *repository.Repository,
+	gitSteps func(bool) templ.Component,
+) *ProjectHandler {
+	return &ProjectHandler{repo: repo, gitSteps: gitSteps}
 }
 
 func (h *ProjectHandler) ListProjects(w http.ResponseWriter, r *http.Request) {
@@ -131,11 +136,11 @@ func (h *ProjectHandler) renderNewProjectForm(
 		return
 	}
 	page := pages.ProjectFormPage(project, false, errorMsg, lifecycles,
-		groups, nil, nil, false, r.URL.Path)
+		groups, nil, nil, false, r.URL.Path, nil)
 	if errorMsg != "" {
 		WriteFormError(w, r,
 			pages.ProjectForm(project, false, errorMsg, lifecycles,
-				groups, nil, nil, false),
+				groups, nil, nil, false, nil),
 			page,
 		)
 		return
@@ -348,7 +353,8 @@ func (h *ProjectHandler) EditProject(w http.ResponseWriter, r *http.Request) {
 
 	members, available, canManage := h.loadMembersContext(r, id)
 
-	if err := pages.ProjectFormPage(project, true, "", lifecycles, nil, members, available, canManage, r.URL.Path).
+	w.Header().Set("Cache-Control", "no-store")
+	if err := pages.ProjectFormPage(project, true, "", lifecycles, nil, members, available, canManage, r.URL.Path, h.gitSteps(r.URL.Query().Get("section") == "git")).
 		Render(r.Context(), w); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
@@ -455,11 +461,12 @@ func (h *ProjectHandler) renderEditProjectError(
 		return
 	}
 	members, available, canManage := h.loadMembersContext(r, project.ID)
+	w.Header().Set("Cache-Control", "no-store")
 	WriteFormError(w, r,
 		pages.ProjectForm(project, true, message, lifecycles, nil,
-			members, available, canManage),
+			members, available, canManage, h.gitSteps(false)),
 		pages.ProjectFormPage(project, true, message, lifecycles, nil,
-			members, available, canManage, r.URL.Path),
+			members, available, canManage, r.URL.Path, h.gitSteps(false)),
 	)
 }
 

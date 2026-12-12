@@ -2519,6 +2519,61 @@ Move a stage and confirm that keyboard focus remains usable.
 Confirm that boundary stages show only their available move controls.
 Use a viewer account and confirm that write controls remain hidden.
 
+## Git step import
+
+Use a disposable smart HTTPS Git server with the manifest and scripts from [Git step import](git-steps.md).
+To use the test server, provide a checkout named `repo.git` and a TLS certificate in the fixture directory.
+Start `python3 scripts/git_steps_fixture.py FIXTURE_DIRECTORY --bind IP_ADDRESS`.
+Trust its `cert.pem` on the DurpDeploy server before server startup.
+The server writes the repository URL to `url` in the fixture directory.
+
+Set `GIT_STEPS_FIXTURE_DIR` to enable this scenario in `make e2e-test`.
+Provide an `approved` branch with these two steps in `.durpdeploy/steps.yaml`.
+
+```yaml
+version: 1
+steps:
+  - name: Git Bash
+    script: scripts/first.sh
+    interpreter: bash
+    container_image: harbor.durp.info/dockerhub/library/bash:5.2
+  - name: Git Python
+    script: scripts/second.py
+    interpreter: python3
+    container_image: harbor.durp.info/dockerhub/library/python:3.12-alpine
+```
+
+Set `scripts/first.sh` to `echo git-steps-original-bash`.
+Set `scripts/second.py` to `print("git-steps-original-python")`.
+Open the printed Git steps, Git release, and Git deployment links.
+Check that the project Bash step contains `git-steps-later-edit`.
+Open **Project menu**.
+Under **Settings**, select **Edit Project**.
+Expand **Git Steps**.
+Check that Git Steps opens inside Edit Project.
+Check the saved repository and branch.
+If the repository requires authentication, expand **HTTPS credentials** and enter a username and password or access token.
+Leave both credential fields blank to keep saved credentials for the same repository URL.
+Select **Remove saved credentials** and save to delete stored credentials.
+Select **Check Git Now** to schedule an immediate check.
+Select **Refresh Git Status** to read the check result.
+If a preview is pending, check the commit, listed changes, and **View diff** details before approval.
+If project steps were edited after the applied commit, check that the non-blocking drift warning appears.
+As a Project Administrator, open the **Export** dropdown and select **Export ZIP**.
+For the API check, download the printed Git export URL with a Project Administrator bearer token.
+Extract the ZIP and open `.durpdeploy/steps.yaml`.
+Check that it lists Git Bash before Git Python.
+Check that the Git Bash script contains `git-steps-later-edit`.
+To test direct Git export, open the **Export** dropdown and select **Push to Git repository**.
+Leave the branch blank for an auto-generated branch name, or enter a new branch name.
+Keep **Create merge request automatically** checked and optionally expand **One-time HTTPS credentials** for a write-capable token.
+Select **Push branch** and check that DurpDeploy reports the new branch name, commit SHA, and merge request status or link.
+Check that the approved release and deployment show the same full commit SHA.
+Check that the logs show `git-steps-original-bash` before `git-steps-original-python`.
+To repeat the snapshot check, deploy the same release again.
+To repeat periodic checks, commit a change on the retained Git branch.
+Select **Check Git Now** or wait for the new commit to appear in the source status. Then review the preview.
+
 ## Populated demo
 
 ### Deployment speed benchmark

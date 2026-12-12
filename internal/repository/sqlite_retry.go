@@ -45,13 +45,13 @@ func withSQLiteBusyRetryValue[T any](
 		if attempt+1 >= sqliteBusyTries || !IsSQLiteBusy(err) {
 			return zero, err
 		}
-		if !waitForSQLiteBusyRetry(ctx, attempt) {
+		if !waitForRetryBackoff(ctx, attempt) {
 			return zero, err
 		}
 	}
 }
 
-func waitForSQLiteBusyRetry(ctx context.Context, attempt int) bool {
+func waitForRetryBackoff(ctx context.Context, attempt int) bool {
 	timer := time.NewTimer(time.Duration(attempt+1) * 10 * time.Millisecond)
 	defer timer.Stop()
 	select {

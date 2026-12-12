@@ -43,8 +43,21 @@ func TestProjectEditPageBrowserE2E(t *testing.T) {
 	}
 	open()
 	b.captureNavigation(t, "project-edit-page", func() {
-		b.wait(t, `document.documentElement.scrollWidth <= innerWidth &&
- document.querySelector('#project-members')`)
+		b.wait(t, `(() => {
+ const page = document.querySelector('#project-settings-panel');
+ const sections = page.querySelectorAll(':scope > div > details');
+ const name = document.querySelector('#project-name').getBoundingClientRect();
+ const description = document.querySelector('#project-description').getBoundingClientRect();
+ const title = page.querySelector('.page-header h1').getBoundingClientRect();
+ const back = page.querySelector('.page-header a').getBoundingClientRect();
+ return sections.length === 4 && [...sections].every(section =>
+   section.matches('.collapse.collapse-arrow') &&
+   section.firstElementChild.matches('summary.collapse-title')) &&
+   document.documentElement.scrollWidth <= innerWidth &&
+   (innerWidth >= 768 || back.top >= title.bottom) &&
+   (innerWidth < 1024 ? name.left === description.left :
+     page.clientWidth >= innerWidth * 0.9 && name.right < description.left);
+})()`)
 	})
 	// Back returns to the overview without saving the draft.
 	b.evaluate(t, `document.querySelector('#project-name').value = 'discard';
@@ -180,12 +193,12 @@ return toast.visible && toast.type === 'success' &&
 	open()
 	b.evaluate(
 		t,
-		`window.confirm = () => false; document.querySelector('#project-settings-panel > div:last-child button').click(); true`,
+		`document.querySelector('#project-danger-zone summary').click(); window.confirm = () => false; document.querySelector('#project-danger-zone button').click(); true`,
 	)
 	apiRequest("GET", path, "", 200)
 	b.evaluate(
 		t,
-		`window.confirm = () => true; document.querySelector('#project-settings-panel > div:last-child button').click(); true`,
+		`window.confirm = () => true; document.querySelector('#project-danger-zone button').click(); true`,
 	)
 	b.wait(
 		t,

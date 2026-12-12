@@ -674,6 +674,8 @@ type swaggerReleaseRequest struct {
 	swaggerReleaseSource
 	// Attached packages are downloaded and pinned on the first deployment pull.
 	Version string `json:"version"`
+	// Require the step content revision returned by Git step import.
+	StepsRevision string `json:"steps_revision,omitempty"`
 }
 
 // ReleaseWithVariablesResponse is the detailed release payload.

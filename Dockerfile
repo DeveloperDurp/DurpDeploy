@@ -55,7 +55,7 @@ RUN make templ-generate tailwind-build js-build swagger-ui-copy && \
     /out/durpdeploy version
 
 # Stage 2: runtime
-FROM harbor.durp.info/dockerhub/library/alpine:3.20
+FROM harbor.durp.info/dockerhub/library/alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 
 ARG BUILD_VERSION=dev
 ARG BUILD_COMMIT=unknown
@@ -66,9 +66,12 @@ LABEL org.opencontainers.image.version=$BUILD_VERSION \
 
 # Install runtime essentials and socket clients. su-exec changes from the
 # short-lived entrypoint identity to the stable non-root application user.
+# Override BusyBox and OpenSSL versions shipped in the pinned Alpine base.
 # hadolint ignore=DL3018
-RUN apk add --no-cache bash ca-certificates docker-cli \
-	'musl-utils>=1.2.5-r4' 'musl>=1.2.5-r4' podman-remote su-exec && \
+RUN apk add --no-cache 'bash' 'busybox-binsh>=1.37.0-r32' 'busybox>=1.37.0-r32' \
+	'ca-certificates' 'docker-cli' 'git>=2.54.1-r0' 'libcrypto3>=3.5.10-r0' \
+	'libssl3>=3.5.10-r0' 'musl-utils>=1.2.5-r4' 'musl>=1.2.5-r4' \
+	'podman-remote' 'ssl_client>=1.37.0-r32' 'su-exec' 'tini' && \
 	adduser -D -u 10001 durpdeploy && \
 	ln -s /usr/bin/podman-remote /usr/bin/podman
 
@@ -88,6 +91,8 @@ COPY --from=builder /out/helm/helm /usr/local/bin/helm
 COPY --from=builder /out/helm/helm-LICENSE /usr/share/licenses/helm/LICENSE
 COPY .gitlab/licenses/helm-renderer-NOTICES /usr/share/licenses/helm/THIRD-PARTY-NOTICES
 COPY LICENSE.go-authors /usr/share/licenses/durpdeploy/LICENSE.go-authors
+COPY .gitlab/licenses/git-2.54.1-COPYING /usr/share/licenses/git/COPYING
+COPY .gitlab/licenses/tini-0.19.0-LICENSE /usr/share/licenses/tini/LICENSE
 COPY .gitlab/licenses/go-difflib-LICENSE /usr/share/licenses/durpdeploy/go-difflib-LICENSE
 COPY .gitlab/licenses/gobwas-glob-LICENSE /usr/share/licenses/durpdeploy/gobwas-glob-LICENSE
 COPY container-entrypoint.sh /usr/local/bin/container-entrypoint

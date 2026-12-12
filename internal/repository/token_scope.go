@@ -78,7 +78,7 @@ func (r *Repository) ReplaceTokenScope(
 			conflict.Code != "40001" {
 			return previous, err
 		}
-		if !waitForSQLiteBusyRetry(ctx, attempt) {
+		if !waitForRetryBackoff(ctx, attempt) {
 			return TokenScope{}, ctx.Err()
 		}
 	}

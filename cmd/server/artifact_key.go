@@ -79,6 +79,7 @@ func rotateStoredCredentials(
 		rotateArgoConnections, rotateArgoSyncCredentials,
 		rotateArgoInstanceCredentials,
 		rotateArgoPackageSources, rotateArgoPackageBundles,
+		rotateGitSourceCredentials,
 	} {
 		if err := rotate(ctx, q, rotation); err != nil {
 			return err

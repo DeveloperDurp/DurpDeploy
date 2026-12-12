@@ -523,26 +523,12 @@ func (h *StepTemplateHandler) InsertTemplate(
 		return
 	}
 
-	steps, err := h.repo.Queries.ListStepsByProject(r.Context(), projectID)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-
-	var sortOrder int64
-	for _, s := range steps {
-		if s.SortOrder >= sortOrder {
-			sortOrder = s.SortOrder + 1
-		}
-	}
-
 	params := db.CreateStepParams{
 		ProjectID: projectID,
 		Name:      tpl.Name,
 		Kind:      tpl.Kind, AnsibleJson: tpl.AnsibleJson,
 		ScriptBody:           tpl.ScriptBody,
 		Interpreter:          tpl.Interpreter,
-		SortOrder:            sortOrder,
 		ContainerImage:       tpl.ContainerImage,
 		AgentExecutionMode:   tpl.AgentExecutionMode,
 		NetworkMode:          tpl.NetworkMode,
@@ -572,7 +558,7 @@ func (h *StepTemplateHandler) InsertTemplate(
 		return
 	}
 
-	steps, err = h.repo.Queries.ListStepsByProject(r.Context(), projectID)
+	steps, err := h.repo.Queries.ListStepsByProject(r.Context(), projectID)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return

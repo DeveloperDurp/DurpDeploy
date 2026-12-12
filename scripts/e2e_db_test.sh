@@ -1419,6 +1419,7 @@ echo "  Test accounts: $NEW_EMAIL (deployer), $VIEWER_EMAIL (viewer)"
 echo "  Templates: $BASE/templates"
 echo "  Users and audit: $BASE/admin/users, $BASE/admin/audit"
 
+source "$SCRIPT_DIR/git_steps_e2e.sh"
 source "$SCRIPT_DIR/running_features_e2e.sh"
 # Retain the pending artifact example last: it owns this project's dev slot
 # until approved, rejected, expired, or cancelled.

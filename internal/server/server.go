@@ -270,7 +270,8 @@ func newRouter(
 			lifecycleH.DeleteStage,
 		)
 
-		ph := handler.NewProjectHandler(repo)
+		gitStepH := api.NewStepHandler(repo)
+		ph := handler.NewProjectHandler(repo, gitStepH.GitStepsPanel)
 		pr.Get("/projects", ph.ListProjects)
 		pr.Get("/projects/new", ph.NewProject)
 		pr.Post("/projects", ph.CreateProject)
@@ -539,6 +540,28 @@ func newRouter(
 
 			ppr.Get("/projects/{id}/steps", sh.ListSteps)
 			ppr.Get("/projects/{id}/steps-page", sh.StepsPage)
+			ppr.Get("/projects/{id}/git-steps", gitStepH.GitStepsPage)
+			ppr.Post(
+				"/projects/{id}/steps/git-source",
+				gitStepH.SaveGitSourceWeb,
+			)
+			ppr.Post(
+				"/projects/{id}/steps/git-source/disconnect",
+				gitStepH.DisconnectGitSourceWeb,
+			)
+			ppr.Post(
+				"/projects/{id}/steps/git-check",
+				gitStepH.CheckGitStepsWeb,
+			)
+			ppr.Post(
+				"/projects/{id}/steps/git-import",
+				gitStepH.ApproveGitStepsWeb,
+			)
+			ppr.Get("/projects/{id}/steps/git-export", gitStepH.ExportGitSteps)
+			ppr.Post(
+				"/projects/{id}/steps/git-export/push",
+				gitStepH.PushGitStepsWeb,
+			)
 			ppr.Post("/projects/{id}/ansible/preview", sh.PreviewAnsible)
 			ppr.Get("/projects/{id}/ansible/credentials", sh.AnsibleCredentials)
 			ppr.Get("/projects/{id}/steps/new", sh.NewStepForm)
@@ -1037,6 +1060,32 @@ func newRouter(
 
 			apiStepH := api.NewStepHandler(repo)
 			par.Post("/projects/{id}/ansible/preview", apiStepH.PreviewAnsible)
+			par.Get("/projects/{id}/steps/git-export", apiStepH.ExportGitSteps)
+			par.Post(
+				"/projects/{id}/steps/git-export/push",
+				apiStepH.PushGitSteps,
+			)
+			par.Get(
+				"/projects/{id}/steps/git-preview",
+				apiStepH.PreviewGitSteps,
+			)
+			par.Get(
+				"/projects/{id}/steps/git-source",
+				apiStepH.GetGitStepSource,
+			)
+			par.Put(
+				"/projects/{id}/steps/git-source",
+				apiStepH.SetGitStepSource,
+			)
+			par.Delete(
+				"/projects/{id}/steps/git-source",
+				api.EmptyBody(apiStepH.RemoveGitStepSource),
+			)
+			par.Post(
+				"/projects/{id}/steps/git-check",
+				api.EmptyBody(apiStepH.CheckGitStepSource),
+			)
+			par.Post("/projects/{id}/steps/git-import", apiStepH.ImportGitSteps)
 			par.Get("/projects/{id}/steps", apiStepH.ListSteps)
 			par.Post("/projects/{id}/steps", apiStepH.CreateStep)
 			par.Get("/projects/{id}/steps/{stepId}", apiStepH.GetStep)

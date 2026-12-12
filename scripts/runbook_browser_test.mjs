@@ -186,6 +186,7 @@ try {
   const longExecutionID = Number(page.url().match(/\/executions\/(\d+)$/)?.[1]);
   await page.getByText("browser-runbook-cancel-ready", { exact: true }).waitFor({ timeout: 30000 });
   await page.goto(`${base}/projects/${projectID}/edit`);
+  await page.locator("#project-danger-zone > summary").click();
   page.once("dialog", (dialog) => dialog.accept());
   const blockedDelete = page.waitForResponse((response) =>
     response.url().endsWith(`/projects/${projectID}`) && response.request().method() === "DELETE");

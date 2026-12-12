@@ -32,6 +32,7 @@ import (
 	"durpdeploy/internal/dispatch"
 	"durpdeploy/internal/events"
 	"durpdeploy/internal/handler"
+	"durpdeploy/internal/handler/api"
 	"durpdeploy/internal/maintenance"
 	"durpdeploy/internal/mfa"
 	"durpdeploy/internal/migrate"
@@ -330,6 +331,10 @@ func runServer() {
 		slog.Error("artifact gate maintenance", "err", err)
 	}
 	go maintainServerState(ctx, repo, rnr)
+	var shutdownWG sync.WaitGroup
+	shutdownWG.Go(func() {
+		api.NewStepHandler(repo).RunGitStepChecks(ctx)
+	})
 	recoverPendingDeployments(ctx, rnr, repo)
 	go rnr.ServeQueue(ctx)
 	sched.Start(ctx)
@@ -344,9 +349,8 @@ func runServer() {
 	// (P1-3). The runner keeps running in the background (its context is
 	// context.Background(), not tied to srv's lifetime) — KillAll is what
 	// actually stops the child processes. The WaitGroup ensures runServer
-	// (and thus main) does not return until KillAll has finished, so the
-	// process doesn't exit mid-cleanup and leave orphaned children behind.
-	var shutdownWG sync.WaitGroup
+	// (and thus main) does not return until KillAll and the Git worker finish,
+	// so the process does not exit mid-cleanup.
 	shutdownWG.Add(1)
 	go func() {
 		defer shutdownWG.Done()

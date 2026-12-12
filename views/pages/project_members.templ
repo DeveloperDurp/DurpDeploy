@@ -13,11 +13,10 @@ import (
 // the UI gate is convenience, not security.
 // Keep x-show off forms with stable IDs because HTMX settles their styles.
 templ ProjectMembersSection(project db.Project, members []db.ListProjectMembersRow, availableUsers []db.ListUsersRow, canManage bool, successMessage string) {
-	<div id="project-members" class="mt-8 pt-6 border-t border-base-300">
-		<h2 class="text-xl font-bold mb-4">Members</h2>
-		<p class="text-sm opacity-70 mb-4">Project roles limit the user's global permissions. Deployer runs existing releases. Maintainer authors content. Admin also manages members.</p>
+	<div id="project-members" class="space-y-4">
+		<p class="text-sm opacity-70">Project roles limit the user's global permissions. Deployer runs existing releases. Maintainer authors content. Admin also manages members.</p>
 		if successMessage != "" {
-			<p role="status" class="text-success mb-4">{ successMessage }</p>
+			<p role="status" class="text-success">{ successMessage }</p>
 		}
 		<div class="overflow-x-auto">
 			<table class="table table-zebra table-fixed w-full block! md:table!">
@@ -85,9 +84,9 @@ templ ProjectMembersSection(project db.Project, members []db.ListProjectMembersR
 				method="post"
 				action={ fmt.Sprintf("/projects/%d/members", project.ID) }
 				hx-post={ fmt.Sprintf("/projects/%d/members", project.ID) }
-				class="flex flex-wrap gap-2 mt-4 items-end"
+				class="flex flex-wrap gap-2 items-end"
 			>
-				<div class="form-control min-w-0 max-w-full overflow-hidden">
+				<div class="form-control grow min-w-0 max-w-full overflow-hidden">
 					<label class="label">
 						<span class="label-text">User</span>
 					</label>

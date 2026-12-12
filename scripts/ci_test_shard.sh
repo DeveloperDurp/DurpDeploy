@@ -163,7 +163,7 @@ case ${1:?usage: ci_test_shard.sh SUITE} in
     ;;
   browser-resources)
     tests=(
-      '^Test(Ansible.*|Credential.*|TemplateLibrary.*|ProjectGroups.*|ProjectTemplates.*)BrowserE2E$'
+      '^Test(Ansible.*|Credential.*|TemplateLibrary.*|ProjectGroups.*|ProjectTemplates.*|GitSteps)BrowserE2E$'
       '^Test(StepVariables|ReleaseProvenance|ProjectNames|PromotionGuidance|RunbookRetryVersion|RunbookHistoryPhone|ReleaseContent)BrowserE2E$'
       '^Test(VariableNames|VariableCancel|VariableGroupEdit|ReleaseDuplicateRecovery|ReleaseVariableGuidance|RerunInputs|StepFormActions|AuditIdentities)BrowserE2E$'
       # Keep race coverage on asynchronous cancellation and concurrent requests.

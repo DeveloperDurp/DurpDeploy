@@ -54,6 +54,7 @@ func (h *ReleaseHandler) CreateRelease(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Version string `json:"version"`
 		provenance.Source
+		StepsRevision string `json:"steps_revision,omitempty"`
 	}
 	if !readJSONBool(w, r, &body) {
 		return
@@ -71,8 +72,9 @@ func (h *ReleaseHandler) CreateRelease(w http.ResponseWriter, r *http.Request) {
 	if !ok || replayCreation(w, r, h.repo, request) {
 		return
 	}
-	release, err := handler.CreateReleaseWithProvenance(
+	release, err := handler.CreateReleaseWithStepRevision(
 		r.Context(), h.repo, projectID, body.Version, body.Source, request,
+		body.StepsRevision,
 	)
 	if err != nil {
 		if replayCreation(w, r, h.repo, request) {
@@ -80,6 +82,10 @@ func (h *ReleaseHandler) CreateRelease(w http.ResponseWriter, r *http.Request) {
 		}
 		if errors.Is(err, handler.ErrReleaseRepositoryDefault) {
 			RespondError(w, http.StatusUnprocessableEntity, err.Error())
+			return
+		}
+		if errors.Is(err, handler.ErrReleaseStepsRevision) {
+			RespondError(w, http.StatusConflict, err.Error())
 			return
 		}
 		if writeArtifactError(w, err) {

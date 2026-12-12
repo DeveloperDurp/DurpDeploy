@@ -11967,6 +11967,555 @@
         ]
       }
     },
+    "/projects/{id}/steps/git-check": {
+      "post": {
+        "tags": [
+          "steps"
+        ],
+        "summary": "Schedule an immediate check of the configured Git branch.",
+        "operationId": "checkGitStepSource",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "ID",
+            "description": "The resource ID.",
+            "name": "id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "schema": {
+              "$ref": "#/definitions/EmptyResponse"
+            }
+          },
+          "401": {
+            "description": "Unauthorized error response.",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "403": {
+            "description": "Forbidden error response.",
+            "schema": {
+              "$ref": "#/definitions/ForbiddenError"
+            }
+          },
+          "404": {
+            "description": "Not found error response.",
+            "schema": {
+              "$ref": "#/definitions/NotFoundError"
+            }
+          }
+        }
+      }
+    },
+    "/projects/{id}/steps/git-export": {
+      "get": {
+        "produces": [
+          "application/zip"
+        ],
+        "tags": [
+          "steps"
+        ],
+        "summary": "Download the project's current steps as an initial Git checkout archive.",
+        "operationId": "exportGitSteps",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "ID",
+            "description": "The resource ID.",
+            "name": "id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Git checkout archive.",
+            "schema": {
+              "type": "file"
+            }
+          },
+          "400": {
+            "description": "Bad request error response.",
+            "schema": {
+              "$ref": "#/definitions/BadRequestError"
+            }
+          },
+          "401": {
+            "description": "Unauthorized error response.",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "403": {
+            "description": "Forbidden error response.",
+            "schema": {
+              "$ref": "#/definitions/ForbiddenError"
+            }
+          },
+          "404": {
+            "description": "Not found error response.",
+            "schema": {
+              "$ref": "#/definitions/NotFoundError"
+            }
+          },
+          "409": {
+            "description": "Conflict error response.",
+            "schema": {
+              "$ref": "#/definitions/ConflictError"
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the 4 MiB encoded byte ceiling.",
+            "schema": {
+              "$ref": "#/definitions/RequestEntityTooLargeError"
+            }
+          },
+          "500": {
+            "description": "Server error response.",
+            "schema": {
+              "$ref": "#/definitions/ServerError"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/projects/{id}/steps/git-export/push": {
+      "post": {
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "steps"
+        ],
+        "summary": "Commit and push the project's current steps to a new branch in the configured Git repository, optionally requesting a merge request.",
+        "operationId": "pushGitStepsExport",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "ID",
+            "description": "The resource ID.",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/GitExportPushRequest"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Created",
+            "schema": {
+              "$ref": "#/definitions/GitExportPushResult"
+            }
+          },
+          "400": {
+            "description": "Bad request error response.",
+            "schema": {
+              "$ref": "#/definitions/BadRequestError"
+            }
+          },
+          "401": {
+            "description": "Unauthorized error response.",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "403": {
+            "description": "Forbidden error response.",
+            "schema": {
+              "$ref": "#/definitions/ForbiddenError"
+            }
+          },
+          "404": {
+            "description": "Not found error response.",
+            "schema": {
+              "$ref": "#/definitions/NotFoundError"
+            }
+          },
+          "409": {
+            "description": "Conflict error response.",
+            "schema": {
+              "$ref": "#/definitions/ConflictError"
+            }
+          },
+          "502": {
+            "description": "Remote Git server rejected or failed the push.",
+            "schema": {
+              "$ref": "#/definitions/ServerError"
+            }
+          }
+        }
+      }
+    },
+    "/projects/{id}/steps/git-import": {
+      "post": {
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "steps"
+        ],
+        "summary": "Approve and apply a staged branch revision in one transaction.",
+        "operationId": "importGitSteps",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "ID",
+            "description": "The resource ID.",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "x-go-name": "Body",
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/GitStepApproval"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/GitStepsResult"
+            }
+          },
+          "400": {
+            "description": "Bad request error response.",
+            "schema": {
+              "$ref": "#/definitions/BadRequestError"
+            }
+          },
+          "401": {
+            "description": "Unauthorized error response.",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "403": {
+            "description": "Forbidden error response.",
+            "schema": {
+              "$ref": "#/definitions/ForbiddenError"
+            }
+          },
+          "404": {
+            "description": "Not found error response.",
+            "schema": {
+              "$ref": "#/definitions/NotFoundError"
+            }
+          },
+          "409": {
+            "description": "Conflict error response.",
+            "schema": {
+              "$ref": "#/definitions/ConflictError"
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the 4 MiB encoded byte ceiling.",
+            "schema": {
+              "$ref": "#/definitions/RequestEntityTooLargeError"
+            }
+          },
+          "500": {
+            "description": "Server error response.",
+            "schema": {
+              "$ref": "#/definitions/ServerError"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/projects/{id}/steps/git-preview": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "steps"
+        ],
+        "summary": "Read the preview staged by the periodic Git check.",
+        "operationId": "previewGitSteps",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "ID",
+            "description": "The resource ID.",
+            "name": "id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/GitStepsResult"
+            }
+          },
+          "400": {
+            "description": "Bad request error response.",
+            "schema": {
+              "$ref": "#/definitions/BadRequestError"
+            }
+          },
+          "401": {
+            "description": "Unauthorized error response.",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "403": {
+            "description": "Forbidden error response.",
+            "schema": {
+              "$ref": "#/definitions/ForbiddenError"
+            }
+          },
+          "404": {
+            "description": "Not found error response.",
+            "schema": {
+              "$ref": "#/definitions/NotFoundError"
+            }
+          },
+          "409": {
+            "description": "Conflict error response.",
+            "schema": {
+              "$ref": "#/definitions/ConflictError"
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the 4 MiB encoded byte ceiling.",
+            "schema": {
+              "$ref": "#/definitions/RequestEntityTooLargeError"
+            }
+          },
+          "500": {
+            "description": "Server error response.",
+            "schema": {
+              "$ref": "#/definitions/ServerError"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/projects/{id}/steps/git-source": {
+      "get": {
+        "tags": [
+          "steps"
+        ],
+        "summary": "Read the selected branch and the most recent periodic check status.",
+        "operationId": "getGitStepSource",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "ID",
+            "description": "The resource ID.",
+            "name": "id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/GitSourceStatus"
+            }
+          },
+          "401": {
+            "description": "Unauthorized error response.",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "404": {
+            "description": "Not found error response.",
+            "schema": {
+              "$ref": "#/definitions/NotFoundError"
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "steps"
+        ],
+        "summary": "Select a repository and branch for periodic checks with optional HTTPS credentials.",
+        "operationId": "setGitStepSource",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "ID",
+            "description": "The resource ID.",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/GitSourceRequest"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad request error response.",
+            "schema": {
+              "$ref": "#/definitions/BadRequestError"
+            }
+          },
+          "401": {
+            "description": "Unauthorized error response.",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "403": {
+            "description": "Forbidden error response.",
+            "schema": {
+              "$ref": "#/definitions/ForbiddenError"
+            }
+          },
+          "404": {
+            "description": "Not found error response.",
+            "schema": {
+              "$ref": "#/definitions/NotFoundError"
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the 4 MiB encoded byte ceiling.",
+            "schema": {
+              "$ref": "#/definitions/RequestEntityTooLargeError"
+            }
+          },
+          "500": {
+            "description": "Server error response.",
+            "schema": {
+              "$ref": "#/definitions/ServerError"
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "steps"
+        ],
+        "summary": "Disconnect the branch and discard its pending preview.",
+        "operationId": "removeGitStepSource",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "ID",
+            "description": "The resource ID.",
+            "name": "id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "description": "Unauthorized error response.",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "403": {
+            "description": "Forbidden error response.",
+            "schema": {
+              "$ref": "#/definitions/ForbiddenError"
+            }
+          },
+          "404": {
+            "description": "Not found error response.",
+            "schema": {
+              "$ref": "#/definitions/NotFoundError"
+            }
+          },
+          "500": {
+            "description": "Server error response.",
+            "schema": {
+              "$ref": "#/definitions/ServerError"
+            }
+          }
+        }
+      }
+    },
     "/projects/{id}/steps/reorder": {
       "patch": {
         "consumes": [
@@ -17104,6 +17653,233 @@
       },
       "x-go-package": "durpdeploy/internal/artifact"
     },
+    "GitSource": {
+      "type": "object",
+      "required": [
+        "repository_url",
+        "branch"
+      ],
+      "properties": {
+        "branch": {
+          "type": "string"
+        },
+        "folder": {
+          "type": "string",
+          "default": ".durpdeploy"
+        },
+        "repository_url": {
+          "type": "string",
+          "description": "Smart Git HTTPS URL without embedded credentials."
+        }
+      }
+    },
+    "GitExportPushRequest": {
+      "type": "object",
+      "properties": {
+        "branch": {
+          "type": "string",
+          "maxLength": 255,
+          "description": "Optional new branch name to create off the configured base branch."
+        },
+        "commit_message": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Optional commit message for the exported step commit."
+        },
+        "create_merge_request": {
+          "type": "boolean",
+          "default": true,
+          "description": "Request automatic merge request creation via Git push options when advertised by the remote server."
+        },
+        "merge_request_title": {
+          "type": "string",
+          "maxLength": 255,
+          "description": "Optional merge request title when create_merge_request is true."
+        },
+        "username": {
+          "type": "string",
+          "maxLength": 255,
+          "description": "Optional one-time HTTPS username used only for this push."
+        },
+        "password": {
+          "type": "string",
+          "format": "password",
+          "maxLength": 4096,
+          "description": "Optional one-time HTTPS password or write-capable access token used only for this push."
+        }
+      }
+    },
+    "GitExportPushResult": {
+      "type": "object",
+      "properties": {
+        "base_branch": {
+          "type": "string"
+        },
+        "branch": {
+          "type": "string"
+        },
+        "commit_sha": {
+          "type": "string"
+        },
+        "merge_request_status": {
+          "type": "string",
+          "enum": [
+            "created",
+            "requested",
+            "unsupported",
+            "skipped"
+          ]
+        },
+        "merge_request_url": {
+          "type": "string"
+        },
+        "repository_url": {
+          "type": "string"
+        }
+      }
+    },
+    "GitSourceRequest": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/GitSource"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "username": {
+              "type": "string",
+              "maxLength": 255,
+              "description": "HTTPS username. Send with password to install or replace credentials."
+            },
+            "password": {
+              "type": "string",
+              "format": "password",
+              "maxLength": 4096,
+              "description": "HTTPS password or read-only access token. Omit both fields to keep credentials for the same repository URL."
+            },
+            "remove_credential": {
+              "type": "boolean",
+              "description": "Remove saved credentials. Omit username and password when true."
+            }
+          }
+        }
+      ]
+    },
+    "GitSourceStatus": {
+      "type": "object",
+      "properties": {
+        "applied_sha": {
+          "type": "string"
+        },
+        "checked_at": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "drifted": {
+          "type": "boolean"
+        },
+        "has_credential": {
+          "type": "boolean",
+          "description": "True when HTTPS credentials are saved."
+        },
+        "last_error": {
+          "type": "string"
+        },
+        "pending_sha": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/definitions/GitSource"
+        }
+      }
+    },
+    "GitStepApproval": {
+      "type": "object",
+      "required": [
+        "preview_token"
+      ],
+      "properties": {
+        "confirm_replacement": {
+          "type": "boolean"
+        },
+        "preview_token": {
+          "type": "string"
+        }
+      }
+    },
+    "GitStepChange": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "add",
+            "update",
+            "remove",
+            "reorder"
+          ],
+          "x-go-name": "Action"
+        },
+        "diff": {
+          "type": "string",
+          "x-go-name": "Diff"
+        },
+        "from_position": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "FromPosition"
+        },
+        "name": {
+          "type": "string",
+          "x-go-name": "Name"
+        },
+        "step_id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "StepID"
+        },
+        "to_position": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "ToPosition"
+        }
+      },
+      "x-go-package": "durpdeploy/internal/handler/api"
+    },
+    "GitStepsResult": {
+      "type": "object",
+      "properties": {
+        "branch": {
+          "type": "string"
+        },
+        "changes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/GitStepChange"
+          },
+          "x-go-name": "Changes"
+        },
+        "commit_sha": {
+          "type": "string"
+        },
+        "preview_token": {
+          "type": "string",
+          "x-go-name": "PreviewToken"
+        },
+        "repository_url": {
+          "type": "string"
+        },
+        "requires_confirmation": {
+          "type": "boolean",
+          "x-go-name": "RequiresConfirmation"
+        },
+        "steps_revision": {
+          "type": "string",
+          "x-go-name": "StepsRevision"
+        }
+      },
+      "x-go-package": "durpdeploy/internal/handler/api"
+    },
     "GlobalNotification": {
       "type": "object",
       "title": "GlobalNotification holds the global notification settings.",
@@ -18993,6 +19769,11 @@
         "repository_url": {
           "type": "string",
           "x-go-name": "RepositoryURL"
+        },
+        "steps_revision": {
+          "description": "Require the step content revision returned by Git step import.",
+          "type": "string",
+          "x-go-name": "StepsRevision"
         },
         "version": {
           "description": "Attached packages are downloaded and pinned on the first deployment pull.",

@@ -42,7 +42,7 @@ document.addEventListener('htmx:beforeCleanupElement', (event) => {
 });
 
 document.addEventListener('htmx:beforeSwap', (event) => {
-	if (event.detail.xhr.status >= 400 && event.detail.xhr.status < 500 &&
+	if (event.detail.xhr.status >= 400 &&
 		event.detail.xhr.getResponseHeader('HX-Retarget')) {
 		event.detail.shouldSwap = true;
 	}

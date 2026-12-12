@@ -77,7 +77,7 @@ func checkMemberRoleBrowserActor(
 		t,
 		`document.querySelector('[data-project-form] input[name=name]').value = 'unsaved project'; true`,
 	)
-	for _, width := range []int{1280, 375} {
+	for _, width := range []int{1280, 768, 375} {
 		b.checkMemberRoleWidth(
 			t,
 			row,
@@ -152,6 +152,18 @@ func (b *packageBrowser) checkMemberRoleWidth(
 		row,
 	))) != "true" {
 		t.Fatal("editor did not select the current role")
+	}
+	if string(b.evaluate(t, fmt.Sprintf(`(() => {
+ const select = document.querySelector(%q).querySelector('select');
+ const style = getComputedStyle(select);
+ const canvas = document.createElement('canvas').getContext('2d');
+ canvas.font = style.fontSize + ' ' + style.fontFamily;
+ const available = select.clientWidth - parseFloat(style.paddingLeft) -
+   parseFloat(style.paddingRight);
+ return [...select.options].every(option =>
+   canvas.measureText(option.text).width <= available);
+})()`, row))) != "true" {
+		t.Fatalf("member role labels do not fit at %dpx", width)
 	}
 	b.screenshot(t, fmt.Sprintf("members-edit-%s-%d", name, width))
 	b.evaluate(t, fmt.Sprintf(`(() => {

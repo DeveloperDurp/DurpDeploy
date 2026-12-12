@@ -13,6 +13,10 @@ var ErrReleaseRepositoryDefault = errors.New(
 	"the project repository URL default is invalid. Update it in project settings or enter a repository URL for this release",
 )
 
+var ErrReleaseStepsRevision = errors.New(
+	"project steps changed; preview and import the intended revision again",
+)
+
 func CreateReleaseSnapshot(
 	ctx context.Context,
 	repo *repository.Repository,
@@ -28,11 +32,20 @@ func CreateReleaseWithProvenance(
 	projectID int64, version string, source provenance.Source,
 	request repository.IdempotencyRequest,
 ) (db.Release, error) {
+	return CreateReleaseWithStepRevision(ctx, repo, projectID, version, source,
+		request, "")
+}
+
+func CreateReleaseWithStepRevision(
+	ctx context.Context, repo *repository.Repository,
+	projectID int64, version string, source provenance.Source,
+	request repository.IdempotencyRequest, stepsRevision string,
+) (db.Release, error) {
 	scrubber := repo.NewScrubber(nil)
 	if err := source.ValidateWithScrubber(scrubber); err != nil {
 		return db.Release{}, err
 	}
-	snapshot, err := buildReleaseSnapshot(ctx, repo, projectID)
+	snapshot, err := buildReleaseSnapshot(ctx, repo, projectID, stepsRevision)
 	if err != nil {
 		return db.Release{}, err
 	}

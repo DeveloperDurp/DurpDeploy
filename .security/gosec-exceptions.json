@@ -92,8 +92,8 @@
   {
     "rule": "G101",
     "file": "internal/audit/routes.go",
-    "line": "6-256",
-    "source_sha256": "9643cf6083b7ed34756d8109fdeeff22546d817a6984efd31e67a1b47e767e88",
+    "line": "6-266",
+    "source_sha256": "3895663585bb4c48dfe7d472fc1739d14ff3d05334edabf3ab052e66d805bfd2",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "Cookie name or audit action/route metadata, not a credential value. Evidence: passkey binding readers/setters or internal/audit/audit.go consumers."
@@ -200,8 +200,8 @@
   {
     "rule": "G118",
     "file": "cmd/server/main.go",
-    "line": "467",
-    "source_sha256": "6b3065a1cc17b9146590c72e9fc57107212738c4f41498ef6f900ba3656344dc",
+    "line": "471",
+    "source_sha256": "98d372ff6933378502f23b48f476e72d11f71c9201bc8c9af642174c5b0a79bf",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "Detached persisted deployment must outlive its HTTP/scheduler/startup request. DeploymentRunner.Run owns cancel registration; Cancel and KillAll cancel/drain work. Evidence: runner_control.go, shutdown_test.go, runbooks_test.go."
@@ -342,6 +342,42 @@
     "reason": "The renderer resolves Bash and Helm from the operator's PATH. Fixed shell code invokes Helm with quoted positional arguments. It validates the namespace and release name and keeps chart data in a private directory. See helmTemplate, ReadManifestZIP, and TestArgoHelmPackageAPIE2E."
   },
   {
+    "rule": "G204",
+    "file": "internal/gitsteps/remote.go",
+    "line": "271",
+    "source_sha256": "80fc2ecc363c1c453d5ebe5483976c4c79cdfe7e63251f789b15bcc63444ce33",
+    "owner": "DeveloperDurp",
+    "expires": "2027-01-01",
+    "reason": "Fixed Bash code sets process limits and execs Git with quoted positional arguments. The server resolves both binaries from its operator PATH. Git communicates only through a private TLS loopback relay and uses validated refs, commit IDs, and literal paths. See Fetch, PushExport, remoteGit.file, and TestFetchSelectedGitBranch."
+  },
+  {
+    "rule": "G204",
+    "file": "internal/testutil/gitfixture/remote.go",
+    "line": "147",
+    "source_sha256": "fbe95c5c921a5461866b1528075719a68e9a8a086a00cae5ed71a394b604ec0a",
+    "owner": "DeveloperDurp",
+    "expires": "2027-01-01",
+    "reason": "Only Go tests call this fixture. It runs an absolute Git executable with separate arguments from test code. Each test uses a fresh temporary repository."
+  },
+  {
+    "rule": "G504",
+    "file": "internal/testutil/gitfixture/remote.go",
+    "line": "7",
+    "source_sha256": "fbe95c5c921a5461866b1528075719a68e9a8a086a00cae5ed71a394b604ec0a",
+    "owner": "DeveloperDurp",
+    "expires": "2027-01-01",
+    "reason": "Only Go tests import the fixture. Its CGI handler runs the installed Git backend against a temporary checkout. The TLS listener binds to loopback and the test closes it on completion."
+  },
+  {
+    "rule": "G306",
+    "file": "internal/testutil/gitfixture/remote.go",
+    "line": "124",
+    "source_sha256": "fbe95c5c921a5461866b1528075719a68e9a8a086a00cae5ed71a394b604ec0a",
+    "owner": "DeveloperDurp",
+    "expires": "2027-01-01",
+    "reason": "Only Go tests call EnableMergeRequestPushOptions. It writes an owner-only executable (0700) post-receive hook inside a test-owned temporary repository to simulate GitLab push-option output."
+  },
+  {
     "rule": "G110",
     "file": "internal/handler/artifact_gate_download.go",
     "line": "122",
@@ -479,8 +515,8 @@
   {
     "rule": "G710",
     "file": "internal/handler/project.go",
-    "line": "446",
-    "source_sha256": "0c4a6b1824a8e28d7124f527a0cc49ae0007d3fa29a970c72f3f38872495ab28",
+    "line": "452",
+    "source_sha256": "648dcd2d3f7978c317082c77723da16c7474d5eeb7fe2325f59aa794bbd003c8",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "The page navigation helper accepts only server-built destinations from project updates and member removal. Every destination is /projects or a fixed project path containing an int64 ID from parseProjectID."
@@ -488,8 +524,8 @@
   {
     "rule": "G710",
     "file": "internal/handler/project.go",
-    "line": "279",
-    "source_sha256": "0c4a6b1824a8e28d7124f527a0cc49ae0007d3fa29a970c72f3f38872495ab28",
+    "line": "284",
+    "source_sha256": "648dcd2d3f7978c317082c77723da16c7474d5eeb7fe2325f59aa794bbd003c8",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "The redirect uses a fixed /projects/ path prefix and an ID parsed as int64 by parseProjectID. The destination remains on the same origin. Evidence: ProjectHandler.UpdateProjectNotifications and parseProjectID."
@@ -498,10 +534,19 @@
     "rule": "G710",
     "file": "internal/handler/step.go",
     "line": "238",
-    "source_sha256": "30f458e0f2cde2e6a7a6b4adf6ea0b1f9dd10491d9b40ac6245eab2437dce700",
+    "source_sha256": "fd83a6912a84c545121cc1f3159ca03d8f8a64c28b00b93873cdfdbe1193c92e",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "The redirect uses the fixed /projects/ prefix and /steps-page suffix. parseProjectID parses the only variable as int64. Evidence: StepHandler.ListSteps and parseProjectID."
+  },
+  {
+    "rule": "G710",
+    "file": "internal/handler/api/git_web.go",
+    "line": "272",
+    "source_sha256": "160ccca41d4ab7795d3d91c3b65a2b1343e2617bebb5efa17dbd03bf71cd2a1b",
+    "owner": "DeveloperDurp",
+    "expires": "2027-01-01",
+    "reason": "The destination is the fixed same-origin Edit Project page with the Git Steps section open. The only variable is the int64 project ID from the project-access middleware. Evidence: finishGitWeb and TestGitStepsBrowserE2E."
   },
   {
     "rule": "G710",

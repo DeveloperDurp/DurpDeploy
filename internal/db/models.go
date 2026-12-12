@@ -606,6 +606,19 @@ type ProjectArtifactRepository struct {
 	RepositoryID int64 `json:"repository_id"`
 }
 
+type ProjectGitStep struct {
+	ProjectID            int64  `json:"project_id"`
+	Generation           string `json:"generation"`
+	SourceJson           string `json:"-"`
+	NextCheckAt          int64  `json:"next_check_at"`
+	CheckedAt            int64  `json:"checked_at"`
+	PendingSha           string `json:"pending_sha"`
+	PendingSteps         string `json:"pending_steps"`
+	AppliedSha           string `json:"applied_sha"`
+	LastError            string `json:"last_error"`
+	AppliedStepsRevision string `json:"applied_steps_revision"`
+}
+
 type ProjectGroup struct {
 	ID      int64  `json:"id"`
 	Name    string `json:"name"`

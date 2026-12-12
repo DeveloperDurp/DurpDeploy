@@ -3,7 +3,7 @@ set -eu
 
 if [ "$(id -u)" -ne 0 ]; then
 	mkdir -p "${TMPDIR:-/tmp}"
-	exec /usr/local/bin/durpdeploy "$@"
+	exec /sbin/tini -s -- /usr/local/bin/durpdeploy "$@"
 fi
 
 runtime_gid=10001
@@ -21,4 +21,4 @@ for socket in /var/run/durpdeploy-runtime.sock /var/run/docker.sock \
 done
 
 su-exec "10001:$runtime_gid" mkdir -p "${TMPDIR:-/tmp}"
-exec su-exec "10001:$runtime_gid" /usr/local/bin/durpdeploy "$@"
+exec su-exec "10001:$runtime_gid" /sbin/tini -s -- /usr/local/bin/durpdeploy "$@"

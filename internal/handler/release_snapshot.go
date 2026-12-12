@@ -10,6 +10,7 @@ import (
 	"durpdeploy/internal/config"
 	"durpdeploy/internal/containerenv"
 	"durpdeploy/internal/db"
+	"durpdeploy/internal/gitsteps"
 	"durpdeploy/internal/repository"
 	"durpdeploy/internal/stepdefinition"
 )
@@ -28,7 +29,7 @@ func RefreshReleaseSnapshot(
 	if err := repo.ValidateRefreshableRelease(ctx, release.ID); err != nil {
 		return db.Release{}, err
 	}
-	snapshot, err := buildReleaseSnapshot(ctx, repo, release.ProjectID)
+	snapshot, err := buildReleaseSnapshot(ctx, repo, release.ProjectID, "")
 	if err != nil {
 		return db.Release{}, err
 	}
@@ -91,6 +92,7 @@ func buildReleaseSnapshot(
 	ctx context.Context,
 	repo *repository.Repository,
 	projectID int64,
+	expectedStepsRevision string,
 ) (releaseSnapshotData, error) {
 	// SQL Server needs range locks, PostgreSQL needs a stable snapshot, and
 	// SQLite keeps one read view for the transaction. Do not hold this
@@ -123,6 +125,19 @@ func buildReleaseSnapshot(
 	if err != nil {
 		return releaseSnapshotData{}, err
 	}
+	if expectedStepsRevision != "" {
+		definitions := make([]stepdefinition.Definition, len(snapshots))
+		for i, step := range snapshots {
+			definitions[i] = stepdefinition.Definition(step)
+		}
+		revision, err := gitsteps.StepsRevision(definitions)
+		if err != nil {
+			return releaseSnapshotData{}, err
+		}
+		if revision != expectedStepsRevision {
+			return releaseSnapshotData{}, ErrReleaseStepsRevision
+		}
+	}
 	variables, err := repo.ListVariablesByProject(ctx, projectID)
 	if err != nil {
 		return releaseSnapshotData{}, err
@@ -147,8 +162,7 @@ func buildReleaseSnapshot(
 		}
 	}
 	return releaseSnapshotData{
-		stepsJSON: string(stepsJSON),
-		variables: params,
+		stepsJSON: string(stepsJSON), variables: params,
 	}, nil
 }
 

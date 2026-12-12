@@ -344,19 +344,6 @@ func (h *StepHandler) CreateStep(w http.ResponseWriter, r *http.Request) {
 	}
 
 	sortOrder, _ := strconv.ParseInt(r.FormValue("sort_order"), 10, 64)
-	if sortOrder <= 0 {
-		steps, err := h.repo.Queries.ListStepsByProject(r.Context(), projectID)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		for _, s := range steps {
-			if s.SortOrder >= sortOrder {
-				sortOrder = s.SortOrder + 1
-			}
-		}
-	}
-
 	fields := formStepFields(r)
 	fields.Interpreter, fields.SortOrder = selectedInterpreter, sortOrder
 	fields.TimeoutSeconds = formStep.TimeoutSeconds
@@ -718,7 +705,7 @@ func (h *StepHandler) DeleteStep(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.repo.Queries.DeleteStep(r.Context(), stepID); err != nil {
+	if err := h.repo.DeleteProjectStep(r.Context(), projectID, stepID); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -763,56 +750,33 @@ func (h *StepHandler) ReorderStep(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	steps, err := h.repo.Queries.ListStepsByProject(r.Context(), projectID)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-
-	var target db.Step
-	found := false
-	for _, s := range steps {
-		if s.ID == stepID {
-			target = s
-			found = true
-			break
+	ctx := r.Context()
+	var steps []db.Step
+	err = h.repo.WithProjectStepsTx(ctx, projectID, func(q *db.Queries) error {
+		var err error
+		steps, err = q.ListStepsByProject(ctx, projectID)
+		if err != nil {
+			return err
 		}
-	}
-	if !found {
+		for _, step := range steps {
+			if step.ID != stepID {
+				continue
+			}
+			if step.SortOrder == newOrder {
+				return nil
+			}
+			if err := reorderStepRows(ctx, q, steps, step, newOrder); err != nil {
+				return err
+			}
+			steps, err = q.ListStepsByProject(ctx, projectID)
+			return err
+		}
+		return sql.ErrNoRows
+	})
+	if errors.Is(err, sql.ErrNoRows) {
 		http.Error(w, "Step not found", http.StatusNotFound)
 		return
 	}
-
-	if target.SortOrder == newOrder {
-		if err := components.StepList(steps, projectID).
-			Render(r.Context(), w); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-		}
-		return
-	}
-
-	tx, err := h.repo.DB.BeginTx(r.Context(), nil)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	defer func() {
-		repository.LogRollbackError(tx.Rollback())
-	}()
-
-	if err := reorderStepRows(
-		r.Context(), h.repo.Queries.WithTx(tx), steps, target, newOrder,
-	); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-
-	if err := tx.Commit(); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-
-	steps, err = h.repo.Queries.ListStepsByProject(r.Context(), projectID)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return

@@ -1052,6 +1052,26 @@ or refresh; recreate their steps and create a new release (`409` on launch).
    Unsupported nonempty project names return `422` on creation and updates.
    Empty project names retain their `400` validation response.
    `ARTIFACT_PATH`, `DURPDEPLOY_STAGE_DIR`, and `DURPDEPLOY_APPROVED_DIR` remain reserved.
+**Export Git files.** Download `GET /api/v1/projects/$PID/steps/git-export` with a Project Administrator token to get a ZIP archive.
+Extract the ZIP at the checkout root. Review `.durpdeploy/` before committing it.
+To push directly to a new branch off the configured Git source, send `POST /api/v1/projects/$PID/steps/git-export/push` with optional `branch`, `commit_message`, `create_merge_request` (default `true`, uses GitLab `push-options` when advertised), `merge_request_title`, and optional one-time `username`/`password` (reuses saved credentials when omitted, never persists one-time credentials).
+The export includes variable references. Their values stay in DurpDeploy.
+
+**Import reviewed Git steps.** Set the HTTPS repository and branch with `PUT /api/v1/projects/$PID/steps/git-source`.
+For a private repository, send `username` and `password` with the source.
+Use a read-only access token as the password when supported by the Git server.
+Omit both fields to keep credentials for the same repository URL.
+If the URL changes, send new credentials or set `remove_credential` to `true`.
+DurpDeploy periodically checks the branch and stages a preview.
+Read the source status and drift flag at `GET /api/v1/projects/$PID/steps/git-source`.
+Schedule an immediate check with `POST /api/v1/projects/$PID/steps/git-check` (`202 Accepted`).
+Read the preview and step diffs at `GET /api/v1/projects/$PID/steps/git-preview`.
+Send its `preview_token` to `POST /api/v1/projects/$PID/steps/git-import` to approve it.
+Review removals and replacements before setting `confirm_replacement: true`.
+If a concurrent change returns `409`, read the current preview again.
+Pass the returned `steps_revision`, `repository_url`, and `commit_sha` to release creation.
+Read `docs/git-steps.md` for the versioned manifest and approval workflow.
+
 5. **Release** (snapshot of current steps + variables)
    `POST /api/v1/projects/$PID/releases` `{"version":"1.2.0"}` → `id`.
    Optionally supply `repository_url`, `commit_sha`, `artifact_ref`, and `ci_run_url` as top-level JSON fields.

@@ -24,6 +24,14 @@ func NewStepHandler(repo *repository.Repository) *StepHandler {
 
 type stepRequest = stepdefinition.Definition
 
+var errIncompleteStepOrder = errors.New(
+	"step_ids must include every step exactly once",
+)
+
+var errInvalidStepOrder = errors.New(
+	"step_ids contains an unknown or duplicate step",
+)
+
 type reorderStepsRequest struct {
 	StepIDs []int64 `json:"step_ids"`
 }
@@ -128,17 +136,6 @@ func (h *StepHandler) CreateStep(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sortOrder := req.SortOrder
-	if sortOrder <= 0 {
-		steps, _ := h.repo.Queries.ListStepsByProject(r.Context(), projectID)
-		for _, s := range steps {
-			if s.SortOrder >= sortOrder {
-				sortOrder = s.SortOrder + 1
-			}
-		}
-	}
-
-	prepared.SortOrder = sortOrder
 	step, err := h.repo.CreateStepWithPlacement(
 		r.Context(),
 		prepared.CreateStepParams(
@@ -299,7 +296,8 @@ func (h *StepHandler) DeleteStep(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.repo.Queries.DeleteStep(r.Context(), stepID); err != nil {
+	projectID, _ := auth.ProjectIDFromContext(r.Context())
+	if err := h.repo.DeleteProjectStep(r.Context(), projectID, stepID); err != nil {
 		RespondError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -370,87 +368,53 @@ func (h *StepHandler) ReorderSteps(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	steps, err := h.repo.Queries.ListStepsByProject(r.Context(), projectID)
-	if err != nil {
-		RespondError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-
-	existing := make(map[int64]db.Step, len(steps))
-	for _, s := range steps {
-		existing[s.ID] = s
-	}
-	if len(req.StepIDs) != len(existing) {
-		RespondError(
-			w,
-			http.StatusBadRequest,
-			"step_ids must include every step exactly once",
-		)
-		return
-	}
-	seen := make(map[int64]bool, len(req.StepIDs))
-	for _, sid := range req.StepIDs {
-		if _, ok := existing[sid]; !ok {
-			RespondError(
-				w,
-				http.StatusBadRequest,
-				"step_ids contains an unknown step",
-			)
-			return
+	ctx := r.Context()
+	var steps []db.Step
+	err := h.repo.WithProjectStepsTx(ctx, projectID, func(q *db.Queries) error {
+		current, err := q.ListStepsByProject(ctx, projectID)
+		if err != nil {
+			return err
 		}
-		if seen[sid] {
-			RespondError(
-				w,
-				http.StatusBadRequest,
-				"step_ids contains duplicates",
-			)
-			return
+		existing := make(map[int64]db.Step, len(current))
+		for _, step := range current {
+			existing[step.ID] = step
 		}
-		seen[sid] = true
-	}
-
-	tx, err := h.repo.DB.BeginTx(r.Context(), nil)
-	if err != nil {
-		RespondError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	defer func() {
-		repository.LogRollbackError(tx.Rollback())
-	}()
-	qtx := h.repo.Queries.WithTx(tx)
-
-	for i, sid := range req.StepIDs {
-		s := existing[sid]
-		if _, err := qtx.UpdateStep(r.Context(), db.UpdateStepParams{
-			ID:   s.ID,
-			Name: s.Name,
-			Kind: s.Kind, AnsibleJson: s.AnsibleJson,
-			ScriptBody:           s.ScriptBody,
-			SortOrder:            int64(i + 1),
-			TimeoutSeconds:       s.TimeoutSeconds,
-			MaxRetries:           s.MaxRetries,
-			Interpreter:          s.Interpreter,
-			ContainerImage:       s.ContainerImage,
-			AgentExecutionMode:   s.AgentExecutionMode,
-			NetworkMode:          s.NetworkMode,
-			ApprovalArtifactPath: s.ApprovalArtifactPath,
-			ApprovalReviewPath:   s.ApprovalReviewPath,
-			ApprovalReviewFormat: s.ApprovalReviewFormat,
-			VariableNames:        s.VariableNames,
-		}); err != nil {
-			RespondError(w, http.StatusInternalServerError, err.Error())
-			return
+		if len(req.StepIDs) != len(existing) {
+			return errIncompleteStepOrder
 		}
-	}
-
-	if err := tx.Commit(); err != nil {
-		RespondError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-
-	steps, err = h.repo.Queries.ListStepsByProject(r.Context(), projectID)
+		for i, id := range req.StepIDs {
+			step, exists := existing[id]
+			if !exists {
+				return errInvalidStepOrder
+			}
+			delete(existing, id)
+			step.SortOrder = int64(i + 1)
+			params := db.UpdateStepParams{
+				ID: step.ID, Name: step.Name,
+				Kind: step.Kind, AnsibleJson: step.AnsibleJson,
+				ScriptBody: step.ScriptBody, SortOrder: step.SortOrder,
+				TimeoutSeconds: step.TimeoutSeconds, MaxRetries: step.MaxRetries,
+				Interpreter: step.Interpreter, ContainerImage: step.ContainerImage,
+				AgentExecutionMode: step.AgentExecutionMode, NetworkMode: step.NetworkMode,
+				ApprovalArtifactPath: step.ApprovalArtifactPath,
+				ApprovalReviewPath:   step.ApprovalReviewPath,
+				ApprovalReviewFormat: step.ApprovalReviewFormat,
+				VariableNames:        step.VariableNames,
+			}
+			if _, err := q.UpdateStep(ctx, params); err != nil {
+				return err
+			}
+		}
+		steps, err = q.ListStepsByProject(ctx, projectID)
+		return err
+	})
 	if err != nil {
-		RespondError(w, http.StatusInternalServerError, err.Error())
+		status := http.StatusInternalServerError
+		if errors.Is(err, errIncompleteStepOrder) ||
+			errors.Is(err, errInvalidStepOrder) {
+			status = http.StatusBadRequest
+		}
+		RespondError(w, status, err.Error())
 		return
 	}
 	responses, err := newStepResponses(r.Context(), h.repo, steps)

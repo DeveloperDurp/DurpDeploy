@@ -1,5 +1,6 @@
 @import "tailwindcss" source(none);
 @source "../../views/**/*.templ";
+@source "../../internal/handler/api/git_web.templ";
 @source "../js/app.js";
 @source "../js/charts.js";
 @source "../js/deployment-logs.js";

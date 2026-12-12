@@ -1,0 +1,326 @@
+package api
+
+import "fmt"
+import "strings"
+import "durpdeploy/internal/auth"
+import "durpdeploy/internal/gitsteps"
+import "durpdeploy/views/layouts"
+import "durpdeploy/views/pages"
+
+templ gitStepPanel(id int64, admin bool, open bool, state gitPanelState) {
+	@pages.ProjectSettingsSection("git-steps", "Git Steps", open) {
+		<div class={ "grid gap-6", templ.KV("lg:grid-cols-2", admin && pages.CanWrite(ctx)) }>
+			if admin && pages.CanWrite(ctx) {
+				<div class="min-w-0 space-y-3">
+					<form id="git-source-form" method="post" action={ fmt.Sprintf("/projects/%d/steps/git-source", id) } hx-boost="false" class="space-y-3">
+						@pages.GroupCSRF()
+						<label class="flex flex-col gap-1">
+							Repository URL
+							<input class="input input-bordered w-full" type="url" name="repository_url" required value={ state.source.RepositoryURL } placeholder="https://git.example.com/team/deploy.git" aria-describedby="git-repository-help"/>
+						</label>
+						<p id="git-repository-help" class="text-sm opacity-70">Use the HTTPS clone URL.</p>
+						<div class="grid gap-3 sm:grid-cols-2">
+							<label class="flex flex-col gap-1">
+								Branch
+								<input class="input input-bordered w-full" name="branch" required maxlength="255" value={ state.source.Branch }/>
+							</label>
+							<label class="flex flex-col gap-1">
+								Manifest folder
+								<input class="input input-bordered w-full" name="folder" placeholder=".durpdeploy" value={ state.source.Folder }/>
+							</label>
+						</div>
+						<details class="collapse collapse-arrow border border-base-300 bg-base-100">
+							<summary class="collapse-title font-medium">
+								HTTPS credentials
+								if state.hasCredential {
+									<span class="text-sm opacity-70">(saved)</span>
+								}
+							</summary>
+							<div class="collapse-content min-w-0 space-y-3">
+								if state.hasCredential {
+									<p class="text-sm opacity-70">Credentials saved. Leave both fields blank to keep them. Replace or remove them when changing the repository URL.</p>
+								} else {
+									<p class="text-sm opacity-70">For a private repository, use a username and a password or a read-only access token.</p>
+								}
+								<div class="grid gap-3 sm:grid-cols-2">
+									<label class="flex flex-col gap-1">
+										Git username
+										<input class="input input-bordered w-full" name="username" maxlength="255" autocomplete="off" spellcheck="false"/>
+									</label>
+									<label class="flex flex-col gap-1">
+										Password or access token
+										<input class="input input-bordered w-full" type="password" name="password" maxlength="4096" autocomplete="new-password"/>
+									</label>
+								</div>
+								if state.hasCredential {
+									<label class="flex items-center gap-2">
+										<input class="checkbox checkbox-sm" type="checkbox" name="remove_credential" value="true"/>
+										Remove saved credentials
+									</label>
+								}
+							</div>
+						</details>
+					</form>
+					<div class="flex flex-wrap items-center gap-2">
+						<button class="btn btn-primary btn-sm" type="submit" form="git-source-form">Save Git Source</button>
+						<div x-data class="inline-flex">
+							<details x-ref="exportMenu" class="dropdown" data-git-export-menu @keydown.escape.prevent.stop="$el.open = false" @click.outside="$el.open = false">
+								<summary class="btn btn-secondary btn-sm">Export <span aria-hidden="true">⌄</span></summary>
+								<ul class="dropdown-content menu bg-base-100 border border-base-300 rounded-box z-20 mt-1 w-64 max-w-[calc(100vw-2rem)] p-2 shadow">
+									<li>
+										<a href={ fmt.Sprintf("/projects/%d/steps/git-export", id) } download hx-boost="false" @click="$refs.exportMenu.open = false">
+											<span>
+												<span class="block">Export ZIP</span>
+												<span class="block text-xs opacity-70">Download archive for manual commit.</span>
+											</span>
+										</a>
+									</li>
+									if state.row.SourceJson != "" {
+										<li>
+											<button type="button" data-git-export-push-trigger @click="$refs.exportMenu.open = false; $refs.exportPushDialog.showModal()">
+												<span>
+													<span class="block">Push to Git repository</span>
+													<span class="block text-xs opacity-70">Create a new branch and optional merge request.</span>
+												</span>
+											</button>
+										</li>
+									} else {
+										<li class="menu-disabled">
+											<span>
+												<span class="block">Push to Git repository</span>
+												<span class="block text-xs opacity-70">Save a Git source first.</span>
+											</span>
+										</li>
+									}
+								</ul>
+							</details>
+							if state.row.SourceJson != "" {
+								@gitExportPushDialog(id, state.source.Branch, state.hasCredential)
+							}
+						</div>
+						if state.row.SourceJson != "" {
+							<form method="post" action={ fmt.Sprintf("/projects/%d/steps/git-source/disconnect", id) } hx-boost="false">
+								@pages.GroupCSRF()
+								<button class="btn btn-ghost btn-sm" type="submit">Disconnect Git</button>
+							</form>
+						}
+					</div>
+					if state.pushError != "" {
+						<p role="alert" class="text-sm text-error">{ state.pushError }</p>
+					}
+					if state.pushResult != nil {
+						@gitPushSuccessNotice(*state.pushResult)
+					}
+				</div>
+			}
+			<div class="min-w-0 space-y-3">
+				if !(admin && pages.CanWrite(ctx)) && state.row.SourceJson != "" {
+					<p class="break-all">{ state.source.RepositoryURL } · { state.source.Branch }</p>
+				}
+				if state.message != "" {
+					<p role="status">{ state.message }</p>
+				}
+				if state.row.SourceJson == "" && state.message == "" {
+					<p>No Git source configured.</p>
+				}
+				if state.row.SourceJson != "" {
+					<div class="flex flex-wrap items-center gap-2">
+						if pages.CanWrite(ctx) && auth.CanAuthor(ctx) {
+							<form
+								method="post"
+								action={ fmt.Sprintf("/projects/%d/steps/git-check", id) }
+								hx-boost="false"
+								hx-post={ fmt.Sprintf("/projects/%d/steps/git-check", id) }
+								hx-target="#git-steps"
+								hx-select="#git-steps"
+								hx-swap="outerHTML"
+							>
+								@pages.GroupCSRF()
+								<button id="check-git-now" class="btn btn-secondary btn-sm" type="submit">Check Git Now</button>
+							</form>
+						}
+						<form
+							method="get"
+							action={ fmt.Sprintf("/projects/%d/edit", id) }
+							hx-boost="false"
+							hx-get={ fmt.Sprintf("/projects/%d/edit?section=git", id) }
+							hx-target="#git-steps"
+							hx-select="#git-steps"
+							hx-swap="outerHTML"
+						>
+							<input type="hidden" name="section" value="git"/>
+							<button id="refresh-git-status" class="btn btn-ghost btn-sm" type="submit">Refresh Git Status</button>
+						</form>
+					</div>
+					if state.queued && state.row.CheckedAt > 0 {
+						<p role="status">Git check queued. Select Refresh Git Status shortly to view results.</p>
+					}
+					if state.row.LastError != "" {
+						<p role="status">{ state.row.LastError }</p>
+					} else if state.row.CheckedAt == 0 {
+						<p>Waiting for the first Git check.</p>
+					} else if state.preview.CommitSHA == "" {
+						<p>No Git revision awaiting approval.</p>
+					}
+					if state.row.AppliedSha != "" {
+						<p class="break-all">Applied commit <code>{ state.row.AppliedSha }</code></p>
+					}
+					if state.drifted {
+						<p role="status" class="text-warning">Project steps were modified after the applied Git commit. Approving a future Git revision may overwrite manual changes.</p>
+					}
+				}
+				if state.preview.CommitSHA != "" {
+					<h2 class="font-bold">Pending Git Preview</h2>
+					<p class="break-all">{ state.preview.RepositoryURL } · { state.preview.Branch } · <code>{ state.preview.CommitSHA }</code></p>
+					if len(state.preview.Changes) == 0 {
+						<p>No step changes in this revision.</p>
+					} else {
+						<ul class="list-disc pl-5">
+							for _, change := range state.preview.Changes {
+								<li class="break-words">
+									{ change.Name } ({ change.Action })
+									if change.FromPosition > 0 && change.ToPosition > 0 && change.FromPosition != change.ToPosition {
+										{ fmt.Sprintf(" · position %d → %d", change.FromPosition, change.ToPosition) }
+									} else if change.ToPosition > 0 {
+										{ fmt.Sprintf(" · position %d", change.ToPosition) }
+									} else if change.FromPosition > 0 {
+										{ fmt.Sprintf(" · position %d", change.FromPosition) }
+									}
+									if change.Diff != "" {
+										<details class="mt-1">
+											<summary class="cursor-pointer text-xs link">View diff</summary>
+											<pre class="mt-1 min-w-0 overflow-x-auto whitespace-pre-wrap wrap-anywhere rounded-box bg-base-100 p-2 font-mono text-xs">
+												<code>
+													for line := range strings.Lines(change.Diff) {
+														<span class={ templ.KV("bg-success text-success-content", strings.HasPrefix(line, "+") && !strings.HasPrefix(line, "+++")), templ.KV("bg-error text-error-content", strings.HasPrefix(line, "-") && !strings.HasPrefix(line, "---")) }>{ line }</span>
+													}
+												</code>
+											</pre>
+										</details>
+									}
+								</li>
+							}
+						</ul>
+					}
+					if pages.CanWrite(ctx) && auth.CanAuthor(ctx) {
+						<form method="post" action={ fmt.Sprintf("/projects/%d/steps/git-import", id) } hx-boost="false" class="space-y-2">
+							@pages.GroupCSRF()
+							<input type="hidden" name="preview_token" value={ state.preview.PreviewToken }/>
+							if state.preview.RequiresConfirmation {
+								<label class="flex gap-2 items-center">
+									<input type="checkbox" class="checkbox checkbox-sm" name="confirm_replacement" value="true" required/>
+									Confirm replacements and removals
+								</label>
+							}
+							<button class="btn btn-primary btn-sm" type="submit">Approve Git Revision</button>
+						</form>
+					}
+				}
+			</div>
+		</div>
+	}
+}
+
+templ gitExportPushDialog(id int64, baseBranch string, hasCredential bool) {
+	<dialog id="git-export-push-dialog" x-ref="exportPushDialog" class="modal" aria-labelledby="git-export-push-title">
+		<div class="modal-box space-y-4">
+			<h3 id="git-export-push-title" class="text-lg font-bold">Push steps to Git</h3>
+			<p class="text-sm opacity-70">
+				Commits current project steps to a new branch off <code>{ baseBranch }</code> without modifying existing branches.
+			</p>
+			<form
+				id="git-export-push-form"
+				method="post"
+				action={ fmt.Sprintf("/projects/%d/steps/git-export/push", id) }
+				hx-boost="false"
+				hx-post={ fmt.Sprintf("/projects/%d/steps/git-export/push", id) }
+				hx-target="#git-steps"
+				hx-select="#git-steps"
+				hx-swap="outerHTML"
+				hx-sync="this:drop"
+				hx-disabled-elt="find button[type='submit']"
+				class="space-y-3"
+			>
+				@pages.GroupCSRF()
+				<label class="flex flex-col gap-1">
+					New branch name (optional)
+					<input class="input input-bordered w-full" name="branch" maxlength="255" placeholder="durpdeploy/export-YYYYMMDD-HHMMSS"/>
+				</label>
+				<label class="flex flex-col gap-1">
+					Commit message (optional)
+					<input class="input input-bordered w-full" name="commit_message" maxlength="500" placeholder="Export DurpDeploy project steps"/>
+				</label>
+				<label class="flex items-center gap-2">
+					<input class="checkbox checkbox-sm" type="checkbox" name="create_merge_request" value="true" checked/>
+					Create merge request automatically (when supported by Git server)
+				</label>
+				<label class="flex flex-col gap-1">
+					Merge request title (optional)
+					<input class="input input-bordered w-full" name="merge_request_title" maxlength="255" placeholder="Export DurpDeploy project steps"/>
+				</label>
+				<details class="collapse collapse-arrow border border-base-300 bg-base-200">
+					<summary class="collapse-title text-sm font-medium">One-time HTTPS credentials (optional)</summary>
+					<div class="collapse-content space-y-3">
+						if hasCredential {
+							<p class="text-xs opacity-70">Leave blank to reuse saved Git source credentials. One-time credentials are used only for this push and are not saved.</p>
+						} else {
+							<p class="text-xs opacity-70">Provide a username and write-capable access token for this push only. One-time credentials are not saved.</p>
+						}
+						<div class="grid gap-3 sm:grid-cols-2">
+							<label class="flex flex-col gap-1">
+								Git username
+								<input class="input input-bordered w-full" name="username" maxlength="255" autocomplete="off" spellcheck="false"/>
+							</label>
+							<label class="flex flex-col gap-1">
+								Password or access token
+								<input class="input input-bordered w-full" type="password" name="password" maxlength="4096" autocomplete="new-password"/>
+							</label>
+						</div>
+					</div>
+				</details>
+				<div class="modal-action">
+					<button type="button" class="btn btn-ghost btn-sm" @click="$refs.exportPushDialog.close()">Cancel</button>
+					<button type="submit" class="btn btn-primary btn-sm">Push branch</button>
+				</div>
+			</form>
+		</div>
+		<form method="dialog" class="modal-backdrop">
+			<button type="submit">close</button>
+		</form>
+	</dialog>
+}
+
+templ gitPushSuccessNotice(result gitsteps.PushResult) {
+	<div role="status" class="rounded-box border border-success/40 bg-base-100 p-3 text-sm space-y-1">
+		<p class="font-medium text-success">
+			Pushed branch <code>{ result.Branch }</code> (<code>{ result.CommitSHA }</code>)
+		</p>
+		if result.MergeRequestURL != "" {
+			<p>
+				<a class="link link-primary" href={ templ.SafeURL(result.MergeRequestURL) } target="_blank" rel="noopener noreferrer">Open merge request</a>
+			</p>
+		} else if result.MergeRequestStatus == "requested" {
+			<p class="opacity-70">Merge request creation was requested via Git push options.</p>
+		} else if result.MergeRequestStatus == "unsupported" {
+			<p class="opacity-70">Branch pushed. This Git server does not advertise push options for automatic merge requests.</p>
+		}
+	</div>
+}
+
+templ gitStepPushWebResult(path string, result gitsteps.PushResult) {
+	@layouts.Base("Git Steps", path) {
+		<div class="max-w-2xl mx-auto space-y-4">
+			<h1 class="text-xl font-bold">Git Steps Exported</h1>
+			@gitPushSuccessNotice(result)
+			<a class="link" href={ path }>Back to Edit Project</a>
+		</div>
+	}
+}
+
+templ gitStepWebError(path string, message string) {
+	@layouts.Base("Git Steps", path) {
+		<h1 class="text-xl font-bold">Git Steps</h1>
+		<p role="alert">{ message }</p>
+		<a class="link" href={ path }>Back to Edit Project</a>
+	}
+}

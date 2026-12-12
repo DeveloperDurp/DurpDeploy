@@ -74,8 +74,8 @@ func templateInvalid(message string) error {
 	return fmt.Errorf("%w: %s", ErrProjectTemplateInvalid, message)
 }
 
-// templateTx keeps source fields, selectors, variables, and grants in one view.
-func (r *Repository) templateTx(
+// withSerializableTx keeps catalog and resource reads in one consistent view.
+func (r *Repository) withSerializableTx(
 	ctx context.Context,
 	fn func(*db.Queries) error,
 ) error {
@@ -136,7 +136,7 @@ func (r *Repository) CaptureProjectTemplate(
 	projectID int64,
 ) (ProjectTemplateSnapshot, error) {
 	var snapshot ProjectTemplateSnapshot
-	err := r.templateTx(ctx, func(q *db.Queries) error {
+	err := r.withSerializableTx(ctx, func(q *db.Queries) error {
 		var err error
 		snapshot, err = r.captureProjectTemplate(ctx, q, projectID)
 		return err
@@ -286,7 +286,7 @@ func (r *Repository) SaveProjectTemplate(
 		)
 	}
 	var created db.ProjectTemplate
-	err := r.templateTx(ctx, func(q *db.Queries) error {
+	err := r.withSerializableTx(ctx, func(q *db.Queries) error {
 		if _, err := templateAuthor(ctx, q, actor, projectID); err != nil {
 			return err
 		}
@@ -355,7 +355,7 @@ func (r *Repository) CreateProjectFromTemplate(
 		)
 	}
 	var created db.Project
-	err := r.templateTx(ctx, func(q *db.Queries) error {
+	err := r.withSerializableTx(ctx, func(q *db.Queries) error {
 		admin, err := templateAuthor(ctx, q, actor, sourceID)
 		if err != nil {
 			return err
