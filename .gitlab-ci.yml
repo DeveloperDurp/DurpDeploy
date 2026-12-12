@@ -67,7 +67,7 @@ variables:
   GIT_DEPTH: "0"
   GIT_SUBMODULE_STRATEGY: none
   FF_GIT_URLS_WITHOUT_TOKENS: "true"
-  CI_RUNTIME_IMAGE: registry.durp.info/durfy/apps/durpdeploy/ci@sha256:dbdbbb6068a01a1b647e5020e847ab3091ab965b38b2cd592acceba767d35cae
+  CI_RUNTIME_IMAGE: registry.durp.info/durfy/apps/durpdeploy/ci@sha256:4eb134c6897035c33b485ef706f07f7343b6e85f3e013fab34db833513512cd0
   GOFLAGS: -mod=readonly -p=2
   GOMAXPROCS: "2"
   GOTOOLCHAIN: go1.26.12

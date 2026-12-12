@@ -36,7 +36,23 @@ fi
 
 # A real task-owned process stops, while its database stays available.
 printf '%s\n' durpdeploy-demo-test >"$tmp/demo/container"
-cp "$(command -v cat)" "$tmp/demo/bin/durpdeploy"
+# Build a standalone ELF stub instead of copying cat: Ubuntu 26.04 ships
+# uutils-coreutils, a multicall binary that rejects argv[0] == "durpdeploy".
+cat >"$tmp/fake_server.go" <<'GOSTUB'
+package main
+
+import (
+	"io"
+	"os"
+)
+
+func main() {
+	_, _ = io.Copy(io.Discard, os.Stdin)
+}
+GOSTUB
+fake_server="$tmp/fake-durpdeploy"
+GO111MODULE=off CGO_ENABLED=0 GOFLAGS= go build -o "$fake_server" "$tmp/fake_server.go"
+cp "$fake_server" "$tmp/demo/bin/durpdeploy"
 mkfifo "$tmp/input"
 exec 3<>"$tmp/input"
 env -u CONTAINER_HOST DURPDEPLOY_DEMO_TEST=retained \
@@ -170,7 +186,7 @@ INSERT INTO remote_deployment_claims VALUES (1, 'lost', NULL, 123);
 SQL
 if PATH="$tmp/tools:$PATH" DEMO_TEST_BUILD_OK=1 DEMO_TEST_REAL_DB=1 \
     DEMO_TEST_BUSY_AFTER_BUILD=1 DEMO_TEST_DB="$tmp/demo/durpdeploy.db" \
-    DEMO_TEST_SERVER_BINARY="$(command -v cat)" \
+    DEMO_TEST_SERVER_BINARY="$fake_server" \
     bash "$root/scripts/demo-server-refresh.sh" "$tmp/demo" >"$tmp/output" 2>&1; then
     echo 'FAIL: refresh ignored work admitted during its build' >&2; exit 1
 fi
@@ -182,7 +198,7 @@ sqlite3 "$tmp/demo/durpdeploy.db" 'DELETE FROM deployments;'
 printf 'Refresh rejects work admitted during build and releases its barrier: PASS\n'
 PATH="$tmp/tools:$PATH" DEMO_TEST_BUILD_OK=1 \
     DEMO_TEST_REAL_DB=1 DEMO_TEST_ADMISSION=1 DEMO_TEST_DB="$tmp/demo/durpdeploy.db" \
-    DEMO_TEST_SERVER_BINARY="$(command -v cat)" DEMO_TEST_FIFO="$tmp/input" \
+    DEMO_TEST_SERVER_BINARY="$fake_server" DEMO_TEST_FIFO="$tmp/input" \
     DOCKER_HOST=unix:///caller/docker.sock CONTAINER_HOST=unix:///caller/podman.sock \
     bash "$root/scripts/demo-server-refresh.sh" "$tmp/demo" >"$tmp/output" 2>&1
 wait "$pid" 2>/dev/null || true
@@ -204,7 +220,7 @@ for failure in startup health; do
     previous_pid=$pid
     if PATH="$tmp/tools:$PATH" DEMO_TEST_BUILD_OK=1 DEMO_TEST_REAL_DB=1 \
         DEMO_TEST_FAIL_START="$failure" DEMO_TEST_DB="$tmp/demo/durpdeploy.db" \
-        DEMO_TEST_SERVER_BINARY="$(command -v cat)" DEMO_TEST_FIFO="$tmp/input" \
+        DEMO_TEST_SERVER_BINARY="$fake_server" DEMO_TEST_FIFO="$tmp/input" \
         bash "$root/scripts/demo-server-refresh.sh" "$tmp/demo" >"$tmp/output" 2>&1; then
         echo 'FAIL: refresh reported success for a failed replacement' >&2; exit 1
     fi
@@ -215,7 +231,7 @@ for failure in startup health; do
     fi
     grep -q 'previous server restored' "$tmp/output"
     grep -q "deliberate $failure failure" "$tmp/demo/server-refresh-failed.log"
-    cmp "$(command -v cat)" "$tmp/demo/bin/durpdeploy"
+    cmp "$fake_server" "$tmp/demo/bin/durpdeploy"
     sqlite3 "$tmp/demo/durpdeploy.db" "$DEMO_TEST_ADMIT_SQL"
     printf 'Refresh restores previous server after replacement %s failure: PASS\n' "$failure"
 done
