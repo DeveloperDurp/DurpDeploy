@@ -33,33 +33,19 @@ func (h *AuthHandler) LoginMFAWebAuthnBegin(
 		h.writeMFAJSONError(w, r, mfa.ErrMFAFactorOperation)
 		return
 	}
-	adapter, err := h.mfaService.WebAuthnAdapter()
-	if err != nil {
-		h.recordMFAFailureJSON(w, r, state.Binding)
-		return
-	}
-	user, err := h.repo.Queries.GetUserByID(r.Context(), state.Binding.UserID)
-	if err != nil {
-		h.recordMFAFailureJSON(w, r, state.Binding)
-		return
-	}
-	identity, err := h.repo.Queries.GetWebAuthnUserByUserID(
+	adapter, binding, err := h.loadWebAuthnAssertionIdentity(
 		r.Context(),
-		user.ID,
+		state.Binding.UserID,
 	)
 	if err != nil {
 		h.recordMFAFailureJSON(w, r, state.Binding)
 		return
 	}
-	credentials, err := h.repo.Queries.ListWebAuthnCredentialsByUserID(
-		r.Context(),
-		user.ID,
+	options, session, err := adapter.BeginAssertion(
+		binding.User,
+		binding.Identity,
+		binding.Rows,
 	)
-	if err != nil {
-		h.recordMFAFailureJSON(w, r, state.Binding)
-		return
-	}
-	options, session, err := adapter.BeginAssertion(user, identity, credentials)
 	if err != nil {
 		h.recordMFAFailureJSON(w, r, state.Binding)
 		return
@@ -102,35 +88,17 @@ func (h *AuthHandler) LoginMFAWebAuthnFinish(
 		h.writeMFAJSONError(w, r, mfa.ErrChallengeInvalid)
 		return
 	}
-	adapter, err := h.mfaService.WebAuthnAdapter()
-	if err != nil {
-		h.recordMFAFailureJSON(w, r, state.Binding)
-		return
-	}
-	user, err := h.repo.Queries.GetUserByID(r.Context(), state.Binding.UserID)
-	if err != nil {
-		h.recordMFAFailureJSON(w, r, state.Binding)
-		return
-	}
-	identity, err := h.repo.Queries.GetWebAuthnUserByUserID(
+	adapter, binding, err := h.loadWebAuthnAssertionIdentity(
 		r.Context(),
-		user.ID,
+		state.Binding.UserID,
 	)
 	if err != nil {
 		h.recordMFAFailureJSON(w, r, state.Binding)
 		return
 	}
-	credentials, err := h.repo.Queries.ListWebAuthnCredentialsByUserID(
-		r.Context(),
-		user.ID,
-	)
-	if err != nil {
-		h.recordMFAFailureJSON(w, r, state.Binding)
-		return
-	}
-	credential, err := adapter.FinishAssertion(mfa.AssertionBinding{
-		User: user, Identity: identity, Rows: credentials, Session: session, Request: r,
-	})
+	binding.Session = session
+	binding.Request = r
+	credential, err := adapter.FinishAssertion(binding)
 	if err != nil {
 		h.recordMFAFailureJSON(w, r, state.Binding)
 		return
@@ -162,4 +130,34 @@ func (h *AuthHandler) LoginMFAWebAuthnFinish(
 	}) {
 		h.auditPasskeyCloneWarning(r, updated, "login")
 	}
+}
+
+func (h *AuthHandler) loadWebAuthnAssertionIdentity(
+	ctx context.Context,
+	userID int64,
+) (*mfa.WebAuthnAdapter, mfa.AssertionBinding, error) {
+	adapter, err := h.mfaService.WebAuthnAdapter()
+	if err != nil {
+		return nil, mfa.AssertionBinding{}, err
+	}
+	user, err := h.repo.Queries.GetUserByID(ctx, userID)
+	if err != nil {
+		return nil, mfa.AssertionBinding{}, err
+	}
+	identity, err := h.repo.Queries.GetWebAuthnUserByUserID(ctx, user.ID)
+	if err != nil {
+		return nil, mfa.AssertionBinding{}, err
+	}
+	credentials, err := h.repo.Queries.ListWebAuthnCredentialsByUserID(
+		ctx,
+		user.ID,
+	)
+	if err != nil {
+		return nil, mfa.AssertionBinding{}, err
+	}
+	return adapter, mfa.AssertionBinding{
+		User:     user,
+		Identity: identity,
+		Rows:     credentials,
+	}, nil
 }

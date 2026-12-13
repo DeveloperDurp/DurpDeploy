@@ -25,36 +25,18 @@ func (h *AuthHandler) SecurityReauthWebAuthnBegin(
 		h.writeSecurityChallengeError(w, mfa.ErrMFAFactorOperation)
 		return
 	}
-	adapter, err := h.mfaService.WebAuthnAdapter()
-	if err != nil {
-		h.recordSecurityFailure(w, r, state.Binding)
-		return
-	}
-	user, err := h.repo.Queries.GetUserByID(r.Context(), state.Binding.UserID)
-	if err != nil {
-		h.recordSecurityFailure(w, r, state.Binding)
-		return
-	}
-	identity, err := h.repo.Queries.GetWebAuthnUserByUserID(
+	adapter, binding, err := h.loadWebAuthnAssertionIdentity(
 		r.Context(),
-		user.ID,
-	)
-	if err != nil {
-		h.recordSecurityFailure(w, r, state.Binding)
-		return
-	}
-	credentials, err := h.repo.Queries.ListWebAuthnCredentialsByUserID(
-		r.Context(),
-		user.ID,
+		state.Binding.UserID,
 	)
 	if err != nil {
 		h.recordSecurityFailure(w, r, state.Binding)
 		return
 	}
 	options, ceremony, err := adapter.BeginAssertion(
-		user,
-		identity,
-		credentials,
+		binding.User,
+		binding.Identity,
+		binding.Rows,
 	)
 	if err != nil {
 		h.recordSecurityFailure(w, r, state.Binding)
@@ -99,35 +81,17 @@ func (h *AuthHandler) SecurityReauthWebAuthnFinish(
 		h.writeSecurityChallengeError(w, mfa.ErrChallengeInvalid)
 		return
 	}
-	adapter, err := h.mfaService.WebAuthnAdapter()
-	if err != nil {
-		h.recordSecurityFailure(w, r, state.Binding)
-		return
-	}
-	user, err := h.repo.Queries.GetUserByID(r.Context(), state.Binding.UserID)
-	if err != nil {
-		h.recordSecurityFailure(w, r, state.Binding)
-		return
-	}
-	identity, err := h.repo.Queries.GetWebAuthnUserByUserID(
+	adapter, binding, err := h.loadWebAuthnAssertionIdentity(
 		r.Context(),
-		user.ID,
+		state.Binding.UserID,
 	)
 	if err != nil {
 		h.recordSecurityFailure(w, r, state.Binding)
 		return
 	}
-	credentials, err := h.repo.Queries.ListWebAuthnCredentialsByUserID(
-		r.Context(),
-		user.ID,
-	)
-	if err != nil {
-		h.recordSecurityFailure(w, r, state.Binding)
-		return
-	}
-	credential, err := adapter.FinishAssertion(mfa.AssertionBinding{
-		User: user, Identity: identity, Rows: credentials, Session: ceremony, Request: r,
-	})
+	binding.Session = ceremony
+	binding.Request = r
+	credential, err := adapter.FinishAssertion(binding)
 	if err != nil {
 		h.recordSecurityFailure(w, r, state.Binding)
 		return
