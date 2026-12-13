@@ -50,7 +50,23 @@ missing credentials before container replacement, and rejects missing DSNs
 before contacting the server. Existing Go, browser, API E2E, image build,
 Helm, and SonarCloud checks remain required.
 
-The PR gate does not prove the main-branch gate has recovered. After merge,
-verify the latest main analysis has reliability A and security A, and that
-coverage, duplication, maintainability, and hotspot review still pass.
-Keep issue #112 open until that evidence and reviewed dispositions exist.
+Merge request `!156` (commit `a5a794366d48358720e86cd6f7367a9cece7ea11`)
+restored protected `main` branch SonarCloud analysis on 2026-11-08. Main push
+pipeline [#4258](https://gitlab.durp.info/durfy/apps/durpdeploy/-/pipelines/4258)
+on commit `3b5c550026602b29dbed97216e16167712625828` passed all six coverage
+shards and `sonarcloud` job
+[#72507](https://gitlab.durp.info/durfy/apps/durpdeploy/-/jobs/72507).
+
+SonarCloud `main` analysis `d0816393-58ba-43fa-bddf-c2c155de9343` on 2026-12-12
+verified commit `3b5c550026602b29dbed97216e16167712625828` with Quality Gate
+status `OK`. The new-code baseline remains `previous_version` dated 2026-08-14
+with `ignoredConditions` set to `false`. New-code reliability, security, and
+maintainability ratings are `A`. New-code coverage is 87.7%, duplicated lines
+density is 0.5%, and security hotspots reviewed is 100.0%.
+
+The public SonarCloud API returns zero unresolved new-code bugs,
+vulnerabilities, or unreviewed security hotspots on `main`. All eleven
+source-fix findings remain resolved. Eleven reviewed false-positive records
+remain `FALSE-POSITIVE` on `main`. Later changes removed `countRows` from
+`internal/handler/api`, and `ciBrowserRoot` in `sonar-project.properties`
+covers `Dockerfile.mobile-browser`.
