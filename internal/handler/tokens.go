@@ -157,24 +157,17 @@ func (h *TokensHandler) MyTokensPost(w http.ResponseWriter, r *http.Request) {
 	}
 	id := uuid.NewString()
 	err = h.repo.WithTx(r.Context(), func(q *db.Queries) error {
-		if _, err := q.CreateApiToken(
+		if _, err := repository.CreateTokenWithScope(
 			r.Context(),
+			q,
 			db.CreateApiTokenParams{
 				ID:          id,
 				UserID:      user.ID,
 				Name:        name,
 				TokenPrefix: prefix,
 				TokenHash:   hash,
-				Scope:       grant.Scope,
 				ExpiresAt:   sql.NullInt64{},
 			},
-		); err != nil {
-			return err
-		}
-		if err := repository.SaveTokenScope(
-			r.Context(),
-			q,
-			id,
 			grant,
 		); err != nil {
 			return err

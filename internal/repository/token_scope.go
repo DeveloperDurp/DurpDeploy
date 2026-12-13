@@ -165,6 +165,31 @@ func (r *Repository) validateTokenProjects(
 	return nil
 }
 
+// CreateTokenWithScope creates an API token row and saves its validated scope
+// inside the caller's transaction. Creation failures return a zero row; scope
+// persistence failures return the created row alongside the error.
+func CreateTokenWithScope(
+	ctx context.Context,
+	q *db.Queries,
+	params db.CreateApiTokenParams,
+	grant TokenScope,
+) (db.ApiToken, error) {
+	if q == nil {
+		return db.ApiToken{}, errors.New("transaction queries are required")
+	}
+	params.Scope = grant.Scope
+	row, err := q.CreateApiToken(ctx, params)
+	if err != nil {
+		return db.ApiToken{}, err
+	}
+	if err := SaveTokenScope(ctx, q, row.ID, grant); err != nil {
+		return row, err
+	}
+	row.Scope = grant.Scope
+	row.TokenRole = grant.Role
+	return row, nil
+}
+
 // SaveTokenScope runs inside the transaction that creates or updates the token.
 func SaveTokenScope(
 	ctx context.Context, q *db.Queries, id string, grant TokenScope,

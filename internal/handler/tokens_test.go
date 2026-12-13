@@ -8,6 +8,8 @@ import (
 	"net/http/cookiejar"
 	"net/url"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -484,5 +486,215 @@ func TestTokens_AdminDropdownLinks(t *testing.T) {
 	body := readBody(t, resp)
 	if !strings.Contains(body, `href="/admin/tokens"`) {
 		t.Fatalf("admin dropdown should link to /admin/tokens: %s", body)
+	}
+}
+
+func assertNoTokenArtifacts(t *testing.T, h *projectHarness) {
+	t.Helper()
+	ctx := t.Context()
+	for _, tc := range []struct {
+		name  string
+		query string
+	}{
+		{"api_tokens", "SELECT COUNT(*) FROM api_tokens"},
+		{"api_token_projects", "SELECT COUNT(*) FROM api_token_projects"},
+		{"token_flash_secrets", "SELECT COUNT(*) FROM token_flash_secrets"},
+		{
+			"create_api_token audit",
+			"SELECT COUNT(*) FROM audit_log WHERE action = 'create_api_token'",
+		},
+	} {
+		var count int
+		if err := h.repo.DB.QueryRowContext(ctx, tc.query).Scan(&count); err != nil {
+			t.Fatalf("count %s: %v", tc.name, err)
+		}
+		if count != 0 {
+			t.Fatalf("%s count = %d, want 0 after rollback", tc.name, count)
+		}
+	}
+}
+
+func TestTokens_CreateGlobalAndScopedMetadata(t *testing.T) {
+	h := newProjectHarness(t)
+	ctx := t.Context()
+	proj, err := h.repo.Queries.CreateProject(ctx, db.CreateProjectParams{
+		Name: "Web Token Project",
+	})
+	if err != nil {
+		t.Fatalf("create project: %v", err)
+	}
+
+	globalForm := url.Values{
+		"csrf_token": {h.csrfToken()},
+		"name":       {"web-global"},
+		"scope":      {"global"},
+		"role":       {"viewer"},
+	}
+	resp, err := h.authedClient().
+		PostForm(h.server.URL+"/settings/tokens", globalForm)
+	if err != nil {
+		t.Fatalf("POST global token: %v", err)
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("global create status = %d, want 303", resp.StatusCode)
+	}
+	body, _ := getTokenBody(
+		t, h.authedClient(), h.server.URL, resp.Header.Get("Location"),
+	)
+	if !fullTokenRe.MatchString(body) {
+		t.Fatal("global token flash did not render plaintext")
+	}
+
+	scopedForm := url.Values{
+		"csrf_token":  {h.csrfToken()},
+		"name":        {"web-scoped"},
+		"scope":       {"scoped"},
+		"role":        {"deployer"},
+		"project_ids": {strconv.FormatInt(proj.ID, 10)},
+	}
+	resp2, err := h.authedClient().
+		PostForm(h.server.URL+"/settings/tokens", scopedForm)
+	if err != nil {
+		t.Fatalf("POST scoped token: %v", err)
+	}
+	_, _ = io.Copy(io.Discard, resp2.Body)
+	resp2.Body.Close()
+	if resp2.StatusCode != http.StatusSeeOther {
+		t.Fatalf("scoped create status = %d, want 303", resp2.StatusCode)
+	}
+	body2, _ := getTokenBody(
+		t, h.authedClient(), h.server.URL, resp2.Header.Get("Location"),
+	)
+	if !fullTokenRe.MatchString(body2) {
+		t.Fatal("scoped token flash did not render plaintext")
+	}
+
+	rows, err := h.repo.Queries.ListApiTokensByUser(ctx, h.sess.user.ID)
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("tokens = %v, err = %v", rows, err)
+	}
+	byName := make(map[string]db.ListApiTokensByUserRow, len(rows))
+	for _, row := range rows {
+		byName[row.Name] = row
+	}
+	if byName["web-global"].Scope != "global" ||
+		byName["web-global"].TokenRole != "viewer" {
+		t.Fatalf("unexpected global metadata: %+v", byName["web-global"])
+	}
+	if byName["web-scoped"].Scope != "scoped" ||
+		byName["web-scoped"].TokenRole != "deployer" {
+		t.Fatalf("unexpected scoped metadata: %+v", byName["web-scoped"])
+	}
+	ids, err := h.repo.Queries.ListApiTokenProjectIDs(
+		ctx, byName["web-scoped"].ID,
+	)
+	if err != nil {
+		t.Fatalf("list project ids: %v", err)
+	}
+	if !slices.Equal(ids, []int64{proj.ID}) {
+		t.Fatalf("scoped project ids = %v, want [%d]", ids, proj.ID)
+	}
+
+	var auditCount int
+	if err := h.repo.DB.QueryRowContext(
+		ctx,
+		"SELECT COUNT(*) FROM audit_log WHERE action = 'create_api_token'",
+	).Scan(&auditCount); err != nil {
+		t.Fatalf("count audit: %v", err)
+	}
+	if auditCount != 2 {
+		t.Fatalf("create_api_token audit rows = %d, want 2", auditCount)
+	}
+}
+
+func TestTokens_CreateGrantFailureRollsBack(t *testing.T) {
+	h := newProjectHarness(t)
+	ctx := t.Context()
+	proj, err := h.repo.Queries.CreateProject(ctx, db.CreateProjectParams{
+		Name: "Grant Failure Project",
+	})
+	if err != nil {
+		t.Fatalf("create project: %v", err)
+	}
+	if _, err := h.repo.DB.ExecContext(ctx, `
+		CREATE TRIGGER reject_web_token_grant
+		BEFORE INSERT ON api_token_projects
+		BEGIN
+			SELECT RAISE(ABORT, 'inject web grant failure');
+		END;
+	`); err != nil {
+		t.Fatalf("create trigger: %v", err)
+	}
+
+	form := url.Values{
+		"csrf_token":  {h.csrfToken()},
+		"name":        {"should-rollback"},
+		"scope":       {"scoped"},
+		"role":        {"deployer"},
+		"project_ids": {strconv.FormatInt(proj.ID, 10)},
+	}
+	resp, err := h.authedClient().
+		PostForm(h.server.URL+"/settings/tokens", form)
+	if err != nil {
+		t.Fatalf("POST /settings/tokens: %v", err)
+	}
+	defer resp.Body.Close()
+	body := readBody(t, resp)
+	if resp.StatusCode != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500: %s", resp.StatusCode, body)
+	}
+	if fullTokenRe.MatchString(body) {
+		t.Fatal("error response leaked plaintext token")
+	}
+	assertNoTokenArtifacts(t, h)
+}
+
+func TestTokens_CreateFlashFailureRollsBack(t *testing.T) {
+	for _, scope := range []string{"global", "scoped"} {
+		t.Run(scope, func(t *testing.T) {
+			h := newProjectHarness(t)
+			ctx := t.Context()
+			proj, err := h.repo.Queries.CreateProject(
+				ctx, db.CreateProjectParams{Name: "Flash Failure Project"},
+			)
+			if err != nil {
+				t.Fatalf("create project: %v", err)
+			}
+			if _, err := h.repo.DB.ExecContext(ctx, `
+				CREATE TRIGGER reject_web_token_flash
+				BEFORE INSERT ON token_flash_secrets
+				BEGIN
+					SELECT RAISE(ABORT, 'inject flash failure');
+				END;
+			`); err != nil {
+				t.Fatalf("create trigger: %v", err)
+			}
+
+			form := url.Values{
+				"csrf_token": {h.csrfToken()},
+				"name":       {"flash-rollback-" + scope},
+				"scope":      {scope},
+				"role":       {"deployer"},
+			}
+			if scope == "scoped" {
+				form.Set("project_ids", strconv.FormatInt(proj.ID, 10))
+			}
+			resp, err := h.authedClient().
+				PostForm(h.server.URL+"/settings/tokens", form)
+			if err != nil {
+				t.Fatalf("POST /settings/tokens: %v", err)
+			}
+			defer resp.Body.Close()
+			body := readBody(t, resp)
+			if resp.StatusCode != http.StatusInternalServerError {
+				t.Fatalf("status = %d, want 500: %s", resp.StatusCode, body)
+			}
+			if fullTokenRe.MatchString(body) {
+				t.Fatal("error response leaked plaintext token")
+			}
+			assertNoTokenArtifacts(t, h)
+		})
 	}
 }

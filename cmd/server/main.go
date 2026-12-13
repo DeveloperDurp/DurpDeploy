@@ -1081,20 +1081,25 @@ func createTokenCommand(
 	defer tx.Rollback() //nolint:errcheck // Commit closes successful writes.
 	q := repo.Queries.WithTx(tx)
 	id := uuid.NewString()
-	if _, err := q.CreateApiToken(ctx, db.CreateApiTokenParams{
-		ID:          id,
-		UserID:      user.ID,
-		Name:        *name,
-		TokenPrefix: prefix,
-		TokenHash:   hash,
-		Scope:       grant.Scope,
-		ExpiresAt:   sql.NullInt64{Valid: false},
-	}); err != nil {
-		fmt.Fprintf(os.Stderr, "error: create token: %v\n", err)
-		return 1
-	}
-	if err := repository.SaveTokenScope(ctx, q, id, grant); err != nil {
-		fmt.Fprintf(os.Stderr, "error: save token permissions: %v\n", err)
+	row, err := repository.CreateTokenWithScope(
+		ctx,
+		q,
+		db.CreateApiTokenParams{
+			ID:          id,
+			UserID:      user.ID,
+			Name:        *name,
+			TokenPrefix: prefix,
+			TokenHash:   hash,
+			ExpiresAt:   sql.NullInt64{Valid: false},
+		},
+		grant,
+	)
+	if err != nil {
+		if row.ID == "" {
+			fmt.Fprintf(os.Stderr, "error: create token: %v\n", err)
+		} else {
+			fmt.Fprintf(os.Stderr, "error: save token permissions: %v\n", err)
+		}
 		return 1
 	}
 	if err := tx.Commit(); err != nil {

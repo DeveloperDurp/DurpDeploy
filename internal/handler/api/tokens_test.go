@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"durpdeploy/internal/audit"
 	"durpdeploy/internal/auth"
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/handler/api"
@@ -353,5 +355,167 @@ func TestListTokens_IncludesOwnedTokens(t *testing.T) {
 	}
 	if _, ok := resp[0]["token_hash"]; ok {
 		t.Fatal("list response should not contain token_hash")
+	}
+}
+
+func newAuditedTokenRouter(h *tokenHarness) *chi.Mux {
+	r := chi.NewRouter()
+	r.Group(func(ar chi.Router) {
+		ar.Use(audit.Middleware(h.repo))
+		ar.Post("/api/v1/tokens", h.h.CreateToken)
+	})
+	return r
+}
+
+func TestCreateToken_GlobalAndScopedMetadataAndAudit(t *testing.T) {
+	h := newTokenHarness(t)
+	ctx := t.Context()
+	u := seedUser(t, h.repo, "owner@example.com", "admin")
+	proj, err := h.repo.Queries.CreateProject(ctx, db.CreateProjectParams{
+		Name: "API Token Project",
+	})
+	if err != nil {
+		t.Fatalf("create project: %v", err)
+	}
+	router := newAuditedTokenRouter(h)
+
+	cases := []struct {
+		name      string
+		payload   string
+		wantScope string
+		wantRole  string
+		wantIDs   []int64
+	}{
+		{
+			name:      "global",
+			payload:   `{"name":"api-global","scope":"global","role":"viewer"}`,
+			wantScope: "global",
+			wantRole:  "viewer",
+			wantIDs:   []int64{},
+		},
+		{
+			name: "scoped",
+			payload: `{"name":"api-scoped","scope":"scoped","role":"deployer",` +
+				`"project_ids":[` + strconv.FormatInt(
+				proj.ID,
+				10,
+			) + `]}`,
+			wantScope: "scoped",
+			wantRole:  "deployer",
+			wantIDs:   []int64{proj.ID},
+		},
+	}
+
+	for _, tc := range cases {
+		req := httptest.NewRequest(
+			http.MethodPost, "/api/v1/tokens", strings.NewReader(tc.payload),
+		)
+		req = withUser(req, u)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("%s: status = %d, want 201: %s",
+				tc.name, rec.Code, rec.Body.String())
+		}
+		var resp struct {
+			ID         string  `json:"id"`
+			Name       string  `json:"name"`
+			Prefix     string  `json:"prefix"`
+			CreatedAt  int64   `json:"created_at"`
+			TokenID    string  `json:"token_id"`
+			Scope      string  `json:"scope"`
+			Role       string  `json:"role"`
+			ProjectIDs []int64 `json:"project_ids"`
+		}
+		if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
+			t.Fatalf("%s: decode: %v", tc.name, err)
+		}
+		if !strings.HasPrefix(resp.ID, "ddp_pat_") || resp.TokenID == "" ||
+			resp.CreatedAt <= 0 || resp.Scope != tc.wantScope ||
+			resp.Role != tc.wantRole || !slices.Equal(resp.ProjectIDs, tc.wantIDs) {
+			t.Fatalf("%s: unexpected response: %+v", tc.name, resp)
+		}
+		gotIDs, err := h.repo.Queries.ListApiTokenProjectIDs(ctx, resp.TokenID)
+		if err != nil {
+			t.Fatalf("%s: list grants: %v", tc.name, err)
+		}
+		if !slices.Equal(gotIDs, tc.wantIDs) {
+			t.Fatalf("%s: stored project ids = %v, want %v",
+				tc.name, gotIDs, tc.wantIDs)
+		}
+	}
+
+	var auditCount int
+	if err := h.repo.DB.QueryRowContext(
+		ctx,
+		"SELECT COUNT(*) FROM audit_log WHERE action = 'create_api_token'",
+	).Scan(&auditCount); err != nil {
+		t.Fatalf("count audit: %v", err)
+	}
+	if auditCount != 2 {
+		t.Fatalf("create_api_token audit rows = %d, want 2", auditCount)
+	}
+}
+
+func TestCreateToken_GrantFailureRollsBack(t *testing.T) {
+	h := newTokenHarness(t)
+	ctx := t.Context()
+	u := seedUser(t, h.repo, "owner@example.com", "admin")
+	proj, err := h.repo.Queries.CreateProject(ctx, db.CreateProjectParams{
+		Name: "API Rollback Project",
+	})
+	if err != nil {
+		t.Fatalf("create project: %v", err)
+	}
+	if _, err := h.repo.DB.ExecContext(ctx, `
+		CREATE TRIGGER reject_api_token_grant
+		BEFORE INSERT ON api_token_projects
+		BEGIN
+			SELECT RAISE(ABORT, 'inject api grant failure');
+		END;
+	`); err != nil {
+		t.Fatalf("create trigger: %v", err)
+	}
+
+	router := newAuditedTokenRouter(h)
+	payload := `{"name":"rollback-me","scope":"scoped","role":"deployer",` +
+		`"project_ids":[` + strconv.FormatInt(proj.ID, 10) + `]}`
+	req := httptest.NewRequest(
+		http.MethodPost, "/api/v1/tokens", strings.NewReader(payload),
+	)
+	req = withUser(req, u)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500: %s", rec.Code, rec.Body.String())
+	}
+	var errResp map[string]string
+	if err := json.NewDecoder(rec.Body).Decode(&errResp); err != nil {
+		t.Fatalf("decode error: %v", err)
+	}
+	if errResp["error"] != "could not create token" {
+		t.Fatalf("error = %q, want %q",
+			errResp["error"], "could not create token")
+	}
+
+	for _, tc := range []struct {
+		name  string
+		query string
+	}{
+		{"api_tokens", "SELECT COUNT(*) FROM api_tokens"},
+		{"api_token_projects", "SELECT COUNT(*) FROM api_token_projects"},
+		{
+			"create_api_token audit",
+			"SELECT COUNT(*) FROM audit_log WHERE action = 'create_api_token'",
+		},
+	} {
+		var count int
+		if err := h.repo.DB.QueryRowContext(ctx, tc.query).Scan(&count); err != nil {
+			t.Fatalf("count %s: %v", tc.name, err)
+		}
+		if count != 0 {
+			t.Fatalf("%s count = %d, want 0 after rollback", tc.name, count)
+		}
 	}
 }

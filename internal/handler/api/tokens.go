@@ -213,19 +213,20 @@ func (h *APITokenHandler) CreateToken(w http.ResponseWriter, r *http.Request) {
 	var row db.ApiToken
 	err = h.repo.WithTx(ctx, func(q *db.Queries) error {
 		var err error
-		row, err = q.CreateApiToken(ctx, db.CreateApiTokenParams{
-			ID:          id,
-			UserID:      user.ID,
-			Name:        name,
-			TokenPrefix: prefix,
-			TokenHash:   hash,
-			Scope:       grant.Scope,
-			ExpiresAt:   sql.NullInt64{Valid: false},
-		})
-		if err != nil {
-			return err
-		}
-		return repository.SaveTokenScope(ctx, q, id, grant)
+		row, err = repository.CreateTokenWithScope(
+			ctx,
+			q,
+			db.CreateApiTokenParams{
+				ID:          id,
+				UserID:      user.ID,
+				Name:        name,
+				TokenPrefix: prefix,
+				TokenHash:   hash,
+				ExpiresAt:   sql.NullInt64{Valid: false},
+			},
+			grant,
+		)
+		return err
 	})
 	if err != nil {
 		RespondError(
