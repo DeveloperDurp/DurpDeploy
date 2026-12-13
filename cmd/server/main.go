@@ -782,105 +782,25 @@ func runSecretKey(args []string) int {
 		repository.LogRollbackError(tx.Rollback())
 	}()
 	qtx := q.WithTx(tx)
+	rotation := secretKeyRotation{
+		oldBox:    oldBox,
+		newBox:    newBox,
+		plaintext: plaintext,
+	}
 
-	vars, err := qtx.ListAllVariables(ctx)
+	varCount, err := rotateProjectVariables(ctx, qtx, rotation)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "error: list variables: %v\n", err)
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return 1
 	}
-	for _, v := range vars {
-		if !v.Value.Valid || v.Value.String == "" {
-			continue
-		}
-		plain := v.Value.String
-		if !plaintext {
-			var err error
-			plain, err = oldBox.Decrypt(v.Value.String)
-			if err != nil {
-				fmt.Fprintf(
-					os.Stderr,
-					"error: decrypt variable %d: %v\n",
-					v.ID,
-					err,
-				)
-				return 1
-			}
-		}
-		reenc, err := newBox.Encrypt(plain)
-		if err != nil {
-			fmt.Fprintf(
-				os.Stderr,
-				"error: encrypt variable %d: %v\n",
-				v.ID,
-				err,
-			)
-			return 1
-		}
-		if err := qtx.UpdateVariableValue(ctx, db.UpdateVariableValueParams{
-			Value: sql.NullString{String: reenc, Valid: true},
-			ID:    v.ID,
-		}); err != nil {
-			fmt.Fprintf(os.Stderr, "error: update variable %d: %v\n", v.ID, err)
-			return 1
-		}
-	}
 
-	relVars, err := qtx.ListAllReleaseVariables(ctx)
+	relVarCount, err := rotateReleaseVariables(ctx, qtx, rotation)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "error: list release variables: %v\n", err)
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return 1
 	}
-	for _, v := range relVars {
-		if !v.Value.Valid || v.Value.String == "" {
-			continue
-		}
-		plain := v.Value.String
-		if !plaintext {
-			var err error
-			plain, err = oldBox.Decrypt(v.Value.String)
-			if err != nil {
-				fmt.Fprintf(
-					os.Stderr,
-					"error: decrypt release variable %d: %v\n",
-					v.ID, err,
-				)
-				return 1
-			}
-		}
-		reenc, err := newBox.Encrypt(plain)
-		if err != nil {
-			fmt.Fprintf(
-				os.Stderr,
-				"error: encrypt release variable %d: %v\n",
-				v.ID, err,
-			)
-			return 1
-		}
-		if err := qtx.UpdateReleaseVariableValue(
-			ctx,
-			db.UpdateReleaseVariableValueParams{
-				Value: sql.NullString{String: reenc, Valid: true},
-				ID:    v.ID,
-			},
-		); err != nil {
-			fmt.Fprintf(
-				os.Stderr,
-				"error: update release variable %d: %v\n",
-				v.ID, err,
-			)
-			return 1
-		}
-	}
 
-	if err := rotateStoredCredentials(
-		ctx,
-		qtx,
-		secretKeyRotation{
-			oldBox:    oldBox,
-			newBox:    newBox,
-			plaintext: plaintext,
-		},
-	); err != nil {
+	if err := rotateStoredCredentials(ctx, qtx, rotation); err != nil {
 		fmt.Fprintf(
 			os.Stderr,
 			"error: rotate stored credentials: %v\n",
@@ -895,7 +815,7 @@ func runSecretKey(args []string) int {
 
 	fmt.Printf(
 		"Rotated %d variable(s) and %d release variable(s) to a new key.\n",
-		len(vars), len(relVars),
+		varCount, relVarCount,
 	)
 	fmt.Println()
 	fmt.Println("New key (base64) — install it BEFORE restarting the server:")
