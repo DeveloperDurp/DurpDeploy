@@ -14,24 +14,16 @@ func (r *Repository) SaveRunbook(
 	ctx context.Context,
 	arg RunbookSave,
 ) (db.Runbook, db.RunbookVersion, error) {
-	variables, err := r.ListVariablesByProject(ctx, arg.ProjectID)
+	variables, operation, err := r.prepareReleaseVariables(ctx, arg.ProjectID)
 	if err != nil {
-		return db.Runbook{}, db.RunbookVersion{}, fmt.Errorf(
-			"list variables: %w",
-			err,
-		)
-	}
-	for i := range variables {
-		if err := rejectReservedArtifactVariable(variables[i].Name); err != nil {
-			return db.Runbook{}, db.RunbookVersion{}, err
-		}
-		variables[i].Value, err = r.EncryptValue(variables[i].Value)
-		if err != nil {
+		if operation != "" {
 			return db.Runbook{}, db.RunbookVersion{}, fmt.Errorf(
-				"encrypt variable: %w",
+				"%s: %w",
+				operation,
 				err,
 			)
 		}
+		return db.Runbook{}, db.RunbookVersion{}, err
 	}
 	var runbook db.Runbook
 	var version db.RunbookVersion
@@ -113,19 +105,13 @@ func (r *Repository) SaveRunbook(
 			); err != nil {
 				return err
 			}
-			for _, variable := range variables {
-				if _, err := q.CreateReleaseVariable(
-					ctx,
-					db.CreateReleaseVariableParams{
-						ReleaseID:     release.ID,
-						Name:          variable.Name,
-						Value:         variable.Value,
-						EnvironmentID: variable.EnvironmentID,
-						Secret:        variable.Secret,
-					},
-				); err != nil {
-					return err
-				}
+			if err := InsertPreparedReleaseVariables(
+				ctx,
+				q,
+				release.ID,
+				variables,
+			); err != nil {
+				return err
 			}
 			if err := r.SyncRotatedReleaseCredentials(
 				ctx,

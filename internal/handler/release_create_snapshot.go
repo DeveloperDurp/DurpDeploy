@@ -91,10 +91,11 @@ func CreateReleaseWithStepRevision(
 		if err != nil {
 			return err
 		}
-		if err := snapshot.insertVariables(
+		if err := repository.InsertPreparedReleaseVariables(
 			ctx,
 			queries,
 			release.ID,
+			snapshot.variables,
 		); err != nil {
 			return err
 		}

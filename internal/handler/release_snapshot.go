@@ -8,7 +8,6 @@ import (
 
 	"durpdeploy/internal/agentexecution"
 	"durpdeploy/internal/config"
-	"durpdeploy/internal/containerenv"
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/gitsteps"
 	"durpdeploy/internal/repository"
@@ -65,7 +64,12 @@ func RefreshReleaseSnapshot(
 	); err != nil {
 		return db.Release{}, err
 	}
-	if err := snapshot.insertVariables(ctx, queries, release.ID); err != nil {
+	if err := repository.InsertPreparedReleaseVariables(
+		ctx,
+		queries,
+		release.ID,
+		snapshot.variables,
+	); err != nil {
 		return db.Release{}, err
 	}
 	if err := repo.SyncRotatedReleaseCredentials(
@@ -138,46 +142,13 @@ func buildReleaseSnapshot(
 			return releaseSnapshotData{}, ErrReleaseStepsRevision
 		}
 	}
-	variables, err := repo.ListVariablesByProject(ctx, projectID)
+	variables, err := repo.PrepareReleaseVariables(ctx, projectID)
 	if err != nil {
 		return releaseSnapshotData{}, err
 	}
-	params := make([]db.CreateReleaseVariableParams, len(variables))
-	for index, variable := range variables {
-		if variable.Name == containerenv.StageVariable ||
-			variable.Name == containerenv.ApprovedVariable {
-			return releaseSnapshotData{}, containerenv.ErrReserved
-		}
-		if variable.Name == "ARTIFACT_PATH" {
-			return releaseSnapshotData{}, repository.ErrArtifactPathReserved
-		}
-		value, err := repo.EncryptValue(variable.Value)
-		if err != nil {
-			return releaseSnapshotData{}, err
-		}
-		params[index] = db.CreateReleaseVariableParams{
-			Name: variable.Name, Value: value,
-			EnvironmentID: variable.EnvironmentID, Secret: variable.Secret,
-			HelmPath: variable.HelmPath,
-		}
-	}
 	return releaseSnapshotData{
-		stepsJSON: string(stepsJSON), variables: params,
+		stepsJSON: string(stepsJSON), variables: variables,
 	}, nil
-}
-
-func (snapshot releaseSnapshotData) insertVariables(
-	ctx context.Context,
-	queries *db.Queries,
-	releaseID int64,
-) error {
-	for _, variable := range snapshot.variables {
-		variable.ReleaseID = releaseID
-		if _, err := queries.CreateReleaseVariable(ctx, variable); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 type releaseStepSnapshot stepdefinition.Definition
