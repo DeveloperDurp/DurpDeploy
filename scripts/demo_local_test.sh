@@ -109,6 +109,9 @@ rm "$fixture/commands"
 launch 1 podman
 grep -q 'Start the selected local runtime socket' "$fixture/output"
 grep -q -- '--publish 127.0.0.1::8443' "$fixture/commands"
+if grep -q -- '--user ' "$fixture/commands"; then
+    echo 'FAIL: rootless podman demo proxy unexpectedly set --user' >&2; exit 1
+fi
 grep -Fxq http=127.0.0.1:0 "$fixture/settings"
 grep -Eq '^agent=127\.0\.0\.1:[0-9]+$' "$fixture/settings"
 grep -Fxq url=https://127.0.0.1:34567 "$fixture/settings"
@@ -129,6 +132,7 @@ env -u DEMO_HOSTNAME -u DEMO_LOCAL_ONLY -u DOCKER_HOST \
     bash "$fixture/scripts/demo.sh" >"$fixture/output" 2>&1 && exit 1
 grep -q 'Start the selected local runtime socket' "$fixture/output"
 grep -q -- '--publish 127.0.0.1::8443' "$fixture/commands"
+grep -q -- "--user $(id -u):$(id -g)" "$fixture/commands"
 grep -Fq 'docker.io/library/caddy:2-alpine@sha256:eb4d35b7452d1ab6171fbdbe8d9275b2301dad6dad92115d91e19fb9b24d510f' "$fixture/commands"
 if grep -Fq 'harbor.durp.info' "$fixture/commands"; then
     echo 'FAIL: default demo launcher referenced private Harbor mirror' >&2; exit 1

@@ -206,6 +206,7 @@ openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 7 \
 printf ':8443 {\n tls /demo/cert.pem /demo/key.pem\n header -Alt-Svc\n respond "Demo starting" 503\n}\n' \
     >"$directory/tls/Caddyfile"
 network_args=(--add-host=host.containers.internal:host-gateway)
+proxy_user_args=()
 http_host=127.0.0.1
 if [[ "$runtime" == podman ]]; then
     if command -v slirp4netns >/dev/null; then
@@ -214,10 +215,12 @@ if [[ "$runtime" == podman ]]; then
         network_args=(--network=pasta:--map-host-loopback,169.254.1.2)
     fi
 else
+    # Match the invoking UID/GID so Caddy (--cap-drop=ALL) can read umask-077 TLS files.
+    proxy_user_args=(--user "$(id -u):$(id -g)")
     # Keep the plaintext backend on Docker's bridge, outside the LAN listener.
     http_host=$("$engine" network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')
 fi
-"$engine" run -d --rm --name "$proxy" "${network_args[@]}" \
+"$engine" run -d --rm --name "$proxy" "${network_args[@]}" "${proxy_user_args[@]}" \
     --read-only --cap-drop=ALL --cap-add=NET_BIND_SERVICE \
     --security-opt=no-new-privileges:true \
     --tmpfs /data:size=64m --tmpfs /config:size=64m --tmpfs /tmp:size=64m \
