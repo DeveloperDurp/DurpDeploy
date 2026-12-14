@@ -2953,22 +2953,20 @@ Use only the disposable E2E examples for edits and deletion checks.
 | Terraform artifact approval | `terraform-approval`: inspect printed approved, rejected, and pending deployments. Open the pending review, download the plan, then approve or reject. Deploy `approval-demo` again to repeat either decision. | Real Terraform summary: one added, one modified, one removed resource, zero reads, unverified review label. Approval applies the saved plan, verifies the resulting state and no remaining changes, then succeeds; rejection prevents the saved-plan apply and ends rejected. Downloaded artifact SHA-256 matches the gate. |
 | Terraform no-change auto-skip (#70) | Create or edit a Terraform gated step and enable **Skip approval when the Terraform plan has no changes**. Deploy a release with a no-change `format_version: "1.2"` plan (`complete: true`, `errored: false`, `applyable: false`), a release with the toggle off, a release with resource or output-only changes, and a release with missing flags or a failed producer. Run `TestArtifactGateNoChangesAPIWebE2E` and `TestArtifactGateNoChangesBrowserE2E`. | The toggle defaults to off and persists through step edits, templates, API responses, and release snapshots. An enabled no-change plan continues automatically, consumes the saved artifact, shows `Approval skipped: no changes` with no human approver, and writes an `artifact_approval_skipped` audit event. Disabled toggles, resource changes, output-only changes, and indeterminate plans pause for manual approval. Failed producer runs fail the deployment without skipping approval. |
 
-Terraform uses only the built-in `terraform_data` resource; it creates no
-cloud resources. Each deployment first seeds two disposable resources in its
-local state. On its deployment page open **View resource changes** and
-check `approval_demo` (added), `modified_demo` (modified), and `removed_demo`
-(removed), their Before/After values, public messages,
-masked token, and `(known after apply)` values. The same data is available at
-`GET /api/v1/deployments/{id}/artifact-gates/0/review`. Viewers must receive
-403 for this endpoint and must not see the disclosure. No displayed value
-should contain the demo's `TF_VAR_demo_secret` project secret.
-The release page's Steps table must show normal script previews. Deployment
-details show step logs and verification without a Steps definitions section.
-Logs must include Terraform's
-plan output, with green additions, red removals, and yellow modifications,
-both live and after a reload. The resource review uses matching Add/Remove/Modify
-badges and red/green Before/After borders. Sensitive values remain masked by
-Terraform and DurpDeploy's project-secret scrubber, including old values of removed resources.
+Terraform uses only the built-in `terraform_data` resource and creates no cloud resources.
+Each deployment first seeds two disposable resources in its local state.
+On the deployment page, open **View resource changes** to inspect `approval_demo` (added), `modified_demo` (modified), and `removed_demo` (removed).
+Verify that changed attributes appear first with Add, Remove, and Modify indicators, public messages, and `(known after apply)` values.
+Verify that masked attributes on `modified_demo` stay visible as `masked — equality unverified` instead of appearing under unchanged attributes.
+Expand the unchanged attributes disclosure or click **Show unchanged fields** to inspect confirmed unchanged fields such as `id` and `triggers_replace`.
+The same data is available at `GET /api/v1/deployments/{id}/artifact-gates/0/review`, including `attributes`, `changed_count`, `redacted_count`, and `unchanged_count`.
+Viewers must receive 403 for this endpoint and must not see the disclosure.
+No displayed value may contain the demo's `TF_VAR_demo_secret` project secret.
+The release page's Steps table must show normal script previews.
+Deployment details show step logs and verification without a Steps definitions section.
+Logs must include Terraform's plan output, with green additions, red removals, and yellow modifications, both live and after a reload.
+The resource review uses matching Add, Remove, and Modify badges, red/green attribute diff rows, and toolbar toggles for unchanged resources and fields.
+Sensitive values remain masked by Terraform and DurpDeploy's project-secret scrubber, including old values of removed resources.
 Pending artifact approvals expire after 24 hours. Their release stays
 available for a fresh plan. Use the same container runtime and image store as
 the server when running the harness. No retained schedule should run unattended

@@ -21646,6 +21646,32 @@
       "x-go-name": "swaggerUIResponse",
       "x-go-package": "durpdeploy/internal/handler/api"
     },
+    "TerraformAttributeChange": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "x-go-name": "Action"
+        },
+        "after": {
+          "type": "string",
+          "x-go-name": "After"
+        },
+        "before": {
+          "type": "string",
+          "x-go-name": "Before"
+        },
+        "path": {
+          "type": "string",
+          "x-go-name": "Path"
+        },
+        "value": {
+          "type": "string",
+          "x-go-name": "Value"
+        }
+      },
+      "x-go-package": "durpdeploy/internal/artifact"
+    },
     "TerraformResourceChange": {
       "type": "object",
       "properties": {
@@ -21664,9 +21690,21 @@
           "type": "string",
           "x-go-name": "After"
         },
+        "attributes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/TerraformAttributeChange"
+          },
+          "x-go-name": "Attributes"
+        },
         "before": {
           "type": "string",
           "x-go-name": "Before"
+        },
+        "changed_count": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "ChangedCount"
         },
         "omitted_fields": {
           "type": "array",
@@ -21674,6 +21712,16 @@
             "type": "string"
           },
           "x-go-name": "OmittedFields"
+        },
+        "redacted_count": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "RedactedCount"
+        },
+        "unchanged_count": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "UnchangedCount"
         }
       },
       "x-go-package": "durpdeploy/internal/artifact"

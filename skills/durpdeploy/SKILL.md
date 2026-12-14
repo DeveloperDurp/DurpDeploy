@@ -1865,8 +1865,12 @@ Checksums establish byte identity, not review accuracy. Generation and apply
 scripts remain trusted; a gate does not sandbox them to plan/apply semantics.
 Write-capable project members can download `/{stepIndex}/artifact`; viewers
 cannot. They can also inspect `/{stepIndex}/review`, which returns `resources`
-with resource addresses, ordered actions, and formatted before/after JSON
-strings. Terraform sensitivity masks and known secret release variables are
+with resource addresses, ordered actions, formatted before/after JSON strings,
+per-attribute `attributes` diffs (`add`, `remove`, `update`, `redacted`,
+`unchanged`), and `changed_count`, `redacted_count`, and `unchanged_count`
+totals. Masked values compared on both sides are classified as `redacted` rather
+than `unchanged` so reviews never falsely claim a secret stayed the same or
+reveal whether it changed. Terraform sensitivity masks and known secret release variables are
 redacted; unknown values are labelled `(known after apply)`. Configuration,
 variables, and outputs are omitted. This producer-supplied view retains
 `review_source: "step_output"` and `review_verified: false`; it is not an

@@ -6,11 +6,11 @@ paths under `DURPDEPLOY_STAGE_DIR`. Set `approval_review_format` to `terraform`
 for `terraform show -json`, or `summary` for nonnegative `create`, `update`,
 `delete`, and `read` counts in a nonempty JSON object. Omitted counts are zero;
 unknown keys, null counts, and non-object summaries are rejected.
-The count summary is available to viewers. Write-capable project members can
-open **View resource changes** on the deployment page to inspect Terraform
-resource addresses, actions, and before/after values. Sensitive subtrees are
-masked using Terraform's sensitivity metadata; missing or malformed metadata
-hides the affected subtree. Known secret release variables are scrubbed too.
+The count summary is available to viewers. Write-capable project members can open **View resource changes** on the deployment page to inspect Terraform resource addresses, actions, and attribute diffs.
+The review highlights added, modified, and removed attributes first.
+It keeps masked attributes visible as redacted without claiming they are unchanged, and collapses confirmed unchanged attributes and unchanged resources by default.
+Sensitive subtrees are masked using Terraform's sensitivity metadata.
+Missing or malformed metadata hides the affected subtree. Known secret release variables are scrubbed too.
 Unknown values are labelled `(known after apply)`. Configuration, variables,
 and outputs are omitted from the resource review. Gated scripts and logs use
 the same display rules as other deployments, including normal secret-variable

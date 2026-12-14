@@ -24,14 +24,22 @@ func (p *terraformPreview) canRetain(count int) bool {
 	return count < previewResources && p.used < previewTextBytes
 }
 
-func (p *terraformPreview) retain(change TerraformResourceChange) bool {
-	size := len(change.Address) + len(change.Before) + len(change.After)
-	if size > previewTextBytes-p.used {
+func (p *terraformPreview) retain(change *TerraformResourceChange) bool {
+	baseSize := len(change.Address) + len(change.Before) + len(change.After)
+	if baseSize > previewTextBytes-p.used {
 		p.omitted++
 		p.truncated = true
 		return false
 	}
-	p.used += size
+	attrSize := terraformAttributesSize(change.Attributes)
+	if attrSize > previewTextBytes-p.used-baseSize {
+		change.Attributes = nil
+		change.ChangedCount = 0
+		change.RedactedCount = 0
+		change.UnchangedCount = 0
+		attrSize = 0
+	}
+	p.used += baseSize + attrSize
 	p.truncated = p.truncated || len(change.OmittedFields) > 0
 	return true
 }
@@ -64,14 +72,23 @@ func renderTerraformResource(
 		omitted: r.omitted["after"] || r.omitted["after_sensitive"] ||
 			r.omitted["after_unknown"],
 	}
-	var err error
-	change.Before, err = before.render(scrubber)
+	var (
+		beforeVal, afterVal         any
+		beforeOmitted, afterOmitted bool
+		err                         error
+	)
+	beforeVal, change.Before, beforeOmitted, err = before.render(scrubber)
 	if err != nil {
 		return change, err
 	}
-	change.After, err = after.render(scrubber)
+	afterVal, change.After, afterOmitted, err = after.render(scrubber)
 	if err != nil {
 		return change, err
+	}
+	if !beforeOmitted && !afterOmitted {
+		change.Attributes, change.ChangedCount,
+			change.RedactedCount, change.UnchangedCount =
+			diffTerraformValues(beforeVal, afterVal)
 	}
 	for _, field := range []string{"address", "actions", "before", "after"} {
 		if r.omitted[field] ||
@@ -88,23 +105,22 @@ type terraformSide struct {
 	omitted                   bool
 }
 
-func (s terraformSide) render(scrubber *logscrub.Scrubber) (string, error) {
+func (s terraformSide) render(
+	scrubber *logscrub.Scrubber,
+) (any, string, bool, error) {
 	if s.omitted {
-		return terraformOmitted, nil
+		return nil, terraformOmitted, true, nil
 	}
-	raw, err := json.MarshalIndent(
-		scrubTerraformValue(
-			terraformValue(s.value, s.sensitive, s.unknown),
-			scrubber,
-		),
-		"",
-		"  ",
+	value := scrubTerraformValue(
+		terraformValue(s.value, s.sensitive, s.unknown),
+		scrubber,
 	)
+	raw, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {
-		return "", ErrGateConfig
+		return nil, "", false, ErrGateConfig
 	}
 	if len(raw) > previewValueBytes {
-		return terraformOmitted, nil
+		return nil, terraformOmitted, true, nil
 	}
-	return string(raw), nil
+	return value, string(raw), false, nil
 }

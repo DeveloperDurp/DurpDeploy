@@ -291,6 +291,21 @@ html:has(#home-deployments)::view-transition-group(*) {
   [data-theme="light"] :is([data-artifact-gates], [aria-label="Step logs"]) .text-warning {
     color: color-mix(in oklab, var(--color-warning), var(--color-base-content) 55%);
   }
+  .tf-diff-add {
+    background-color: color-mix(in oklab, var(--color-success) 10%, transparent);
+  }
+  .tf-diff-remove {
+    background-color: color-mix(in oklab, var(--color-error) 10%, transparent);
+  }
+  .tf-diff-unchanged {
+    background-color: color-mix(in oklab, var(--color-base-content) 3%, transparent);
+  }
+  [data-theme="light"] .tf-diff-add {
+    background-color: color-mix(in oklab, var(--color-success) 14%, transparent);
+  }
+  [data-theme="light"] .tf-diff-remove {
+    background-color: color-mix(in oklab, var(--color-error) 12%, transparent);
+  }
   dialog.project-menu-dialog {
     top: max(var(--project-menu-top), var(--dialog-viewport-top, 0px));
     height: calc(var(--dialog-viewport-height, 100dvh) - max(0px, var(--project-menu-top) - var(--dialog-viewport-top, 0px)));

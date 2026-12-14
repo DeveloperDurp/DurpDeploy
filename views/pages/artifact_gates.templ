@@ -99,35 +99,185 @@ templ ArtifactGates(gates []ArtifactGateInfo) {
 }
 
 templ TerraformPlanView(preview artifact.TerraformReviewResponse) {
-	<div data-terraform-plan class="space-y-4">
+	{{
+		summary := summarizeTerraformPlan(preview.Resources)
+		lineBudget := &terraformPlanLineBudget{remaining: maxTerraformPlanDiffLines}
+	}}
+	<div
+		data-terraform-plan
+		x-data="terraformPlanDiff"
+		data-hide-unchanged-default={ strconv.FormatBool(summary.HideUnchangedDefault) }
+		data-unchanged-resources={ strconv.Itoa(summary.HideableResources) }
+		class="space-y-4"
+	>
 		if preview.PreviewTruncated {
 			<p data-terraform-preview-truncated role="status" class="alert alert-warning">Some resource changes or values are omitted from this preview. Download and independently inspect the exact artifact before approval.</p>
 		}
 		if len(preview.Resources) == 0 && preview.ResourcesOmitted == 0 {
 			<p class="text-sm">No Terraform resource changes are available in this review.</p>
 		}
-		for _, resource := range preview.Resources {
-			<section class="space-y-2" aria-label={ resource.Address }>
-				<div class="flex flex-wrap items-center gap-2">
-					<h3 class="font-mono text-sm break-all">{ resource.Address }</h3>
-					for _, action := range resource.Actions {
-						switch action {
-							case "create":
-								<span class="badge badge-success">+ Add</span>
-							case "delete":
-								<span class="badge badge-error">− Remove</span>
-							case "update":
-								<span class="badge badge-warning">~ Modify</span>
-							default:
-								<span class="badge badge-outline">{ action }</span>
+		if len(preview.Resources) > 0 {
+			<div data-terraform-toolbar class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-base-200 px-3 py-2 text-xs">
+				<span class="font-semibold">{ terraformPlanSummaryText(summary) }</span>
+				if summary.HideableResources > 0 || summary.HasUnchangedAttrs {
+					<div class="flex flex-wrap items-center gap-2">
+						if summary.HideableResources > 0 {
+							<button
+								type="button"
+								class="btn btn-xs btn-outline"
+								data-terraform-toggle-resources
+								@click="toggleUnchangedResources"
+								:aria-pressed="(!hideUnchangedResources).toString()"
+								x-text="unchangedResourcesLabel"
+							>
+								if summary.HideUnchangedDefault {
+									Show { strconv.Itoa(summary.HideableResources) } unchanged
+								} else {
+									Hide { strconv.Itoa(summary.HideableResources) } unchanged
+								}
+							</button>
 						}
+						if summary.HasUnchangedAttrs {
+							<button
+								type="button"
+								class="btn btn-xs btn-outline"
+								data-terraform-toggle-attrs
+								@click="toggleUnchangedAttrs"
+								:aria-pressed="showUnchangedAttrs.toString()"
+								x-text="unchangedAttrsLabel"
+							>Show unchanged fields</button>
+						}
+					</div>
+				}
+			</div>
+		}
+		for _, resource := range preview.Resources {
+			{{
+				isHideable := terraformResourceHideable(resource)
+				changed := terraformChangedAttrs(resource.Attributes)
+				redacted := terraformRedactedAttrs(resource.Attributes)
+				unchanged := terraformUnchangedAttrs(resource.Attributes)
+			}}
+			<section
+				class="rounded-lg border border-base-300 bg-base-100 overflow-hidden"
+				aria-label={ resource.Address }
+				data-terraform-resource
+				if isHideable {
+					data-terraform-resource-unchanged
+					x-show="!hideUnchangedResources"
+				}
+			>
+				<header class="flex flex-wrap items-center justify-between gap-2 bg-base-200 px-3 py-2 border-b border-base-300">
+					<div class="flex flex-wrap items-center gap-2 min-w-0">
+						for _, action := range resource.Actions {
+							@terraformActionBadge(action)
+						}
+						<h3 class="font-mono text-sm font-semibold break-all">{ resource.Address }</h3>
+					</div>
+					<span class="text-xs opacity-75 whitespace-nowrap" data-terraform-resource-summary>{ terraformResourceSummary(resource) }</span>
+				</header>
+				if len(resource.Attributes) > 0 {
+					if len(changed) > 0 {
+						<div data-terraform-changed>
+							for _, attr := range changed {
+								@terraformChangedAttrRow(attr, lineBudget)
+							}
+						</div>
 					}
-				</div>
-				<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-					<div class="min-w-0"><h4 class="text-sm font-semibold mb-2 text-error">− Before</h4><pre class="font-mono text-xs whitespace-pre-wrap break-all rounded bg-base-200 border-l-2 border-error p-4">{ resource.Before }</pre></div>
-					<div class="min-w-0"><h4 class="text-sm font-semibold mb-2 text-success">+ After</h4><pre class="font-mono text-xs whitespace-pre-wrap break-all rounded bg-base-200 border-l-2 border-success p-4">{ resource.After }</pre></div>
-				</div>
+					if len(redacted) > 0 {
+						<div
+							data-terraform-redacted
+							class={ "divide-y divide-base-300/60", templ.KV("border-t border-base-300", len(changed) > 0) }
+						>
+							for _, attr := range redacted {
+								<div class="bg-base-200/40 px-3 py-2 font-mono text-xs grid grid-cols-1 sm:grid-cols-[minmax(0,38%)_minmax(0,1fr)] gap-1 sm:gap-3 items-baseline min-w-0">
+									<span class="min-w-0 font-medium break-all"><span class="select-none opacity-70 mr-1.5">•</span>{ attr.Path }</span>
+									<div class="min-w-0 flex flex-wrap items-baseline gap-2">
+										<pre class="whitespace-pre-wrap break-all min-w-0 m-0">{ attr.Value }</pre>
+										<span class="text-xs font-sans opacity-70">masked — equality unverified</span>
+									</div>
+								</div>
+							}
+						</div>
+					}
+					if len(unchanged) > 0 {
+						<details
+							data-terraform-unchanged
+							@toggle="syncUnchangedAttrs"
+							class={ "bg-base-200/30", templ.KV("border-t border-base-300", len(changed) > 0 || len(redacted) > 0) }
+						>
+							<summary class="cursor-pointer px-3 py-2 text-xs font-medium opacity-75 hover:opacity-100 select-none">
+								{ terraformUnchangedLabel(len(unchanged)) }
+							</summary>
+							<div class="divide-y divide-base-300/40 border-t border-base-300/60">
+								for _, attr := range unchanged {
+									<div class="tf-diff-unchanged px-3 py-1.5 font-mono text-xs grid grid-cols-1 sm:grid-cols-[minmax(0,38%)_minmax(0,1fr)] gap-1 sm:gap-3 items-baseline min-w-0">
+										<span class="min-w-0 font-medium break-all"><span class="select-none opacity-60 mr-1.5">=</span>{ attr.Path }</span>
+										<pre class="whitespace-pre-wrap break-all min-w-0 m-0 opacity-80">{ attr.Value }</pre>
+									</div>
+								}
+							</div>
+						</details>
+					}
+				} else if resource.Before == "null" && resource.After == "null" {
+					<p class="px-3 py-2 text-xs opacity-70">No attribute details in preview.</p>
+				} else {
+					<div class="grid grid-cols-1 md:grid-cols-2 gap-3 p-3">
+						<div class="min-w-0"><h4 class="text-xs font-semibold mb-1.5 text-error">− Before</h4><pre class="font-mono text-xs whitespace-pre-wrap break-all rounded bg-base-200 border-l-2 border-error p-3">{ resource.Before }</pre></div>
+						<div class="min-w-0"><h4 class="text-xs font-semibold mb-1.5 text-success">+ After</h4><pre class="font-mono text-xs whitespace-pre-wrap break-all rounded bg-base-200 border-l-2 border-success p-3">{ resource.After }</pre></div>
+					</div>
+				}
 			</section>
 		}
 	</div>
+}
+
+templ terraformActionBadge(action string) {
+	switch action {
+		case "create":
+			<span class="badge badge-success badge-sm">+ Add</span>
+		case "delete":
+			<span class="badge badge-error badge-sm">− Remove</span>
+		case "update":
+			<span class="badge badge-warning badge-sm">~ Modify</span>
+		case "no-op":
+			<span class="badge badge-ghost badge-sm">= No change</span>
+		case "read":
+			<span class="badge badge-info badge-outline badge-sm">Read</span>
+		default:
+			<span class="badge badge-outline badge-sm">{ action }</span>
+	}
+}
+
+templ terraformChangedAttrRow(attr artifact.TerraformAttributeChange, budget *terraformPlanLineBudget) {
+	switch attr.Action {
+		case artifact.TerraformAttributeAdd:
+			<div class="tf-diff-add border-l-4 border-success border-b border-b-base-300/60 last:border-b-0 px-3 py-2 font-mono text-xs grid grid-cols-1 sm:grid-cols-[minmax(0,38%)_minmax(0,1fr)] gap-1 sm:gap-3 items-baseline min-w-0">
+				<span class="min-w-0 font-semibold break-all"><span class="select-none text-success mr-1.5">+</span>{ attr.Path }</span>
+				<pre class={ "whitespace-pre-wrap break-all min-w-0 m-0", templ.KV("opacity-65 italic", terraformMutedValue(attr.After)) }>{ attr.After }</pre>
+			</div>
+		case artifact.TerraformAttributeRemove:
+			<div class="tf-diff-remove border-l-4 border-error border-b border-b-base-300/60 last:border-b-0 px-3 py-2 font-mono text-xs grid grid-cols-1 sm:grid-cols-[minmax(0,38%)_minmax(0,1fr)] gap-1 sm:gap-3 items-baseline min-w-0">
+				<span class="min-w-0 font-semibold break-all"><span class="select-none text-error mr-1.5">−</span>{ attr.Path }</span>
+				<pre class={ "whitespace-pre-wrap break-all min-w-0 m-0", templ.KV("opacity-65 italic", terraformMutedValue(attr.Before)) }>{ attr.Before }</pre>
+			</div>
+		default:
+			<div class="border-l-4 border-warning border-b border-b-base-300/60 last:border-b-0 px-3 py-2 font-mono text-xs space-y-1.5 min-w-0">
+				<div class="font-semibold break-all"><span class="select-none text-warning mr-1.5">~</span>{ attr.Path }</div>
+				<div class="rounded overflow-hidden border border-base-300/70">
+					for _, line := range terraformAttrDiffLinesWithBudget(attr.Before, attr.After, budget) {
+						switch line.Kind {
+							case "remove":
+								<div class="tf-diff-remove border-l-2 border-error px-2.5 py-0.5 flex gap-2 min-w-0"><span class="select-none text-error shrink-0">−</span><pre class="whitespace-pre-wrap break-all min-w-0 flex-1 m-0">{ line.Text }</pre></div>
+							case "add":
+								<div class="tf-diff-add border-l-2 border-success px-2.5 py-0.5 flex gap-2 min-w-0"><span class="select-none text-success shrink-0">+</span><pre class="whitespace-pre-wrap break-all min-w-0 flex-1 m-0">{ line.Text }</pre></div>
+							case "skip":
+								<div class="bg-base-200/70 px-2.5 py-0.5 text-center opacity-65 select-none">{ line.Text }</div>
+							default:
+								<div class="px-2.5 py-0.5 flex gap-2 min-w-0 opacity-70"><span class="select-none shrink-0">&nbsp;</span><pre class="whitespace-pre-wrap break-all min-w-0 flex-1 m-0">{ line.Text }</pre></div>
+						}
+					}
+				</div>
+			</div>
+	}
 }

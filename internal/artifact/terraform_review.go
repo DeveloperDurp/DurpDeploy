@@ -21,11 +21,23 @@ type TerraformReviewResponse struct {
 }
 
 type TerraformResourceChange struct {
-	Address       string   `json:"address"`
-	Actions       []string `json:"actions"`
-	Before        string   `json:"before"`
-	After         string   `json:"after"`
-	OmittedFields []string `json:"omitted_fields,omitempty"`
+	Address        string                     `json:"address"`
+	Actions        []string                   `json:"actions"`
+	Before         string                     `json:"before"`
+	After          string                     `json:"after"`
+	OmittedFields  []string                   `json:"omitted_fields,omitempty"`
+	Attributes     []TerraformAttributeChange `json:"attributes,omitempty"`
+	ChangedCount   int                        `json:"changed_count"`
+	RedactedCount  int                        `json:"redacted_count"`
+	UnchangedCount int                        `json:"unchanged_count"`
+}
+
+type TerraformAttributeChange struct {
+	Path   string `json:"path"`
+	Action string `json:"action"`
+	Before string `json:"before,omitempty"`
+	After  string `json:"after,omitempty"`
+	Value  string `json:"value,omitempty"`
 }
 
 // TerraformReview exposes only resource changes, never configuration or outputs.
@@ -93,11 +105,23 @@ func terraformValue(value, sensitive, unknown any) any {
 	case []any:
 		return terraformArray(data, sensitive, unknown)
 	default:
+		if value == nil && isEmptyOrFalseMeta(sensitive) &&
+			(unknown == nil || isEmptyOrFalseMeta(unknown)) {
+			return nil
+		}
 		if sensitive != false || (unknown != nil && unknown != false) {
 			return terraformRedacted
 		}
 		return value
 	}
+}
+
+func isEmptyOrFalseMeta(v any) bool {
+	if v == false {
+		return true
+	}
+	m, ok := v.(map[string]any)
+	return ok && len(m) == 0
 }
 
 func terraformObject(data map[string]any, sensitive, unknown any) any {

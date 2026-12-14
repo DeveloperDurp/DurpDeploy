@@ -122,7 +122,7 @@ func (s *reviewJSON) resources(
 			return nil
 		}
 		change, err := render(resource)
-		if err == nil && s.preview.retain(change) {
+		if err == nil && s.preview.retain(&change) {
 			changes = append(changes, change)
 		}
 		return err

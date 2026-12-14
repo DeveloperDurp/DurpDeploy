@@ -157,6 +157,23 @@ removed=resources["terraform_data.removed_demo"]
 assert created["actions"]==["create"]
 assert modified["actions"]==["update"]
 assert removed["actions"]==["delete"]
+assert created["changed_count"]>=1 and created["unchanged_count"]==0
+assert removed["changed_count"]>=1 and removed["unchanged_count"]==0
+assert modified["changed_count"]>=1 and modified["redacted_count"]>=1 and modified["unchanged_count"]>=1
+add_attrs={a["path"]:a for a in created["attributes"]}
+assert add_attrs["input"]["action"]=="add"
+assert json.loads(add_attrs["input"]["after"])["message"]=="Created only after the saved plan is approved"
+rem_attrs={a["path"]:a for a in removed["attributes"]}
+assert rem_attrs["input"]["action"]=="remove"
+assert json.loads(rem_attrs["input"]["before"])["message"]=="Removed only after the saved plan is approved"
+mod_attrs={a["path"]:a for a in modified["attributes"]}
+assert mod_attrs["input.message"]["action"]=="update"
+assert json.loads(mod_attrs["input.message"]["before"])=="Original message"
+assert json.loads(mod_attrs["input.message"]["after"])=="Modified only after the saved plan is approved"
+assert mod_attrs["input.token"]["action"]=="redacted"
+assert mod_attrs["input.token"]["value"]=="\"[REDACTED]\""
+assert mod_attrs["id"]["action"]=="unchanged"
+assert json.loads(mod_attrs["id"]["value"])==json.loads(modified["before"])["id"]
 assert json.loads(created["after"])["input"]["message"]=="Created only after the saved plan is approved"
 assert json.loads(modified["before"])["input"]["message"]=="Original message"
 assert json.loads(modified["after"])["input"]["message"]=="Modified only after the saved plan is approved"
@@ -166,7 +183,7 @@ for resource,field in [(created,"after"),(modified,"before"),(modified,"after"),
 assert "terraform-e2e-sensitive-value" not in json.dumps(d)
 '
         page=$(curl_body "$BASE/deployments/$deployment/artifact-gates/0/review")
-        [[ "$page" == *'data-terraform-plan'* && "$page" == *'terraform_data.approval_demo'* && "$page" == *'terraform_data.modified_demo'* && "$page" == *'terraform_data.removed_demo'* && "$page" == *'[REDACTED]'* && "$page" != *'terraform-e2e-sensitive-value'* ]] || {
+        [[ "$page" == *'data-terraform-plan'* && "$page" == *'data-terraform-changed'* && "$page" == *'data-terraform-redacted'* && "$page" == *'data-terraform-unchanged'* && "$page" == *'terraform_data.approval_demo'* && "$page" == *'terraform_data.modified_demo'* && "$page" == *'terraform_data.removed_demo'* && "$page" == *'[REDACTED]'* && "$page" != *'terraform-e2e-sensitive-value'* ]] || {
             echo 'FAIL: readable Terraform review missing or sensitive value exposed' >&2; return 1;
         }
         if [[ "$action" == pending ]]; then

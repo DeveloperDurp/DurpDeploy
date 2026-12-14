@@ -1464,4 +1464,54 @@ registerSecurityConfirmation('mfa-reset');
 registerSecurityConfirmation('passkey-delete');
 registerSecurityConfirmation('security-disable');
 
+Alpine.data('terraformPlanDiff', () => ({
+	hideUnchangedResources: false,
+	showUnchangedAttrs: false,
+	unchangedResourcesCount: 0,
+	init() {
+		this.hideUnchangedResources =
+			this.$root.dataset.hideUnchangedDefault === 'true';
+		this.unchangedResourcesCount = Number(
+			this.$root.dataset.unchangedResources || 0,
+		);
+	},
+	get unchangedResourcesLabel() {
+		const count = this.unchangedResourcesCount;
+		return this.hideUnchangedResources
+			? `Show ${count} unchanged`
+			: `Hide ${count} unchanged`;
+	},
+	get unchangedAttrsLabel() {
+		return this.showUnchangedAttrs
+			? 'Hide unchanged fields'
+			: 'Show unchanged fields';
+	},
+	toggleUnchangedResources() {
+		this.hideUnchangedResources = !this.hideUnchangedResources;
+		this.syncUnchangedAttrs();
+	},
+	visibleUnchangedDisclosures() {
+		return [
+			...this.$root.querySelectorAll('details[data-terraform-unchanged]'),
+		].filter(
+			(details) =>
+				!this.hideUnchangedResources ||
+				!details.closest('[data-terraform-resource-unchanged]'),
+		);
+	},
+	toggleUnchangedAttrs() {
+		this.showUnchangedAttrs = !this.showUnchangedAttrs;
+		for (const details of this.$root.querySelectorAll(
+			'details[data-terraform-unchanged]',
+		)) {
+			details.open = this.showUnchangedAttrs;
+		}
+	},
+	syncUnchangedAttrs() {
+		const disclosures = this.visibleUnchangedDisclosures();
+		this.showUnchangedAttrs =
+			disclosures.length > 0 && disclosures.every((details) => details.open);
+	},
+}));
+
 Alpine.start()
