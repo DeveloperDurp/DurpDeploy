@@ -112,7 +112,7 @@ services:
         max-file: "3"
 
   litestream:
-    image: ${DURPDEPLOY_LITESTREAM_IMAGE:-docker.io/litestream/litestream:0.3}
+    image: ${DURPDEPLOY_LITESTREAM_IMAGE:-docker.io/litestream/litestream:0.5}
     restart: unless-stopped
     command: replicate -config /etc/litestream.yml
     env_file:
