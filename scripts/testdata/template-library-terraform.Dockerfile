@@ -1,5 +1,5 @@
 # Reuse the Terraform version and Python runtime used by existing E2E fixtures.
-ARG TERRAFORM_IMAGE=harbor.durp.info/dockerhub/hashicorp/terraform:1.13.5
+ARG TERRAFORM_IMAGE=harbor.durp.info/dockerhub/hashicorp/terraform:1.17.3
 ARG PYTHON_IMAGE=harbor.durp.info/dockerhub/library/python:3.12-slim
 FROM ${TERRAFORM_IMAGE} AS terraform
 FROM ${PYTHON_IMAGE}
