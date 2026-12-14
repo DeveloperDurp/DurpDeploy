@@ -27,6 +27,9 @@ templ ArtifactGates(gates []ArtifactGateInfo) {
 					<h2 class="card-title">Artifact review · Step { strconv.FormatInt(gate.StepIndex+1, 10) }</h2>
 					<span class={ "badge", artifactGateBadge(gate.Status) }>{ gate.Status }</span>
 				</div>
+				if gate.DecisionKind == "automatic_no_changes" {
+					<p class="text-sm font-semibold" data-artifact-auto-approved>Approval skipped: no changes</p>
+				}
 				<p class="text-sm">Review the generated changes before continuing. Sensitive values in this review are masked.</p>
 				<p class="text-sm"><strong>Unverified summary supplied by the deployment step.</strong> The server does not verify that these counts describe the artifact. Download and independently inspect the exact artifact before approval; checksums identify bytes, not their meaning.</p>
 				<dl class="grid grid-cols-2 sm:grid-cols-4 gap-4">
@@ -54,7 +57,12 @@ templ ArtifactGates(gates []ArtifactGateInfo) {
 					<div><dt>Artifact SHA-256</dt><dd class="font-mono break-all">{ gate.SHA256 }</dd></div>
 					<div><dt>Context SHA-256</dt><dd class="font-mono break-all">{ gate.BundleSHA256 }</dd></div>
 					<div><dt>Approval expires</dt><dd>{ time.Unix(gate.ExpiresAt, 0).UTC().Format(time.RFC3339) }</dd></div>
-					if gate.ApprovedBy != 0 {
+					if gate.DecisionKind == "automatic_no_changes" {
+						<div><dt>Approval decision</dt><dd>Approval skipped: no changes (automatic; no human approver)</dd></div>
+						if gate.ApprovedAt != 0 {
+							<div><dt>Continued at</dt><dd>{ time.Unix(gate.ApprovedAt, 0).UTC().Format(time.RFC3339) }</dd></div>
+						}
+					} else if gate.ApprovedBy != 0 {
 						<div><dt>Approved by user #{ strconv.FormatInt(gate.ApprovedBy, 10) }</dt><dd>{ time.Unix(gate.ApprovedAt, 0).UTC().Format(time.RFC3339) }</dd></div>
 					}
 				</dl>

@@ -1,10 +1,14 @@
 package artifact
 
 type terraformActions struct {
-	list    []string
-	counts  GateReview
-	valid   bool
-	omitted bool
+	list         []string
+	counts       GateReview
+	valid        bool
+	omitted      bool
+	elementCount int
+	sawNonString bool
+	sawChange    bool
+	sawUnknown   bool
 }
 
 func (s *reviewJSON) actions(details bool) (terraformActions, error) {
@@ -12,10 +16,24 @@ func (s *reviewJSON) actions(details bool) (terraformActions, error) {
 	if err := s.space(); err != nil {
 		return result, err
 	}
-	if b, _ := s.peek(); details && b == '[' {
+	b, _ := s.peek()
+	if b == 'n' {
+		result.sawNonString = true
+		return result, s.literal("null")
+	}
+	if details && b == '[' {
 		result.list = make([]string, 0)
 	}
 	err := s.array(func() error {
+		result.elementCount++
+		if err := s.space(); err != nil {
+			return err
+		}
+		if pb, _ := s.peek(); pb == 'n' {
+			result.sawNonString = true
+			result.valid = false
+			return s.literal("null")
+		}
 		var action string
 		if err := s.version(&action); err != nil {
 			return err
@@ -23,14 +41,22 @@ func (s *reviewJSON) actions(details bool) (terraformActions, error) {
 		switch action {
 		case "create":
 			result.counts.Create++
+			result.sawChange = true
 		case "update":
 			result.counts.Update++
+			result.sawChange = true
 		case "delete":
 			result.counts.Delete++
+			result.sawChange = true
 		case "read":
 			result.counts.Read++
+			result.sawChange = true
+		case "forget":
+			result.sawChange = true
+			result.valid = false
 		case "no-op":
 		default:
+			result.sawUnknown = true
 			result.valid = false
 		}
 		if details {

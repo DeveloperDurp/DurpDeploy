@@ -202,7 +202,11 @@ templ ProjectTemplatePreview(snapshot repository.ProjectTemplateSnapshot) {
 					<p>Timeout: { strconv.FormatInt(step.TimeoutSeconds, 10) } seconds. Retries: { strconv.FormatInt(step.MaxRetries, 10) }.</p>
 					<p class="break-all">Agent selectors: { strings.Join(step.AgentSelectors, ", ") }</p>
 					<p class="break-all">Variable restrictions: { strings.Join(step.VariableNames, ", ") }</p>
-					<p class="break-all">Approval artifact: { step.ApprovalArtifactPath }. Review: { step.ApprovalReviewPath }. Format: { step.ApprovalReviewFormat }.</p>
+					<p class="break-all">Approval artifact: { step.ApprovalArtifactPath }. Review: { step.ApprovalReviewPath }. Format: { step.ApprovalReviewFormat }.
+						if step.SkipApprovalWhenNoChanges {
+							Skip approval when Terraform plan has no changes: enabled.
+						}
+					</p>
 					<pre class="whitespace-pre-wrap break-all rounded bg-base-300 p-4">{ step.ScriptBody }</pre>
 				</div>
 			</details>

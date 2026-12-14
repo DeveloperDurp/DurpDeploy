@@ -134,9 +134,36 @@ If agent delivery needs apply results, write those files to `DURPDEPLOY_STAGE_DI
 Restart resumes a waiting review or an approved pending continuation.
 A crash during execution fails the run and does not replay an uncertain apply.
 
+An optional `skip_approval_when_no_changes` boolean is available on steps and step templates.
+Its default value is `false`.
+You can enable this setting only on a local script artifact gate that sets `approval_review_format` to `terraform`.
+The server rejects this setting on non-gated steps, `summary` gates, Ansible steps, agent steps, and runbooks.
+Release and deployment snapshots preserve the configured value.
+Existing releases without this field continue to require manual approval.
+
+When `skip_approval_when_no_changes` is `true`, the server classifies the complete streamed Terraform plan JSON at capture time.
+The classifier does not use preview output or displayed action counts.
+Automatic continuation requires a successful producer step, valid bundle capture, confirmed container cleanup, and a `no_changes` classification.
+To classify as `no_changes`, the plan JSON must use `format_version` `1.2` and declare `complete: true`, `errored: false`, and `applyable: false`.
+
+Every `resource_changes` entry and every `output_changes` entry must specify only `["no-op"]`.
+The classifier requires manual approval for resource changes, output-only changes, reads, moves, imports, action reasons, resource drift, deferred changes, and failed or unknown checks.
+Unknown resource actions fail artifact capture.
+Missing or null status flags, duplicate decision fields, unknown output actions, and unknown top-level plan fields produce `indeterminate`.
+Plans with more than 1,024 output entries or older Terraform formats also produce `indeterminate` and fall back to manual approval.
+
+The server retains `review_source: "step_output"` and `review_verified: false` for automatic decisions.
+The trusted generation script remains responsible for generating the review JSON from the exact saved plan.
+Checksums bind the saved plan and review bytes together, and they do not prove semantic equivalence.
+
+When automatic continuation runs, the server records `decision_kind: "automatic_no_changes"`, leaves `approved_by` empty, and writes an `artifact_approval_skipped` audit entry.
+The deployment page shows `Approval skipped: no changes`.
+The continuation consumes the same immutable saved artifact and retains the same project/environment queue slot.
+Lifecycle approvals and pre-deployment approvals remain unchanged.
+
 API routes under `/api/v1/deployments/{id}/artifact-gates`:
 
-- `GET /`: review metadata and counts.
+- `GET /`: review metadata, counts, `no_change_classification`, `classification_reason`, `decision_kind`, and `decision_reason`.
 - `GET /{stepIndex}/artifact`: exact binary download, with `Cache-Control: no-store`.
 - `GET /{stepIndex}/review`: writer-only redacted Terraform resource changes,
   with `review_source: "step_output"`, `review_verified: false`, and

@@ -11,27 +11,40 @@ var ErrGateConfig = errors.New("invalid artifact approval configuration")
 // ValidateGateConfig parses the paths relative to DURPDEPLOY_STAGE_DIR.
 func ValidateGateConfig(
 	target, network, artifactPath, reviewPath, format string,
+	skipWhenNoChanges bool,
 ) error {
-	if network != "" && network != "none" && network != "bridge" {
+	if !validGateNetwork(network) {
 		return ErrGateConfig
 	}
-	if target == "agent" && (network == "bridge" || artifactPath != "") {
+	if target == "agent" &&
+		(network == "bridge" || artifactPath != "" || skipWhenNoChanges) {
 		return ErrGateConfig
 	}
 	if artifactPath == "" {
-		if reviewPath != "" || format != "" {
+		if reviewPath != "" || format != "" || skipWhenNoChanges {
 			return ErrGateConfig
 		}
 		return nil
 	}
-	if !validGatePath(artifactPath) || !validGatePath(reviewPath) {
+	if !validGatePath(artifactPath) || !validGatePath(reviewPath) ||
+		artifactPath == reviewPath {
 		return ErrGateConfig
 	}
-	if artifactPath == reviewPath ||
-		(format != "summary" && format != "terraform") {
+	if !validGateFormat(format, skipWhenNoChanges) {
 		return ErrGateConfig
 	}
 	return nil
+}
+
+func validGateNetwork(network string) bool {
+	return network == "" || network == "none" || network == "bridge"
+}
+
+func validGateFormat(format string, skipWhenNoChanges bool) bool {
+	if format != "summary" && format != "terraform" {
+		return false
+	}
+	return !skipWhenNoChanges || format == "terraform"
 }
 
 func validGatePath(path string) bool {

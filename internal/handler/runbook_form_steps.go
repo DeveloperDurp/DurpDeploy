@@ -177,7 +177,9 @@ func (h *RunbookHandler) validateRunbookFormStep(
 		return errors.New(strings.ToLower(message[:1]) + message[1:])
 	}
 	step.NetworkMode = optionalRunbookStepValue(form["step_network"], i, "")
-	if err := artifact.ValidateGateConfig(target, step.NetworkMode, "", "", ""); err != nil {
+	if err := artifact.ValidateGateConfig(
+		target, step.NetworkMode, "", "", "", false,
+	); err != nil {
 		return err
 	}
 	return step.ValidateWrite()

@@ -236,22 +236,27 @@ func (r *Repository) copyTemplateSteps(
 		if err != nil {
 			return err
 		}
+		skipNoChanges := int64(0)
+		if s.SkipApprovalWhenNoChanges {
+			skipNoChanges = 1
+		}
 		step, err := q.CreateStep(ctx, db.CreateStepParams{
 			ProjectID: projectID,
 			Name:      s.Name,
 			Kind:      s.Kind, AnsibleJson: s.Ansible.JSON(),
-			ScriptBody:           s.ScriptBody,
-			Interpreter:          s.Interpreter,
-			SortOrder:            s.SortOrder,
-			TimeoutSeconds:       s.TimeoutSeconds,
-			MaxRetries:           s.MaxRetries,
-			AgentExecutionMode:   s.AgentExecutionMode,
-			ContainerImage:       s.ContainerImage,
-			NetworkMode:          s.NetworkMode,
-			ApprovalArtifactPath: s.ApprovalArtifactPath,
-			ApprovalReviewPath:   s.ApprovalReviewPath,
-			ApprovalReviewFormat: s.ApprovalReviewFormat,
-			VariableNames:        string(names),
+			ScriptBody:                s.ScriptBody,
+			Interpreter:               s.Interpreter,
+			SortOrder:                 s.SortOrder,
+			TimeoutSeconds:            s.TimeoutSeconds,
+			MaxRetries:                s.MaxRetries,
+			AgentExecutionMode:        s.AgentExecutionMode,
+			ContainerImage:            s.ContainerImage,
+			NetworkMode:               s.NetworkMode,
+			ApprovalArtifactPath:      s.ApprovalArtifactPath,
+			ApprovalReviewPath:        s.ApprovalReviewPath,
+			ApprovalReviewFormat:      s.ApprovalReviewFormat,
+			SkipApprovalWhenNoChanges: skipNoChanges,
+			VariableNames:             string(names),
 		})
 		if err != nil {
 			return err
@@ -320,6 +325,7 @@ func (r *Repository) validateTemplateStep(s ProjectTemplateStep) error {
 		s.ApprovalArtifactPath,
 		s.ApprovalReviewPath,
 		s.ApprovalReviewFormat,
+		s.SkipApprovalWhenNoChanges,
 	); err != nil {
 		return templateInvalid(err.Error())
 	}

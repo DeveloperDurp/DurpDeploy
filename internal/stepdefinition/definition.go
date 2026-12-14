@@ -11,23 +11,24 @@ import (
 )
 
 type Definition struct {
-	Kind                 string   `json:"kind"`
-	Ansible              *Ansible `json:"ansible,omitempty"`
-	Name                 string   `json:"name"`
-	ScriptBody           string   `json:"script_body"`
-	Interpreter          string   `json:"interpreter"`
-	SortOrder            int64    `json:"sort_order"`
-	TimeoutSeconds       int64    `json:"timeout_seconds"`
-	MaxRetries           int64    `json:"max_retries"`
-	ExecutionTarget      string   `json:"execution_target"`
-	AgentExecutionMode   string   `json:"agent_execution_mode"`
-	AgentSelectors       []string `json:"agent_selectors"`
-	ContainerImage       string   `json:"container_image"`
-	NetworkMode          string   `json:"network_mode"`
-	ApprovalArtifactPath string   `json:"approval_artifact_path"`
-	ApprovalReviewPath   string   `json:"approval_review_path"`
-	ApprovalReviewFormat string   `json:"approval_review_format"`
-	VariableNames        []string `json:"variable_names"`
+	Kind                      string   `json:"kind"`
+	Ansible                   *Ansible `json:"ansible,omitempty"`
+	Name                      string   `json:"name"`
+	ScriptBody                string   `json:"script_body"`
+	Interpreter               string   `json:"interpreter"`
+	SortOrder                 int64    `json:"sort_order"`
+	TimeoutSeconds            int64    `json:"timeout_seconds"`
+	MaxRetries                int64    `json:"max_retries"`
+	ExecutionTarget           string   `json:"execution_target"`
+	AgentExecutionMode        string   `json:"agent_execution_mode"`
+	AgentSelectors            []string `json:"agent_selectors"`
+	ContainerImage            string   `json:"container_image"`
+	NetworkMode               string   `json:"network_mode"`
+	ApprovalArtifactPath      string   `json:"approval_artifact_path"`
+	ApprovalReviewPath        string   `json:"approval_review_path"`
+	ApprovalReviewFormat      string   `json:"approval_review_format"`
+	SkipApprovalWhenNoChanges bool     `json:"skip_approval_when_no_changes,omitempty"`
+	VariableNames             []string `json:"variable_names"`
 }
 
 func FromStep(step db.Step, selectors []string) (Definition, error) {
@@ -52,10 +53,19 @@ func FromStep(step db.Step, selectors []string) (Definition, error) {
 		ExecutionTarget:    step.ExecutionTarget,
 		AgentExecutionMode: step.AgentExecutionMode, AgentSelectors: selectors,
 		ContainerImage: step.ContainerImage, NetworkMode: step.NetworkMode,
-		ApprovalArtifactPath: step.ApprovalArtifactPath,
-		ApprovalReviewPath:   step.ApprovalReviewPath,
-		ApprovalReviewFormat: step.ApprovalReviewFormat, VariableNames: names,
+		ApprovalArtifactPath:      step.ApprovalArtifactPath,
+		ApprovalReviewPath:        step.ApprovalReviewPath,
+		ApprovalReviewFormat:      step.ApprovalReviewFormat,
+		SkipApprovalWhenNoChanges: step.SkipApprovalWhenNoChanges != 0,
+		VariableNames:             names,
 	}, nil
+}
+
+func boolInt(v bool) int64 {
+	if v {
+		return 1
+	}
+	return 0
 }
 
 // decodeVariableNames retains the empty-column legacy default.
@@ -86,8 +96,10 @@ func (d Definition) CreateStepParams(
 		MaxRetries: d.MaxRetries, Interpreter: d.Interpreter,
 		ContainerImage: d.ContainerImage, AgentExecutionMode: d.AgentExecutionMode,
 		NetworkMode: d.NetworkMode, ApprovalArtifactPath: d.ApprovalArtifactPath,
-		ApprovalReviewPath:   d.ApprovalReviewPath,
-		ApprovalReviewFormat: d.ApprovalReviewFormat, VariableNames: variableNames,
+		ApprovalReviewPath:        d.ApprovalReviewPath,
+		ApprovalReviewFormat:      d.ApprovalReviewFormat,
+		SkipApprovalWhenNoChanges: boolInt(d.SkipApprovalWhenNoChanges),
+		VariableNames:             variableNames,
 	}
 }
 
@@ -101,8 +113,10 @@ func (d Definition) UpdateStepParams(
 		MaxRetries: d.MaxRetries, Interpreter: d.Interpreter,
 		ContainerImage: d.ContainerImage, AgentExecutionMode: d.AgentExecutionMode,
 		NetworkMode: d.NetworkMode, ApprovalArtifactPath: d.ApprovalArtifactPath,
-		ApprovalReviewPath:   d.ApprovalReviewPath,
-		ApprovalReviewFormat: d.ApprovalReviewFormat, VariableNames: variableNames,
+		ApprovalReviewPath:        d.ApprovalReviewPath,
+		ApprovalReviewFormat:      d.ApprovalReviewFormat,
+		SkipApprovalWhenNoChanges: boolInt(d.SkipApprovalWhenNoChanges),
+		VariableNames:             variableNames,
 	}
 }
 
@@ -114,8 +128,10 @@ func (d Definition) CreateTemplateParams(
 		Name: d.Name, ScriptBody: d.ScriptBody, Interpreter: d.Interpreter,
 		ContainerImage: d.ContainerImage, AgentExecutionMode: d.AgentExecutionMode,
 		NetworkMode: d.NetworkMode, ApprovalArtifactPath: d.ApprovalArtifactPath,
-		ApprovalReviewPath:   d.ApprovalReviewPath,
-		ApprovalReviewFormat: d.ApprovalReviewFormat, VariableNames: variableNames,
+		ApprovalReviewPath:        d.ApprovalReviewPath,
+		ApprovalReviewFormat:      d.ApprovalReviewFormat,
+		SkipApprovalWhenNoChanges: boolInt(d.SkipApprovalWhenNoChanges),
+		VariableNames:             variableNames,
 	}
 }
 
@@ -127,7 +143,9 @@ func (d Definition) UpdateTemplateParams(
 		ID: id, Name: d.Name, ScriptBody: d.ScriptBody, Interpreter: d.Interpreter,
 		ContainerImage: d.ContainerImage, AgentExecutionMode: d.AgentExecutionMode,
 		NetworkMode: d.NetworkMode, ApprovalArtifactPath: d.ApprovalArtifactPath,
-		ApprovalReviewPath:   d.ApprovalReviewPath,
-		ApprovalReviewFormat: d.ApprovalReviewFormat, VariableNames: variableNames,
+		ApprovalReviewPath:        d.ApprovalReviewPath,
+		ApprovalReviewFormat:      d.ApprovalReviewFormat,
+		SkipApprovalWhenNoChanges: boolInt(d.SkipApprovalWhenNoChanges),
+		VariableNames:             variableNames,
 	}
 }

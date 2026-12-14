@@ -423,6 +423,9 @@ func (h *StepHandler) prepareStepForm(
 	step.ApprovalArtifactPath = r.FormValue("approval_artifact_path")
 	step.ApprovalReviewPath = r.FormValue("approval_review_path")
 	step.ApprovalReviewFormat = r.FormValue("approval_review_format")
+	step.SkipApprovalWhenNoChanges = formBoolInt(
+		r.FormValue("skip_approval_when_no_changes"),
+	)
 	step.VariableNames = marshalStepVariableNames(names)
 	return step, names, message
 }
@@ -470,6 +473,9 @@ func writeStepFormError(
 		step.ApprovalArtifactPath = r.FormValue("approval_artifact_path")
 		step.ApprovalReviewPath = r.FormValue("approval_review_path")
 		step.ApprovalReviewFormat = r.FormValue("approval_review_format")
+		step.SkipApprovalWhenNoChanges = formBoolInt(
+			r.FormValue("skip_approval_when_no_changes"),
+		)
 		_, names, _ := parseStepContainerConfig(r, step.ExecutionTarget)
 		step.VariableNames = marshalStepVariableNames(names)
 		w.Header().Set(hxRetargetHeader, "#step-edit-content")
@@ -826,18 +832,19 @@ func updateStepOrder(
 		ID:   step.ID,
 		Name: step.Name,
 		Kind: step.Kind, AnsibleJson: step.AnsibleJson,
-		ScriptBody:           step.ScriptBody,
-		SortOrder:            newOrder,
-		TimeoutSeconds:       step.TimeoutSeconds,
-		MaxRetries:           step.MaxRetries,
-		Interpreter:          step.Interpreter,
-		ContainerImage:       step.ContainerImage,
-		AgentExecutionMode:   step.AgentExecutionMode,
-		NetworkMode:          step.NetworkMode,
-		ApprovalArtifactPath: step.ApprovalArtifactPath,
-		ApprovalReviewPath:   step.ApprovalReviewPath,
-		ApprovalReviewFormat: step.ApprovalReviewFormat,
-		VariableNames:        step.VariableNames,
+		ScriptBody:                step.ScriptBody,
+		SortOrder:                 newOrder,
+		TimeoutSeconds:            step.TimeoutSeconds,
+		MaxRetries:                step.MaxRetries,
+		Interpreter:               step.Interpreter,
+		ContainerImage:            step.ContainerImage,
+		AgentExecutionMode:        step.AgentExecutionMode,
+		NetworkMode:               step.NetworkMode,
+		ApprovalArtifactPath:      step.ApprovalArtifactPath,
+		ApprovalReviewPath:        step.ApprovalReviewPath,
+		ApprovalReviewFormat:      step.ApprovalReviewFormat,
+		SkipApprovalWhenNoChanges: step.SkipApprovalWhenNoChanges,
+		VariableNames:             step.VariableNames,
 	})
 	return err
 }

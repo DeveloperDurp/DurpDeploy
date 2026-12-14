@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"durpdeploy/internal/agentexecution"
+	"durpdeploy/internal/artifact"
 	"durpdeploy/internal/containerenv"
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/events"
@@ -134,14 +135,21 @@ func (r *DeploymentRunner) Run(
 	r.cancels[deploymentID] = cancel
 	r.mu.Unlock()
 
-	r.runClaimedDeployment(ctx, runCtx, cancel, deploymentRunClaim{
+	if r.runClaimedDeployment(ctx, runCtx, cancel, deploymentRunClaim{
 		deploymentID:  deploymentID,
 		releaseID:     releaseID,
 		environmentID: environmentID,
 		gateRun:       gateRun,
 		gated:         gated,
 		resumingArgo:  resumingArgo,
-	}, deployment)
+	}, deployment) {
+		go r.Run(
+			context.WithoutCancel(ctx),
+			deploymentID,
+			releaseID,
+			environmentID,
+		)
+	}
 }
 
 type deploymentRunClaim struct {
@@ -154,15 +162,15 @@ type deploymentRunClaim struct {
 // deploymentRun is owned by runClaimedDeployment for one invocation.
 type deploymentRun struct {
 	deploymentRunClaim
-	projectID                   int64
-	envName                     string
-	steps                       []deploymentStep
-	environment                 map[string]string
-	secretValues                []string
-	scrubber                    *logscrub.Scrubber
-	artifact, handoff, approved artifactStage
-	transferred                 *os.File
-	artifactWork, cleanupDone   bool
+	projectID                             int64
+	envName                               string
+	steps                                 []deploymentStep
+	environment                           map[string]string
+	secretValues                          []string
+	scrubber                              *logscrub.Scrubber
+	artifact, handoff, approved           artifactStage
+	transferred                           *os.File
+	artifactWork, cleanupDone, autoResume bool
 }
 
 func (r *DeploymentRunner) runClaimedDeployment(
@@ -170,16 +178,16 @@ func (r *DeploymentRunner) runClaimedDeployment(
 	cancel context.CancelFunc,
 	claim deploymentRunClaim,
 	deployment db.Deployment,
-) {
+) bool {
 	deploymentID := claim.deploymentID
 	release, ok := r.loadClaimedRelease(ctx, runCtx, claim, deployment)
 	if !ok {
-		return
+		return false
 	}
 	if deployment.Operation == repository.ArgoSyncOperation {
 		defer cancel()
 		r.runArgoSync(ctx, runCtx, deployment, release)
-		return
+		return false
 	}
 	run, ok := r.loadDeploymentRun(
 		ctx,
@@ -189,11 +197,11 @@ func (r *DeploymentRunner) runClaimedDeployment(
 		release.ProjectID,
 	)
 	if !ok {
-		return
+		return false
 	}
 	if !r.beginLocalWork() {
 		r.finalizeCancellation(ctx, deploymentID)
-		return
+		return false
 	}
 	run.artifactWork = true
 	defer func() {
@@ -202,7 +210,7 @@ func (r *DeploymentRunner) runClaimedDeployment(
 		}
 	}()
 	if !r.prepareRunArtifact(ctx, runCtx, run) {
-		return
+		return false
 	}
 	defer func() {
 		if run.cleanupDone {
@@ -220,12 +228,13 @@ func (r *DeploymentRunner) runClaimedDeployment(
 	}()
 
 	if !r.restoreRunApproval(ctx, runCtx, run) {
-		return
+		return false
 	}
 	if !r.runDeploymentSteps(ctx, runCtx, cancel, run) {
-		return
+		return run.autoResume
 	}
 	r.finishDeploymentRun(ctx, runCtx, run)
+	return false
 }
 
 func (r *DeploymentRunner) loadClaimedRelease(
@@ -849,7 +858,7 @@ func (r *DeploymentRunner) pauseDeploymentRun(
 	logWriter *broadcastWriter,
 ) {
 	deploymentID := run.deploymentID
-	err := r.captureArtifactGate(
+	captured, err := r.captureArtifactGate(
 		runCtx,
 		deploymentID,
 		int64(stepIndex),
@@ -889,6 +898,40 @@ func (r *DeploymentRunner) pauseDeploymentRun(
 		return
 	}
 	cancel()
+	if step.SkipApprovalWhenNoChanges &&
+		step.ApprovalReviewFormat == "terraform" &&
+		captured.classification.Classification == artifact.ClassificationNoChanges {
+		autoErr := r.repo.AutoApproveNoChangeArtifact(
+			context.WithoutCancel(ctx),
+			deploymentID,
+			int64(stepIndex),
+			captured.revision,
+			captured.checksum,
+		)
+		if autoErr == nil {
+			if _, logErr := fmt.Fprintln(
+				logWriter,
+				"Approval skipped: Terraform plan has no changes; continuing deployment.",
+			); logErr != nil {
+				slog.Error("persist artifact auto-approval log", "err", logErr)
+			}
+			logWriter.Flush()
+			run.autoResume = true
+			return
+		}
+		if errors.Is(autoErr, repository.ErrArtifactGate) {
+			return
+		}
+		slog.Error(
+			"automatic artifact approval failed; awaiting recovery or manual approval",
+			"deployment_id",
+			deploymentID,
+			"step_index",
+			stepIndex,
+			"err",
+			autoErr,
+		)
+	}
 	r.publish(
 		ctx,
 		events.Event{
@@ -899,6 +942,26 @@ func (r *DeploymentRunner) pauseDeploymentRun(
 			Message:       "Deployment artifact is ready for approval",
 		},
 	)
+}
+
+// RecoverAutoApproveArtifactGates resumes eligible no-change gates stranded in
+// awaiting_artifact_approval after a crash or transient database error.
+func (r *DeploymentRunner) RecoverAutoApproveArtifactGates(
+	ctx context.Context,
+) error {
+	recovered, err := r.repo.RecoverAutoApproveArtifactGates(ctx)
+	if err != nil {
+		return err
+	}
+	for _, row := range recovered {
+		go r.Run(
+			context.WithoutCancel(ctx),
+			row.DeploymentID,
+			row.ReleaseID,
+			row.EnvironmentID,
+		)
+	}
+	return nil
 }
 
 func (r *DeploymentRunner) finishDeploymentRun(

@@ -67,11 +67,12 @@ type swaggerStep struct {
 	AgentExecutionMode string                  `json:"agent_execution_mode"`
 	AgentSelectors     []string                `json:"agent_selectors"`
 	// Container image required for local steps and agent container mode.
-	ContainerImage       string `json:"container_image"`
-	NetworkMode          string `json:"network_mode"`
-	ApprovalArtifactPath string `json:"approval_artifact_path"`
-	ApprovalReviewPath   string `json:"approval_review_path"`
-	ApprovalReviewFormat string `json:"approval_review_format"`
+	ContainerImage            string `json:"container_image"`
+	NetworkMode               string `json:"network_mode"`
+	ApprovalArtifactPath      string `json:"approval_artifact_path"`
+	ApprovalReviewPath        string `json:"approval_review_path"`
+	ApprovalReviewFormat      string `json:"approval_review_format"`
+	SkipApprovalWhenNoChanges bool   `json:"skip_approval_when_no_changes"`
 	// Optional variable-name restriction. Empty passes all variables.
 	VariableNames []string `json:"variable_names"`
 }
@@ -81,22 +82,23 @@ type swaggerStep struct {
 //
 //nolint:unused // Used by Swagger specification generation.
 type swaggerStepTemplate struct {
-	Kind                 string                  `json:"kind"`
-	Ansible              *stepdefinition.Ansible `json:"ansible,omitempty"`
-	ID                   int64                   `json:"id"`
-	Name                 string                  `json:"name"`
-	ScriptBody           string                  `json:"script_body"`
-	Interpreter          string                  `json:"interpreter"`
-	CreatedAt            int64                   `json:"created_at"`
-	ExecutionTarget      string                  `json:"execution_target"`
-	AgentExecutionMode   string                  `json:"agent_execution_mode"`
-	AgentSelectors       []string                `json:"agent_selectors"`
-	ContainerImage       string                  `json:"container_image"`
-	NetworkMode          string                  `json:"network_mode"`
-	ApprovalArtifactPath string                  `json:"approval_artifact_path"`
-	ApprovalReviewPath   string                  `json:"approval_review_path"`
-	ApprovalReviewFormat string                  `json:"approval_review_format"`
-	VariableNames        []string                `json:"variable_names"`
+	Kind                      string                  `json:"kind"`
+	Ansible                   *stepdefinition.Ansible `json:"ansible,omitempty"`
+	ID                        int64                   `json:"id"`
+	Name                      string                  `json:"name"`
+	ScriptBody                string                  `json:"script_body"`
+	Interpreter               string                  `json:"interpreter"`
+	CreatedAt                 int64                   `json:"created_at"`
+	ExecutionTarget           string                  `json:"execution_target"`
+	AgentExecutionMode        string                  `json:"agent_execution_mode"`
+	AgentSelectors            []string                `json:"agent_selectors"`
+	ContainerImage            string                  `json:"container_image"`
+	NetworkMode               string                  `json:"network_mode"`
+	ApprovalArtifactPath      string                  `json:"approval_artifact_path"`
+	ApprovalReviewPath        string                  `json:"approval_review_path"`
+	ApprovalReviewFormat      string                  `json:"approval_review_format"`
+	SkipApprovalWhenNoChanges bool                    `json:"skip_approval_when_no_changes"`
+	VariableNames             []string                `json:"variable_names"`
 }
 
 // StepTemplateVersion is a historical version of a step template.
@@ -104,24 +106,25 @@ type swaggerStepTemplate struct {
 //
 //nolint:unused // Used by Swagger specification generation.
 type swaggerStepTemplateVersion struct {
-	Kind                 string                  `json:"kind"`
-	Ansible              *stepdefinition.Ansible `json:"ansible,omitempty"`
-	ID                   int64                   `json:"id"`
-	TemplateID           int64                   `json:"template_id"`
-	VersionNumber        int64                   `json:"version_number"`
-	Name                 string                  `json:"name"`
-	ScriptBody           string                  `json:"script_body"`
-	Interpreter          string                  `json:"interpreter"`
-	CreatedAt            int64                   `json:"created_at"`
-	ExecutionTarget      string                  `json:"execution_target"`
-	AgentExecutionMode   string                  `json:"agent_execution_mode"`
-	AgentSelectors       []string                `json:"agent_selectors"`
-	ContainerImage       string                  `json:"container_image"`
-	NetworkMode          string                  `json:"network_mode"`
-	ApprovalArtifactPath string                  `json:"approval_artifact_path"`
-	ApprovalReviewPath   string                  `json:"approval_review_path"`
-	ApprovalReviewFormat string                  `json:"approval_review_format"`
-	VariableNames        []string                `json:"variable_names"`
+	Kind                      string                  `json:"kind"`
+	Ansible                   *stepdefinition.Ansible `json:"ansible,omitempty"`
+	ID                        int64                   `json:"id"`
+	TemplateID                int64                   `json:"template_id"`
+	VersionNumber             int64                   `json:"version_number"`
+	Name                      string                  `json:"name"`
+	ScriptBody                string                  `json:"script_body"`
+	Interpreter               string                  `json:"interpreter"`
+	CreatedAt                 int64                   `json:"created_at"`
+	ExecutionTarget           string                  `json:"execution_target"`
+	AgentExecutionMode        string                  `json:"agent_execution_mode"`
+	AgentSelectors            []string                `json:"agent_selectors"`
+	ContainerImage            string                  `json:"container_image"`
+	NetworkMode               string                  `json:"network_mode"`
+	ApprovalArtifactPath      string                  `json:"approval_artifact_path"`
+	ApprovalReviewPath        string                  `json:"approval_review_path"`
+	ApprovalReviewFormat      string                  `json:"approval_review_format"`
+	SkipApprovalWhenNoChanges bool                    `json:"skip_approval_when_no_changes"`
+	VariableNames             []string                `json:"variable_names"`
 }
 
 // Release is a refreshable snapshot of project steps and variables.
@@ -585,11 +588,12 @@ type swaggerStepRequest struct {
 	AgentExecutionMode string                  `json:"agent_execution_mode"`
 	AgentSelectors     []string                `json:"agent_selectors"`
 	// Required for local steps and agent container mode; rejected for agent host mode.
-	ContainerImage       string `json:"container_image"`
-	NetworkMode          string `json:"network_mode"`
-	ApprovalArtifactPath string `json:"approval_artifact_path"`
-	ApprovalReviewPath   string `json:"approval_review_path"`
-	ApprovalReviewFormat string `json:"approval_review_format"`
+	ContainerImage            string `json:"container_image"`
+	NetworkMode               string `json:"network_mode"`
+	ApprovalArtifactPath      string `json:"approval_artifact_path"`
+	ApprovalReviewPath        string `json:"approval_review_path"`
+	ApprovalReviewFormat      string `json:"approval_review_format"`
+	SkipApprovalWhenNoChanges bool   `json:"skip_approval_when_no_changes"`
 	// Optional variable-name restriction. Empty passes all variables;
 	// entries must be identifiers without duplicates.
 	VariableNames []string `json:"variable_names"`
@@ -617,11 +621,12 @@ type swaggerStepTemplateRequest struct {
 	AgentExecutionMode string                  `json:"agent_execution_mode"`
 	AgentSelectors     []string                `json:"agent_selectors"`
 	// Required for local steps and agent container mode; rejected for agent host mode.
-	ContainerImage       string `json:"container_image"`
-	NetworkMode          string `json:"network_mode"`
-	ApprovalArtifactPath string `json:"approval_artifact_path"`
-	ApprovalReviewPath   string `json:"approval_review_path"`
-	ApprovalReviewFormat string `json:"approval_review_format"`
+	ContainerImage            string `json:"container_image"`
+	NetworkMode               string `json:"network_mode"`
+	ApprovalArtifactPath      string `json:"approval_artifact_path"`
+	ApprovalReviewPath        string `json:"approval_review_path"`
+	ApprovalReviewFormat      string `json:"approval_review_format"`
+	SkipApprovalWhenNoChanges bool   `json:"skip_approval_when_no_changes"`
 	// Optional variable-name restriction. Empty passes all variables;
 	// entries must be identifiers without duplicates.
 	VariableNames []string `json:"variable_names"`
@@ -1069,23 +1074,24 @@ type swaggerAgentLabelRequest struct {
 //
 //nolint:unused // Used by Swagger specification generation.
 type swaggerRunbookStep struct {
-	Kind                 string                  `json:"kind"`
-	Ansible              *stepdefinition.Ansible `json:"ansible,omitempty"`
-	Name                 string                  `json:"name"`
-	ScriptBody           string                  `json:"script_body"`
-	Interpreter          string                  `json:"interpreter"`
-	SortOrder            int64                   `json:"sort_order"`
-	TimeoutSeconds       int64                   `json:"timeout_seconds"`
-	MaxRetries           int64                   `json:"max_retries"`
-	ExecutionTarget      string                  `json:"execution_target"`
-	AgentExecutionMode   string                  `json:"agent_execution_mode"`
-	AgentSelectors       []string                `json:"agent_selectors"`
-	ContainerImage       string                  `json:"container_image"`
-	NetworkMode          string                  `json:"network_mode"`
-	ApprovalArtifactPath string                  `json:"approval_artifact_path"`
-	ApprovalReviewPath   string                  `json:"approval_review_path"`
-	ApprovalReviewFormat string                  `json:"approval_review_format"`
-	VariableNames        []string                `json:"variable_names"`
+	Kind                      string                  `json:"kind"`
+	Ansible                   *stepdefinition.Ansible `json:"ansible,omitempty"`
+	Name                      string                  `json:"name"`
+	ScriptBody                string                  `json:"script_body"`
+	Interpreter               string                  `json:"interpreter"`
+	SortOrder                 int64                   `json:"sort_order"`
+	TimeoutSeconds            int64                   `json:"timeout_seconds"`
+	MaxRetries                int64                   `json:"max_retries"`
+	ExecutionTarget           string                  `json:"execution_target"`
+	AgentExecutionMode        string                  `json:"agent_execution_mode"`
+	AgentSelectors            []string                `json:"agent_selectors"`
+	ContainerImage            string                  `json:"container_image"`
+	NetworkMode               string                  `json:"network_mode"`
+	ApprovalArtifactPath      string                  `json:"approval_artifact_path"`
+	ApprovalReviewPath        string                  `json:"approval_review_path"`
+	ApprovalReviewFormat      string                  `json:"approval_review_format"`
+	SkipApprovalWhenNoChanges bool                    `json:"skip_approval_when_no_changes"`
+	VariableNames             []string                `json:"variable_names"`
 }
 
 // swagger:model RunbookSaveRequest

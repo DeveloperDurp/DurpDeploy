@@ -11,21 +11,47 @@ func ParseGateReviewReader(
 	reader io.Reader,
 	format string,
 ) (GateReview, error) {
+	counts, _, err := ParseGateReviewWithClassificationReader(reader, format)
+	return counts, err
+}
+
+// ParseGateReviewWithClassificationReader streams the complete review JSON,
+// returning both action counts and, for Terraform format, a fail-closed
+// no-change classification independent of preview limits or counts.
+func ParseGateReviewWithClassificationReader(
+	reader io.Reader,
+	format string,
+) (GateReview, GateClassification, error) {
 	s := newReviewJSON(reader)
 	var counts GateReview
+	var classification GateClassification
 	var err error
 	if format == "terraform" {
-		counts, _, err = s.terraform(nil)
-	} else {
-		counts, err = s.summary()
+		classifier := &terraformNoChangeClassifier{}
+		counts, _, err = s.terraform(nil, classifier)
+		if err == nil {
+			err = s.finish()
+		}
+		if err != nil {
+			return GateReview{}, GateClassification{}, errors.Join(
+				ErrGateConfig,
+				err,
+			)
+		}
+		classification = classifier.result()
+		return counts, classification, nil
 	}
+	counts, err = s.summary()
 	if err == nil {
 		err = s.finish()
 	}
 	if err != nil {
-		return GateReview{}, errors.Join(ErrGateConfig, err)
+		return GateReview{}, GateClassification{}, errors.Join(
+			ErrGateConfig,
+			err,
+		)
 	}
-	return counts, nil
+	return counts, classification, nil
 }
 
 func (s *reviewJSON) summary() (GateReview, error) {

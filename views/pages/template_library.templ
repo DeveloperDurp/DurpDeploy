@@ -118,7 +118,11 @@ templ LibraryTemplatePage(data LibraryTemplateFormData, currentPath string) {
 						}
 						<p>Timeout: { strconv.FormatInt(step.TimeoutSeconds, 10) } seconds. Retries: { strconv.FormatInt(step.MaxRetries, 10) }.</p>
 						if step.ApprovalArtifactPath != "" {
-							<p>Human approval required after this step. Artifact: { step.ApprovalArtifactPath }. Review: { step.ApprovalReviewPath }. Format: { step.ApprovalReviewFormat }.</p>
+							<p>Human approval required after this step. Artifact: { step.ApprovalArtifactPath }. Review: { step.ApprovalReviewPath }. Format: { step.ApprovalReviewFormat }.
+								if step.SkipApprovalWhenNoChanges {
+									Skip approval when Terraform plan has no changes: enabled.
+								}
+							</p>
 						}
 						<p class="break-all">Variables: { strings.Join(step.VariableNames, ", ") }</p>
 						<pre class="whitespace-pre-wrap break-all mt-3">{ step.ScriptBody }</pre>

@@ -117,7 +117,10 @@ func (h *StepTemplateHandler) CreateTemplate(
 			ApprovalArtifactPath: r.FormValue("approval_artifact_path"),
 			ApprovalReviewPath:   r.FormValue("approval_review_path"),
 			ApprovalReviewFormat: r.FormValue("approval_review_format"),
-			VariableNames:        marshalStepVariableNames(variableNames),
+			SkipApprovalWhenNoChanges: formBoolInt(
+				r.FormValue("skip_approval_when_no_changes"),
+			),
+			VariableNames: marshalStepVariableNames(variableNames),
 		}
 		WriteFormError(
 			w,
@@ -143,7 +146,10 @@ func (h *StepTemplateHandler) CreateTemplate(
 			ApprovalArtifactPath: r.FormValue("approval_artifact_path"),
 			ApprovalReviewPath:   r.FormValue("approval_review_path"),
 			ApprovalReviewFormat: r.FormValue("approval_review_format"),
-			VariableNames:        marshalStepVariableNames(variableNames),
+			SkipApprovalWhenNoChanges: formBoolInt(
+				r.FormValue("skip_approval_when_no_changes"),
+			),
+			VariableNames: marshalStepVariableNames(variableNames),
 		}
 		WriteFormError(
 			w,
@@ -182,7 +188,10 @@ func (h *StepTemplateHandler) CreateTemplate(
 				ApprovalArtifactPath: r.FormValue("approval_artifact_path"),
 				ApprovalReviewPath:   r.FormValue("approval_review_path"),
 				ApprovalReviewFormat: r.FormValue("approval_review_format"),
-				VariableNames:        marshalStepVariableNames(variableNames),
+				SkipApprovalWhenNoChanges: formBoolInt(
+					r.FormValue("skip_approval_when_no_changes"),
+				),
+				VariableNames: marshalStepVariableNames(variableNames),
 			}
 			WriteFormError(
 				w,
@@ -306,7 +315,10 @@ func (h *StepTemplateHandler) UpdateTemplate(
 			ApprovalArtifactPath: r.FormValue("approval_artifact_path"),
 			ApprovalReviewPath:   r.FormValue("approval_review_path"),
 			ApprovalReviewFormat: r.FormValue("approval_review_format"),
-			VariableNames:        marshalStepVariableNames(variableNames),
+			SkipApprovalWhenNoChanges: formBoolInt(
+				r.FormValue("skip_approval_when_no_changes"),
+			),
+			VariableNames: marshalStepVariableNames(variableNames),
 		}
 		WriteFormError(
 			w,
@@ -333,7 +345,10 @@ func (h *StepTemplateHandler) UpdateTemplate(
 			ApprovalArtifactPath: r.FormValue("approval_artifact_path"),
 			ApprovalReviewPath:   r.FormValue("approval_review_path"),
 			ApprovalReviewFormat: r.FormValue("approval_review_format"),
-			VariableNames:        marshalStepVariableNames(variableNames),
+			SkipApprovalWhenNoChanges: formBoolInt(
+				r.FormValue("skip_approval_when_no_changes"),
+			),
+			VariableNames: marshalStepVariableNames(variableNames),
 		}
 		WriteFormError(
 			w,
@@ -383,7 +398,10 @@ func (h *StepTemplateHandler) UpdateTemplate(
 				ApprovalArtifactPath: r.FormValue("approval_artifact_path"),
 				ApprovalReviewPath:   r.FormValue("approval_review_path"),
 				ApprovalReviewFormat: r.FormValue("approval_review_format"),
-				VariableNames:        marshalStepVariableNames(variableNames),
+				SkipApprovalWhenNoChanges: formBoolInt(
+					r.FormValue("skip_approval_when_no_changes"),
+				),
+				VariableNames: marshalStepVariableNames(variableNames),
 			}
 			WriteFormError(
 				w,
@@ -527,15 +545,16 @@ func (h *StepTemplateHandler) InsertTemplate(
 		ProjectID: projectID,
 		Name:      tpl.Name,
 		Kind:      tpl.Kind, AnsibleJson: tpl.AnsibleJson,
-		ScriptBody:           tpl.ScriptBody,
-		Interpreter:          tpl.Interpreter,
-		ContainerImage:       tpl.ContainerImage,
-		AgentExecutionMode:   tpl.AgentExecutionMode,
-		NetworkMode:          tpl.NetworkMode,
-		ApprovalArtifactPath: tpl.ApprovalArtifactPath,
-		ApprovalReviewPath:   tpl.ApprovalReviewPath,
-		ApprovalReviewFormat: tpl.ApprovalReviewFormat,
-		VariableNames:        tpl.VariableNames,
+		ScriptBody:                tpl.ScriptBody,
+		Interpreter:               tpl.Interpreter,
+		ContainerImage:            tpl.ContainerImage,
+		AgentExecutionMode:        tpl.AgentExecutionMode,
+		NetworkMode:               tpl.NetworkMode,
+		ApprovalArtifactPath:      tpl.ApprovalArtifactPath,
+		ApprovalReviewPath:        tpl.ApprovalReviewPath,
+		ApprovalReviewFormat:      tpl.ApprovalReviewFormat,
+		SkipApprovalWhenNoChanges: tpl.SkipApprovalWhenNoChanges,
+		VariableNames:             tpl.VariableNames,
 		// ponytail: StepTemplate has no timeout or max_retries field yet;
 		// new step inherits defaults (0/0).
 	}
@@ -607,15 +626,16 @@ func (h *StepTemplateHandler) SaveStepAsTemplate(
 	params := db.CreateStepTemplateParams{
 		Name: step.Name,
 		Kind: step.Kind, AnsibleJson: step.AnsibleJson,
-		ScriptBody:           step.ScriptBody,
-		Interpreter:          step.Interpreter,
-		ContainerImage:       step.ContainerImage,
-		AgentExecutionMode:   step.AgentExecutionMode,
-		NetworkMode:          step.NetworkMode,
-		ApprovalArtifactPath: step.ApprovalArtifactPath,
-		ApprovalReviewPath:   step.ApprovalReviewPath,
-		ApprovalReviewFormat: step.ApprovalReviewFormat,
-		VariableNames:        step.VariableNames,
+		ScriptBody:                step.ScriptBody,
+		Interpreter:               step.Interpreter,
+		ContainerImage:            step.ContainerImage,
+		AgentExecutionMode:        step.AgentExecutionMode,
+		NetworkMode:               step.NetworkMode,
+		ApprovalArtifactPath:      step.ApprovalArtifactPath,
+		ApprovalReviewPath:        step.ApprovalReviewPath,
+		ApprovalReviewFormat:      step.ApprovalReviewFormat,
+		SkipApprovalWhenNoChanges: step.SkipApprovalWhenNoChanges,
+		VariableNames:             step.VariableNames,
 	}
 	selectors, err := h.repo.Queries.ListStepAgentSelectors(
 		r.Context(),

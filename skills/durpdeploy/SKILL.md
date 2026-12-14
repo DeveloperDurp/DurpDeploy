@@ -1811,7 +1811,23 @@ If Bash verification is configured, keep server container execution enabled.
 Local steps accept `network_mode` (`none` by default, or `bridge`). Artifact
 gates use `approval_artifact_path`, `approval_review_path`, and
 `approval_review_format` (`summary` or `terraform`), relative to
-`DURPDEPLOY_STAGE_DIR`. A gated deployment pauses before the next step and
+`DURPDEPLOY_STAGE_DIR`. Local Terraform gates also accept
+`skip_approval_when_no_changes` (`false` by default). The server rejects
+`skip_approval_when_no_changes: true` on non-gated steps, `summary` gates,
+agent steps, and runbooks. Release and deployment snapshots preserve this
+setting.
+
+When enabled, the server skips manual artifact approval after cleanup if the
+`format_version: "1.2"` Terraform plan reports `complete: true`, `errored: false`,
+and `applyable: false`. All resource and output actions must be `["no-op"]`,
+with no drift, moves, imports, deferred changes, or failed checks. The server
+continues the deployment with the exact saved artifact and sets
+`decision_kind: "automatic_no_changes"` with no human approver. It also records
+an `artifact_approval_skipped` audit event. Plans with changes, output-only
+changes, missing status flags, older formats, or indeterminate results still
+wait for manual approval. `review_source: "step_output"` and
+`review_verified: false` remain unchanged, and lifecycle or pre-deployment
+approvals remain unchanged. A gated deployment pauses before the next step and
 reserves its project/environment slot; later deployments and runbooks for that
 same project and environment queue until it completes, is
 rejected, is cancelled, or expires. Artifact approval retains its queue slot.
@@ -1837,7 +1853,8 @@ Runtime staging capacity, scratch capacity, disk space, and memory still constra
 If approval publication fails, the generation step reports `failed`.
 Read the `Artifact approval failed:` diagnostic in `GET /api/v1/deployments/{id}/logs.txt`.
 `GET /api/v1/deployments/{id}/artifact-gates` returns counts, checksums,
-revision, expiry, status, and approver metadata, including
+revision, expiry, status, `no_change_classification`, `classification_reason`,
+`decision_kind`, `decision_reason`, and approver metadata, including
 `decision_ready` (true only while the deployment is waiting for a decision
 and this gate is awaiting and unexpired),
 `review_format` (`terraform` or `summary`), `review_source: "step_output"`

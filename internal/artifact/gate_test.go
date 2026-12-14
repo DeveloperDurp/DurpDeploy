@@ -132,6 +132,7 @@ func TestGateConfigRejectsInvalidNetworkAndPaths(t *testing.T) {
 			input[2],
 			input[3],
 			input[4],
+			false,
 		)
 		// Then: unsafe network/path combinations are rejected.
 		if !errors.Is(err, ErrGateConfig) {

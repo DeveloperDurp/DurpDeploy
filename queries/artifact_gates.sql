@@ -13,8 +13,8 @@ AND EXISTS (SELECT 1 FROM deployments WHERE id = artifact_gate_runs.deployment_i
 UPDATE artifact_gate_runs SET next_step = ?, claimed = 0 WHERE deployment_id = ?;
 
 -- name: CreateArtifactGate :exec
-INSERT INTO artifact_gates (deployment_id, step_index, status, artifact_path, artifact_sha256, bundle_sha256, bundle_size, review, created_at, expires_at)
-VALUES (?, ?, 'awaiting', ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO artifact_gates (deployment_id, step_index, status, artifact_path, artifact_sha256, bundle_sha256, bundle_size, review, no_change_classification, classification_reason, created_at, expires_at)
+VALUES (?, ?, 'awaiting', ?, ?, ?, ?, ?, ?, ?, ?, ?); -- NOSONAR: schema-constrained sqlc state literals; PL/SQL constants are not portable
 
 -- name: GetArtifactGate :one
 SELECT * FROM artifact_gates WHERE deployment_id = ? AND step_index = ?;
@@ -29,9 +29,31 @@ INSERT INTO artifact_gate_chunks (deployment_id, step_index, chunk_index, cipher
 SELECT ciphertext FROM artifact_gate_chunks WHERE deployment_id = ? AND step_index = ? AND chunk_index = ?;
 
 -- name: ApproveArtifactGate :execrows
-UPDATE artifact_gates SET status = 'approved', approved_by = ?, approved_at = ?
+UPDATE artifact_gates SET status = 'approved', decision_kind = 'manual', decision_reason = '', approved_by = ?, approved_at = ? -- NOSONAR: schema-constrained sqlc state literals; PL/SQL constants are not portable
 WHERE deployment_id = ? AND step_index = ? AND status = 'awaiting'
 AND artifact_sha256 = ? AND revision = ? AND expires_at > sqlc.arg(now);
+
+-- name: AutoApproveArtifactGate :execrows
+UPDATE artifact_gates
+SET status = 'approved', decision_kind = 'automatic_no_changes', decision_reason = sqlc.arg(decision_reason), approved_by = NULL, approved_at = sqlc.arg(approved_at)
+WHERE deployment_id = sqlc.arg(deployment_id) AND step_index = sqlc.arg(step_index) AND status = 'awaiting'
+AND no_change_classification = 'no_changes'
+AND artifact_sha256 = sqlc.arg(artifact_sha256) AND revision = sqlc.arg(revision) AND expires_at > sqlc.arg(now);
+
+-- name: ListRecoverableAutoApproveArtifactGates :many
+SELECT g.deployment_id, g.step_index, g.revision, g.artifact_sha256, d.release_id, d.environment_id
+FROM artifact_gates g
+JOIN deployments d ON d.id = g.deployment_id
+JOIN artifact_gate_runs r ON r.deployment_id = g.deployment_id
+JOIN deployment_steps s ON s.deployment_id = g.deployment_id AND s.step_index = g.step_index
+WHERE d.status = 'awaiting_artifact_approval' -- NOSONAR: schema-constrained sqlc state literals; PL/SQL constants are not portable
+AND g.status = 'awaiting'
+AND g.step_index = r.next_step - 1
+AND g.no_change_classification = 'no_changes'
+AND g.expires_at > sqlc.arg(now)
+AND s.skip_approval_when_no_changes = 1
+AND s.approval_review_format = 'terraform'
+ORDER BY g.deployment_id ASC, g.step_index ASC;
 
 -- name: FinishArtifactGates :exec
 UPDATE artifact_gates SET status = ? WHERE deployment_id = ? AND status = 'awaiting';

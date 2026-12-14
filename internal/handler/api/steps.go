@@ -396,10 +396,11 @@ func (h *StepHandler) ReorderSteps(w http.ResponseWriter, r *http.Request) {
 				TimeoutSeconds: step.TimeoutSeconds, MaxRetries: step.MaxRetries,
 				Interpreter: step.Interpreter, ContainerImage: step.ContainerImage,
 				AgentExecutionMode: step.AgentExecutionMode, NetworkMode: step.NetworkMode,
-				ApprovalArtifactPath: step.ApprovalArtifactPath,
-				ApprovalReviewPath:   step.ApprovalReviewPath,
-				ApprovalReviewFormat: step.ApprovalReviewFormat,
-				VariableNames:        step.VariableNames,
+				ApprovalArtifactPath:      step.ApprovalArtifactPath,
+				ApprovalReviewPath:        step.ApprovalReviewPath,
+				ApprovalReviewFormat:      step.ApprovalReviewFormat,
+				SkipApprovalWhenNoChanges: step.SkipApprovalWhenNoChanges,
+				VariableNames:             step.VariableNames,
 			}
 			if _, err := q.UpdateStep(ctx, params); err != nil {
 				return err

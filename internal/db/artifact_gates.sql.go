@@ -25,7 +25,7 @@ func (q *Queries) AdvanceArtifactGateRun(ctx context.Context, arg AdvanceArtifac
 }
 
 const approveArtifactGate = `-- name: ApproveArtifactGate :execrows
-UPDATE artifact_gates SET status = 'approved', approved_by = ?, approved_at = ?
+UPDATE artifact_gates SET status = 'approved', decision_kind = 'manual', decision_reason = '', approved_by = ?, approved_at = ? -- NOSONAR: schema-constrained sqlc state literals; PL/SQL constants are not portable
 WHERE deployment_id = ? AND step_index = ? AND status = 'awaiting'
 AND artifact_sha256 = ? AND revision = ? AND expires_at > ?7
 `
@@ -43,6 +43,40 @@ type ApproveArtifactGateParams struct {
 func (q *Queries) ApproveArtifactGate(ctx context.Context, arg ApproveArtifactGateParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, approveArtifactGate,
 		arg.ApprovedBy,
+		arg.ApprovedAt,
+		arg.DeploymentID,
+		arg.StepIndex,
+		arg.ArtifactSha256,
+		arg.Revision,
+		arg.Now,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const autoApproveArtifactGate = `-- name: AutoApproveArtifactGate :execrows
+UPDATE artifact_gates
+SET status = 'approved', decision_kind = 'automatic_no_changes', decision_reason = ?1, approved_by = NULL, approved_at = ?2
+WHERE deployment_id = ?3 AND step_index = ?4 AND status = 'awaiting'
+AND no_change_classification = 'no_changes'
+AND artifact_sha256 = ?5 AND revision = ?6 AND expires_at > ?7
+`
+
+type AutoApproveArtifactGateParams struct {
+	DecisionReason string        `json:"decision_reason"`
+	ApprovedAt     sql.NullInt64 `json:"approved_at"`
+	DeploymentID   int64         `json:"deployment_id"`
+	StepIndex      int64         `json:"step_index"`
+	ArtifactSha256 string        `json:"artifact_sha256"`
+	Revision       int64         `json:"revision"`
+	Now            int64         `json:"now"`
+}
+
+func (q *Queries) AutoApproveArtifactGate(ctx context.Context, arg AutoApproveArtifactGateParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, autoApproveArtifactGate,
+		arg.DecisionReason,
 		arg.ApprovedAt,
 		arg.DeploymentID,
 		arg.StepIndex,
@@ -102,20 +136,22 @@ func (q *Queries) CountGateEnvironmentConflicts(ctx context.Context, arg CountGa
 }
 
 const createArtifactGate = `-- name: CreateArtifactGate :exec
-INSERT INTO artifact_gates (deployment_id, step_index, status, artifact_path, artifact_sha256, bundle_sha256, bundle_size, review, created_at, expires_at)
-VALUES (?, ?, 'awaiting', ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO artifact_gates (deployment_id, step_index, status, artifact_path, artifact_sha256, bundle_sha256, bundle_size, review, no_change_classification, classification_reason, created_at, expires_at)
+VALUES (?, ?, 'awaiting', ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type CreateArtifactGateParams struct {
-	DeploymentID   int64  `json:"deployment_id"`
-	StepIndex      int64  `json:"step_index"`
-	ArtifactPath   string `json:"artifact_path"`
-	ArtifactSha256 string `json:"artifact_sha256"`
-	BundleSha256   string `json:"bundle_sha256"`
-	BundleSize     int64  `json:"bundle_size"`
-	Review         string `json:"review"`
-	CreatedAt      int64  `json:"created_at"`
-	ExpiresAt      int64  `json:"expires_at"`
+	DeploymentID           int64  `json:"deployment_id"`
+	StepIndex              int64  `json:"step_index"`
+	ArtifactPath           string `json:"artifact_path"`
+	ArtifactSha256         string `json:"artifact_sha256"`
+	BundleSha256           string `json:"bundle_sha256"`
+	BundleSize             int64  `json:"bundle_size"`
+	Review                 string `json:"review"`
+	NoChangeClassification string `json:"no_change_classification"`
+	ClassificationReason   string `json:"classification_reason"`
+	CreatedAt              int64  `json:"created_at"`
+	ExpiresAt              int64  `json:"expires_at"`
 }
 
 func (q *Queries) CreateArtifactGate(ctx context.Context, arg CreateArtifactGateParams) error {
@@ -127,6 +163,8 @@ func (q *Queries) CreateArtifactGate(ctx context.Context, arg CreateArtifactGate
 		arg.BundleSha256,
 		arg.BundleSize,
 		arg.Review,
+		arg.NoChangeClassification,
+		arg.ClassificationReason,
 		arg.CreatedAt,
 		arg.ExpiresAt,
 	)
@@ -254,7 +292,8 @@ func (q *Queries) FinishArtifactGates(ctx context.Context, arg FinishArtifactGat
 }
 
 const getArtifactGate = `-- name: GetArtifactGate :one
-SELECT deployment_id, step_index, revision, status, artifact_path, artifact_sha256, bundle_sha256, bundle_size, review, created_at, expires_at, approved_by, approved_at FROM artifact_gates WHERE deployment_id = ? AND step_index = ?
+
+SELECT deployment_id, step_index, revision, status, artifact_path, artifact_sha256, bundle_sha256, bundle_size, review, created_at, expires_at, approved_by, approved_at, no_change_classification, classification_reason, decision_kind, decision_reason FROM artifact_gates WHERE deployment_id = ? AND step_index = ?
 `
 
 type GetArtifactGateParams struct {
@@ -262,6 +301,7 @@ type GetArtifactGateParams struct {
 	StepIndex    int64 `json:"step_index"`
 }
 
+// NOSONAR: schema-constrained sqlc state literals; PL/SQL constants are not portable
 func (q *Queries) GetArtifactGate(ctx context.Context, arg GetArtifactGateParams) (ArtifactGate, error) {
 	row := q.db.QueryRowContext(ctx, getArtifactGate, arg.DeploymentID, arg.StepIndex)
 	var i ArtifactGate
@@ -279,6 +319,10 @@ func (q *Queries) GetArtifactGate(ctx context.Context, arg GetArtifactGateParams
 		&i.ExpiresAt,
 		&i.ApprovedBy,
 		&i.ApprovedAt,
+		&i.NoChangeClassification,
+		&i.ClassificationReason,
+		&i.DecisionKind,
+		&i.DecisionReason,
 	)
 	return i, err
 }
@@ -362,7 +406,7 @@ func (q *Queries) ListArtifactGateChunkKeys(ctx context.Context) ([]ListArtifact
 }
 
 const listArtifactGates = `-- name: ListArtifactGates :many
-SELECT deployment_id, step_index, revision, status, artifact_path, artifact_sha256, bundle_sha256, bundle_size, review, created_at, expires_at, approved_by, approved_at FROM artifact_gates WHERE deployment_id = ? ORDER BY step_index
+SELECT deployment_id, step_index, revision, status, artifact_path, artifact_sha256, bundle_sha256, bundle_size, review, created_at, expires_at, approved_by, approved_at, no_change_classification, classification_reason, decision_kind, decision_reason FROM artifact_gates WHERE deployment_id = ? ORDER BY step_index
 `
 
 func (q *Queries) ListArtifactGates(ctx context.Context, deploymentID int64) ([]ArtifactGate, error) {
@@ -388,6 +432,65 @@ func (q *Queries) ListArtifactGates(ctx context.Context, deploymentID int64) ([]
 			&i.ExpiresAt,
 			&i.ApprovedBy,
 			&i.ApprovedAt,
+			&i.NoChangeClassification,
+			&i.ClassificationReason,
+			&i.DecisionKind,
+			&i.DecisionReason,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRecoverableAutoApproveArtifactGates = `-- name: ListRecoverableAutoApproveArtifactGates :many
+SELECT g.deployment_id, g.step_index, g.revision, g.artifact_sha256, d.release_id, d.environment_id
+FROM artifact_gates g
+JOIN deployments d ON d.id = g.deployment_id
+JOIN artifact_gate_runs r ON r.deployment_id = g.deployment_id
+JOIN deployment_steps s ON s.deployment_id = g.deployment_id AND s.step_index = g.step_index
+WHERE d.status = 'awaiting_artifact_approval' -- NOSONAR: schema-constrained sqlc state literals; PL/SQL constants are not portable
+AND g.status = 'awaiting'
+AND g.step_index = r.next_step - 1
+AND g.no_change_classification = 'no_changes'
+AND g.expires_at > ?1
+AND s.skip_approval_when_no_changes = 1
+AND s.approval_review_format = 'terraform'
+ORDER BY g.deployment_id ASC, g.step_index ASC
+`
+
+type ListRecoverableAutoApproveArtifactGatesRow struct {
+	DeploymentID   int64  `json:"deployment_id"`
+	StepIndex      int64  `json:"step_index"`
+	Revision       int64  `json:"revision"`
+	ArtifactSha256 string `json:"artifact_sha256"`
+	ReleaseID      int64  `json:"release_id"`
+	EnvironmentID  int64  `json:"environment_id"`
+}
+
+func (q *Queries) ListRecoverableAutoApproveArtifactGates(ctx context.Context, now int64) ([]ListRecoverableAutoApproveArtifactGatesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listRecoverableAutoApproveArtifactGates, now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRecoverableAutoApproveArtifactGatesRow
+	for rows.Next() {
+		var i ListRecoverableAutoApproveArtifactGatesRow
+		if err := rows.Scan(
+			&i.DeploymentID,
+			&i.StepIndex,
+			&i.Revision,
+			&i.ArtifactSha256,
+			&i.ReleaseID,
+			&i.EnvironmentID,
 		); err != nil {
 			return nil, err
 		}

@@ -109,6 +109,7 @@ case ${1:?usage: ci_test_shard.sh SUITE} in
       TestArtifactGateEnvironmentQueueE2E
       TestArtifactGateImagePruneRetentionE2E
       TestArtifactGateMultipleReviewsE2E
+      TestArtifactGateNoChangesAPIWebE2E
       TestArtifactGatePublicationAllowsWritesDuringPreparationE2E
       TestArtifactGatePublishingCancellationE2E
       TestArtifactGatePublishingRecoverySafetyE2E

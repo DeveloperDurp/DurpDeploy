@@ -122,6 +122,9 @@ func (d Definition) validateAnsibleKind() error {
 			"Ansible requires an explicit none or bridge network selection",
 		)
 	}
+	if d.SkipApprovalWhenNoChanges {
+		return errors.New("Ansible steps cannot skip artifact approval")
+	}
 	_, err := d.Ansible.Targets()
 	return err
 }

@@ -223,7 +223,7 @@ func TestConfiguredApprovalBundleNodeLimit(t *testing.T) {
 		} else {
 			require.NoError(t, nodeErr)
 		}
-		_, _, err := CopyGateBundleWithLimits(
+		_, _, _, err := CopyGateBundleWithLimits(
 			t.Context(),
 			bytes.NewReader(archive.Bytes()),
 			io.Discard,

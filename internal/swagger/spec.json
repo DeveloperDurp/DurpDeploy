@@ -16497,14 +16497,26 @@
           "format": "int64",
           "x-go-name": "BundleSize"
         },
+        "classification_reason": {
+          "type": "string",
+          "x-go-name": "ClassificationReason"
+        },
         "created_at": {
           "type": "integer",
           "format": "int64",
           "x-go-name": "CreatedAt"
         },
+        "decision_kind": {
+          "type": "string",
+          "x-go-name": "DecisionKind"
+        },
         "decision_ready": {
           "type": "boolean",
           "x-go-name": "DecisionReady"
+        },
+        "decision_reason": {
+          "type": "string",
+          "x-go-name": "DecisionReason"
         },
         "deployment_id": {
           "type": "integer",
@@ -16515,6 +16527,10 @@
           "type": "integer",
           "format": "int64",
           "x-go-name": "ExpiresAt"
+        },
+        "no_change_classification": {
+          "type": "string",
+          "x-go-name": "NoChangeClassification"
         },
         "review": {
           "$ref": "#/definitions/GateReview"
@@ -17267,6 +17283,10 @@
         "script_body": {
           "type": "string",
           "x-go-name": "ScriptBody"
+        },
+        "skip_approval_when_no_changes": {
+          "type": "boolean",
+          "x-go-name": "SkipApprovalWhenNoChanges"
         },
         "sort_order": {
           "type": "integer",
@@ -20869,6 +20889,10 @@
           "type": "string",
           "x-go-name": "ScriptBody"
         },
+        "skip_approval_when_no_changes": {
+          "type": "boolean",
+          "x-go-name": "SkipApprovalWhenNoChanges"
+        },
         "sort_order": {
           "type": "integer",
           "format": "int64",
@@ -21210,6 +21234,10 @@
           "type": "string",
           "x-go-name": "ScriptBody"
         },
+        "skip_approval_when_no_changes": {
+          "type": "boolean",
+          "x-go-name": "SkipApprovalWhenNoChanges"
+        },
         "sort_order": {
           "type": "integer",
           "format": "int64",
@@ -21305,6 +21333,10 @@
           "type": "string",
           "x-go-name": "ScriptBody"
         },
+        "skip_approval_when_no_changes": {
+          "type": "boolean",
+          "x-go-name": "SkipApprovalWhenNoChanges"
+        },
         "sort_order": {
           "type": "integer",
           "format": "int64",
@@ -21395,6 +21427,10 @@
           "type": "string",
           "x-go-name": "ScriptBody"
         },
+        "skip_approval_when_no_changes": {
+          "type": "boolean",
+          "x-go-name": "SkipApprovalWhenNoChanges"
+        },
         "variable_names": {
           "type": "array",
           "items": {
@@ -21473,6 +21509,10 @@
         "script_body": {
           "type": "string",
           "x-go-name": "ScriptBody"
+        },
+        "skip_approval_when_no_changes": {
+          "type": "boolean",
+          "x-go-name": "SkipApprovalWhenNoChanges"
         },
         "variable_names": {
           "description": "Optional variable-name restriction. Empty passes all variables;\nentries must be identifiers without duplicates.",
@@ -21553,6 +21593,10 @@
         "script_body": {
           "type": "string",
           "x-go-name": "ScriptBody"
+        },
+        "skip_approval_when_no_changes": {
+          "type": "boolean",
+          "x-go-name": "SkipApprovalWhenNoChanges"
         },
         "template_id": {
           "type": "integer",

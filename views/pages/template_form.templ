@@ -2,6 +2,7 @@ package pages
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 
 	"durpdeploy/internal/db"
@@ -160,7 +161,13 @@ templ TemplateFormContent(tpl *db.StepTemplate, isNew bool, errorMsg string) {
 				/>
 				<label class="label"><span class="label-text-alt">Leave empty to pass all project variables. Enter names to restrict this step.</span></label>
 			</div>
-			<fieldset class="space-y-3" x-cloak x-show="executionTarget === 'local'" x-bind:disabled="executionTarget !== 'local'">
+			<fieldset
+				class="space-y-3"
+				x-cloak
+				x-show="executionTarget === 'local'"
+				x-bind:disabled="executionTarget !== 'local'"
+				x-data={ fmt.Sprintf("{ reviewFormat: %q }", approvalReviewFormatValue(tpl.ApprovalReviewFormat)) }
+			>
 				<legend class="font-semibold">Network and artifact approval</legend>
 				<label class="label" for={ "template-network-mode" }>Container network</label>
 				<select id={ "template-network-mode" } name="network_mode" class="select select-bordered w-full"><option value="none" selected?={ tpl.NetworkMode != "bridge" }>Isolated</option><option value="bridge" selected?={ tpl.NetworkMode == "bridge" }>Network enabled</option></select>
@@ -169,7 +176,14 @@ templ TemplateFormContent(tpl *db.StepTemplate, isNew bool, errorMsg string) {
 				<label class="label" for={ "template-approval_review_path" }>Review JSON path</label>
 				<input id={ "template-approval_review_path" } name="approval_review_path" value={ tpl.ApprovalReviewPath } class="input input-bordered w-full" type="text"/>
 				<label class="label" for={ "template-review-format" }>Review format</label>
-				<select id={ "template-review-format" } name="approval_review_format" class="select select-bordered w-full"><option value="" selected?={ tpl.ApprovalReviewFormat == "" }>No approval gate</option><option value="summary" selected?={ tpl.ApprovalReviewFormat == "summary" }>Action counts</option><option value="terraform" selected?={ tpl.ApprovalReviewFormat == "terraform" }>Terraform show JSON</option></select>
+				<select id={ "template-review-format" } name="approval_review_format" x-model="reviewFormat" class="select select-bordered w-full"><option value="" selected?={ tpl.ApprovalReviewFormat == "" }>No approval gate</option><option value="summary" selected?={ tpl.ApprovalReviewFormat == "summary" }>Action counts</option><option value="terraform" selected?={ tpl.ApprovalReviewFormat == "terraform" }>Terraform show JSON</option></select>
+				<label class="label cursor-pointer" x-cloak x-show="kind !== 'ansible' && reviewFormat === 'terraform'">
+					<span class="flex items-center gap-2">
+						<input id="template-skip-no-changes" type="checkbox" name="skip_approval_when_no_changes" value="true" checked?={ tpl.SkipApprovalWhenNoChanges != 0 } x-bind:disabled="kind === 'ansible' || reviewFormat !== 'terraform'" class="checkbox checkbox-sm"/>
+						<span>Skip approval when the Terraform plan has no changes</span>
+					</span>
+				</label>
+				<p class="text-sm opacity-80" x-cloak x-show="kind !== 'ansible' && reviewFormat === 'terraform'">Automatic continuation uses the step-supplied Terraform show JSON (format_version 1.2 with complete=true, errored=false, applyable=false, and only no-op resource and output changes). Checksums bind the saved files together but do not independently verify the plan; plans with changes, output changes, drift, moves, imports, failed checks, or missing flags still require manual approval.</p>
 				<p class="text-sm">Paths are relative to DURPDEPLOY_STAGE_DIR. A gate pauses after this step; subsequent steps use DURPDEPLOY_APPROVED_DIR. Gated deployments require local execution and zero retries.</p>
 			</fieldset>
 			<div class="form-control" x-show="kind !== 'ansible'">

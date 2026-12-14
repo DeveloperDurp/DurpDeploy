@@ -50,7 +50,7 @@ func CopyGateBundle(
 	target io.Writer,
 	artifactPath, reviewPath, format string,
 ) (string, GateReview, error) {
-	return CopyGateBundleWithLimits(
+	checksum, review, _, err := CopyGateBundleWithLimits(
 		ctx,
 		source,
 		target,
@@ -59,6 +59,7 @@ func CopyGateBundle(
 		format,
 		config.Defaults().Limits.Artifact,
 	)
+	return checksum, review, err
 }
 
 // CopyGateBundleWithLimits applies the captured node budget to approval contexts.
@@ -68,7 +69,7 @@ func CopyGateBundleWithLimits(
 	target io.Writer,
 	artifactPath, reviewPath, format string,
 	limits config.ArtifactLimits,
-) (string, GateReview, error) {
+) (string, GateReview, GateClassification, error) {
 	reader := tar.NewReader(source)
 	bundle := gateBundleWriter{
 		writer:       tar.NewWriter(target),
@@ -79,39 +80,39 @@ func CopyGateBundleWithLimits(
 	seen := make(map[string]bool)
 	for {
 		if err := ctx.Err(); err != nil {
-			return "", bundle.review, err
+			return "", bundle.review, bundle.classification, err
 		}
 		header, err := reader.Next()
 		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
-			return "", bundle.review, ErrInvalid
+			return "", bundle.review, bundle.classification, ErrInvalid
 		}
 		canonical, err := canonicalGateHeader(header, seen, limits.StagingNodes)
 		if err != nil {
-			return "", bundle.review, err
+			return "", bundle.review, bundle.classification, err
 		}
 		if canonical == nil {
 			continue
 		}
 		if err := bundle.writeEntry(reader, canonical); err != nil {
-			return "", bundle.review, err
+			return "", bundle.review, bundle.classification, err
 		}
 	}
 	if bundle.checksum == "" {
-		return "", bundle.review, fmt.Errorf(
+		return "", bundle.review, bundle.classification, fmt.Errorf(
 			"approval artifact file is missing: %w",
 			ErrInvalid,
 		)
 	}
 	if !seen[reviewPath] {
-		return "", bundle.review, fmt.Errorf(
+		return "", bundle.review, bundle.classification, fmt.Errorf(
 			"approval review file is missing: %w",
 			ErrInvalid,
 		)
 	}
-	return bundle.checksum, bundle.review, bundle.writer.Close()
+	return bundle.checksum, bundle.review, bundle.classification, bundle.writer.Close()
 }
 
 func canonicalGateHeader(
@@ -154,12 +155,13 @@ func canonicalGateHeader(
 }
 
 type gateBundleWriter struct {
-	writer       *tar.Writer
-	artifactPath string
-	reviewPath   string
-	format       string
-	checksum     string
-	review       GateReview
+	writer         *tar.Writer
+	artifactPath   string
+	reviewPath     string
+	format         string
+	checksum       string
+	review         GateReview
+	classification GateClassification
 }
 
 func (b *gateBundleWriter) writeEntry(
@@ -177,7 +179,7 @@ func (b *gateBundleWriter) writeEntry(
 			)
 		}
 		var err error
-		b.review, err = ParseGateReviewReader(
+		b.review, b.classification, err = ParseGateReviewWithClassificationReader(
 			io.TeeReader(source, b.writer),
 			b.format,
 		)

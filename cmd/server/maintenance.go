@@ -28,6 +28,9 @@ func maintainServerState(ctx context.Context, repo *repository.Repository,
 			if err := repo.MaintainArtifactGates(ctx); err != nil {
 				slog.Error("artifact gate maintenance", "err", err)
 			}
+			if err := rnr.RecoverAutoApproveArtifactGates(ctx); err != nil {
+				slog.Error("artifact gate auto-approval recovery", "err", err)
+			}
 			if err := rnr.CleanupArtifactGateImages(ctx); err != nil {
 				slog.Error("artifact image cleanup", "err", err)
 			}

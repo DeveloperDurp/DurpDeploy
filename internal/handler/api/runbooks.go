@@ -285,7 +285,9 @@ func (h *RunbookHandler) validateRunbookStep(
 		step.ApprovalArtifactPath,
 		step.ApprovalReviewPath,
 		step.ApprovalReviewFormat,
-	); err != nil || step.ApprovalArtifactPath != "" {
+		step.SkipApprovalWhenNoChanges,
+	); err != nil || step.ApprovalArtifactPath != "" ||
+		step.SkipApprovalWhenNoChanges {
 		RespondError(
 			w,
 			http.StatusUnprocessableEntity,

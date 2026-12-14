@@ -54,8 +54,9 @@ VALUES(?,1)`, dep.ID); err != nil {
 	}
 	if _, err := repo.DB.ExecContext(t.Context(), `
 INSERT INTO artifact_gates(deployment_id,step_index,status,artifact_path,
-artifact_sha256,bundle_sha256,bundle_size,review,created_at,expires_at,approved_by)
-VALUES(?,0,'approved','plan',?,?,?,'{}',0,?,1)`,
+artifact_sha256,bundle_sha256,bundle_size,review,decision_kind,created_at,
+expires_at,approved_by)
+VALUES(?,0,'approved','plan',?,?,?,'{}','manual',0,?,1)`,
 		dep.ID, checksum, bundleChecksum, bundle.Len(), time.Now().Unix()+60); err != nil {
 		t.Fatal(err)
 	}

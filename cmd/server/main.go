@@ -355,12 +355,15 @@ func runServer() {
 	if err := repo.MaintainArtifactGates(ctx); err != nil {
 		slog.Error("artifact gate maintenance", "err", err)
 	}
-	go maintainServerState(ctx, repo, rnr)
 	var shutdownWG sync.WaitGroup
 	shutdownWG.Go(func() {
 		api.NewStepHandler(repo).RunGitStepChecks(ctx)
 	})
 	recoverPendingDeployments(ctx, rnr, repo)
+	if err := rnr.RecoverAutoApproveArtifactGates(ctx); err != nil {
+		slog.Error("artifact gate auto-approval recovery", "err", err)
+	}
+	go maintainServerState(ctx, repo, rnr)
 	go rnr.ServeQueue(ctx)
 	sched.Start(ctx)
 	defer sched.Stop()

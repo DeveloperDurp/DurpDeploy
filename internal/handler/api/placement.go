@@ -15,7 +15,8 @@ type stepResponse struct {
 	Ansible     *stepdefinition.Ansible `json:"ansible,omitempty"`
 	AnsibleJSON string                  `json:"ansible_json,omitempty"`
 	db.Step
-	AgentSelectors []string `json:"agent_selectors"`
+	SkipApprovalWhenNoChanges bool     `json:"skip_approval_when_no_changes"`
+	AgentSelectors            []string `json:"agent_selectors"`
 	// VariableNames shadows the raw JSON-array string column with the
 	// decoded array the API contract exposes.
 	VariableNames []string `json:"variable_names"`
@@ -49,16 +50,18 @@ type stepTemplateResponse struct {
 	Ansible     *stepdefinition.Ansible `json:"ansible,omitempty"`
 	AnsibleJSON string                  `json:"ansible_json,omitempty"`
 	db.StepTemplate
-	AgentSelectors []string `json:"agent_selectors"`
-	VariableNames  []string `json:"variable_names"`
+	SkipApprovalWhenNoChanges bool     `json:"skip_approval_when_no_changes"`
+	AgentSelectors            []string `json:"agent_selectors"`
+	VariableNames             []string `json:"variable_names"`
 }
 
 type stepTemplateVersionResponse struct {
 	Ansible     *stepdefinition.Ansible `json:"ansible,omitempty"`
 	AnsibleJSON string                  `json:"ansible_json,omitempty"`
 	db.StepTemplateVersion
-	AgentSelectors []string `json:"agent_selectors"`
-	VariableNames  []string `json:"variable_names"`
+	SkipApprovalWhenNoChanges bool     `json:"skip_approval_when_no_changes"`
+	AgentSelectors            []string `json:"agent_selectors"`
+	VariableNames             []string `json:"variable_names"`
 }
 
 func selectorList(selectors []string) []string {
@@ -94,10 +97,11 @@ func newStepResponse(
 		step.Interpreter = ""
 	}
 	return stepResponse{
-		Step:           step,
-		Ansible:        responseAnsible(step.AnsibleJson),
-		AgentSelectors: selectorList(selectors),
-		VariableNames:  variableNameList(step.VariableNames),
+		Step:                      step,
+		SkipApprovalWhenNoChanges: step.SkipApprovalWhenNoChanges != 0,
+		Ansible:                   responseAnsible(step.AnsibleJson),
+		AgentSelectors:            selectorList(selectors),
+		VariableNames:             variableNameList(step.VariableNames),
 	}, nil
 }
 
@@ -120,10 +124,11 @@ func newStepResponses(
 			step.Interpreter = ""
 		}
 		responses[index] = stepResponse{
-			Step:           step,
-			Ansible:        responseAnsible(step.AnsibleJson),
-			AgentSelectors: selectorList(selectors[step.ID]),
-			VariableNames:  variableNameList(step.VariableNames),
+			Step:                      step,
+			SkipApprovalWhenNoChanges: step.SkipApprovalWhenNoChanges != 0,
+			Ansible:                   responseAnsible(step.AnsibleJson),
+			AgentSelectors:            selectorList(selectors[step.ID]),
+			VariableNames:             variableNameList(step.VariableNames),
 		}
 	}
 	return responses, nil
@@ -142,10 +147,11 @@ func newStepTemplateResponse(
 		template.Interpreter = ""
 	}
 	return stepTemplateResponse{
-		StepTemplate:   template,
-		Ansible:        responseAnsible(template.AnsibleJson),
-		AgentSelectors: selectorList(selectors),
-		VariableNames:  variableNameList(template.VariableNames),
+		StepTemplate:              template,
+		SkipApprovalWhenNoChanges: template.SkipApprovalWhenNoChanges != 0,
+		Ansible:                   responseAnsible(template.AnsibleJson),
+		AgentSelectors:            selectorList(selectors),
+		VariableNames:             variableNameList(template.VariableNames),
 	}, nil
 }
 
@@ -178,10 +184,11 @@ func newStepTemplateResponses(
 			template.Interpreter = ""
 		}
 		responses[index] = stepTemplateResponse{
-			StepTemplate:   template,
-			Ansible:        responseAnsible(template.AnsibleJson),
-			AgentSelectors: selectorList(selectors[template.ID]),
-			VariableNames:  variableNameList(template.VariableNames),
+			StepTemplate:              template,
+			SkipApprovalWhenNoChanges: template.SkipApprovalWhenNoChanges != 0,
+			Ansible:                   responseAnsible(template.AnsibleJson),
+			AgentSelectors:            selectorList(selectors[template.ID]),
+			VariableNames:             variableNameList(template.VariableNames),
 		}
 	}
 	return responses, nil
@@ -217,8 +224,9 @@ func newStepTemplateVersionResponses(
 			version.Interpreter = ""
 		}
 		responses[index] = stepTemplateVersionResponse{
-			StepTemplateVersion: version,
-			Ansible:             ansible,
+			StepTemplateVersion:       version,
+			SkipApprovalWhenNoChanges: version.SkipApprovalWhenNoChanges != 0,
+			Ansible:                   ansible,
 			AgentSelectors: selectorList(
 				selectors[version.ID],
 			),

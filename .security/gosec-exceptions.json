@@ -200,8 +200,8 @@
   {
     "rule": "G118",
     "file": "cmd/server/main.go",
-    "line": "510",
-    "source_sha256": "cac09bfdb20057805cc939549ce2f22b3e79c796f7b73a61b8740d88db6b8fe4",
+    "line": "513",
+    "source_sha256": "c1b01a05ed36ce073cedbe44a6b5c7e2bf728f616c5ade222832f5373a769859",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "Detached persisted deployment must outlive its HTTP/scheduler/startup request. DeploymentRunner.Run owns cancel registration; Cancel and KillAll cancel/drain work. Evidence: runner_control.go, shutdown_test.go, runbooks_test.go."
@@ -534,7 +534,7 @@
     "rule": "G710",
     "file": "internal/handler/step.go",
     "line": "238",
-    "source_sha256": "fd83a6912a84c545121cc1f3159ca03d8f8a64c28b00b93873cdfdbe1193c92e",
+    "source_sha256": "9be00ca32acd2dd4e924693bbcc5508ad21352e9cd18c5af66b58d79d5057ddf",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "The redirect uses the fixed /projects/ prefix and /steps-page suffix. parseProjectID parses the only variable as int64. Evidence: StepHandler.ListSteps and parseProjectID."

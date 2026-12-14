@@ -73,11 +73,12 @@ exit 99
 	stage := artifactStage{volume: "stage", keeper: "keeper"}
 	export := func(ctx context.Context) error {
 		if approval {
-			return r.captureArtifactGate(ctx, dep.ID, 0, deploymentStep{
+			_, err := r.captureArtifactGate(ctx, dep.ID, 0, deploymentStep{
 				ApprovalArtifactPath: "plan",
 				ApprovalReviewPath:   "review",
 				ApprovalReviewFormat: "summary",
 			}, stage)
+			return err
 		}
 		return r.prepareRemoteStaging(ctx, remoteStagingInput{
 			key: key, volume: stage,

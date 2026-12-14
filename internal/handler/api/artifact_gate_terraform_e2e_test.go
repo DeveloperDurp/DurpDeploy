@@ -16,7 +16,9 @@ import (
 	"sync"
 	"testing"
 
+	"durpdeploy/internal/artifact"
 	"durpdeploy/internal/events"
+	"durpdeploy/internal/repository"
 	"durpdeploy/views/pages"
 	"github.com/google/uuid"
 )
@@ -183,6 +185,87 @@ terraform apply -input=false "$DURPDEPLOY_APPROVED_DIR/context/tfplan"`,
 	}
 	f.completion(t, deployment.ID, events.DeploymentSucceeded)
 	verifyTerraformGateBackendResult(t, f, deployment.ID, &backendState)
+
+	// Re-running with skip_approval_when_no_changes enabled against the now-
+	// converged state must classify Terraform's real show JSON as no_changes
+	// and continue automatically without manual approval.
+	var steps []struct {
+		ID   int64  `json:"id"`
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(
+		f.api(t, "GET", f.base()+"/steps", nil, 200),
+		&struct {
+			Items *[]struct {
+				ID   int64  `json:"id"`
+				Name string `json:"name"`
+			} `json:"items"`
+		}{Items: &steps},
+	); err != nil || len(steps) < 1 {
+		t.Fatalf("list steps: %+v err=%v", steps, err)
+	}
+	f.api(
+		t,
+		"PUT",
+		fmt.Sprintf("%s/steps/%d", f.base(), steps[0].ID),
+		map[string]any{
+			"name":                          "Terraform plan",
+			"container_image":               image,
+			"network_mode":                  "bridge",
+			"approval_artifact_path":        "context/tfplan",
+			"approval_review_path":          "context/review.json",
+			"approval_review_format":        "terraform",
+			"skip_approval_when_no_changes": true,
+			"script_body": `set -eu
+mkdir /tmp/context
+cd /tmp/context
+cat > /tmp/terraform.rc <<'RC'
+provider_installation {
+  filesystem_mirror { path = "/opt/providers" }
+}
+RC
+export TF_CLI_CONFIG_FILE=/tmp/terraform.rc
+cat > main.tf <<'TF'
+terraform {
+  backend "http" {}
+  required_providers {
+    random = {
+      source = "hashicorp/random"
+      version = "3.7.2"
+    }
+  }
+}
+resource "random_password" "example" { length = 16 }
+output "password" {
+  value = random_password.example.result
+  sensitive = true
+}
+TF
+terraform init -input=false
+terraform plan -input=false -out=tfplan
+terraform show -json tfplan > review.json
+cp -a /tmp/context "$DURPDEPLOY_STAGE_DIR/context"`,
+		},
+		200,
+	)
+	noopDeploy := verificationDeploy(
+		t,
+		f,
+		verificationRelease(t, f, "terraform-network-noop"),
+	)
+	f.completion(t, noopDeploy.ID, events.DeploymentSucceeded)
+	var noopGates []pages.ArtifactGateInfo
+	if err := json.Unmarshal(
+		f.api(t, "GET", gateAPIPath(noopDeploy.ID), nil, 200),
+		&noopGates,
+	); err != nil || len(noopGates) != 1 {
+		t.Fatalf("noop gates=%+v err=%v", noopGates, err)
+	}
+	if noopGates[0].NoChangeClassification != artifact.ClassificationNoChanges ||
+		noopGates[0].DecisionKind != repository.ArtifactDecisionAutomaticNoChanges ||
+		noopGates[0].ApprovedBy != 0 {
+		t.Fatalf("real terraform no-change gate=%+v", noopGates[0])
+	}
 }
 
 func verifyTerraformGateBackendResult(

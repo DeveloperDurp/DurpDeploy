@@ -465,9 +465,22 @@ templ AgentExecutionMode(mode string, inputID string) {
 	</div>
 }
 
+func stepReviewFormatValue(raw string) string {
+	switch raw {
+	case "summary", "terraform":
+		return raw
+	default:
+		return ""
+	}
+}
+
 templ StepArtifactFields(step db.Step, isNew bool) {
 	<fieldset class="space-y-3 xl:col-span-7" x-cloak x-show="executionTarget === 'local'" x-bind:disabled="executionTarget !== 'local'">
-		<details class="space-y-3" open?={ step.NetworkMode == "bridge" || step.ApprovalArtifactPath != "" || step.ApprovalReviewPath != "" || step.ApprovalReviewFormat != "" }>
+		<details
+			class="space-y-3"
+			x-data={ fmt.Sprintf("{ reviewFormat: %q }", stepReviewFormatValue(step.ApprovalReviewFormat)) }
+			open?={ step.NetworkMode == "bridge" || step.ApprovalArtifactPath != "" || step.ApprovalReviewPath != "" || step.ApprovalReviewFormat != "" || step.SkipApprovalWhenNoChanges != 0 }
+		>
 		<summary class="cursor-pointer font-semibold">Network and artifact approval (optional)</summary>
 		<label class="label" for={ stepInputID(step, isNew, "network-mode") }>Container network</label>
 		<select id={ stepInputID(step, isNew, "network-mode") } name="network_mode" class="select select-bordered w-full"><option value="none" selected?={ step.NetworkMode != "bridge" }>Isolated</option><option value="bridge" selected?={ step.NetworkMode == "bridge" }>Network enabled</option></select>
@@ -476,7 +489,14 @@ templ StepArtifactFields(step db.Step, isNew bool) {
 		<label class="label" for={ stepInputID(step, isNew, "approval_review_path") }>Review JSON path</label>
 		<input id={ stepInputID(step, isNew, "approval_review_path") } name="approval_review_path" value={ step.ApprovalReviewPath } class="input input-bordered w-full" type="text"/>
 		<label class="label" for={ stepInputID(step, isNew, "review-format") }>Review format</label>
-		<select id={ stepInputID(step, isNew, "review-format") } name="approval_review_format" class="select select-bordered w-full"><option value="" selected?={ step.ApprovalReviewFormat == "" }>No approval gate</option><option value="summary" selected?={ step.ApprovalReviewFormat == "summary" }>Action counts</option><option value="terraform" selected?={ step.ApprovalReviewFormat == "terraform" }>Terraform show JSON</option></select>
+		<select id={ stepInputID(step, isNew, "review-format") } name="approval_review_format" x-model="reviewFormat" class="select select-bordered w-full"><option value="" selected?={ step.ApprovalReviewFormat == "" }>No approval gate</option><option value="summary" selected?={ step.ApprovalReviewFormat == "summary" }>Action counts</option><option value="terraform" selected?={ step.ApprovalReviewFormat == "terraform" }>Terraform show JSON</option></select>
+		<label class="label cursor-pointer" x-cloak x-show="kind !== 'ansible' && reviewFormat === 'terraform'">
+			<span class="flex items-center gap-2">
+				<input id={ stepInputID(step, isNew, "skip-no-changes") } type="checkbox" name="skip_approval_when_no_changes" value="true" checked?={ step.SkipApprovalWhenNoChanges != 0 } x-bind:disabled="kind === 'ansible' || reviewFormat !== 'terraform'" class="checkbox checkbox-sm"/>
+				<span>Skip approval when the Terraform plan has no changes</span>
+			</span>
+		</label>
+		<p class="text-sm opacity-80" x-cloak x-show="kind !== 'ansible' && reviewFormat === 'terraform'">Automatic continuation uses the step-supplied Terraform show JSON (format_version 1.2 with complete=true, errored=false, applyable=false, and only no-op resource and output changes). Checksums bind the saved files together but do not independently verify the plan; plans with changes, output changes, drift, moves, imports, failed checks, or missing flags still require manual approval.</p>
 		<p class="text-sm">Paths are relative to DURPDEPLOY_STAGE_DIR. A gate pauses after this step; subsequent steps use DURPDEPLOY_APPROVED_DIR. Gated deployments require local execution and zero retries.</p>
 		</details>
 	</fieldset>

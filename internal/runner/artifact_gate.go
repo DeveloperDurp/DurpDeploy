@@ -14,6 +14,7 @@ import (
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/repository"
 	"durpdeploy/internal/staging"
+	"durpdeploy/internal/stepdefinition"
 )
 
 const approvedMount = "/approved"
@@ -36,28 +37,34 @@ func (r *DeploymentRunner) stagingRestoreError(
 	))
 }
 
+type gateCaptureInfo struct {
+	checksum       string
+	revision       int64
+	classification artifact.GateClassification
+}
+
 func (r *DeploymentRunner) captureArtifactGate(
 	ctx context.Context,
 	deploymentID, stepIndex int64,
 	step deploymentStep,
 	stage artifactStage,
-) (result error) {
+) (captured gateCaptureInfo, result error) {
 	if err := r.validateArtifactGateExport(ctx, stage.keeper); err != nil {
-		return err
+		return captured, err
 	}
 	file, err := artifact.OpenGateSpool(r.repo.ArtifactClient.TempDir)
 	if err != nil {
-		return err
+		return captured, err
 	}
 	defer func() {
 		result = artifact.SpoolCleanupError(ctx, result, file.Close())
 	}()
 	stdout, finish, err := r.startKeeperTarExport(ctx, stage.keeper)
 	if err != nil {
-		return err
+		return captured, err
 	}
 	hash := sha256.New()
-	checksum, review, copyErr := artifact.CopyGateBundleWithLimits(
+	checksum, review, classification, copyErr := artifact.CopyGateBundleWithLimits(
 		ctx,
 		stdout,
 		staging.LimitWriter(
@@ -73,10 +80,10 @@ func (r *DeploymentRunner) captureArtifactGate(
 		r.repo.ResourceLimits().Artifact,
 	)
 	if err := errors.Join(copyErr, finish()); err != nil {
-		return errors.Join(repository.ErrArtifactGate, err)
+		return captured, errors.Join(repository.ErrArtifactGate, err)
 	}
 	if _, err := staging.ReadWithLimits(ctx, file, r.repo.ResourceLimits().Staging); err != nil {
-		return errors.Join(
+		return captured, errors.Join(
 			repository.ErrArtifactGate,
 			fmt.Errorf(
 				"approval context does not satisfy the current staging policy: %w",
@@ -85,21 +92,21 @@ func (r *DeploymentRunner) captureArtifactGate(
 		)
 	}
 	if _, err := file.Seek(0, 0); err != nil {
-		return err
+		return captured, err
 	}
 	info, err := file.Stat()
 	if err != nil {
-		return err
+		return captured, err
 	}
 	encoded, err := json.Marshal(review)
 	if err != nil {
-		return err
+		return captured, err
 	}
 	now, err := r.repo.Queries.CurrentUnixTime(ctx)
 	if err != nil {
-		return err
+		return captured, err
 	}
-	return r.repo.SaveArtifactGate(ctx, db.CreateArtifactGateParams{
+	if err := r.repo.SaveArtifactGate(ctx, db.CreateArtifactGateParams{
 		DeploymentID:   deploymentID,
 		StepIndex:      stepIndex,
 		ArtifactPath:   step.ApprovalArtifactPath,
@@ -107,11 +114,20 @@ func (r *DeploymentRunner) captureArtifactGate(
 		BundleSha256: hex.EncodeToString(
 			hash.Sum(nil),
 		),
-		BundleSize: info.Size(),
-		Review:     string(encoded),
-		CreatedAt:  now,
-		ExpiresAt:  now + 24*60*60,
-	}, file)
+		BundleSize:             info.Size(),
+		Review:                 string(encoded),
+		NoChangeClassification: classification.Classification,
+		ClassificationReason:   classification.Reason,
+		CreatedAt:              now,
+		ExpiresAt:              now + 24*60*60,
+	}, file); err != nil {
+		return captured, err
+	}
+	return gateCaptureInfo{
+		checksum:       checksum,
+		revision:       1,
+		classification: classification,
+	}, nil
 }
 
 func (r *DeploymentRunner) restoreArtifactGate(
@@ -132,9 +148,8 @@ func (r *DeploymentRunner) restoreArtifactGate(
 	if err != nil {
 		return stage, err
 	}
-	if gate.Status != "approved" || gate.ExpiresAt <= now ||
-		!gate.ApprovedBy.Valid {
-		return stage, repository.ErrArtifactGate
+	if err := r.verifyApprovedGate(ctx, deploymentID, stepIndex, gate, now); err != nil {
+		return stage, err
 	}
 	file, err := artifact.OpenGateSpool(r.repo.ArtifactClient.TempDir)
 	if err != nil {
@@ -193,6 +208,53 @@ func (r *DeploymentRunner) restoreArtifactGate(
 		return stage, repository.ErrArtifactGate
 	}
 	return stage, nil
+}
+
+func (r *DeploymentRunner) verifyApprovedGate(
+	ctx context.Context,
+	deploymentID, stepIndex int64,
+	gate db.ArtifactGate,
+	now int64,
+) error {
+	if gate.Status != "approved" || gate.ExpiresAt <= now {
+		return repository.ErrArtifactGate
+	}
+	switch gate.DecisionKind {
+	case repository.ArtifactDecisionManual:
+		if !gate.ApprovedBy.Valid {
+			return repository.ErrArtifactGate
+		}
+		return nil
+	case repository.ArtifactDecisionAutomaticNoChanges:
+		return r.verifyAutomaticApprovedGate(ctx, deploymentID, stepIndex, gate)
+	default:
+		return repository.ErrArtifactGate
+	}
+}
+
+func (r *DeploymentRunner) verifyAutomaticApprovedGate(
+	ctx context.Context,
+	deploymentID, stepIndex int64,
+	gate db.ArtifactGate,
+) error {
+	if gate.ApprovedBy.Valid ||
+		gate.NoChangeClassification != artifact.ClassificationNoChanges {
+		return repository.ErrArtifactGate
+	}
+	steps, err := r.repo.Queries.ListDeploymentSteps(ctx, deploymentID)
+	if err != nil || stepIndex < 0 || stepIndex >= int64(len(steps)) {
+		return repository.ErrArtifactGate
+	}
+	step := steps[stepIndex]
+	if step.StepIndex != stepIndex ||
+		(step.Kind != "" && step.Kind != stepdefinition.Script) ||
+		step.ExecutionTarget != "local" ||
+		step.SkipApprovalWhenNoChanges != 1 ||
+		step.ApprovalReviewFormat != "terraform" ||
+		step.ApprovalArtifactPath != gate.ArtifactPath {
+		return repository.ErrArtifactGate
+	}
+	return nil
 }
 
 func (r *DeploymentRunner) pinArtifactGateImages(

@@ -43,6 +43,7 @@ func ValidateStepExecutionFields(step stepdefinition.Definition) error {
 	if err := artifact.ValidateGateConfig(step.ExecutionTarget,
 		step.NetworkMode, step.ApprovalArtifactPath,
 		step.ApprovalReviewPath, step.ApprovalReviewFormat,
+		step.SkipApprovalWhenNoChanges,
 	); err != nil {
 		return err
 	}
@@ -71,8 +72,27 @@ func formStepFields(r *http.Request) stepdefinition.Definition {
 		ApprovalArtifactPath: r.FormValue("approval_artifact_path"),
 		ApprovalReviewPath:   r.FormValue("approval_review_path"),
 		ApprovalReviewFormat: r.FormValue("approval_review_format"),
+		SkipApprovalWhenNoChanges: parseFormBool(
+			r.FormValue("skip_approval_when_no_changes"),
+		),
 		VariableNames: parseStepVariableNames(
 			r.FormValue("variable_names"),
 		),
 	}
+}
+
+func parseFormBool(raw string) bool {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "1", "true", "on":
+		return true
+	default:
+		return false
+	}
+}
+
+func formBoolInt(raw string) int64 {
+	if parseFormBool(raw) {
+		return 1
+	}
+	return 0
 }

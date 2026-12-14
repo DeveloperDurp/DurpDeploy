@@ -60,6 +60,7 @@ func TerraformPreviewReaderWithScrubber(
 		func(change terraformResource) (TerraformResourceChange, error) {
 			return renderTerraformResource(change, scrubber)
 		},
+		nil,
 	)
 	if err == nil {
 		err = s.finish()

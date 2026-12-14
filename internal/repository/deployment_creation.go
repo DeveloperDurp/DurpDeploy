@@ -257,25 +257,33 @@ func (r *Repository) decodeDeploymentSteps(
 			step.ApprovalArtifactPath,
 			step.ApprovalReviewPath,
 			step.ApprovalReviewFormat,
+			step.SkipApprovalWhenNoChanges,
 		); err != nil {
 			return nil, err
+		}
+		skipNoChanges := int64(0)
+		if step.SkipApprovalWhenNoChanges {
+			skipNoChanges = 1
 		}
 		steps[i] = DeploymentStepSnapshot{
 			CreateDeploymentStepParams: db.CreateDeploymentStepParams{
 				Kind: step.StepKind(), AnsibleJson: step.Ansible.JSON(),
-				Name:                 step.Name,
-				ScriptBody:           step.ScriptBody,
-				TimeoutSeconds:       step.TimeoutSeconds,
-				MaxRetries:           step.MaxRetries,
-				ExecutionTarget:      target,
-				AgentExecutionMode:   string(mode),
-				Interpreter:          step.Interpreter,
-				ContainerImage:       step.ContainerImage,
-				NetworkMode:          step.NetworkMode,
-				ApprovalArtifactPath: step.ApprovalArtifactPath,
-				ApprovalReviewPath:   step.ApprovalReviewPath,
-				ApprovalReviewFormat: step.ApprovalReviewFormat,
-				VariableNames:        marshalVariableNames(step.VariableNames),
+				Name:                      step.Name,
+				ScriptBody:                step.ScriptBody,
+				TimeoutSeconds:            step.TimeoutSeconds,
+				MaxRetries:                step.MaxRetries,
+				ExecutionTarget:           target,
+				AgentExecutionMode:        string(mode),
+				Interpreter:               step.Interpreter,
+				ContainerImage:            step.ContainerImage,
+				NetworkMode:               step.NetworkMode,
+				ApprovalArtifactPath:      step.ApprovalArtifactPath,
+				ApprovalReviewPath:        step.ApprovalReviewPath,
+				ApprovalReviewFormat:      step.ApprovalReviewFormat,
+				SkipApprovalWhenNoChanges: skipNoChanges,
+				VariableNames: marshalVariableNames(
+					step.VariableNames,
+				),
 			},
 			Selectors: step.AgentSelectors,
 		}
