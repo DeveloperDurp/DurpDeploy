@@ -2091,3 +2091,23 @@ An empty replacement on `POST .../rotate` also returns `422`.
 Unknown credentials return `404`.
 Permission denials return `403`.
 Audit events identify the operation and credential without secret values.
+
+## Prometheus metrics
+
+Global administrators manage Prometheus metrics exposition at runtime.
+Prometheus metrics are disabled by default on the public API and main HTTP listener.
+The public `/metrics` path on the main HTTP listener always returns `404`.
+
+- Read current metrics state with `GET /api/v1/admin/metrics/settings`.
+- Enable or disable metrics with `PUT /api/v1/admin/metrics/settings` and JSON body `{"enabled": true}` or `{"enabled": false}`.
+- Scrape Prometheus text format with `GET /api/v1/admin/metrics` using an admin bearer token.
+
+All three endpoints require a global administrator token.
+Unauthenticated requests return `401`, and non-admin tokens return `403`.
+When metrics are disabled, `GET /api/v1/admin/metrics` returns `404`.
+A missing `enabled` field in `PUT /api/v1/admin/metrics/settings` returns `422`.
+Settings changes record an `update_metrics_settings` audit event.
+
+Operators can also bind a dedicated internal listener at startup with `DURPDEPLOY_METRICS_LISTEN_ADDR` or `metrics.listen_addr`.
+That listener serves `GET /metrics` and returns `404` if an administrator disables metrics through the API or `/admin/metrics`.
+The bind address is startup-only and cannot be changed through the API or web interface.

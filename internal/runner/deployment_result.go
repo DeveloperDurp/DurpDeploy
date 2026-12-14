@@ -35,6 +35,12 @@ func (r *DeploymentRunner) completeDeployment(
 	if cancellationWins && cancelCtx.Err() != nil {
 		status = "cancelled"
 	}
+	var (
+		transitioned bool
+		kind         string
+		operation    string
+		startedAt    sql.NullInt64
+	)
 	err := r.repo.WithDeploymentTx(
 		ctx,
 		deploymentID,
@@ -43,6 +49,9 @@ func (r *DeploymentRunner) completeDeployment(
 			if err != nil {
 				return err
 			}
+			kind = deployment.Kind
+			operation = deployment.Operation
+			startedAt = deployment.StartedAt
 			status, err = argoCompletionStatus(ctx, q, deployment, status)
 			if err != nil {
 				return err
@@ -55,6 +64,7 @@ func (r *DeploymentRunner) completeDeployment(
 					return err
 				}
 			}
+			wasTerminal := false
 			switch deployment.Status {
 			case "succeeded",
 				"failed",
@@ -62,13 +72,17 @@ func (r *DeploymentRunner) completeDeployment(
 				"rejected",
 				"expired",
 				"cleanup_unconfirmed":
+				wasTerminal = true
 				if status != "cleanup_unconfirmed" {
 					status = deployment.Status
 					return nil
 				}
 			}
+			updated := true
 			if status == "cancelled" {
-				_, err = q.CancelStepDeployment(ctx, deploymentID)
+				var n int64
+				n, err = q.CancelStepDeployment(ctx, deploymentID)
+				updated = n == 1
 			} else {
 				err = q.UpdateDeploymentStatus(
 					ctx,
@@ -83,12 +97,28 @@ func (r *DeploymentRunner) completeDeployment(
 			if err != nil {
 				return err
 			}
+			transitioned = !wasTerminal && updated
 			return finishDeploymentGates(ctx, q, deploymentID, status)
 		},
 	)
 	if err == nil {
 		delete(r.cancels, deploymentID)
 		delete(r.argoRuns, deploymentID)
+		if transitioned {
+			duration := -time.Second
+			if startedAt.Valid {
+				duration = time.Since(time.Unix(startedAt.Int64, 0))
+				if duration < 0 {
+					duration = 0
+				}
+			}
+			r.metrics.RecordDeploymentCompleted(
+				kind,
+				operation,
+				status,
+				duration,
+			)
+		}
 	}
 	return status, err
 }

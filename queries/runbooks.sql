@@ -139,6 +139,10 @@ SELECT CASE WHEN EXISTS (
 -- name: DisableRunbookSchedule :exec
 UPDATE runbook_schedules SET enabled = 0 WHERE id = ?;
 
+-- name: DisableScheduledRunbookIfEnabled :execrows
+UPDATE runbook_schedules SET enabled = 0
+WHERE id = ? AND enabled = 1 AND next_run_at = ?;
+
 -- name: DisableRunbookScheduleWithReason :execrows
 UPDATE runbook_schedules SET enabled = 0, last_error = ?
 WHERE id = ? AND enabled = 1 AND next_run_at = ?;

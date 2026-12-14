@@ -12,6 +12,7 @@ import (
 	"durpdeploy/internal/auth"
 	"durpdeploy/internal/handler"
 	"durpdeploy/internal/handler/api"
+	"durpdeploy/internal/metrics"
 	"durpdeploy/internal/repository"
 	"durpdeploy/internal/requestmeta"
 	"durpdeploy/internal/runner"
@@ -24,7 +25,17 @@ import (
 )
 
 func NewAgentRouter(agents *agentserver.Server) http.Handler {
+	return NewAgentRouterWithMetrics(agents, nil)
+}
+
+func NewAgentRouterWithMetrics(
+	agents *agentserver.Server,
+	prom *metrics.Metrics,
+) http.Handler {
 	r := chi.NewRouter()
+	if prom != nil {
+		r.Use(prom.AgentMiddleware)
+	}
 	r.Use(agents.Authenticated)
 	r.Post(agentproto.PollPath, agents.Poll)
 	r.Post(agentproto.StartPath, agents.Start)
@@ -39,6 +50,36 @@ func NewAgentRouter(agents *agentserver.Server) http.Handler {
 	)
 	r.With(agents.AuditWrites).
 		Post("/agent/v1/deployments/{id}/staging/upload", agents.UploadStaging)
+	return r
+}
+
+// NewMetricsRouter serves GET /metrics for the opt-in dedicated internal
+// metrics listener. When an admin disables metrics via UI/API, /metrics
+// returns 404.
+func NewMetricsRouter(
+	repo *repository.Repository,
+	prom *metrics.Metrics,
+) http.Handler {
+	r := chi.NewRouter()
+	r.Use(contentTypePolicy)
+	r.Use(handler.PanicRecoveryMiddleware)
+	r.Get("/metrics", func(w http.ResponseWriter, req *http.Request) {
+		enabled, err := repo.MetricsEnabled(req.Context())
+		if err != nil {
+			http.Error(
+				w,
+				"could not check metrics settings",
+				http.StatusInternalServerError,
+			)
+			return
+		}
+		if !enabled {
+			http.NotFound(w, req)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		prom.Handler().ServeHTTP(w, req)
+	})
 	return r
 }
 
@@ -64,7 +105,7 @@ func NewRouter(
 	oidcEnabled ...bool,
 ) *chi.Mux {
 	registerOIDC := len(oidcEnabled) > 0 && oidcEnabled[0]
-	return newRouter(repo, rnr, parser, authHandler, nil, registerOIDC)
+	return newRouter(repo, rnr, parser, authHandler, nil, registerOIDC, nil)
 }
 
 func NewRouterWithAgentManagement(
@@ -74,8 +115,21 @@ func NewRouterWithAgentManagement(
 	authHandler *handler.AuthHandler,
 	pairing agentserver.PairingManager,
 	oidcEnabled bool,
+	prom ...*metrics.Metrics,
 ) *chi.Mux {
-	return newRouter(repo, rnr, parser, authHandler, pairing, oidcEnabled)
+	var collector *metrics.Metrics
+	if len(prom) > 0 {
+		collector = prom[0]
+	}
+	return newRouter(
+		repo,
+		rnr,
+		parser,
+		authHandler,
+		pairing,
+		oidcEnabled,
+		collector,
+	)
 }
 
 // allow: SIZE_OK — route groups share the protected middleware and handler composition.
@@ -86,13 +140,22 @@ func newRouter(
 	authHandler *handler.AuthHandler,
 	pairing agentserver.PairingManager,
 	registerOIDC bool,
+	prom *metrics.Metrics,
 ) *chi.Mux {
+	if prom == nil {
+		var subscribers metrics.SubscriberCounter
+		if rnr != nil {
+			subscribers = rnr.Broker()
+		}
+		prom = metrics.New(repo, subscribers)
+	}
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
 	r.Use(contentTypePolicy)
 	trustedProxies, _ := repo.StartupLookup("DURPDEPLOY_TRUSTED_PROXIES")
 	r.Use(requestmeta.Middleware(trustedProxies))
 	r.Use(requestLogger)
+	r.Use(prom.HTTPMiddleware)
 	r.Use(browserFramingPolicy)
 	r.Use(handler.InternalErrorMiddleware)
 	r.Use(handler.PanicRecoveryMiddleware)
@@ -735,6 +798,8 @@ func newRouter(
 				"/admin/notifications/settings",
 				adminH.UpdateNotificationSettings,
 			)
+			ar.Get("/admin/metrics", adminH.GetMetricsSettings)
+			ar.Post("/admin/metrics", adminH.UpdateMetricsSettings)
 
 			usersH := handler.NewUsersHandler(repo)
 			ar.Get("/admin/users", usersH.ListUsers)
@@ -844,6 +909,10 @@ func newRouter(
 			aar.Get("/admin/resource-config", adminH.ResourceConfig)
 			aar.Get("/admin/audit", adminH.AuditLog)
 			aar.Get("/admin/stats", adminH.Stats)
+			metricsH := api.NewMetricsHandler(repo, prom)
+			aar.Get("/admin/metrics", metricsH.ServeMetrics)
+			aar.Get("/admin/metrics/settings", metricsH.GetSettings)
+			aar.Put("/admin/metrics/settings", metricsH.UpdateSettings)
 			aar.Post("/admin/maintenance", api.EmptyBody(adminH.Maintenance))
 			aar.Post("/admin/maintenance/deployments/{id}/reconcile",
 				api.EmptyBody(adminH.ReconcileDeploymentQueue))

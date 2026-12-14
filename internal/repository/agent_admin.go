@@ -53,14 +53,19 @@ func (r *Repository) RevokeAgent(
 	agentID string,
 ) (bool, error) {
 	changed := false
+	var completions []DeploymentCompletion
 	err := r.WithQueueMaintenanceTx(
 		ctx,
 		func(ctx context.Context, q *db.Queries) error {
 			var err error
-			changed, err = revokeAgent(ctx, q, agentID)
+			completions = nil
+			changed, completions, err = revokeAgent(ctx, q, agentID)
 			return err
 		},
 	)
+	if err == nil {
+		r.RecordDeploymentCompletions(completions)
+	}
 	return changed, err
 }
 
@@ -68,33 +73,33 @@ func revokeAgent(
 	ctx context.Context,
 	q *db.Queries,
 	agentID string,
-) (bool, error) {
+) (bool, []DeploymentCompletion, error) {
 	locked, err := q.LockRevocableAgent(ctx, agentID)
 	if err != nil {
-		return false, err
+		return false, nil, err
 	}
 	agent, err := q.GetAgent(ctx, agentID)
 	if err != nil {
-		return false, err
+		return false, nil, err
 	}
 	if agent.Status == "revoked" {
-		return false, nil
+		return false, nil, nil
 	}
 	if locked != 1 {
-		return false, ErrAgentUnavailable
+		return false, nil, ErrAgentUnavailable
 	}
 	if _, err := q.SetAgentStatus(ctx, db.SetAgentStatusParams{
 		Status: "revoked",
 		ID:     agentID,
 	}); err != nil {
-		return false, err
+		return false, nil, err
 	}
 	if err := clearAgentTransferCapabilities(ctx, q, agentID); err != nil {
-		return false, err
+		return false, nil, err
 	}
 	now, err := q.CurrentUnixTime(ctx)
 	if err != nil {
-		return false, err
+		return false, nil, err
 	}
 	if _, err := q.RevokeAgentRemoteStepRuns(
 		ctx,
@@ -102,27 +107,35 @@ func revokeAgent(
 			Now: sql.NullInt64{Int64: now, Valid: true}, AgentID: agentID,
 		},
 	); err != nil {
-		return false, err
+		return false, nil, err
 	}
 	claims, err := q.ListRevocableAgentClaims(ctx, agentID)
 	if err != nil {
-		return false, err
+		return false, nil, err
 	}
+	var completions []DeploymentCompletion
 	for _, claim := range claims {
-		if err := revokeAgentClaim(ctx, q, now, claim); err != nil {
-			return false, err
+		completion, err := revokeAgentClaim(ctx, q, now, claim)
+		if err != nil {
+			return false, nil, err
+		}
+		if completion != nil {
+			completions = append(completions, *completion)
 		}
 	}
-	if _, err := q.FailDeploymentsWithTerminalRemoteStepRuns(
+	stepCompletions, err := FailDeploymentsWithTerminalRemoteStepRuns(
 		ctx,
-		sql.NullInt64{Int64: now, Valid: true},
-	); err != nil {
-		return false, err
+		q,
+		now,
+	)
+	if err != nil {
+		return false, nil, err
 	}
+	completions = append(completions, stepCompletions...)
 	if err := q.ReconcileTerminalVerifications(ctx); err != nil {
-		return false, err
+		return false, nil, err
 	}
-	return true, nil
+	return true, completions, nil
 }
 
 func revokeAgentClaim(
@@ -130,11 +143,12 @@ func revokeAgentClaim(
 	q *db.Queries,
 	now int64,
 	claim db.RemoteDeploymentClaim,
-) error {
-	var (
-		changed int64
-		err     error
-	)
+) (*DeploymentCompletion, error) {
+	dep, err := q.GetDeployment(ctx, claim.DeploymentID)
+	if err != nil {
+		return nil, err
+	}
+	var changed int64
 	if claim.StartedAt.Valid {
 		changed, err = q.RevokeStartedRemoteClaim(
 			ctx,
@@ -155,7 +169,7 @@ func revokeAgentClaim(
 		)
 	}
 	if err != nil || changed != 1 {
-		return transitionError(err)
+		return nil, transitionError(err)
 	}
 	changed, err = q.TerminateRevokedRemoteDeployment(
 		ctx,
@@ -169,7 +183,16 @@ func revokeAgentClaim(
 		},
 	)
 	if err != nil || changed != 1 {
-		return transitionError(err)
+		return nil, transitionError(err)
 	}
-	return nil
+	if isTerminalDeploymentStatus(dep.Status) {
+		return nil, nil
+	}
+	return &DeploymentCompletion{
+		Kind:       dep.Kind,
+		Operation:  dep.Operation,
+		Status:     "failed",
+		StartedAt:  dep.StartedAt,
+		FinishedAt: now,
+	}, nil
 }

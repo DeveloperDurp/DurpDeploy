@@ -18,6 +18,7 @@ import (
 	"durpdeploy/internal/config"
 	"durpdeploy/internal/dispatch"
 	"durpdeploy/internal/events"
+	"durpdeploy/internal/metrics"
 	"durpdeploy/internal/repository"
 	"durpdeploy/internal/runner"
 	"durpdeploy/internal/server"
@@ -118,6 +119,7 @@ type agentListenerDependencies struct {
 	dispatcher *dispatch.Dispatcher
 	broker     *runner.LogBroker
 	eventBus   *events.Bus
+	metrics    *metrics.Metrics
 }
 
 type agentListener struct {
@@ -149,7 +151,8 @@ func startAgentListener(
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	srv := newConfiguredHTTPServer(config.addr,
-		server.NewAgentRouter(agents), deps.repo.ResourceLimits().HTTP)
+		server.NewAgentRouterWithMetrics(agents, deps.metrics),
+		deps.repo.ResourceLimits().HTTP)
 	srv.BaseContext = func(net.Listener) context.Context { return ctx }
 	result := &agentListener{
 		server:   srv,

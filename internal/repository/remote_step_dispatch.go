@@ -135,8 +135,9 @@ func (r *Repository) ClaimRemoteStepPayload(
 	prepare func(RemotePayloadSnapshot) (RemotePreparedClaim, error),
 ) (RemoteClaim, bool, error) {
 	type claimResult struct {
-		claim   RemoteClaim
-		claimed bool
+		claim       RemoteClaim
+		claimed     bool
+		completions []DeploymentCompletion
 	}
 	result, err := withPollClaimRetryValue(
 		ctx,
@@ -151,12 +152,19 @@ func (r *Repository) ClaimRemoteStepPayload(
 				ctx,
 				candidate.DeploymentID,
 				func(ctx context.Context, q *db.Queries) error {
-					claim, claimed, err := r.claimRemoteStepPayload(
+					attempt.completions = nil
+					claim, claimed, completion, err := r.claimRemoteStepPayload(
 						ctx, q, agentID, candidate, prepare,
 					)
 					if claimed {
 						attempt.claimed = true
 						attempt.claim = claim
+					}
+					if completion != nil {
+						attempt.completions = append(
+							attempt.completions,
+							*completion,
+						)
 					}
 					return err
 				},
@@ -167,6 +175,9 @@ func (r *Repository) ClaimRemoteStepPayload(
 			return attempt, nil
 		},
 	)
+	if err == nil {
+		r.RecordDeploymentCompletions(result.completions)
+	}
 	return result.claim, result.claimed, err
 }
 
@@ -176,50 +187,52 @@ func (r *Repository) claimRemoteStepPayload(
 	agentID string,
 	candidate db.ListWaitingRemoteStepRunsRow,
 	prepare func(RemotePayloadSnapshot) (RemotePreparedClaim, error),
-) (RemoteClaim, bool, error) {
+) (RemoteClaim, bool, *DeploymentCompletion, error) {
 	locked, err := q.LockClaimAgent(ctx, agentID)
 	if err != nil || locked == 0 {
-		return RemoteClaim{}, false, err
+		return RemoteClaim{}, false, nil, err
 	}
 	agent, err := q.GetAgent(ctx, agentID)
 	if err != nil || agent.Draining != 0 {
-		return RemoteClaim{}, false, err
+		return RemoteClaim{}, false, nil, err
 	}
 	waiting, err := q.ListWaitingRemoteStepRuns(ctx, agentID)
 	if err != nil || len(waiting) == 0 {
-		return RemoteClaim{}, false, err
+		return RemoteClaim{}, false, nil, err
 	}
 	if waiting[0].DeploymentID != candidate.DeploymentID ||
 		waiting[0].StepIndex != candidate.StepIndex {
-		return RemoteClaim{}, false, nil
+		return RemoteClaim{}, false, nil, nil
 	}
 	snapshot, err := r.remoteStepPayloadSnapshot(ctx, q, agentID, candidate)
 	if errors.Is(err, agentexecution.ErrLimits) {
-		return RemoteClaim{}, false, failInvalidRemoteSteps(
+		completion, failErr := failInvalidRemoteSteps(
 			ctx,
 			q,
 			candidate.DeploymentID,
 			err,
 		)
+		return RemoteClaim{}, false, completion, failErr
 	}
 	if err != nil {
-		return RemoteClaim{}, false, err
+		return RemoteClaim{}, false, nil, err
 	}
 	prepared, err := prepare(snapshot)
 	if errors.Is(err, containerenv.ErrEnvironment) {
-		return RemoteClaim{}, false, failInvalidRemoteSteps(
+		completion, failErr := failInvalidRemoteSteps(
 			ctx,
 			q,
 			candidate.DeploymentID,
 			err,
 		)
+		return RemoteClaim{}, false, completion, failErr
 	}
 	if err != nil {
-		return RemoteClaim{}, false, err
+		return RemoteClaim{}, false, nil, err
 	}
 	now, err := q.CurrentUnixTime(ctx)
 	if err != nil {
-		return RemoteClaim{}, false, err
+		return RemoteClaim{}, false, nil, err
 	}
 	changed, err := q.ClaimRemoteStepRun(
 		ctx,
@@ -246,13 +259,13 @@ func (r *Repository) claimRemoteStepPayload(
 		},
 	)
 	if err != nil || changed == 0 {
-		return RemoteClaim{}, false, err
+		return RemoteClaim{}, false, nil, err
 	}
 	return RemoteClaim{
 		DeploymentID: candidate.DeploymentID,
 		Token:        prepared.Token,
 		Ciphertext:   prepared.Ciphertext,
-	}, true, nil
+	}, true, nil, nil
 }
 
 func (r *Repository) remoteStepPayloadSnapshot(
@@ -288,26 +301,40 @@ func (r *Repository) remoteStepPayloadSnapshot(
 
 func failInvalidRemoteSteps(ctx context.Context, q *db.Queries,
 	deploymentID int64, validationErr error,
-) error {
+) (*DeploymentCompletion, error) {
+	dep, err := q.GetDeployment(ctx, deploymentID)
+	if err != nil {
+		return nil, err
+	}
 	if _, err := q.CreateDeploymentLog(ctx, db.CreateDeploymentLogParams{
 		DeploymentID: deploymentID, Line: validationErr.Error(),
 	}); err != nil {
-		return err
+		return nil, err
 	}
 	now, err := q.CurrentUnixTime(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err := q.FailInvalidWaitingRemoteSteps(ctx,
 		db.FailInvalidWaitingRemoteStepsParams{
 			DeploymentID: deploymentID,
 			Now:          sql.NullInt64{Int64: now, Valid: true},
 		}); err != nil {
-		return err
+		return nil, err
 	}
-	return q.FailInvalidRemoteStepDeployment(ctx,
+	changed, err := q.FailInvalidRemoteStepDeployment(ctx,
 		db.FailInvalidRemoteStepDeploymentParams{
 			DeploymentID: deploymentID,
 			Now:          sql.NullInt64{Int64: now, Valid: true},
 		})
+	if err != nil || changed != 1 || isTerminalDeploymentStatus(dep.Status) {
+		return nil, err
+	}
+	return &DeploymentCompletion{
+		Kind:       dep.Kind,
+		Operation:  dep.Operation,
+		Status:     "failed",
+		StartedAt:  dep.StartedAt,
+		FinishedAt: now,
+	}, nil
 }

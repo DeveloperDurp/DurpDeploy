@@ -20,10 +20,16 @@ func (r *Repository) CancelAssignedRemoteDeployment(
 	ctx context.Context,
 	assigned RemoteAssignedDeployment,
 ) error {
-	return r.WithDeploymentTx(
+	var (
+		cancelled  bool
+		dep        db.Deployment
+		finishedAt int64
+	)
+	err := r.WithDeploymentTx(
 		ctx,
 		assigned.DeploymentID,
 		func(ctx context.Context, q *db.Queries) error {
+			cancelled = false
 			now, err := q.CurrentUnixTime(ctx)
 			if err != nil {
 				return err
@@ -43,9 +49,15 @@ func (r *Repository) CancelAssignedRemoteDeployment(
 			}
 			switch claim.State {
 			case "waiting", "claimed":
-				return cancelUnstartedRemoteDeployment(
+				if err := cancelUnstartedRemoteDeployment(
 					ctx, q, now, identity, deployment.Status,
-				)
+				); err != nil {
+					return err
+				}
+				cancelled = true
+				dep = deployment
+				finishedAt = now
+				return nil
 			case "started":
 				if deployment.Status != "running" {
 					return ErrRemoteLifecycleConflict
@@ -65,6 +77,16 @@ func (r *Repository) CancelAssignedRemoteDeployment(
 			return ErrRemoteLifecycleConflict
 		},
 	)
+	if err == nil && cancelled {
+		r.recordDeploymentCompleted(
+			dep.Kind,
+			dep.Operation,
+			"cancelled",
+			dep.StartedAt,
+			finishedAt,
+		)
+	}
+	return err
 }
 
 func cancelUnstartedRemoteDeployment(
@@ -118,10 +140,16 @@ func (r *Repository) maintainRemoteClaim(
 	ctx context.Context,
 	candidate db.ListRemoteLifecycleClaimsRow,
 ) error {
-	return r.WithDeploymentTx(
+	var (
+		failed     bool
+		dep        db.Deployment
+		finishedAt int64
+	)
+	err := r.WithDeploymentTx(
 		ctx,
 		candidate.DeploymentID,
 		func(ctx context.Context, q *db.Queries) error {
+			failed = false
 			now, err := q.CurrentUnixTime(ctx)
 			if err != nil {
 				return err
@@ -151,20 +179,53 @@ func (r *Repository) maintainRemoteClaim(
 			case "claimed":
 				if claim.ClaimExpiresAt.Valid &&
 					claim.ClaimExpiresAt.Int64 <= now {
-					return expireUnstartedRemoteClaim(ctx, q, now, claim)
+					var depFailed bool
+					depFailed, err = expireUnstartedRemoteClaim(
+						ctx, q, now, claim,
+					)
+					if err == nil && depFailed {
+						failed = true
+						dep = deployment
+						finishedAt = now
+					}
+					return err
 				}
 			case "started":
-				return loseStaleRemoteClaim(
+				var depFailed bool
+				depFailed, err = loseStaleRemoteClaim(
 					ctx, q, now, identity, claim, deployment,
 				)
+				if err == nil && depFailed {
+					failed = true
+					dep = deployment
+					finishedAt = now
+				}
+				return err
 			case "cancel_requested":
-				return expireStaleRemoteCancellation(
+				var depFailed bool
+				depFailed, err = expireStaleRemoteCancellation(
 					ctx, q, now, identity, claim, deployment,
 				)
+				if err == nil && depFailed {
+					failed = true
+					dep = deployment
+					finishedAt = now
+				}
+				return err
 			}
 			return nil
 		},
 	)
+	if err == nil && failed {
+		r.recordDeploymentCompleted(
+			dep.Kind,
+			dep.Operation,
+			"failed",
+			dep.StartedAt,
+			finishedAt,
+		)
+	}
+	return err
 }
 
 func expireUnstartedRemoteClaim(
@@ -172,17 +233,17 @@ func expireUnstartedRemoteClaim(
 	q *db.Queries,
 	now int64,
 	claim db.RemoteDeploymentClaim,
-) error {
+) (bool, error) {
 	changed, err := q.ExpireRemoteClaim(ctx, db.ExpireRemoteClaimParams{
 		Now:          now,
 		DeploymentID: claim.DeploymentID,
 		AgentID:      claim.AgentID,
 	})
 	if err != nil || changed != 1 {
-		return transitionError(err)
+		return false, transitionError(err)
 	}
 	if claim.ExpiredClaims == 0 {
-		return nil
+		return false, nil
 	}
 	changed, err = q.FailUnstartedRemoteDeploymentStatus(
 		ctx,
@@ -193,7 +254,7 @@ func expireUnstartedRemoteClaim(
 		},
 	)
 	if err != nil || changed != 1 {
-		return transitionError(err)
+		return false, transitionError(err)
 	}
 	_, err = q.CreateDeploymentLog(ctx, db.CreateDeploymentLogParams{
 		DeploymentID: claim.DeploymentID,
@@ -202,7 +263,7 @@ func expireUnstartedRemoteClaim(
 			claim.AgentID,
 		),
 	})
-	return err
+	return err == nil, err
 }
 
 func loseStaleRemoteClaim(
@@ -212,11 +273,11 @@ func loseStaleRemoteClaim(
 	identity RemoteLifecycleClaim,
 	claim db.RemoteDeploymentClaim,
 	deployment db.Deployment,
-) error {
+) (bool, error) {
 	staleBefore := now - int64(agentproto.LostThreshold/time.Second)
 	if !claim.LastHeartbeatAt.Valid ||
 		claim.LastHeartbeatAt.Int64 > staleBefore {
-		return nil
+		return false, nil
 	}
 	changed, err := q.LoseStaleRemoteClaim(ctx, db.LoseStaleRemoteClaimParams{
 		Now:          sql.NullInt64{Int64: now, Valid: true},
@@ -225,9 +286,10 @@ func loseStaleRemoteClaim(
 		StaleBefore:  sql.NullInt64{Int64: staleBefore, Valid: true},
 	})
 	if err != nil || changed != 1 {
-		return transitionError(err)
+		return false, transitionError(err)
 	}
-	return failRemoteDeployment(ctx, q, now, identity, deployment)
+	err = failRemoteDeployment(ctx, q, now, identity, deployment)
+	return err == nil, err
 }
 
 func expireStaleRemoteCancellation(
@@ -237,13 +299,13 @@ func expireStaleRemoteCancellation(
 	identity RemoteLifecycleClaim,
 	claim db.RemoteDeploymentClaim,
 	deployment db.Deployment,
-) error {
+) (bool, error) {
 	staleBefore := now - int64(
 		agentproto.CancelAcknowledgementTimeout/time.Second,
 	)
 	if !claim.CancelRequestedAt.Valid ||
 		claim.CancelRequestedAt.Int64 > staleBefore {
-		return nil
+		return false, nil
 	}
 	changed, err := q.ExpireRemoteCancellationClaim(ctx,
 		db.ExpireRemoteCancellationClaimParams{
@@ -253,9 +315,10 @@ func expireStaleRemoteCancellation(
 			StaleBefore:  sql.NullInt64{Int64: staleBefore, Valid: true},
 		})
 	if err != nil || changed != 1 {
-		return transitionError(err)
+		return false, transitionError(err)
 	}
-	return failRemoteDeployment(ctx, q, now, identity, deployment)
+	err = failRemoteDeployment(ctx, q, now, identity, deployment)
+	return err == nil, err
 }
 
 func failRemoteDeployment(

@@ -1,0 +1,243 @@
+package pages
+
+import (
+	"fmt"
+
+	"durpdeploy/internal/auth"
+	"durpdeploy/internal/repository"
+	"durpdeploy/views/components"
+	"durpdeploy/views/layouts"
+)
+
+func prometheusAPIScrapeSnippet(host string) string {
+	if host == "" {
+		host = "durpdeploy.example.com"
+	}
+	return fmt.Sprintf(`scrape_configs:
+  - job_name: durpdeploy
+    scheme: https
+    metrics_path: /api/v1/admin/metrics
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/durpdeploy-admin-token
+    static_configs:
+      - targets: ['%s']`, host)
+}
+
+func prometheusListenerScrapeSnippet(addr string) string {
+	return fmt.Sprintf(`scrape_configs:
+  - job_name: durpdeploy
+    metrics_path: /metrics
+    static_configs:
+      - targets: ['%s']`, addr)
+}
+
+// AdminMetricsPage renders the admin-only Prometheus metrics configuration
+// and scrape reference page at /admin/metrics.
+templ AdminMetricsPage(
+	settings repository.MetricsSettings,
+	scrapeHost string,
+	currentPath string,
+) {
+	@layouts.Base("Prometheus Metrics", currentPath) {
+		@components.Breadcrumbs([]components.Crumb{
+			{Label: "Home", Href: "/"},
+			{Label: "Prometheus Metrics"},
+		})
+		<div class="page-header">
+			<div class="flex items-center gap-3">
+				<h1 class="text-3xl font-bold">Prometheus Metrics</h1>
+				if settings.Enabled {
+					<span class="badge badge-success" data-metrics-status="enabled">Enabled</span>
+				} else {
+					<span class="badge badge-neutral" data-metrics-status="disabled">Disabled</span>
+				}
+			</div>
+		</div>
+		<div class="mt-6 space-y-6">
+			<div class="card bg-base-200 shadow-sm">
+				<div class="card-body">
+					<h2 class="card-title text-lg">Exposition Control</h2>
+					<p class="text-sm text-base-content/75">
+						Control whether DurpDeploy serves Prometheus metrics on the authenticated admin API endpoint and any startup-configured internal metrics listener. The public HTTP listener always returns 404 on <code>/metrics</code>.
+					</p>
+					if !settings.ConfiguredExplicit && settings.ListenerConfigured {
+						<div class="alert alert-info text-sm">
+							<span>
+								Metrics are active by default because <code>DURPDEPLOY_METRICS_LISTEN_ADDR</code> is set at startup. Save this form to store an explicit admin preference.
+							</span>
+						</div>
+					}
+					if CanWrite(ctx) {
+						<form
+							method="post"
+							action="/admin/metrics"
+							hx-boost="true"
+							hx-target="#page-content"
+							hx-select="#page-content"
+							hx-swap="outerHTML"
+							data-toast-success="Prometheus metrics settings saved"
+							class="mt-2 space-y-4"
+						>
+							if sess := auth.SessionFromContext(ctx); sess != nil && sess.CsrfToken != "" {
+								<input type="hidden" name="csrf_token" value={ sess.CsrfToken }/>
+							}
+							<label class="inline-flex items-center gap-3 cursor-pointer">
+								<input
+									type="checkbox"
+									name="enabled"
+									value="true"
+									class="toggle toggle-primary"
+									checked?={ settings.Enabled }
+								/>
+								<span class="text-sm font-medium">Enable Prometheus metrics exposition</span>
+							</label>
+							<div>
+								<button type="submit" class="btn btn-primary btn-sm">Save settings</button>
+							</div>
+						</form>
+					} else {
+						<p class="mt-2 text-sm text-base-content/70">
+							Status:
+							if settings.Enabled {
+								<strong>Enabled</strong>
+							} else {
+								<strong>Disabled</strong>
+							}
+						</p>
+					}
+				</div>
+			</div>
+			<div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+				<div class="card bg-base-200 shadow-sm">
+					<div class="card-body">
+						<div class="flex items-center justify-between gap-2">
+							<h2 class="card-title text-lg">Authenticated Admin API</h2>
+							if settings.Enabled {
+								<span class="badge badge-success badge-sm">Active</span>
+							} else {
+								<span class="badge badge-neutral badge-sm">Returns 404</span>
+							}
+						</div>
+						<p class="text-sm text-base-content/75">
+							Scrape <code>GET /api/v1/admin/metrics</code> with an admin API bearer token. Manage tokens under <a href="/settings/tokens" class="link link-primary">Tokens</a>.
+						</p>
+						<pre class="bg-base-300 rounded-box p-3 text-xs overflow-x-auto"><code>{ prometheusAPIScrapeSnippet(scrapeHost) }</code></pre>
+					</div>
+				</div>
+				<div class="card bg-base-200 shadow-sm">
+					<div class="card-body">
+						<div class="flex items-center justify-between gap-2">
+							<h2 class="card-title text-lg">Dedicated Internal Listener</h2>
+							if settings.ListenerConfigured && settings.Enabled {
+								<span class="badge badge-success badge-sm">Active</span>
+							} else if settings.ListenerConfigured {
+								<span class="badge badge-warning badge-sm">Paused</span>
+							} else {
+								<span class="badge badge-neutral badge-sm">Not configured</span>
+							}
+						</div>
+						if settings.ListenerConfigured {
+							<p class="text-sm text-base-content/75">
+								Listening on <code>{ settings.ListenAddr }</code> (path <code>/metrics</code>). Keep this port restricted to loopback or cluster-internal Prometheus networks.
+							</p>
+							<pre class="bg-base-300 rounded-box p-3 text-xs overflow-x-auto"><code>{ prometheusListenerScrapeSnippet(settings.ListenAddr) }</code></pre>
+						} else {
+							<p class="text-sm text-base-content/75">
+								No dedicated internal listener is configured. Set <code>DURPDEPLOY_METRICS_LISTEN_ADDR</code> (or <code>metrics.listen_addr</code> in YAML, or <code>metrics.enabled=true</code> in Helm) at startup to bind a separate internal scrape port. Port binding is read-only from the web UI.
+							</p>
+						}
+					</div>
+				</div>
+			</div>
+			<div class="card bg-base-200 shadow-sm">
+				<div class="card-body">
+					<h2 class="card-title text-lg">Exported Metric Families</h2>
+					<div class="overflow-x-auto">
+						<table class="table table-zebra table-fixed w-full">
+							<thead>
+								<tr>
+									<th class="w-5/12">Metric family</th>
+									<th class="w-24">Type</th>
+									<th class="w-auto">Description</th>
+								</tr>
+							</thead>
+							<tbody>
+								<tr>
+									<td class="truncate"><code>durpdeploy_build_info</code></td>
+									<td class="truncate">Gauge</td>
+									<td class="truncate">Server version, commit, and build number metadata.</td>
+								</tr>
+								<tr>
+									<td class="truncate"><code>durpdeploy_http_requests_total</code></td>
+									<td class="truncate">Counter</td>
+									<td class="truncate">HTTP requests by method, chi route pattern, and status class.</td>
+								</tr>
+								<tr>
+									<td class="truncate"><code>durpdeploy_http_request_duration_seconds</code></td>
+									<td class="truncate">Histogram</td>
+									<td class="truncate">HTTP request latency by method, route pattern, and status class.</td>
+								</tr>
+								<tr>
+									<td class="truncate"><code>durpdeploy_http_requests_in_flight</code></td>
+									<td class="truncate">Gauge</td>
+									<td class="truncate">Current in-flight HTTP requests.</td>
+								</tr>
+								<tr>
+									<td class="truncate"><code>durpdeploy_deployments_started_total</code></td>
+									<td class="truncate">Counter</td>
+									<td class="truncate">Deployments and runbooks started by kind and operation.</td>
+								</tr>
+								<tr>
+									<td class="truncate"><code>durpdeploy_deployments_completed_total</code></td>
+									<td class="truncate">Counter</td>
+									<td class="truncate">Deployments and runbooks completed by kind, operation, and status.</td>
+								</tr>
+								<tr>
+									<td class="truncate"><code>durpdeploy_deployment_duration_seconds</code></td>
+									<td class="truncate">Histogram</td>
+									<td class="truncate">Execution duration for completed deployments and runbooks.</td>
+								</tr>
+								<tr>
+									<td class="truncate"><code>durpdeploy_deployments_active</code></td>
+									<td class="truncate">Gauge</td>
+									<td class="truncate">Current non-terminal deployments by status.</td>
+								</tr>
+								<tr>
+									<td class="truncate"><code>durpdeploy_log_stream_subscribers</code></td>
+									<td class="truncate">Gauge</td>
+									<td class="truncate">Active SSE live-log stream subscribers.</td>
+								</tr>
+								<tr>
+									<td class="truncate"><code>durpdeploy_agents</code></td>
+									<td class="truncate">Gauge</td>
+									<td class="truncate">Registered remote agents by operational status.</td>
+								</tr>
+								<tr>
+									<td class="truncate"><code>durpdeploy_agent_requests_total</code></td>
+									<td class="truncate">Counter</td>
+									<td class="truncate">Agent mTLS listener requests by route pattern and status class.</td>
+								</tr>
+								<tr>
+									<td class="truncate"><code>durpdeploy_notifications_total</code></td>
+									<td class="truncate">Counter</td>
+									<td class="truncate">Notification deliveries by notifier and outcome.</td>
+								</tr>
+								<tr>
+									<td class="truncate"><code>durpdeploy_scheduler_ticks_total</code></td>
+									<td class="truncate">Counter</td>
+									<td class="truncate">Scheduler ticks and scheduled trigger outcomes.</td>
+								</tr>
+								<tr>
+									<td class="truncate"><code>go_* / process_* / go_sql_*</code></td>
+									<td class="truncate">Standard</td>
+									<td class="truncate">Go runtime, OS process, and SQL connection pool statistics.</td>
+								</tr>
+							</tbody>
+						</table>
+					</div>
+				</div>
+			</div>
+		</div>
+	}
+}

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"durpdeploy/internal/events"
+	"durpdeploy/internal/metrics"
 	"durpdeploy/internal/repository"
 )
 
@@ -18,6 +19,11 @@ import (
 // not need to change; only cmd/server/main.go's real server startup calls it.
 func (r *DeploymentRunner) SetEventBus(bus *events.Bus) {
 	r.bus = bus
+}
+
+// SetMetrics wires Prometheus deployment lifecycle metrics into the runner.
+func (r *DeploymentRunner) SetMetrics(m *metrics.Metrics) {
+	r.metrics = m
 }
 
 // KillAll closes admission, cancels attempts, and drains local cleanup and

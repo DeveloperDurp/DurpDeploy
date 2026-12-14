@@ -466,10 +466,16 @@ func (r *Repository) RequestArgoCancellation(
 	if err != nil || deployment.Operation != ArgoSyncOperation {
 		return false, err
 	}
+	var (
+		cancelledSetup bool
+		cancelledDep   db.Deployment
+		finishedAt     int64
+	)
 	err = r.WithDeploymentTx(
 		ctx,
 		deploymentID,
 		func(ctx context.Context, q *db.Queries) error {
+			cancelledSetup = false
 			release, err := q.GetRelease(ctx, deployment.ReleaseID)
 			if err != nil {
 				return err
@@ -489,7 +495,19 @@ func (r *Repository) RequestArgoCancellation(
 				q,
 				deploymentID,
 				func(ctx context.Context, q *db.Queries, deployment db.Deployment, request db.ArgocdSyncRequest, op db.ArgocdPackageOperation) error {
-					_, err := cancelArgoSetup(ctx, q, deployment, request, op)
+					var err error
+					cancelledSetup, err = cancelArgoSetup(
+						ctx,
+						q,
+						deployment,
+						request,
+						op,
+					)
+					if err != nil || !cancelledSetup {
+						return err
+					}
+					cancelledDep = deployment
+					finishedAt, err = q.CurrentUnixTime(ctx)
 					return err
 				},
 			)
@@ -499,6 +517,16 @@ func (r *Repository) RequestArgoCancellation(
 			return err
 		},
 	)
+	if err == nil && cancelledSetup &&
+		!isTerminalDeploymentStatus(cancelledDep.Status) {
+		r.recordDeploymentCompleted(
+			cancelledDep.Kind,
+			cancelledDep.Operation,
+			"cancelled",
+			cancelledDep.StartedAt,
+			finishedAt,
+		)
+	}
 	return true, err
 }
 

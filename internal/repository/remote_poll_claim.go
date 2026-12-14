@@ -33,14 +33,21 @@ func (r *Repository) ClaimRemoteDeploymentPayload(
 	agentID string,
 	prepare func(RemotePayloadSnapshot) (RemotePreparedClaim, error),
 ) (RemoteClaim, bool, error) {
-	var result RemoteClaim
+	var (
+		result      RemoteClaim
+		completions []DeploymentCompletion
+	)
 	claimed := false
 	recordClaim := func(claim RemoteClaim) {
 		result, claimed = claim, true
 	}
+	recordFailed := func(failed []DeploymentCompletion) {
+		completions = append(completions, failed...)
+	}
 	err := withPollClaimRetry(ctx, func() error {
 		result = RemoteClaim{}
 		claimed = false
+		completions = nil
 		waiting, err := r.Queries.ListWaitingRemoteDeploymentClaims(
 			ctx,
 			agentID,
@@ -54,7 +61,13 @@ func (r *Repository) ClaimRemoteDeploymentPayload(
 			candidate,
 			func(ctx context.Context, q *db.Queries) error {
 				return r.claimRemoteDeploymentPayload(
-					ctx, q, agentID, candidate, prepare, recordClaim,
+					ctx,
+					q,
+					agentID,
+					candidate,
+					prepare,
+					recordClaim,
+					recordFailed,
 				)
 			},
 		)
@@ -62,6 +75,7 @@ func (r *Repository) ClaimRemoteDeploymentPayload(
 	if err != nil {
 		return RemoteClaim{}, false, err
 	}
+	r.RecordDeploymentCompletions(completions)
 	return result, claimed, nil
 }
 
@@ -72,6 +86,7 @@ func (r *Repository) claimRemoteDeploymentPayload(
 	candidate int64,
 	prepare func(RemotePayloadSnapshot) (RemotePreparedClaim, error),
 	recordClaim func(RemoteClaim),
+	recordFailed func([]DeploymentCompletion),
 ) error {
 	locked, err := q.LockClaimAgent(ctx, agentID)
 	if err != nil {
@@ -149,6 +164,7 @@ func (r *Repository) claimRemoteDeploymentPayload(
 			agentID,
 			now,
 			"remote_execution_capability_unavailable",
+			recordFailed,
 		)
 	}
 	if err != nil {
@@ -169,6 +185,7 @@ func (r *Repository) claimRemoteDeploymentPayload(
 				agentID,
 				now,
 				"remote_execution_capability_unavailable",
+				recordFailed,
 			)
 		}
 		if errors.Is(err, agentproto.ErrUnsupportedProtocol) {
@@ -179,6 +196,7 @@ func (r *Repository) claimRemoteDeploymentPayload(
 				agentID,
 				now,
 				"remote_payload_requires_agent_3",
+				recordFailed,
 			)
 		}
 		return err
@@ -215,6 +233,7 @@ func (r *Repository) claimRemoteDeploymentPayload(
 
 func failWaitingRemotePayload(ctx context.Context, q *db.Queries,
 	deploymentID int64, agentID string, now int64, reason string,
+	recordFailed func([]DeploymentCompletion),
 ) error {
 	if err := q.FailWaitingRemotePayload(ctx, db.FailWaitingRemotePayloadParams{
 		DeploymentID: deploymentID, AgentID: agentID,
@@ -223,8 +242,25 @@ func failWaitingRemotePayload(ctx context.Context, q *db.Queries,
 	}); err != nil {
 		return err
 	}
-	return q.FailUnsupportedRemoteDeploymentStatus(ctx,
+	failed, err := q.FailUnsupportedRemoteDeploymentStatus(ctx,
 		db.FailUnsupportedRemoteDeploymentStatusParams{
 			Now: sql.NullInt64{Int64: now, Valid: true}, AgentID: agentID,
 		})
+	if err != nil {
+		return err
+	}
+	if len(failed) > 0 && recordFailed != nil {
+		completions := make([]DeploymentCompletion, 0, len(failed))
+		for _, row := range failed {
+			completions = append(completions, DeploymentCompletion{
+				Kind:       row.Kind,
+				Operation:  row.Operation,
+				Status:     "failed",
+				StartedAt:  row.StartedAt,
+				FinishedAt: now,
+			})
+		}
+		recordFailed(completions)
+	}
+	return nil
 }

@@ -141,6 +141,13 @@ See `values.yaml`. Notable knobs:
   execution is available in
   [issue #98](https://github.com/DeveloperDurp/DurpDeploy/issues/98).
   Standalone agents remain available for executable steps.
+- `metrics.enabled` — disabled by default. Set `metrics.enabled=true` to expose
+  the dedicated internal `metrics` port (`9090` by default) through a separate
+  `ClusterIP` Service (`<fullname>-metrics`) and configure
+  `DURPDEPLOY_METRICS_LISTEN_ADDR` (derived from `metrics.port` unless
+  `metrics.listenAddress` is set). Set `metrics.serviceMonitor.enabled=true`
+  to render a Prometheus Operator `ServiceMonitor`. Keep the metrics Service
+  internal to the cluster and never expose it through Ingress.
 
 ## Uninstalling
 

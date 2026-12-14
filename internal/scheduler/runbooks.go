@@ -12,32 +12,34 @@ import (
 	"durpdeploy/internal/repository"
 )
 
-func (s *Scheduler) tickRunbooks(ctx context.Context) {
+func (s *Scheduler) tickRunbooks(ctx context.Context) bool {
 	due, err := s.repo.Queries.ListDueRunbookSchedules(ctx, s.now().Unix())
 	if err != nil {
 		s.log.Error("list due runbook schedules", "error", err)
-		return
+		return false
 	}
 	for _, schedule := range due {
 		s.fireRunbook(ctx, schedule)
 	}
+	return true
 }
 
 func (s *Scheduler) fireRunbook(ctx context.Context, row db.RunbookSchedule) {
 	parsed, err := s.parser.Parse(row.Cron)
 	if err != nil {
 		s.log.Error("invalid runbook cron", "schedule_id", row.ID, "error", err)
-		s.disableRunbookSchedule(ctx, row.ID)
+		s.disableRunbookSchedule(ctx, row)
 		return
 	}
 	next := parsed.Next(s.now())
 	if next.IsZero() {
 		s.log.Error("unsatisfiable runbook cron", "schedule_id", row.ID)
-		s.disableRunbookSchedule(ctx, row.ID)
+		s.disableRunbookSchedule(ctx, row)
 		return
 	}
 	book, err := s.repo.Queries.GetRunbookByID(ctx, row.RunbookID)
 	if err != nil {
+		s.metrics.RecordSchedulerTrigger("runbook", "error")
 		s.log.Error(
 			"read scheduled runbook",
 			"schedule_id",
@@ -49,6 +51,7 @@ func (s *Scheduler) fireRunbook(ctx context.Context, row db.RunbookSchedule) {
 	}
 	project, err := s.repo.Queries.GetProject(ctx, book.ProjectID)
 	if err != nil {
+		s.metrics.RecordSchedulerTrigger("runbook", "error")
 		s.log.Error("read runbook project", "schedule_id", row.ID, "error", err)
 		return
 	}
@@ -56,6 +59,7 @@ func (s *Scheduler) fireRunbook(ctx context.Context, row db.RunbookSchedule) {
 		ctx,
 		row.EnvironmentID,
 	); err != nil {
+		s.metrics.RecordSchedulerTrigger("runbook", "error")
 		s.log.Error(
 			"read runbook environment",
 			"schedule_id",
@@ -71,6 +75,7 @@ func (s *Scheduler) fireRunbook(ctx context.Context, row db.RunbookSchedule) {
 			project.LifecycleID.Int64,
 		)
 		if err != nil {
+			s.metrics.RecordSchedulerTrigger("runbook", "error")
 			s.log.Error(
 				"read runbook lifecycle",
 				"schedule_id",
@@ -89,7 +94,7 @@ func (s *Scheduler) fireRunbook(ctx context.Context, row db.RunbookSchedule) {
 		if !accessible {
 			s.log.Warn("disable inaccessible runbook environment",
 				"schedule_id", row.ID)
-			s.disableRunbookSchedule(ctx, row.ID)
+			s.disableRunbookSchedule(ctx, row)
 			return
 		}
 	}
@@ -126,9 +131,11 @@ func (s *Scheduler) createScheduledRunbookExecution(
 				},
 			)
 			if disableErr != nil {
+				s.metrics.RecordSchedulerTrigger("runbook", "error")
 				s.log.Error("disable legacy runbook schedule failed",
 					"schedule_id", row.ID, "error", disableErr)
 			} else if changed == 1 {
+				s.metrics.RecordSchedulerTrigger("runbook", "disabled")
 				s.log.Warn("disabled legacy runbook schedule",
 					"schedule_id", row.ID, "error", err)
 			}
@@ -138,16 +145,10 @@ func (s *Scheduler) createScheduledRunbookExecution(
 			return
 		}
 		if errors.Is(err, repository.ErrRunbookGate) {
-			if _, skipErr := s.repo.Queries.SkipRunbookSchedule(ctx,
-				db.SkipRunbookScheduleParams{
-					NextRunAt: next.Unix(), ID: row.ID,
-					NextRunAt_2: row.NextRunAt,
-				}); skipErr != nil {
-				s.log.Error("skip gated runbook schedule", "schedule_id",
-					row.ID, "error", skipErr)
-			}
+			s.skipGatedRunbookSchedule(ctx, row, next)
 			return
 		}
+		s.metrics.RecordSchedulerTrigger("runbook", "error")
 		s.log.Error(
 			"create scheduled runbook execution",
 			"schedule_id",
@@ -157,6 +158,7 @@ func (s *Scheduler) createScheduledRunbookExecution(
 		)
 		return
 	}
+	s.metrics.RecordSchedulerTrigger("runbook", "triggered")
 	s.log.Info("runbook fired", slog.Int64("schedule_id", row.ID),
 		slog.Int64("execution_id", execution.ID))
 	if result.Deployment.Status == "pending" {
@@ -167,10 +169,46 @@ func (s *Scheduler) createScheduledRunbookExecution(
 
 func (s *Scheduler) disableRunbookSchedule(
 	ctx context.Context,
-	scheduleID int64,
+	row db.RunbookSchedule,
 ) {
-	if err := s.repo.Queries.DisableRunbookSchedule(ctx, scheduleID); err != nil {
-		s.log.Error("disable runbook schedule", "schedule_id", scheduleID,
+	changed, err := s.repo.Queries.DisableScheduledRunbookIfEnabled(
+		ctx,
+		db.DisableScheduledRunbookIfEnabledParams{
+			ID:        row.ID,
+			NextRunAt: row.NextRunAt,
+		},
+	)
+	if err != nil {
+		s.metrics.RecordSchedulerTrigger("runbook", "error")
+		s.log.Error("disable runbook schedule", "schedule_id", row.ID,
 			"error", err)
+		return
+	}
+	if changed == 1 {
+		s.metrics.RecordSchedulerTrigger("runbook", "disabled")
+	}
+}
+
+func (s *Scheduler) skipGatedRunbookSchedule(
+	ctx context.Context,
+	row db.RunbookSchedule,
+	next time.Time,
+) {
+	changed, skipErr := s.repo.Queries.SkipRunbookSchedule(
+		ctx,
+		db.SkipRunbookScheduleParams{
+			NextRunAt:   next.Unix(),
+			ID:          row.ID,
+			NextRunAt_2: row.NextRunAt,
+		},
+	)
+	if skipErr != nil {
+		s.metrics.RecordSchedulerTrigger("runbook", "error")
+		s.log.Error("skip gated runbook schedule", "schedule_id",
+			row.ID, "error", skipErr)
+		return
+	}
+	if changed == 1 {
+		s.metrics.RecordSchedulerTrigger("runbook", "skipped")
 	}
 }

@@ -21,12 +21,18 @@ func (r *Repository) StartRemoteDeploymentWithLogs(
 	identity RemoteLifecycleClaim,
 	scrubber *logscrub.Scrubber,
 ) ([]db.DeploymentLog, error) {
-	var inserted []db.DeploymentLog
+	var (
+		inserted    []db.DeploymentLog
+		started     bool
+		startedKind string
+		startedOp   string
+	)
 	err := r.WithDeploymentTx(
 		ctx,
 		identity.DeploymentID,
 		func(ctx context.Context, q *db.Queries) error {
 			inserted = nil
+			started = false
 			d, err := q.GetDeployment(ctx, identity.DeploymentID)
 			if err != nil {
 				return err
@@ -61,6 +67,11 @@ func (r *Repository) StartRemoteDeploymentWithLogs(
 			if err := startRemoteDeployment(ctx, q, identity); err != nil {
 				return err
 			}
+			if claim.State == "claimed" {
+				started = true
+				startedKind = d.Kind
+				startedOp = d.Operation
+			}
 			if scrubber == nil || claim.State != "claimed" {
 				return nil
 			}
@@ -88,6 +99,9 @@ func (r *Repository) StartRemoteDeploymentWithLogs(
 			return nil
 		},
 	)
+	if err == nil && started {
+		r.recordDeploymentStarted(startedKind, startedOp)
+	}
 	return inserted, err
 }
 

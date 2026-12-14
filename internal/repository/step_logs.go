@@ -97,12 +97,18 @@ func (r *Repository) FinishRemoteDeploymentWithLogs(
 	state string,
 	scrubber *logscrub.Scrubber,
 ) ([]db.DeploymentLog, RemoteTerminalResult, error) {
-	var inserted []db.DeploymentLog
-	var result RemoteTerminalResult
+	var (
+		inserted   []db.DeploymentLog
+		result     RemoteTerminalResult
+		dep        db.Deployment
+		finishedAt int64
+	)
 	err := r.WithDeploymentTx(
 		ctx,
 		identity.DeploymentID,
 		func(ctx context.Context, q *db.Queries) error {
+			inserted = nil
+			result = RemoteTerminalResult{}
 			locked, err := q.LockDeploymentLogStream(ctx, identity.DeploymentID)
 			if err != nil {
 				return err
@@ -110,8 +116,28 @@ func (r *Repository) FinishRemoteDeploymentWithLogs(
 			if locked != 1 {
 				return sql.ErrNoRows
 			}
+			dep, err = q.GetDeployment(ctx, identity.DeploymentID)
+			if err != nil {
+				return err
+			}
+			finishedAt, err = q.CurrentUnixTime(ctx)
+			if err != nil {
+				return err
+			}
 			if state == "cancelled" {
-				_, err = acknowledgeRemoteCancellation(ctx, q, identity)
+				var depCancelled bool
+				_, depCancelled, err = acknowledgeRemoteCancellationWithOutcome(
+					ctx,
+					q,
+					identity,
+				)
+				if err == nil && depCancelled {
+					result = RemoteTerminalResult{
+						Changed:      true,
+						DeploymentID: identity.DeploymentID,
+						State:        "cancelled",
+					}
+				}
 			} else {
 				result, err = finishRemoteDeploymentLifecycle(
 					ctx,
@@ -134,6 +160,16 @@ func (r *Repository) FinishRemoteDeploymentWithLogs(
 			return err
 		},
 	)
+	if err == nil && result.Changed &&
+		!isTerminalDeploymentStatus(dep.Status) {
+		r.recordDeploymentCompleted(
+			dep.Kind,
+			dep.Operation,
+			result.State,
+			dep.StartedAt,
+			finishedAt,
+		)
+	}
 	return inserted, result, err
 }
 

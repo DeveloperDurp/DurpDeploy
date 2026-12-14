@@ -233,3 +233,18 @@ embeddedAgent:
 podDisruptionBudget:
   enabled: false
   minAvailable: 1
+
+# --- Prometheus metrics ---------------------------------------------------
+# Disabled by default. Enable to bind the dedicated internal metrics port
+# and optionally render a Prometheus Operator ServiceMonitor.
+metrics:
+  enabled: false
+  port: 9090
+  # -- Optional override for DURPDEPLOY_METRICS_LISTEN_ADDR. Defaults to
+  # 0.0.0.0:<metrics.port> when empty.
+  listenAddress: ""
+  serviceMonitor:
+    enabled: false
+    interval: 30s
+    scrapeTimeout: 10s
+    additionalLabels: {}

@@ -92,7 +92,7 @@ UPDATE remote_step_runs SET state = 'failed',
     finished_at = sqlc.arg(now), updated_at = sqlc.arg(now)
 WHERE deployment_id = sqlc.arg(deployment_id) AND state = 'waiting';
 
--- name: FailInvalidRemoteStepDeployment :exec
+-- name: FailInvalidRemoteStepDeployment :execrows
 UPDATE deployments SET status = 'failed', finished_at = sqlc.arg(now)
 WHERE id = sqlc.arg(deployment_id) AND status = 'running'
   AND assigned_agent_id IS NULL

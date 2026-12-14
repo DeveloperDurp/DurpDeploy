@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/dispatch"
@@ -61,6 +63,16 @@ func verifyDurableAgentRestartOutcome(
 	// Given a started container claim whose agent stops responding.
 	dsn := sqlitefixture.DSN(t, filepath.Join(t.TempDir(), "recovery.db"), "")
 	f := newAgentFixtureWithDSN(t, dsn, nil)
+	var completions atomic.Int64
+	attachMetricsObserver := func(repo *repository.Repository) {
+		repo.SetDeploymentMetricsObserver(
+			nil,
+			func(_, _, _ string, _ time.Duration) {
+				completions.Add(1)
+			},
+		)
+	}
+	attachMetricsObserver(f.repo)
 	var id int64
 	var claim, table string
 	if legacy {
@@ -139,6 +151,7 @@ func verifyDurableAgentRestartOutcome(
 	}
 	t.Cleanup(func() { testutil.Close(t, conn) })
 	*f.repo = *repository.New(conn)
+	attachMetricsObserver(f.repo)
 	if err := f.repo.ReconcileDeploymentQueues(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -172,6 +185,15 @@ func verifyDurableAgentRestartOutcome(
 			t,
 			postAgent(t, f, endpoint, body),
 			204,
+		)
+	}
+	if got := completions.Load(); got != 1 {
+		t.Fatalf(
+			"deployment completion metrics count = %d, want 1 (state=%s legacy=%v cancel=%v)",
+			got,
+			state,
+			legacy,
+			cancel,
 		)
 	}
 	changedOutcome := "succeeded"
@@ -218,4 +240,13 @@ func verifyDurableAgentRestartOutcome(
 	}
 	assertDeploymentStatus(t, f, next.ID, "pending")
 	assertAgentStatus(t, postAgent(t, f, endpoint, body), 204)
+	if got := completions.Load(); got != 1 {
+		t.Fatalf(
+			"deployment completion metrics count after second maintenance = %d, want 1 (state=%s legacy=%v cancel=%v)",
+			got,
+			state,
+			legacy,
+			cancel,
+		)
+	}
 }

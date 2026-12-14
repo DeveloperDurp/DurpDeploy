@@ -515,6 +515,12 @@ type LocalAdministrationLock struct {
 	Version int64 `json:"version"`
 }
 
+type MetricsSetting struct {
+	ID        int64 `json:"id"`
+	Enabled   int64 `json:"enabled"`
+	UpdatedAt int64 `json:"updated_at"`
+}
+
 type MfaChallenge struct {
 	TokenHash    []byte         `json:"token_hash"`
 	UserID       int64          `json:"user_id"`

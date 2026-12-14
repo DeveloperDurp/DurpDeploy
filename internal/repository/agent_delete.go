@@ -17,9 +17,11 @@ var ErrAgentDeletionBlocked = errors.New(
 
 // DeleteAgent removes the registration and detaches retained deployment history.
 func (r *Repository) DeleteAgent(ctx context.Context, agentID string) error {
+	var completions []DeploymentCompletion
 	err := r.WithQueueMaintenanceTx(
 		ctx,
 		func(ctx context.Context, q *db.Queries) error {
+			completions = nil
 			locked, err := q.LockAgentForDeletion(ctx, agentID)
 			if err != nil {
 				return err
@@ -34,7 +36,8 @@ func (r *Repository) DeleteAgent(ctx context.Context, agentID string) error {
 			if blockers != 0 {
 				return ErrAgentDeletionBlocked
 			}
-			if _, err := revokeAgent(ctx, q, agentID); err != nil {
+			_, completions, err = revokeAgent(ctx, q, agentID)
+			if err != nil {
 				return err
 			}
 			reference := sql.NullString{String: agentID, Valid: true}
@@ -80,5 +83,6 @@ func (r *Repository) DeleteAgent(ctx context.Context, agentID string) error {
 	if err != nil {
 		return fmt.Errorf("delete agent: %w", err)
 	}
+	r.RecordDeploymentCompletions(completions)
 	return nil
 }

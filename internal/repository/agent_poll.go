@@ -50,11 +50,15 @@ func (r *Repository) RecordAgentPollCapabilities(
 			agentproto.ExecutionHost,
 		}
 	}
-	var changed int64
+	var (
+		changed     int64
+		completions []DeploymentCompletion
+	)
 	err := r.WithQueueMaintenanceTx(
 		ctx,
 		func(ctx context.Context, q *db.Queries) error {
 			changed = 0
+			completions = nil
 			now, err := q.CurrentUnixTime(ctx)
 			if err != nil {
 				return fmt.Errorf("read agent heartbeat clock: %w", err)
@@ -127,12 +131,28 @@ func (r *Repository) RecordAgentPollCapabilities(
 				}); err != nil {
 				return fmt.Errorf("fail unsupported legacy claims: %w", err)
 			}
-			return q.FailUnsupportedRemoteDeploymentStatus(ctx,
+			failed, err := q.FailUnsupportedRemoteDeploymentStatus(ctx,
 				db.FailUnsupportedRemoteDeploymentStatusParams{
 					Now: heartbeat.Now, AgentID: heartbeat.ID,
 				})
+			if err != nil {
+				return err
+			}
+			for _, row := range failed {
+				completions = append(completions, DeploymentCompletion{
+					Kind:       row.Kind,
+					Operation:  row.Operation,
+					Status:     "failed",
+					StartedAt:  row.StartedAt,
+					FinishedAt: heartbeat.Now.Int64,
+				})
+			}
+			return nil
 		},
 	)
+	if err == nil {
+		r.RecordDeploymentCompletions(completions)
+	}
 	return changed, err
 }
 

@@ -140,20 +140,33 @@ func acknowledgeRemoteCancellation(
 	q *db.Queries,
 	identity RemoteLifecycleClaim,
 ) (bool, error) {
+	changed, _, err := acknowledgeRemoteCancellationWithOutcome(
+		ctx,
+		q,
+		identity,
+	)
+	return changed, err
+}
+
+func acknowledgeRemoteCancellationWithOutcome(
+	ctx context.Context,
+	q *db.Queries,
+	identity RemoteLifecycleClaim,
+) (bool, bool, error) {
 	claim, deployment, err := lockRemoteLifecycle(ctx, q, identity, true)
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	now, err := q.CurrentUnixTime(ctx)
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	if claim.State == "cancelled" {
-		return false, nil
+		return false, false, nil
 	}
 	if (claim.State != "cancel_requested" && claim.State != "cancel_unconfirmed") ||
 		(deployment.Status != "running" && deployment.Status != "failed") {
-		return false, ErrRemoteLifecycleConflict
+		return false, false, ErrRemoteLifecycleConflict
 	}
 	rows, err := q.AcknowledgeRemoteDeploymentCancellation(
 		ctx,
@@ -165,15 +178,15 @@ func acknowledgeRemoteCancellation(
 		},
 	)
 	if err != nil || rows != 1 {
-		return false, transitionError(err)
+		return false, false, transitionError(err)
 	}
 	if deployment.Status == "failed" {
-		return true, nil
+		return true, false, nil
 	}
 	if err := cancelRemoteDeploymentStatus(ctx, q, now, identity); err != nil {
-		return false, err
+		return false, false, err
 	}
-	return true, nil
+	return true, true, nil
 }
 
 func cancelRemoteDeploymentStatus(

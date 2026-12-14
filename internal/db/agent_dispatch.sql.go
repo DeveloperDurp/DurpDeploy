@@ -292,12 +292,13 @@ func (q *Queries) FailUnstartedRemoteDeploymentStatus(ctx context.Context, arg F
 	return result.RowsAffected()
 }
 
-const failUnsupportedRemoteDeploymentStatus = `-- name: FailUnsupportedRemoteDeploymentStatus :exec
+const failUnsupportedRemoteDeploymentStatus = `-- name: FailUnsupportedRemoteDeploymentStatus :many
 UPDATE deployments SET status = 'failed', finished_at = ?1
 WHERE status IN ('queued', 'pending', 'pending_approval')
   AND EXISTS (SELECT 1 FROM remote_deployment_claims c
       WHERE c.deployment_id = deployments.id AND c.agent_id = ?2
         AND c.state = 'failed')
+RETURNING kind, operation, started_at
 `
 
 type FailUnsupportedRemoteDeploymentStatusParams struct {
@@ -305,9 +306,33 @@ type FailUnsupportedRemoteDeploymentStatusParams struct {
 	AgentID string        `json:"agent_id"`
 }
 
-func (q *Queries) FailUnsupportedRemoteDeploymentStatus(ctx context.Context, arg FailUnsupportedRemoteDeploymentStatusParams) error {
-	_, err := q.db.ExecContext(ctx, failUnsupportedRemoteDeploymentStatus, arg.Now, arg.AgentID)
-	return err
+type FailUnsupportedRemoteDeploymentStatusRow struct {
+	Kind      string        `json:"kind"`
+	Operation string        `json:"operation"`
+	StartedAt sql.NullInt64 `json:"started_at"`
+}
+
+func (q *Queries) FailUnsupportedRemoteDeploymentStatus(ctx context.Context, arg FailUnsupportedRemoteDeploymentStatusParams) ([]FailUnsupportedRemoteDeploymentStatusRow, error) {
+	rows, err := q.db.QueryContext(ctx, failUnsupportedRemoteDeploymentStatus, arg.Now, arg.AgentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FailUnsupportedRemoteDeploymentStatusRow
+	for rows.Next() {
+		var i FailUnsupportedRemoteDeploymentStatusRow
+		if err := rows.Scan(&i.Kind, &i.Operation, &i.StartedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const failUnsupportedWaitingRemoteDeploymentClaims = `-- name: FailUnsupportedWaitingRemoteDeploymentClaims :exec

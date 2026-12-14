@@ -226,11 +226,20 @@ func (r *Repository) CancelQueuedDeployment(
 	ctx context.Context,
 	id int64,
 ) error {
-	return r.WithDeploymentTx(
+	var (
+		deployment db.Deployment
+		finishedAt int64
+	)
+	err := r.WithDeploymentTx(
 		ctx,
 		id,
 		func(ctx context.Context, q *db.Queries) error {
-			deployment, err := q.GetDeployment(ctx, id)
+			var err error
+			deployment, err = q.GetDeployment(ctx, id)
+			if err != nil {
+				return err
+			}
+			finishedAt, err = q.CurrentUnixTime(ctx)
 			if err != nil {
 				return err
 			}
@@ -259,6 +268,16 @@ func (r *Repository) CancelQueuedDeployment(
 			return nil
 		},
 	)
+	if err == nil && !isTerminalDeploymentStatus(deployment.Status) {
+		r.recordDeploymentCompleted(
+			deployment.Kind,
+			deployment.Operation,
+			"cancelled",
+			deployment.StartedAt,
+			finishedAt,
+		)
+	}
+	return err
 }
 
 func recordQueuedCancellation(

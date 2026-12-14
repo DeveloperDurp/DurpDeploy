@@ -1175,6 +1175,107 @@ func (q *Queries) ListRecentDeploymentsForProjectEnv(ctx context.Context, arg Li
 	return items, nil
 }
 
+const listRunningDeploymentsWithTerminalRemoteStepRuns = `-- name: ListRunningDeploymentsWithTerminalRemoteStepRuns :many
+SELECT kind, operation, started_at,
+    CASE WHEN EXISTS (
+        SELECT 1 FROM remote_step_runs r WHERE r.deployment_id = deployments.id
+          AND r.state = 'cleanup_unconfirmed') THEN 'cleanup_unconfirmed' ELSE 'failed' END AS next_status
+FROM deployments
+WHERE status = 'running' AND assigned_agent_id IS NULL
+  AND (EXISTS (
+      SELECT 1 FROM remote_step_runs recovery
+      WHERE recovery.deployment_id = deployments.id
+        AND recovery.recovery_cancelled = 1
+  ) OR NOT EXISTS (
+      SELECT 1 FROM remote_step_runs r
+      WHERE r.deployment_id = deployments.id
+        AND ((r.state = 'failed' AND r.expired_claims > 1)
+          OR (r.state = 'cleanup_unconfirmed' AND r.started_at IS NULL
+            AND r.prestart_input = 1))
+  ))
+  AND EXISTS (
+      SELECT 1 FROM remote_step_runs r
+      WHERE r.deployment_id = deployments.id
+        AND (r.state IN ('failed', 'lost', 'cancel_unconfirmed', 'cleanup_unconfirmed')
+          OR (r.state = 'cancelled' AND r.recovery_cancelled = 1))
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM remote_step_runs r
+      WHERE r.deployment_id = deployments.id
+        AND r.state IN ('waiting', 'claimed', 'started', 'cancel_requested')
+  )
+`
+
+type ListRunningDeploymentsWithTerminalRemoteStepRunsRow struct {
+	Kind       string        `json:"kind"`
+	Operation  string        `json:"operation"`
+	StartedAt  sql.NullInt64 `json:"started_at"`
+	NextStatus string        `json:"next_status"`
+}
+
+func (q *Queries) ListRunningDeploymentsWithTerminalRemoteStepRuns(ctx context.Context) ([]ListRunningDeploymentsWithTerminalRemoteStepRunsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listRunningDeploymentsWithTerminalRemoteStepRuns)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRunningDeploymentsWithTerminalRemoteStepRunsRow
+	for rows.Next() {
+		var i ListRunningDeploymentsWithTerminalRemoteStepRunsRow
+		if err := rows.Scan(
+			&i.Kind,
+			&i.Operation,
+			&i.StartedAt,
+			&i.NextStatus,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUnconfirmedActiveContainerCleanups = `-- name: ListUnconfirmedActiveContainerCleanups :many
+SELECT id FROM deployments
+WHERE status IN ('running', 'publishing_artifact')
+  AND container_namespace = ?1
+  AND NOT EXISTS (
+      SELECT 1 FROM container_create_intents i WHERE i.deployment_id = deployments.id
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM container_stage_claims s WHERE s.deployment_id = deployments.id
+  )
+`
+
+func (q *Queries) ListUnconfirmedActiveContainerCleanups(ctx context.Context, namespace sql.NullString) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listUnconfirmedActiveContainerCleanups, namespace)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const markUnreconciledLocalDeployments = `-- name: MarkUnreconciledLocalDeployments :many
 UPDATE deployments SET status = 'cleanup_unconfirmed',
     finished_at = COALESCE(finished_at, ?1)

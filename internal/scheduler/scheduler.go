@@ -12,6 +12,7 @@ import (
 	"durpdeploy/internal/artifact"
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/gate"
+	"durpdeploy/internal/metrics"
 	"durpdeploy/internal/repository"
 	"durpdeploy/internal/runner"
 	"durpdeploy/internal/verification"
@@ -28,6 +29,7 @@ type Scheduler struct {
 	now      func() time.Time
 	parser   cron.Parser
 	log      *slog.Logger
+	metrics  *metrics.Metrics
 	wg       sync.WaitGroup
 	cancel   context.CancelFunc
 }
@@ -80,6 +82,11 @@ func (s *Scheduler) SetRunFunc(
 	s.runFunc = fn
 }
 
+// SetMetrics wires Prometheus scheduler metrics into the scheduler.
+func (s *Scheduler) SetMetrics(m *metrics.Metrics) {
+	s.metrics = m
+}
+
 // Start begins the background ticker goroutine. Call Stop to shut it down cleanly.
 func (s *Scheduler) Start(ctx context.Context) {
 	ctx, cancel := context.WithCancel(ctx)
@@ -128,12 +135,17 @@ func (s *Scheduler) tick(ctx context.Context) {
 	due, err := s.repo.Queries.ListDueScheduledDeployments(ctx, s.now().Unix())
 	if err != nil {
 		s.log.Error("list due scheduled deployments", "error", err)
+		s.metrics.RecordSchedulerTick("error")
 		return
 	}
 	for _, row := range due {
 		s.fireOne(ctx, row)
 	}
-	s.tickRunbooks(ctx)
+	if s.tickRunbooks(ctx) {
+		s.metrics.RecordSchedulerTick("ok")
+	} else {
+		s.metrics.RecordSchedulerTick("error")
+	}
 }
 
 func (s *Scheduler) fireOne(ctx context.Context, row db.ScheduledDeployment) {
@@ -152,6 +164,7 @@ func (s *Scheduler) fireOne(ctx context.Context, row db.ScheduledDeployment) {
 	// gate check
 	project, err := s.repo.Queries.GetProject(ctx, row.ProjectID)
 	if err != nil {
+		s.metrics.RecordSchedulerTrigger("deployment", "error")
 		s.log.Error(
 			"gate check failed: get project",
 			"schedule_id",
@@ -165,6 +178,7 @@ func (s *Scheduler) fireOne(ctx context.Context, row db.ScheduledDeployment) {
 	}
 	release, err := s.repo.Queries.GetRelease(ctx, row.ReleaseID)
 	if err != nil {
+		s.metrics.RecordSchedulerTrigger("deployment", "error")
 		s.log.Error(
 			"gate check failed: get release",
 			"schedule_id",
@@ -177,13 +191,14 @@ func (s *Scheduler) fireOne(ctx context.Context, row db.ScheduledDeployment) {
 		return
 	}
 	if release.ProjectID != project.ID {
+		s.metrics.RecordSchedulerTrigger("deployment", "error")
 		s.log.Error(
 			"gate check failed: release belongs to another project",
 			"schedule_id", row.ID,
 			"project_id", row.ProjectID,
 			"release_id", row.ReleaseID,
 		)
-		if err := s.advance(ctx, row, next); err != nil {
+		if _, err := s.advance(ctx, row, next); err != nil {
 			s.log.Error("advance failed", "schedule_id", row.ID, "error", err)
 		}
 		return
@@ -199,6 +214,7 @@ func (s *Scheduler) fireOne(ctx context.Context, row db.ScheduledDeployment) {
 		row.EnvironmentID,
 	)
 	if err != nil {
+		s.metrics.RecordSchedulerTrigger("deployment", "error")
 		s.log.Error(
 			"gate check failed",
 			"schedule_id",
@@ -220,7 +236,9 @@ func (s *Scheduler) fireOne(ctx context.Context, row db.ScheduledDeployment) {
 			"reason",
 			reason,
 		)
-		if err := s.advance(ctx, row, next); err != nil {
+		advanced, err := s.advance(ctx, row, next)
+		if err != nil {
+			s.metrics.RecordSchedulerTrigger("deployment", "error")
 			s.log.Error(
 				"advance failed",
 				"schedule_id",
@@ -230,6 +248,10 @@ func (s *Scheduler) fireOne(ctx context.Context, row db.ScheduledDeployment) {
 				"error",
 				err,
 			)
+			return
+		}
+		if advanced {
+			s.metrics.RecordSchedulerTrigger("deployment", "skipped")
 		}
 		return
 	}
@@ -277,14 +299,17 @@ func (s *Scheduler) createScheduledOccurrence(
 				return
 			}
 			if disableErr != nil {
+				s.metrics.RecordSchedulerTrigger("deployment", "error")
 				s.log.Error("disable invalid scheduled deployment failed",
 					"schedule_id", row.ID, "error", disableErr)
 			} else {
+				s.metrics.RecordSchedulerTrigger("deployment", "disabled")
 				s.log.Warn("disabled invalid scheduled deployment",
 					"schedule_id", row.ID, "error", err)
 			}
 			return
 		}
+		s.metrics.RecordSchedulerTrigger("deployment", "error")
 		s.log.Error(
 			"create deployment failed",
 			"schedule_id",
@@ -298,6 +323,7 @@ func (s *Scheduler) createScheduledOccurrence(
 		return
 	}
 
+	s.metrics.RecordSchedulerTrigger("deployment", "triggered")
 	s.log.Info(
 		"fired",
 		"schedule_id",
@@ -331,11 +357,13 @@ func (s *Scheduler) park(
 	updated.NextRunAt = s.now().Add(10 * 365 * 24 * time.Hour).Unix()
 	if err := s.repo.UpdateScheduledOccurrence(ctx, row, updated); err != nil {
 		if !errors.Is(err, repository.ErrScheduleOccurrenceChanged) {
+			s.metrics.RecordSchedulerTrigger("deployment", "error")
 			s.log.Error("park failed", "schedule_id", row.ID,
 				"project_id", row.ProjectID, "error", err)
 		}
 		return
 	}
+	s.metrics.RecordSchedulerTrigger("deployment", "parked")
 	s.log.Info(
 		"parked",
 		"schedule_id",
@@ -351,12 +379,15 @@ func (s *Scheduler) advance(
 	ctx context.Context,
 	row db.ScheduledDeployment,
 	next time.Time,
-) error {
+) (bool, error) {
 	updated := row
 	updated.NextRunAt = next.Unix()
 	err := s.repo.UpdateScheduledOccurrence(ctx, row, updated)
 	if errors.Is(err, repository.ErrScheduleOccurrenceChanged) {
-		return nil
+		return false, nil
 	}
-	return err
+	if err != nil {
+		return false, err
+	}
+	return true, nil
 }

@@ -23,6 +23,7 @@ type Repository struct {
 	queueReady       chan struct{}
 	ArtifactClient   *artifact.Client
 	stagingTransfers *stagingTransferState
+	lifecycleMetrics *deploymentLifecycleObserver
 	startup          *config.Config
 }
 
@@ -68,6 +69,7 @@ func New(dbConn *sql.DB) *Repository {
 			work: make(map[string]map[chan struct{}]struct{}),
 		},
 		ArtifactClient:   artifact.NewClient(),
+		lifecycleMetrics: &deploymentLifecycleObserver{},
 		stagingTransfers: &stagingTransferState{},
 	}
 }

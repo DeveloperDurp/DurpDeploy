@@ -241,7 +241,11 @@ func (r *Repository) rejectArtifact(
 	if status != "rejected" && status != "cancelled" {
 		return ErrArtifactGate
 	}
-	return r.WithDeploymentTx(
+	var (
+		dep        db.Deployment
+		finishedAt int64
+	)
+	err := r.WithDeploymentTx(
 		ctx,
 		deploymentID,
 		func(ctx context.Context, q *db.Queries) error {
@@ -267,6 +271,8 @@ func (r *Repository) rejectArtifact(
 			if err != nil {
 				return err
 			}
+			dep = deployment
+			finishedAt = now
 			if err := q.FinishArtifactGates(
 				ctx,
 				db.FinishArtifactGatesParams{
@@ -289,20 +295,37 @@ func (r *Repository) rejectArtifact(
 			return q.ReconcileTerminalVerifications(ctx)
 		},
 	)
+	if err == nil {
+		r.recordDeploymentCompleted(
+			dep.Kind,
+			dep.Operation,
+			status,
+			dep.StartedAt,
+			finishedAt,
+		)
+	}
+	return err
 }
 
 func (r *Repository) MaintainArtifactGates(ctx context.Context) error {
-	return r.WithQueueMaintenanceTx(
+	var (
+		expired    []db.ExpireArtifactGateDeploymentsRow
+		finishedAt int64
+	)
+	err := r.WithQueueMaintenanceTx(
 		ctx,
 		func(ctx context.Context, q *db.Queries) error {
+			expired = nil
 			now, err := q.CurrentUnixTime(ctx)
 			if err != nil {
 				return err
 			}
-			if err := q.ExpireArtifactGateDeployments(
+			finishedAt = now
+			expired, err = q.ExpireArtifactGateDeployments(
 				ctx,
 				sql.NullInt64{Int64: now, Valid: true},
-			); err != nil {
+			)
+			if err != nil {
 				return err
 			}
 			if err := q.ExpireArtifactGates(ctx, now); err != nil {
@@ -320,4 +343,16 @@ func (r *Repository) MaintainArtifactGates(ctx context.Context) error {
 			)
 		},
 	)
+	if err == nil {
+		for _, row := range expired {
+			r.recordDeploymentCompleted(
+				row.Kind,
+				row.Operation,
+				"expired",
+				row.StartedAt,
+				finishedAt,
+			)
+		}
+	}
+	return err
 }

@@ -27,8 +27,13 @@ type environment struct {
 }
 
 type chartResource struct {
-	Kind string `yaml:"kind"`
+	Kind     string `yaml:"kind"`
+	Metadata struct {
+		Name   string            `yaml:"name"`
+		Labels map[string]string `yaml:"labels"`
+	} `yaml:"metadata"`
 	Spec struct {
+		Type  string `yaml:"type"`
 		Ports []struct {
 			Name       string `yaml:"name"`
 			Port       int    `yaml:"port"`

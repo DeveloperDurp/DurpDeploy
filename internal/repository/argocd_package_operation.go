@@ -900,18 +900,38 @@ func (r *Repository) CancelArgoPackageBeforeSync(
 	id int64,
 ) (bool, error) {
 	claimed := false
+	var (
+		cancelledDep db.Deployment
+		finishedAt   int64
+	)
 	err := r.withArgoPackageLock(
 		ctx,
 		id,
 		func(ctx context.Context, q *db.Queries, deployment db.Deployment, request db.ArgocdSyncRequest, op db.ArgocdPackageOperation) error {
 			var err error
+			claimed = false
 			claimed, err = cancelArgoSetup(ctx, q, deployment, request, op)
 			if err != nil || !claimed {
+				return err
+			}
+			cancelledDep = deployment
+			finishedAt, err = q.CurrentUnixTime(ctx)
+			if err != nil {
 				return err
 			}
 			return advanceEnvironmentQueue(ctx, q, deployment.EnvironmentID)
 		},
 	)
+	if claimed && err == nil &&
+		!isTerminalDeploymentStatus(cancelledDep.Status) {
+		r.recordDeploymentCompleted(
+			cancelledDep.Kind,
+			cancelledDep.Operation,
+			"cancelled",
+			cancelledDep.StartedAt,
+			finishedAt,
+		)
+	}
 	return claimed && err == nil, err
 }
 

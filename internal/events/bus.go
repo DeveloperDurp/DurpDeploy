@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"durpdeploy/internal/db"
+	"durpdeploy/internal/metrics"
 	"durpdeploy/internal/provenance"
 	"durpdeploy/internal/repository"
 )
@@ -72,10 +73,16 @@ type Notifier interface {
 type Bus struct {
 	repo      *repository.Repository
 	notifiers []Notifier
+	metrics   *metrics.Metrics
 }
 
 func NewBus(repo *repository.Repository) *Bus {
 	return &Bus{repo: repo}
+}
+
+// SetMetrics wires Prometheus notification delivery metrics into the bus.
+func (b *Bus) SetMetrics(m *metrics.Metrics) {
+	b.metrics = m
 }
 
 // Register adds a Notifier that every future Publish call will invoke.
@@ -150,18 +157,23 @@ func (b *Bus) Publish(ctx context.Context, evt Event) {
 	for _, n := range b.notifiers {
 		if !settingsAvailable {
 			results[n.Name()] = "failed: delivery failed"
+			b.metrics.RecordNotification(n.Name(), "failed")
 			continue
 		}
 		skipped, err := n.Notify(ctx, evt)
 		switch {
 		case skipped:
 			results[n.Name()] = "skipped"
+			b.metrics.RecordNotification(n.Name(), "skipped")
 		case n.Name() == "email" && err == (SMTPPlaintextWarning{}):
 			results[n.Name()] = SMTPPlaintextStatus
+			b.metrics.RecordNotification(n.Name(), "plaintext_warning")
 		case err != nil:
 			results[n.Name()] = "failed: delivery failed"
+			b.metrics.RecordNotification(n.Name(), "failed")
 		default:
 			results[n.Name()] = "ok"
+			b.metrics.RecordNotification(n.Name(), "ok")
 		}
 	}
 	resultsJSON, _ := json.Marshal(results)

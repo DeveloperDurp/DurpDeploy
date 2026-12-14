@@ -146,6 +146,7 @@ case ${1:?usage: ci_test_shard.sh SUITE} in
       '^TestSelfPasswordChange(MFAHandoff)?BrowserE2E$'
       '^TestSecurityRecoveryRegeneration(APIWeb|Browser)E2E$'
       '^Test(LifecycleVariables|LifecycleLiveScope|LifecyclePageNavigation|LifecycleStageOrder|NotificationCredentialForms|NotificationCardsViewer|NotificationValidationPreservesForm|NotificationRecipientValidation|SMTPPlaintextWarning)BrowserE2E$'
+      '^TestAdminMetricsBrowserE2E$'
     )
     ;;
   browser-argocd)

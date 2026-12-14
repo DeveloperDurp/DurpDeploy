@@ -132,6 +132,9 @@ func recordSuccessfulWrite(
 	if isArgoConfigSave(r) && !state.argoConfigSaved {
 		return
 	}
+	if action == "update_metrics_settings" && !state.metricsSettingsSaved {
+		return
+	}
 	if action == "apply_library_template" &&
 		state.libraryTemplate == nil {
 		// Project permission toasts return 200 without applying a template.

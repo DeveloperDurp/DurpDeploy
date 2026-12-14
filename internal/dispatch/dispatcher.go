@@ -118,9 +118,11 @@ func pollResponse(claim repository.RemoteClaim) agentproto.PollResponse {
 }
 
 func (d *Dispatcher) Maintain(ctx context.Context) error {
+	var stepCompletions []repository.DeploymentCompletion
 	err := d.repository.WithQueueMaintenanceTx(
 		ctx,
 		func(ctx context.Context, q *db.Queries) error {
+			stepCompletions = nil
 			now, err := q.CurrentUnixTime(ctx)
 			if err != nil {
 				return err
@@ -166,10 +168,8 @@ func (d *Dispatcher) Maintain(ctx context.Context) error {
 			); err != nil {
 				return err
 			}
-			_, err = q.FailDeploymentsWithTerminalRemoteStepRuns(
-				ctx,
-				sql.NullInt64{Int64: now, Valid: true},
-			)
+			stepCompletions, err = repository.
+				FailDeploymentsWithTerminalRemoteStepRuns(ctx, q, now)
 			if err != nil {
 				return err
 			}
@@ -179,6 +179,7 @@ func (d *Dispatcher) Maintain(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("maintain agent dispatch: %w", err)
 	}
+	d.repository.RecordDeploymentCompletions(stepCompletions)
 	if err := d.repository.MaintainRemoteLifecycle(ctx); err != nil {
 		return fmt.Errorf("maintain remote deployment lifecycle: %w", err)
 	}

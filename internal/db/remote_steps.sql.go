@@ -253,7 +253,7 @@ func (q *Queries) ExpireRemoteStepClaims(ctx context.Context, now int64) ([]Expi
 	return items, nil
 }
 
-const failInvalidRemoteStepDeployment = `-- name: FailInvalidRemoteStepDeployment :exec
+const failInvalidRemoteStepDeployment = `-- name: FailInvalidRemoteStepDeployment :execrows
 UPDATE deployments SET status = 'failed', finished_at = ?1
 WHERE id = ?2 AND status = 'running'
   AND assigned_agent_id IS NULL
@@ -267,9 +267,12 @@ type FailInvalidRemoteStepDeploymentParams struct {
 	DeploymentID int64         `json:"deployment_id"`
 }
 
-func (q *Queries) FailInvalidRemoteStepDeployment(ctx context.Context, arg FailInvalidRemoteStepDeploymentParams) error {
-	_, err := q.db.ExecContext(ctx, failInvalidRemoteStepDeployment, arg.Now, arg.DeploymentID)
-	return err
+func (q *Queries) FailInvalidRemoteStepDeployment(ctx context.Context, arg FailInvalidRemoteStepDeploymentParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, failInvalidRemoteStepDeployment, arg.Now, arg.DeploymentID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const failInvalidWaitingRemoteSteps = `-- name: FailInvalidWaitingRemoteSteps :exec

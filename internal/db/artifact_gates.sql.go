@@ -190,16 +190,41 @@ func (q *Queries) DeleteExpiredArtifactGateChunks(ctx context.Context, cutoff sq
 	return err
 }
 
-const expireArtifactGateDeployments = `-- name: ExpireArtifactGateDeployments :exec
+const expireArtifactGateDeployments = `-- name: ExpireArtifactGateDeployments :many
 UPDATE deployments SET status = 'expired', finished_at = ?1
 WHERE status IN ('awaiting_artifact_approval', 'pending')
 AND EXISTS (SELECT 1 FROM artifact_gates g JOIN artifact_gate_runs r ON r.deployment_id = g.deployment_id
 WHERE g.deployment_id = deployments.id AND g.step_index = r.next_step - 1 AND g.expires_at <= ?1)
+RETURNING kind, operation, started_at
 `
 
-func (q *Queries) ExpireArtifactGateDeployments(ctx context.Context, now sql.NullInt64) error {
-	_, err := q.db.ExecContext(ctx, expireArtifactGateDeployments, now)
-	return err
+type ExpireArtifactGateDeploymentsRow struct {
+	Kind      string        `json:"kind"`
+	Operation string        `json:"operation"`
+	StartedAt sql.NullInt64 `json:"started_at"`
+}
+
+func (q *Queries) ExpireArtifactGateDeployments(ctx context.Context, now sql.NullInt64) ([]ExpireArtifactGateDeploymentsRow, error) {
+	rows, err := q.db.QueryContext(ctx, expireArtifactGateDeployments, now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ExpireArtifactGateDeploymentsRow
+	for rows.Next() {
+		var i ExpireArtifactGateDeploymentsRow
+		if err := rows.Scan(&i.Kind, &i.Operation, &i.StartedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const expireArtifactGates = `-- name: ExpireArtifactGates :exec

@@ -73,3 +73,17 @@ func (b *LogBroker) Broadcast(deploymentID int64, line string) {
 		}
 	}
 }
+
+// SubscriberCount returns the number of active live-log stream subscribers.
+func (b *LogBroker) SubscriberCount() int {
+	if b == nil {
+		return 0
+	}
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	total := 0
+	for _, clients := range b.clients {
+		total += len(clients)
+	}
+	return total
+}

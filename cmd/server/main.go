@@ -34,6 +34,7 @@ import (
 	"durpdeploy/internal/handler"
 	"durpdeploy/internal/handler/api"
 	"durpdeploy/internal/maintenance"
+	"durpdeploy/internal/metrics"
 	"durpdeploy/internal/mfa"
 	"durpdeploy/internal/migrate"
 	"durpdeploy/internal/notify"
@@ -220,13 +221,16 @@ func runServer() {
 		log.Fatalf("artifact workspace: %v", err)
 	}
 	broker := runner.NewLogBroker()
+	prom := metrics.New(repo, broker)
 	rnr := runner.New(repo, broker)
+	rnr.SetMetrics(prom)
 
 	// Event bus for Slack/email/Gotify notifications on deployment
 	// start/success/failure (Stage 3). Every event is recorded to
 	// notification_events regardless of whether any notifier is actually
 	// configured, so /admin/notifications is useful even with nothing set up.
 	bus := events.NewBus(repo)
+	bus.SetMetrics(prom)
 	bus.Register(notify.NewSlackNotifier())
 	bus.Register(
 		notify.NewEmailNotifier(
@@ -240,6 +244,7 @@ func runServer() {
 		cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow,
 	)
 	sched := scheduler.New(repo, rnr)
+	sched.SetMetrics(prom)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	authHandler := handler.NewAuthHandler(repo)
@@ -294,7 +299,7 @@ func runServer() {
 	agentRuntime, err := startAgentListener(ctx, agentConfig,
 		agentListenerDependencies{
 			repo: repo, dispatcher: dispatcher,
-			broker: broker, eventBus: bus,
+			broker: broker, eventBus: bus, metrics: prom,
 		})
 	if err != nil {
 		closeOnExit(browserListener)
@@ -306,6 +311,25 @@ func runServer() {
 		"addr",
 		agentRuntime.listener.Addr().String(),
 	)
+	metricsRuntime, err := startMetricsListener(
+		ctx,
+		startup.settings,
+		repo,
+		prom,
+	)
+	if err != nil {
+		_ = agentRuntime.shutdown(context.Background())
+		closeOnExit(browserListener)
+		cancel()
+		log.Fatalf("metrics listener: %v", err)
+	}
+	if metricsRuntime != nil {
+		slog.Info(
+			"metrics listener started",
+			"addr",
+			metricsRuntime.listener.Addr().String(),
+		)
+	}
 	if err := maintenance.StartLitestreamCheckWithConfig(
 		ctx,
 		bus,
@@ -320,6 +344,7 @@ func runServer() {
 		authHandler,
 		pairingService,
 		oidcServices.enabled,
+		prom,
 	)
 
 	// Recover deployments that were created but never picked up by a
@@ -365,6 +390,9 @@ func runServer() {
 		if err := agentRuntime.shutdown(shutdownCtx); err != nil {
 			slog.Error("agent shutdown failed", "err", err)
 		}
+		if err := metricsRuntime.shutdown(shutdownCtx); err != nil {
+			slog.Error("metrics shutdown failed", "err", err)
+		}
 		_ = srv.Shutdown(shutdownCtx)
 		rnr.KillAll()
 	}()
@@ -388,7 +416,11 @@ func recoverPendingDeployments(
 	rnr *runner.DeploymentRunner,
 	repo *repository.Repository,
 ) {
-	var failed, unconfirmed []db.Deployment
+	var (
+		failed      []db.Deployment
+		unconfirmed []db.Deployment
+		recoveredAt int64
+	)
 	err := repo.WithQueueMaintenanceTx(
 		ctx,
 		func(ctx context.Context, q *db.Queries) error {
@@ -396,6 +428,7 @@ func recoverPendingDeployments(
 			if err != nil {
 				return err
 			}
+			recoveredAt = now
 			timestamp := sql.NullInt64{Int64: now, Valid: true}
 			if _, err := q.CancelOrphanedRemoteStepRuns(ctx, now); err != nil {
 				return err
@@ -428,6 +461,12 @@ func recoverPendingDeployments(
 	if err != nil {
 		slog.Error("startup recovery: fail orphaned deployments", "err", err)
 	} else {
+		repo.RecordDeploymentCompletions(
+			repository.DeploymentCompletionsFromRows(unconfirmed, recoveredAt),
+		)
+		repo.RecordDeploymentCompletions(
+			repository.DeploymentCompletionsFromRows(failed, recoveredAt),
+		)
 		repository.WarnStartupRecovery(unconfirmed,
 			repository.RecoveryCleanupUnconfirmed)
 		repository.WarnStartupRecovery(failed,

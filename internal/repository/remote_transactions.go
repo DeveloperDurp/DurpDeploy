@@ -91,12 +91,25 @@ func (r *Repository) CancelRemoteDeployment(
 	ctx context.Context,
 	arg db.RequestRemoteDeploymentCancellationParams,
 ) (int64, error) {
-	var changed int64
+	var (
+		changed    int64
+		dep        db.Deployment
+		finishedAt int64
+	)
 	err := r.WithDeploymentTx(
 		ctx,
 		arg.DeploymentID,
 		func(ctx context.Context, q *db.Queries) error {
 			var err error
+			changed = 0
+			dep, err = q.GetDeployment(ctx, arg.DeploymentID)
+			if err != nil {
+				return err
+			}
+			finishedAt, err = q.CurrentUnixTime(ctx)
+			if err != nil {
+				return err
+			}
 			changed, err = q.CancelStepDeployment(ctx, arg.DeploymentID)
 			if err != nil || changed == 0 {
 				return err
@@ -107,6 +120,15 @@ func (r *Repository) CancelRemoteDeployment(
 	)
 	if err != nil {
 		return 0, err
+	}
+	if changed == 1 && !isTerminalDeploymentStatus(dep.Status) {
+		r.recordDeploymentCompleted(
+			dep.Kind,
+			dep.Operation,
+			"cancelled",
+			dep.StartedAt,
+			finishedAt,
+		)
 	}
 	return changed, nil
 }

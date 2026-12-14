@@ -328,6 +328,24 @@ func (q *Queries) DisableRunbookSchedules(ctx context.Context, runbookID int64) 
 	return err
 }
 
+const disableScheduledRunbookIfEnabled = `-- name: DisableScheduledRunbookIfEnabled :execrows
+UPDATE runbook_schedules SET enabled = 0
+WHERE id = ? AND enabled = 1 AND next_run_at = ?
+`
+
+type DisableScheduledRunbookIfEnabledParams struct {
+	ID        int64 `json:"id"`
+	NextRunAt int64 `json:"next_run_at"`
+}
+
+func (q *Queries) DisableScheduledRunbookIfEnabled(ctx context.Context, arg DisableScheduledRunbookIfEnabledParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, disableScheduledRunbookIfEnabled, arg.ID, arg.NextRunAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const getHistoricalRunbook = `-- name: GetHistoricalRunbook :one
 SELECT id, project_id, name, description, created_at, deleted_at FROM runbooks WHERE id = ? AND project_id = ?
 `

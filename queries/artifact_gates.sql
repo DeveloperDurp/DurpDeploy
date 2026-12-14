@@ -80,11 +80,12 @@ DELETE FROM artifact_gate_chunks WHERE EXISTS (
     AND d.finished_at < sqlc.arg(cutoff) AND d.status IN ('succeeded', 'failed', 'cancelled', 'rejected', 'expired')
 );
 
--- name: ExpireArtifactGateDeployments :exec
+-- name: ExpireArtifactGateDeployments :many
 UPDATE deployments SET status = 'expired', finished_at = sqlc.arg(now)
 WHERE status IN ('awaiting_artifact_approval', 'pending')
 AND EXISTS (SELECT 1 FROM artifact_gates g JOIN artifact_gate_runs r ON r.deployment_id = g.deployment_id
-WHERE g.deployment_id = deployments.id AND g.step_index = r.next_step - 1 AND g.expires_at <= sqlc.arg(now));
+WHERE g.deployment_id = deployments.id AND g.step_index = r.next_step - 1 AND g.expires_at <= sqlc.arg(now))
+RETURNING kind, operation, started_at;
 
 -- name: ExpireArtifactGates :exec
 UPDATE artifact_gates SET status = 'expired'

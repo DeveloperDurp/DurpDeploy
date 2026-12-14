@@ -15,6 +15,7 @@ import (
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/events"
 	"durpdeploy/internal/logscrub"
+	"durpdeploy/internal/metrics"
 	"durpdeploy/internal/repository"
 	"durpdeploy/internal/stepdefinition"
 )
@@ -39,7 +40,8 @@ type DeploymentRunner struct {
 	// Slack/email notifiers (Stage 3). Nil until SetEventBus is called —
 	// existing callers (tests, recovery path) that never call it simply
 	// get no notifications, no other behavior change.
-	bus *events.Bus
+	bus     *events.Bus
+	metrics *metrics.Metrics
 }
 
 type deploymentStep stepdefinition.Definition
@@ -245,6 +247,7 @@ func (r *DeploymentRunner) loadClaimedRelease(
 	}
 
 	if !claim.resumingArgo && (!claim.gated || claim.gateRun.NextStep == 0) {
+		r.metrics.RecordDeploymentStarted(deployment.Kind, deployment.Operation)
 		r.publish(ctx, events.Event{
 			Type:          events.DeploymentStarted,
 			DeploymentID:  deploymentID,

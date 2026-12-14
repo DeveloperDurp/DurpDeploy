@@ -4609,3 +4609,21 @@ Whole-project templates retain their separate source-project membership controls
 Script literals remain readable without deployment-log redaction, including earlier versions and copies.
 Use harmless markers instead of real secret values for this check.
 Use **Enable** on a schedule only when you intend to run its deployment or runbook.
+
+## Prometheus metrics
+
+Use an administrator account and an administrator API token for these checks.
+
+1. Request `GET /metrics` on the main HTTP listener without authentication.
+2. Confirm that the server returns `404`.
+3. Request `GET /api/v1/admin/metrics/settings` with the administrator token.
+4. Confirm that `enabled` is `false` on a fresh instance with no dedicated listener configured.
+5. Request `GET /api/v1/admin/metrics` with the administrator token and confirm that it returns `404`.
+6. Open `/admin/metrics` in the browser as an administrator.
+7. Enable **Enable Prometheus metrics exposition** and select **Save settings**.
+8. Confirm that the status badge changes to **Enabled** and persists across a reload.
+9. Request `GET /api/v1/admin/metrics` with the administrator token.
+10. Confirm that the server returns `200` with `durpdeploy_build_info`, `durpdeploy_http_requests_total`, `durpdeploy_deployments_active`, `durpdeploy_agents`, and `go_sql_open_connections`.
+11. Repeat the `/admin/metrics` and `/api/v1/admin/metrics` requests as a non-admin user and confirm `403`.
+12. Open `/admin/audit` and confirm an `update_metrics_settings` audit entry exists.
+13. Disable metrics again on `/admin/metrics` and confirm `GET /api/v1/admin/metrics` returns `404`.

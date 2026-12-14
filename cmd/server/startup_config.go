@@ -39,6 +39,9 @@ func loadServerStartupWithLookup(lookup config.Lookup) (serverStartup, error) {
 	if err := validateStartupAddresses(settings.LookupEnv); err != nil {
 		return serverStartup{}, err
 	}
+	if err := settings.Metrics.Validate(); err != nil {
+		return serverStartup{}, err
+	}
 	if err := validateStartupProxies(settings.TrustedProxies); err != nil {
 		return serverStartup{}, err
 	}

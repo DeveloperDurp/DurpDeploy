@@ -14,6 +14,17 @@ UPDATE deployments SET release_id = ?, environment_id = ?, status = ?, started_a
 -- name: UpdateDeploymentStatus :exec
 UPDATE deployments SET status = ?, started_at = ?, finished_at = ? WHERE id = ?;
 
+-- name: ListUnconfirmedActiveContainerCleanups :many
+SELECT id FROM deployments
+WHERE status IN ('running', 'publishing_artifact')
+  AND container_namespace = sqlc.arg(namespace)
+  AND NOT EXISTS (
+      SELECT 1 FROM container_create_intents i WHERE i.deployment_id = deployments.id
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM container_stage_claims s WHERE s.deployment_id = deployments.id
+  );
+
 -- name: ConfirmContainerCleanup :many
 UPDATE deployments SET status = CASE WHEN EXISTS (
     SELECT 1 FROM remote_step_runs s WHERE s.deployment_id = deployments.id
@@ -196,6 +207,36 @@ WHERE status IN ('running', 'publishing_artifact') AND assigned_agent_id IS NULL
 
 -- name: UpdateDeploymentRecoveryNote :exec
 UPDATE deployments SET note = ? WHERE id = ?;
+
+-- name: ListRunningDeploymentsWithTerminalRemoteStepRuns :many
+SELECT kind, operation, started_at,
+    CASE WHEN EXISTS (
+        SELECT 1 FROM remote_step_runs r WHERE r.deployment_id = deployments.id
+          AND r.state = 'cleanup_unconfirmed') THEN 'cleanup_unconfirmed' ELSE 'failed' END AS next_status
+FROM deployments
+WHERE status = 'running' AND assigned_agent_id IS NULL
+  AND (EXISTS (
+      SELECT 1 FROM remote_step_runs recovery
+      WHERE recovery.deployment_id = deployments.id
+        AND recovery.recovery_cancelled = 1
+  ) OR NOT EXISTS (
+      SELECT 1 FROM remote_step_runs r
+      WHERE r.deployment_id = deployments.id
+        AND ((r.state = 'failed' AND r.expired_claims > 1)
+          OR (r.state = 'cleanup_unconfirmed' AND r.started_at IS NULL
+            AND r.prestart_input = 1))
+  ))
+  AND EXISTS (
+      SELECT 1 FROM remote_step_runs r
+      WHERE r.deployment_id = deployments.id
+        AND (r.state IN ('failed', 'lost', 'cancel_unconfirmed', 'cleanup_unconfirmed')
+          OR (r.state = 'cancelled' AND r.recovery_cancelled = 1))
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM remote_step_runs r
+      WHERE r.deployment_id = deployments.id
+        AND r.state IN ('waiting', 'claimed', 'started', 'cancel_requested')
+  );
 
 -- name: FailDeploymentsWithTerminalRemoteStepRuns :execrows
 UPDATE deployments SET status = CASE WHEN EXISTS (

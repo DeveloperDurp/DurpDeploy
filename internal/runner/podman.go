@@ -2,7 +2,6 @@ package runner
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -15,7 +14,6 @@ import (
 	"time"
 
 	"durpdeploy/internal/config"
-	"durpdeploy/internal/db"
 	"durpdeploy/internal/repository"
 )
 
@@ -368,27 +366,12 @@ func (r *DeploymentRunner) reconcileAttempts() error {
 		}
 	}
 	if r.repo != nil {
-		var recovered []db.Deployment
-		if err := r.repo.WithQueueMaintenanceTx(
+		recovered, err := r.repo.ConfirmContainerCleanup(
 			ctx,
-			func(ctx context.Context, q *db.Queries) error {
-				var err error
-				recovered, err = q.ConfirmContainerCleanup(ctx,
-					db.ConfirmContainerCleanupParams{
-						Now: sql.NullInt64{
-							Int64: time.Now().Unix(), Valid: true,
-						},
-						Namespace: sql.NullString{
-							String: r.engine.scope(), Valid: true,
-						},
-					})
-				if err != nil {
-					return err
-				}
-				return repository.RecordStartupRecovery(ctx, q, recovered,
-					repository.RecoveryCleanupConfirmed)
-			},
-		); err != nil {
+			r.engine.scope(),
+			time.Now().Unix(),
+		)
+		if err != nil {
 			return fmt.Errorf("confirm container cleanup: %w", err)
 		}
 		repository.WarnStartupRecovery(recovered,

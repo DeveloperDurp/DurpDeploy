@@ -275,6 +275,7 @@ The loader records explicit presence for existing validators, including OIDC val
 | `agent_listener.listen_addr` | `DURPDEPLOY_AGENT_LISTEN_ADDR` | `0.0.0.0:23187` |
 | `agent_listener.public_url` | `DURPDEPLOY_AGENT_PUBLIC_URL` | `https://localhost:23187` |
 | `agent_listener.identity_dir` | `DURPDEPLOY_AGENT_IDENTITY_DIR` | `.agent-identity` |
+| `metrics.listen_addr` | `DURPDEPLOY_METRICS_LISTEN_ADDR` | Empty disables the dedicated Prometheus metrics listener |
 | `litestream.check_command` | `DURPDEPLOY_LITESTREAM_CHECK_COMMAND` | Empty disables the check |
 | `litestream.check_interval` | `DURPDEPLOY_LITESTREAM_CHECK_INTERVAL` | `1h`; used when the check is enabled |
 

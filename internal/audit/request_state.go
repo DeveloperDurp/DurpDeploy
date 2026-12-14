@@ -14,22 +14,23 @@ import (
 type requestStateKey struct{}
 
 type requestState struct {
-	libraryTemplate    *repository.LibraryApplyResult
-	releaseID          int64
-	releaseSource      *provenance.Source
-	projectGroupChange map[string]any
-	deletedRunbook     db.Runbook
-	suppress           bool
-	overridden         *actionOverride
-	agentLabel         string
-	agentEnvironmentID int64
-	agentActor         agentproto.AgentID
-	argoGrantID        string
-	argoEnvironmentID  int64
-	argoConfigSaved    bool
-	tokenID            string
-	tokenScope         repository.TokenScope
-	previousTokenScope *repository.TokenScope
+	libraryTemplate      *repository.LibraryApplyResult
+	releaseID            int64
+	releaseSource        *provenance.Source
+	projectGroupChange   map[string]any
+	deletedRunbook       db.Runbook
+	suppress             bool
+	overridden           *actionOverride
+	agentLabel           string
+	agentEnvironmentID   int64
+	agentActor           agentproto.AgentID
+	argoGrantID          string
+	argoEnvironmentID    int64
+	argoConfigSaved      bool
+	metricsSettingsSaved bool
+	tokenID              string
+	tokenScope           repository.TokenScope
+	previousTokenScope   *repository.TokenScope
 }
 
 // SetReleaseProvenance supplies only persisted public source metadata.
@@ -149,6 +150,14 @@ func SetArgoTargetAuthorization(
 func SetArgoConfigSaved(r *http.Request) {
 	if state, ok := r.Context().Value(requestStateKey{}).(*requestState); ok {
 		state.argoConfigSaved = true
+	}
+}
+
+// SetMetricsSettingsSaved distinguishes a confirmed metrics toggle save from
+// an HTMX 200 permission-denial toast.
+func SetMetricsSettingsSaved(r *http.Request) {
+	if state, ok := r.Context().Value(requestStateKey{}).(*requestState); ok {
+		state.metricsSettingsSaved = true
 	}
 }
 

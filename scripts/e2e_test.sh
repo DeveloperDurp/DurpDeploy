@@ -1769,6 +1769,32 @@ SWAGGER=$(curl -s "$BASE/api/swagger/spec")
 echo "$SWAGGER" | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['swagger']=='2.0'; print('swagger spec OK')"
 echo "  Swagger UI + spec: OK"
 
+# A10b: Prometheus metrics admin toggle, API scrape, and public /metrics boundary.
+CODE=$(curl -s -o /dev/null -w "$CURL_STATUS_FORMAT" "$BASE/metrics")
+[[ "$CODE" == "404" ]] || { echo "FAIL: public /metrics got $CODE, want 404"; exit 1; }
+CODE=$(api_get_code "$BASE/api/v1/admin/metrics")
+[[ "$CODE" == "404" ]] || { echo "FAIL: disabled admin metrics got $CODE, want 404"; exit 1; }
+CODE=$(curl -s -H "Authorization: Bearer $VIEWER_TOKEN" -o /dev/null -w "$CURL_STATUS_FORMAT" "$BASE/api/v1/admin/metrics/settings")
+[[ "$CODE" == "403" ]] || { echo "FAIL: viewer metrics settings got $CODE, want 403"; exit 1; }
+CODE=$(curl -s -b "$VIEWER_LOGIN" -o /dev/null -w "$CURL_STATUS_FORMAT" "$BASE/admin/metrics")
+[[ "$CODE" == "403" ]] || { echo "FAIL: viewer /admin/metrics got $CODE, want 403"; exit 1; }
+METRICS_ENABLED=$(api_put '{"enabled":true}' "$BASE/api/v1/admin/metrics/settings" | python3 -c "import sys,json; print(json.load(sys.stdin).get('enabled', False))")
+[[ "$METRICS_ENABLED" == "True" ]] || { echo "FAIL: enable metrics got $METRICS_ENABLED"; exit 1; }
+METRICS_FILE="$TMP/metrics.txt"
+api_get -o "$METRICS_FILE" "$BASE/api/v1/admin/metrics"
+grep -q 'durpdeploy_build_info{' "$METRICS_FILE" || { echo "FAIL: admin metrics missing durpdeploy_build_info"; exit 1; }
+grep -q 'durpdeploy_http_requests_total{' "$METRICS_FILE" || { echo "FAIL: admin metrics missing durpdeploy_http_requests_total"; exit 1; }
+CODE=$(curl -s -o /dev/null -w "$CURL_STATUS_FORMAT" "$BASE/metrics")
+[[ "$CODE" == "404" ]] || { echo "FAIL: public /metrics after enable got $CODE, want 404"; exit 1; }
+METRICS_HTML="$TMP/metrics.html"
+curl -s -b "$COOKIES" -o "$METRICS_HTML" "$BASE/admin/metrics"
+grep -q 'data-metrics-status="enabled"' "$METRICS_HTML" || { echo "FAIL: /admin/metrics missing enabled status"; exit 1; }
+CODE=$(curl -s -b "$COOKIES" -o /dev/null -w "$CURL_STATUS_FORMAT" -X POST -d "csrf_token=$CSRF" "$BASE/admin/metrics")
+[[ "$CODE" == "303" ]] || { echo "FAIL: disable /admin/metrics form got $CODE, want 303"; exit 1; }
+CODE=$(api_get_code "$BASE/api/v1/admin/metrics")
+[[ "$CODE" == "404" ]] || { echo "FAIL: admin metrics after web disable got $CODE, want 404"; exit 1; }
+echo "  Prometheus metrics admin toggle + API scrape: OK"
+
 CODE=$(curl -s -H "Authorization: Bearer $API_TOKEN" -o /dev/null \
     -w "$CURL_STATUS_FORMAT" -X DELETE "$BASE/api/v1/environments/$API_ENV_ID")
 [[ "$CODE" == "204" ]] || { echo "FAIL: API delete executed environment got $CODE"; exit 1; }

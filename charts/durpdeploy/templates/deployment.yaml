@@ -48,6 +48,11 @@ spec:
             - name: agent
               containerPort: {{ .Values.agent.port }}
               protocol: TCP
+            {{- if .Values.metrics.enabled }}
+            - name: metrics
+              containerPort: {{ .Values.metrics.port }}
+              protocol: TCP
+            {{- end }}
           env:
             # --- Database (Postgres DSN) ---
             # pgx reads PGPASSWORD separately, so reserved password characters
@@ -82,6 +87,10 @@ spec:
               value: {{ .Values.agent.identityDir | quote }}
             - name: DURPDEPLOY_EMBEDDED_AGENT_ENABLED
               value: {{ ternary "true" "false" .Values.embeddedAgent.enabled | quote }}
+            {{- if .Values.metrics.enabled }}
+            - name: DURPDEPLOY_METRICS_LISTEN_ADDR
+              value: {{ include "durpdeploy.metricsListenAddress" . | quote }}
+            {{- end }}
             {{- if .Values.oidc.enabled }}
             - name: DURPDEPLOY_URL
               value: {{ required "oidc.publicURL is required when OIDC is enabled" .Values.oidc.publicURL | quote }}

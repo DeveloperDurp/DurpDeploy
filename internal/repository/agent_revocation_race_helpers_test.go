@@ -142,7 +142,7 @@ func runRevocationFirst(
 		t.Fatal(err)
 	}
 	defer testutil.Rollback(t, tx)
-	if changed, err := revokeAgent(
+	if changed, _, err := revokeAgent(
 		ctx, revocationRepo.Queries.WithTx(tx), fixture.agentID,
 	); err != nil || !changed {
 		t.Fatalf("revoke changed=%v err=%v", changed, err)

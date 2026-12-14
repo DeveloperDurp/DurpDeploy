@@ -43,6 +43,9 @@ agent_listener:
   public_url: "https://localhost:23187"
   identity_dir: ".agent-identity"
 
+metrics:
+  listen_addr: ""
+
 litestream:
   check_command: ""
   check_interval: "1h"

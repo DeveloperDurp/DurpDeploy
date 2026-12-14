@@ -20,6 +20,7 @@ type Config struct {
 	SMTP               SMTP          `yaml:"smtp"`
 	Container          Container     `yaml:"container"`
 	AgentListener      AgentListener `yaml:"agent_listener"`
+	Metrics            Metrics       `yaml:"metrics"`
 	Litestream         Litestream    `yaml:"litestream"`
 	Limits             Limits        `yaml:"limits"`
 
@@ -59,6 +60,10 @@ type AgentListener struct {
 	ListenAddr  string `yaml:"listen_addr"  env:"DURPDEPLOY_AGENT_LISTEN_ADDR"`
 	PublicURL   string `yaml:"public_url"   env:"DURPDEPLOY_AGENT_PUBLIC_URL"`
 	IdentityDir string `yaml:"identity_dir" env:"DURPDEPLOY_AGENT_IDENTITY_DIR"`
+}
+
+type Metrics struct {
+	ListenAddr string `yaml:"listen_addr" env:"DURPDEPLOY_METRICS_LISTEN_ADDR"`
 }
 
 type Litestream struct {
