@@ -4,7 +4,7 @@ ARG BROWSER_IMAGE=durpdeploy-ci-browser
 FROM harbor.durp.info/dockerhub/library/docker:29.10.2-dind@sha256:ea4198646b458d9ba65d6d44df09d10552b16f0daf72d19444efbaa0f1c5728e AS docker
 FROM harbor.durp.info/dockerhub/hadolint/hadolint:v2.16.1-alpine@sha256:852e4609764fec1b365d00938c39b88e985ed0cee41232a0a7650806f785965c AS hadolint
 FROM harbor.durp.info/dockerhub/alpine/helm:4.2.2@sha256:ee6fe3e96d9f8ea8dd1af9ecd7bbb3e233616a25f145392376f020fd2a51eb33 AS helm
-FROM harbor.durp.info/dockerhub/alpine/helm:3.16.2@sha256:a19a2968fd672336d39771f6c899781424d725229148656dbc2a1e305003cdec AS helm3
+FROM harbor.durp.info/dockerhub/alpine/helm:3.22.2@sha256:2dba0a1e8a094be67eeb5e816998dcf21d7ca3b717382f85a14263824bcc2cca AS helm3
 FROM ${BROWSER_IMAGE}
 
 # Retain distribution license notices in /usr/share/doc.
