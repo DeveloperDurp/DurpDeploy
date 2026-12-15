@@ -73,6 +73,7 @@ type swaggerStep struct {
 	ApprovalReviewPath        string `json:"approval_review_path"`
 	ApprovalReviewFormat      string `json:"approval_review_format"`
 	SkipApprovalWhenNoChanges bool   `json:"skip_approval_when_no_changes"`
+	RequiresPreviousStaging   bool   `json:"requires_previous_staging"`
 	// Optional variable-name restriction. Empty passes all variables.
 	VariableNames []string `json:"variable_names"`
 }
@@ -98,6 +99,7 @@ type swaggerStepTemplate struct {
 	ApprovalReviewPath        string                  `json:"approval_review_path"`
 	ApprovalReviewFormat      string                  `json:"approval_review_format"`
 	SkipApprovalWhenNoChanges bool                    `json:"skip_approval_when_no_changes"`
+	RequiresPreviousStaging   bool                    `json:"requires_previous_staging"`
 	VariableNames             []string                `json:"variable_names"`
 }
 
@@ -124,6 +126,7 @@ type swaggerStepTemplateVersion struct {
 	ApprovalReviewPath        string                  `json:"approval_review_path"`
 	ApprovalReviewFormat      string                  `json:"approval_review_format"`
 	SkipApprovalWhenNoChanges bool                    `json:"skip_approval_when_no_changes"`
+	RequiresPreviousStaging   bool                    `json:"requires_previous_staging"`
 	VariableNames             []string                `json:"variable_names"`
 }
 
@@ -133,11 +136,12 @@ type swaggerStepTemplateVersion struct {
 //nolint:unused // Used by Swagger specification generation.
 type swaggerRelease struct {
 	swaggerReleaseSource
-	ID        int64  `json:"id"`
-	ProjectID int64  `json:"project_id"`
-	Version   string `json:"version"`
-	StepsJSON string `json:"steps_json"`
-	CreatedAt int64  `json:"created_at"`
+	ID                  int64  `json:"id"`
+	ProjectID           int64  `json:"project_id"`
+	Version             string `json:"version"`
+	StepsJSON           string `json:"steps_json"`
+	StepsSnapshotSHA256 string `json:"steps_snapshot_sha256,omitempty"`
+	CreatedAt           int64  `json:"created_at"`
 	// Deprecated: retained for compatibility; does not prevent refresh.
 	SnapshotLocked int64 `json:"snapshot_locked"`
 }
@@ -153,19 +157,56 @@ type swaggerDeployment struct {
 	// Int64 is 1 for check, 0 for apply. Invalid means legacy step options.
 	AnsibleCheckMode swaggerSQLNullInteger `json:"ansible_check_mode"`
 	// Present on the deployment detail response.
-	Provenance         *swaggerReleaseSource `json:"provenance,omitempty"`
-	QueuePosition      int64                 `json:"queue_position"`
-	ActiveDeploymentID int64                 `json:"active_deployment_id,omitempty"`
-	ActiveWorkURL      string                `json:"active_work_url,omitempty"`
-	ID                 int64                 `json:"id"`
-	ReleaseID          int64                 `json:"release_id"`
-	EnvironmentID      int64                 `json:"environment_id"`
-	Status             string                `json:"status"`
-	StartedAt          *int64                `json:"started_at"`
-	FinishedAt         *int64                `json:"finished_at"`
-	CreatedAt          int64                 `json:"created_at"`
-	Forced             int64                 `json:"forced"`
-	Note               *string               `json:"note"`
+	Provenance         *swaggerReleaseSource           `json:"provenance,omitempty"`
+	QueuePosition      int64                           `json:"queue_position"`
+	ActiveDeploymentID int64                           `json:"active_deployment_id,omitempty"`
+	ActiveWorkURL      string                          `json:"active_work_url,omitempty"`
+	ID                 int64                           `json:"id"`
+	ReleaseID          int64                           `json:"release_id"`
+	EnvironmentID      int64                           `json:"environment_id"`
+	Status             string                          `json:"status"`
+	StartedAt          *int64                          `json:"started_at"`
+	FinishedAt         *int64                          `json:"finished_at"`
+	CreatedAt          int64                           `json:"created_at"`
+	Forced             int64                           `json:"forced"`
+	Note               *string                         `json:"note"`
+	StepSelection      *swaggerDeploymentStepSelection `json:"step_selection,omitempty"`
+	Steps              []swaggerDeploymentStepSummary  `json:"steps,omitempty"`
+}
+
+// DeploymentStepSelectionRequest selects release snapshot steps by zero-based index.
+// swagger:model DeploymentStepSelectionRequest
+//
+//nolint:unused // Used by Swagger specification generation.
+type swaggerDeploymentStepSelectionRequest struct {
+	SnapshotSHA256 string `json:"snapshot_sha256"`
+	StepIndices    []int  `json:"step_indices"`
+}
+
+// DeploymentStepSelection describes the frozen step selection on a deployment.
+// swagger:model DeploymentStepSelection
+//
+//nolint:unused // Used by Swagger specification generation.
+type swaggerDeploymentStepSelection struct {
+	SnapshotSHA256  string `json:"snapshot_sha256"`
+	TotalSteps      int    `json:"total_steps"`
+	IncludedIndices []int  `json:"included_indices"`
+	ExcludedIndices []int  `json:"excluded_indices"`
+	Partial         bool   `json:"partial"`
+}
+
+// DeploymentStepSummary describes an immutable release step frozen on a deployment.
+// swagger:model DeploymentStepSummary
+//
+//nolint:unused // Used by Swagger specification generation.
+type swaggerDeploymentStepSummary struct {
+	StepIndex               int64  `json:"step_index"`
+	Name                    string `json:"name"`
+	Kind                    string `json:"kind"`
+	ExecutionTarget         string `json:"execution_target"`
+	RequiresPreviousStaging bool   `json:"requires_previous_staging"`
+	Included                bool   `json:"included"`
+	SkipReason              string `json:"skip_reason,omitempty"`
 }
 
 // DeploymentListItem is the enriched row returned by ListDeployments.
@@ -594,6 +635,7 @@ type swaggerStepRequest struct {
 	ApprovalReviewPath        string `json:"approval_review_path"`
 	ApprovalReviewFormat      string `json:"approval_review_format"`
 	SkipApprovalWhenNoChanges bool   `json:"skip_approval_when_no_changes"`
+	RequiresPreviousStaging   *bool  `json:"requires_previous_staging,omitempty"`
 	// Optional variable-name restriction. Empty passes all variables;
 	// entries must be identifiers without duplicates.
 	VariableNames []string `json:"variable_names"`
@@ -627,6 +669,7 @@ type swaggerStepTemplateRequest struct {
 	ApprovalReviewPath        string `json:"approval_review_path"`
 	ApprovalReviewFormat      string `json:"approval_review_format"`
 	SkipApprovalWhenNoChanges bool   `json:"skip_approval_when_no_changes"`
+	RequiresPreviousStaging   *bool  `json:"requires_previous_staging,omitempty"`
 	// Optional variable-name restriction. Empty passes all variables;
 	// entries must be identifiers without duplicates.
 	VariableNames []string `json:"variable_names"`
@@ -693,12 +736,13 @@ type swaggerReleaseRequest struct {
 //nolint:unused // Used by Swagger specification generation.
 type swaggerReleaseWithVariablesResponse struct {
 	swaggerReleaseSource
-	ID        int64                            `json:"id"`
-	ProjectID int64                            `json:"project_id"`
-	Version   string                           `json:"version"`
-	StepsJSON string                           `json:"steps_json"`
-	CreatedAt int64                            `json:"created_at"`
-	Variables []swaggerReleaseVariableResponse `json:"variables"`
+	ID                  int64                            `json:"id"`
+	ProjectID           int64                            `json:"project_id"`
+	Version             string                           `json:"version"`
+	StepsJSON           string                           `json:"steps_json"`
+	StepsSnapshotSHA256 string                           `json:"steps_snapshot_sha256"`
+	CreatedAt           int64                            `json:"created_at"`
+	Variables           []swaggerReleaseVariableResponse `json:"variables"`
 }
 
 // ReleaseVariableResponse is a variable snapshot in a release.
@@ -825,6 +869,8 @@ type swaggerDeploymentScheduleRequest struct {
 	EnvironmentID    int64  `json:"environment_id"`
 	Force            bool   `json:"force"`
 	Note             string `json:"note"`
+	// Optional step selection within the release snapshot. Omission runs all steps.
+	Selection *swaggerDeploymentStepSelectionRequest `json:"selection,omitempty"`
 }
 
 // Array response models.
@@ -1095,6 +1141,7 @@ type swaggerRunbookStep struct {
 	ApprovalReviewPath        string                  `json:"approval_review_path"`
 	ApprovalReviewFormat      string                  `json:"approval_review_format"`
 	SkipApprovalWhenNoChanges bool                    `json:"skip_approval_when_no_changes"`
+	RequiresPreviousStaging   bool                    `json:"requires_previous_staging"`
 	VariableNames             []string                `json:"variable_names"`
 }
 

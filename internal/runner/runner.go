@@ -165,12 +165,25 @@ type deploymentRun struct {
 	projectID                             int64
 	envName                               string
 	steps                                 []deploymentStep
+	included                              []bool
+	includedCount                         int
+	lastIncluded                          int
 	environment                           map[string]string
 	secretValues                          []string
 	scrubber                              *logscrub.Scrubber
 	artifact, handoff, approved           artifactStage
 	transferred                           *os.File
 	artifactWork, cleanupDone, autoResume bool
+}
+
+func (run *deploymentRun) stepIncluded(index int) bool {
+	if index < 0 || index >= len(run.steps) {
+		return false
+	}
+	if len(run.included) == 0 {
+		return true
+	}
+	return run.included[index]
 }
 
 func (r *DeploymentRunner) runClaimedDeployment(
@@ -283,7 +296,7 @@ func (r *DeploymentRunner) loadDeploymentRun(
 		projectID:          projectID,
 		envName:            deployment.EnvironmentNameSnapshot.String,
 	}
-	steps, err := r.loadDeploymentSteps(
+	steps, included, includedCount, lastIncluded, err := r.loadDeploymentSteps(
 		ctx, claim.deploymentID, deployment.AnsibleCheckMode,
 	)
 	if err != nil {
@@ -291,6 +304,9 @@ func (r *DeploymentRunner) loadDeploymentRun(
 		return nil, false
 	}
 	run.steps = steps
+	run.included = included
+	run.includedCount = includedCount
+	run.lastIncluded = lastIncluded
 	if !r.loadDeploymentEnvironment(ctx, runCtx, run, deployment) {
 		return nil, false
 	}
@@ -302,33 +318,74 @@ func (r *DeploymentRunner) loadDeploymentSteps(
 	ctx context.Context,
 	deploymentID int64,
 	ansibleCheckMode sql.NullInt64,
-) ([]deploymentStep, error) {
+) ([]deploymentStep, []bool, int, int, error) {
 	var steps []deploymentStep
 	stepSource, err := r.repo.Queries.GetDeploymentStepSource(ctx, deploymentID)
 	if err != nil {
-		return nil, err
+		return nil, nil, 0, -1, err
 	}
 	if err := json.Unmarshal([]byte(stepSource.StepsJson), &steps); err != nil {
-		return nil, err
+		return nil, nil, 0, -1, err
 	}
+	frozenSteps, err := r.repo.Queries.ListDeploymentSteps(ctx, deploymentID)
+	if err != nil {
+		return nil, nil, 0, -1, err
+	}
+	included := frozenStepInclusion(stepSource, frozenSteps, len(steps))
 	if ansibleCheckMode.Valid {
-		for i := range steps {
-			if steps[i].Ansible != nil {
+		for _, step := range steps {
+			if step.Ansible != nil {
 				mode := ansibleCheckMode.Int64 == 1
-				steps[i].Ansible.Check = &mode
+				step.Ansible.Check = &mode
 			}
 		}
 	}
-	for _, step := range steps {
+	includedCount := 0
+	lastIncluded := -1
+	for i, step := range steps {
+		if !included[i] {
+			continue
+		}
+		includedCount++
+		lastIncluded = i
 		if err := agentexecution.ValidateLimitsWithPolicy(
 			step.TimeoutSeconds,
 			step.MaxRetries,
 			r.repo.ResourceLimits().Execution,
 		); err != nil {
-			return nil, err
+			return nil, nil, 0, -1, err
 		}
 	}
-	return steps, nil
+	return steps, included, includedCount, lastIncluded, nil
+}
+
+func frozenStepInclusion(
+	source db.DeploymentStepSource, frozenSteps []db.DeploymentStep, total int,
+) []bool {
+	included := make([]bool, total)
+	if len(frozenSteps) == 0 && source.SelectionJson != "" {
+		selection := repository.ReadDeploymentStepSelection(
+			source.StepsJson,
+			source.SelectionJson,
+			nil,
+		)
+		for _, idx := range selection.IncludedIndices {
+			if idx >= 0 && idx < total {
+				included[idx] = true
+			}
+		}
+		return included
+	}
+	for i := range included {
+		included[i] = true
+	}
+	for _, frozen := range frozenSteps {
+		idx := int(frozen.StepIndex)
+		if idx >= 0 && idx < total {
+			included[idx] = frozen.Included != 0
+		}
+	}
+	return included
 }
 
 func (r *DeploymentRunner) loadDeploymentEnvironment(
@@ -386,6 +443,7 @@ func (r *DeploymentRunner) prepareRunArtifact(
 			runCtx,
 			deploymentID,
 			run.steps,
+			run.included,
 		); err != nil {
 			r.failUnlessCancelled(ctx, runCtx, deploymentID)
 			return false
@@ -476,6 +534,9 @@ func (r *DeploymentRunner) runDeploymentSteps(
 ) bool {
 	deploymentID := run.deploymentID
 	for stepIndex, step := range run.steps {
+		if !run.stepIncluded(stepIndex) {
+			continue
+		}
 		if run.gated && int64(stepIndex) < run.gateRun.NextStep {
 			continue
 		}
@@ -610,7 +671,7 @@ func (r *DeploymentRunner) runRemoteDeploymentStep(
 	if err == nil {
 		var next *os.File
 		next, err = r.mergeRemoteStaging(
-			runCtx, stageKey, stepIndex == len(run.steps)-1,
+			runCtx, stageKey, stepIndex == run.lastIncluded,
 		)
 		err = errors.Join(err, r.replaceTransfer(deploymentID, next))
 		run.transferred = next
@@ -699,10 +760,10 @@ func (r *DeploymentRunner) runLocalDeploymentStep(
 	var probes localStepProbes
 	finalStage := (r.engine.localPodman || r.engine.podmanAPI != nil) &&
 		!run.gated && step.MaxRetries == 0 && step.ApprovalArtifactPath == "" &&
-		logWriter.stepIndex.Valid && int(logWriter.stepIndex.Int64) == len(run.steps)-1
+		logWriter.stepIndex.Valid && int(logWriter.stepIndex.Int64) == run.lastIncluded
 	releaseKeeper := finalStage && run.handoff.keeper != "" &&
 		step.Kind != stepdefinition.AnsibleKind
-	if finalStage && (len(run.steps) == 1 || releaseKeeper) &&
+	if finalStage && (run.includedCount == 1 || releaseKeeper) &&
 		step.validateLocalContainerImage() == nil {
 		present := make(chan bool, 1)
 		probeCtx, stopProbe := context.WithCancel(runCtx)
@@ -721,7 +782,7 @@ func (r *DeploymentRunner) runLocalDeploymentStep(
 	if run.handoff.volume == "" {
 		// The workload can hold the volume mount when staging does not
 		// need to survive across attempts, steps, or an approval barrier.
-		keepMounted := !finalStage || len(run.steps) != 1
+		keepMounted := !finalStage || run.includedCount != 1
 		run.handoff, err = r.stageDeploymentWithKeeper(
 			runCtx,
 			deploymentID,

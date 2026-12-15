@@ -16,6 +16,7 @@ type stepResponse struct {
 	AnsibleJSON string                  `json:"ansible_json,omitempty"`
 	db.Step
 	SkipApprovalWhenNoChanges bool     `json:"skip_approval_when_no_changes"`
+	RequiresPreviousStaging   bool     `json:"requires_previous_staging"`
 	AgentSelectors            []string `json:"agent_selectors"`
 	// VariableNames shadows the raw JSON-array string column with the
 	// decoded array the API contract exposes.
@@ -51,6 +52,7 @@ type stepTemplateResponse struct {
 	AnsibleJSON string                  `json:"ansible_json,omitempty"`
 	db.StepTemplate
 	SkipApprovalWhenNoChanges bool     `json:"skip_approval_when_no_changes"`
+	RequiresPreviousStaging   bool     `json:"requires_previous_staging"`
 	AgentSelectors            []string `json:"agent_selectors"`
 	VariableNames             []string `json:"variable_names"`
 }
@@ -60,6 +62,7 @@ type stepTemplateVersionResponse struct {
 	AnsibleJSON string                  `json:"ansible_json,omitempty"`
 	db.StepTemplateVersion
 	SkipApprovalWhenNoChanges bool     `json:"skip_approval_when_no_changes"`
+	RequiresPreviousStaging   bool     `json:"requires_previous_staging"`
 	AgentSelectors            []string `json:"agent_selectors"`
 	VariableNames             []string `json:"variable_names"`
 }
@@ -99,6 +102,7 @@ func newStepResponse(
 	return stepResponse{
 		Step:                      step,
 		SkipApprovalWhenNoChanges: step.SkipApprovalWhenNoChanges != 0,
+		RequiresPreviousStaging:   step.RequiresPreviousStaging != 0,
 		Ansible:                   responseAnsible(step.AnsibleJson),
 		AgentSelectors:            selectorList(selectors),
 		VariableNames:             variableNameList(step.VariableNames),
@@ -126,6 +130,7 @@ func newStepResponses(
 		responses[index] = stepResponse{
 			Step:                      step,
 			SkipApprovalWhenNoChanges: step.SkipApprovalWhenNoChanges != 0,
+			RequiresPreviousStaging:   step.RequiresPreviousStaging != 0,
 			Ansible:                   responseAnsible(step.AnsibleJson),
 			AgentSelectors:            selectorList(selectors[step.ID]),
 			VariableNames:             variableNameList(step.VariableNames),
@@ -149,6 +154,7 @@ func newStepTemplateResponse(
 	return stepTemplateResponse{
 		StepTemplate:              template,
 		SkipApprovalWhenNoChanges: template.SkipApprovalWhenNoChanges != 0,
+		RequiresPreviousStaging:   template.RequiresPreviousStaging != 0,
 		Ansible:                   responseAnsible(template.AnsibleJson),
 		AgentSelectors:            selectorList(selectors),
 		VariableNames:             variableNameList(template.VariableNames),
@@ -186,6 +192,7 @@ func newStepTemplateResponses(
 		responses[index] = stepTemplateResponse{
 			StepTemplate:              template,
 			SkipApprovalWhenNoChanges: template.SkipApprovalWhenNoChanges != 0,
+			RequiresPreviousStaging:   template.RequiresPreviousStaging != 0,
 			Ansible:                   responseAnsible(template.AnsibleJson),
 			AgentSelectors:            selectorList(selectors[template.ID]),
 			VariableNames:             variableNameList(template.VariableNames),
@@ -226,6 +233,7 @@ func newStepTemplateVersionResponses(
 		responses[index] = stepTemplateVersionResponse{
 			StepTemplateVersion:       version,
 			SkipApprovalWhenNoChanges: version.SkipApprovalWhenNoChanges != 0,
+			RequiresPreviousStaging:   version.RequiresPreviousStaging != 0,
 			Ansible:                   ansible,
 			AgentSelectors: selectorList(
 				selectors[version.ID],

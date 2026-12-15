@@ -70,11 +70,15 @@ func (r *Repository) remotePayloadSnapshot(
 			err,
 		)
 	}
-	steps, err := q.ListDeploymentSteps(ctx, deploymentID)
+	allSteps, err := q.ListDeploymentSteps(ctx, deploymentID)
 	if err != nil {
 		return RemotePayloadSnapshot{}, fmt.Errorf("list claim steps: %w", err)
 	}
-	for _, step := range steps {
+	steps := make([]db.DeploymentStep, 0, len(allSteps))
+	for _, step := range allSteps {
+		if step.Included == 0 {
+			continue
+		}
 		if step.Kind == "ansible" && step.ExecutionTarget == "agent" {
 			return RemotePayloadSnapshot{}, errors.New(
 				"native Ansible execution is unsupported on remote agents",
@@ -87,6 +91,7 @@ func (r *Repository) remotePayloadSnapshot(
 				err,
 			)
 		}
+		steps = append(steps, step)
 	}
 	variables, err := r.deploymentVariables(ctx, q, deploymentID)
 	if err != nil {

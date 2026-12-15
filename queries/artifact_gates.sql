@@ -51,6 +51,7 @@ AND g.status = 'awaiting'
 AND g.step_index = r.next_step - 1
 AND g.no_change_classification = 'no_changes'
 AND g.expires_at > sqlc.arg(now)
+AND s.included = 1
 AND s.skip_approval_when_no_changes = 1
 AND s.approval_review_format = 'terraform'
 ORDER BY g.deployment_id ASC, g.step_index ASC;

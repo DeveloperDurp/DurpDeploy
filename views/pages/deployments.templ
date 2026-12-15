@@ -458,6 +458,9 @@ templ DeploymentDetail(project db.Project, release db.Release, environment db.En
 			}
 			@DeploymentActions(deployment, false, rollbackID)
 		</div>
+		if deployment.Operation != "argocd_sync" {
+			@DeploymentStepSelectionSummary(release)
+		}
 		if deployment.Operation == "argocd_sync" {
 			<section id="argocd-operation" class="card bg-base-200" hx-get={ fmt.Sprintf("/projects/%d/argocd/syncs/%d", project.ID, deployment.ID) } hx-trigger="load" hx-swap="outerHTML">
 				<div class="card-body"><h2 class="card-title">ArgoCD synchronization</h2><a class="link" href={ ArgoEnvironmentPath(fmt.Sprintf("/projects/%d/argocd", project.ID), deployment.EnvironmentID) } hx-boost="false">View Application</a></div>
@@ -504,7 +507,7 @@ templ DeploymentDetail(project db.Project, release db.Release, environment db.En
 						}
 						{ panel.Name }
 						if panel.Index >= 0 {
-							<span class="badge badge-outline ml-2" x-text={ fmt.Sprintf("stateLabel(panels[%d].state)", position) } x-bind:class={ fmt.Sprintf("{ 'badge-info': panels[%d].state === 'running', 'badge-error': panels[%d].state === 'failed' }", position, position) }>{ deploymentStepStateLabel(panel.State) }</span>
+							<span class="badge badge-outline ml-2" x-text={ fmt.Sprintf("stateLabel(panels[%d].state)", position) } x-bind:class={ fmt.Sprintf("{ 'badge-info': panels[%d].state === 'running', 'badge-error': panels[%d].state === 'failed', 'badge-ghost': panels[%d].state === 'skipped' }", position, position, position) }>{ deploymentStepStateLabel(panel.State) }</span>
 						}
 					</summary>
 					<div class="mt-4 space-y-1 overflow-x-auto">
@@ -532,4 +535,46 @@ templ DeploymentDetail(project db.Project, release db.Release, environment db.En
 		</section>
 		<div hx-get={ fmt.Sprintf("/deployments/%d/verification", deployment.ID) } hx-trigger="load" hx-swap="outerHTML" aria-live="polite"></div>
 	</div>
+}
+
+templ DeploymentStepSelectionSummary(release db.Release) {
+	if selection, ok := deploymentStepSelection(ctx); ok && selection.TotalSteps > 0 {
+		{{ steps := parseReleaseSteps(release.StepsJson) }}
+		<section class="card bg-base-200 p-4 space-y-2" data-deployment-step-selection>
+			<div class="flex flex-wrap items-center gap-2">
+				<h2 class="text-lg font-semibold text-base-content">Step selection</h2>
+				if selection.Partial {
+					<span class="badge badge-warning badge-sm">Partial selection</span>
+					<span class="text-sm opacity-80">{ fmt.Sprintf("%d of %d release steps included (%d skipped)", len(selection.IncludedIndices), selection.TotalSteps, len(selection.ExcludedIndices)) }</span>
+				} else {
+					<span class="badge badge-ghost badge-sm">All steps</span>
+					<span class="text-sm opacity-80">{ fmt.Sprintf("All %d release steps included", selection.TotalSteps) }</span>
+				}
+			</div>
+			if selection.Partial && len(steps) > 0 {
+				<div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-sm">
+					<div>
+						<div class="font-medium mb-1">Included</div>
+						<ul class="list-disc list-inside space-y-0.5" data-included-steps>
+							for _, idx := range selection.IncludedIndices {
+								if idx >= 0 && idx < len(steps) {
+									<li>Step { strconv.Itoa(idx + 1) }: { steps[idx].Name }</li>
+								}
+							}
+						</ul>
+					</div>
+					<div>
+						<div class="font-medium mb-1">Skipped (excluded)</div>
+						<ul class="list-disc list-inside space-y-0.5 opacity-80" data-excluded-steps>
+							for _, idx := range selection.ExcludedIndices {
+								if idx >= 0 && idx < len(steps) {
+									<li>Step { strconv.Itoa(idx + 1) }: { steps[idx].Name }</li>
+								}
+							}
+						</ul>
+					</div>
+				</div>
+			}
+		</section>
+	}
 }

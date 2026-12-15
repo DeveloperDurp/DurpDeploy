@@ -75,6 +75,9 @@ func formStepFields(r *http.Request) stepdefinition.Definition {
 		SkipApprovalWhenNoChanges: parseFormBool(
 			r.FormValue("skip_approval_when_no_changes"),
 		),
+		RequiresPreviousStaging: stepdefinition.RequiresPreviousStagingPtr(
+			parseFormBoolDefaultTrue(r, "requires_previous_staging"),
+		),
 		VariableNames: parseStepVariableNames(
 			r.FormValue("variable_names"),
 		),
@@ -92,6 +95,41 @@ func parseFormBool(raw string) bool {
 
 func formBoolInt(raw string) int64 {
 	if parseFormBool(raw) {
+		return 1
+	}
+	return 0
+}
+
+const invalidRequiresPreviousStagingMessage = "Requires previous staging must be true or false"
+
+func parseStrictFormBoolDefaultTrue(r *http.Request, name string) (bool, bool) {
+	if r.Form == nil {
+		_ = r.ParseForm()
+	}
+	values, ok := r.Form[name]
+	if !ok || len(values) == 0 {
+		return true, true
+	}
+	result := false
+	for _, raw := range values {
+		switch strings.ToLower(strings.TrimSpace(raw)) {
+		case "1", "true", "on":
+			result = true
+		case "0", "false", "off":
+		default:
+			return true, false
+		}
+	}
+	return result, true
+}
+
+func parseFormBoolDefaultTrue(r *http.Request, name string) bool {
+	val, _ := parseStrictFormBoolDefaultTrue(r, name)
+	return val
+}
+
+func formBoolDefaultTrueInt(r *http.Request, name string) int64 {
+	if parseFormBoolDefaultTrue(r, name) {
 		return 1
 	}
 	return 0

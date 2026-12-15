@@ -247,6 +247,7 @@ func (r *DeploymentRunner) verifyAutomaticApprovedGate(
 	}
 	step := steps[stepIndex]
 	if step.StepIndex != stepIndex ||
+		step.Included != 1 ||
 		(step.Kind != "" && step.Kind != stepdefinition.Script) ||
 		step.ExecutionTarget != "local" ||
 		step.SkipApprovalWhenNoChanges != 1 ||
@@ -261,8 +262,12 @@ func (r *DeploymentRunner) pinArtifactGateImages(
 	ctx context.Context,
 	deploymentID int64,
 	steps []deploymentStep,
+	included []bool,
 ) error {
 	for index, step := range steps {
+		if index < len(included) && !included[index] {
+			continue
+		}
 		if step.ExecutionTarget == "agent" {
 			continue
 		}

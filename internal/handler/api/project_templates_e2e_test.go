@@ -17,6 +17,7 @@ import (
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/repository"
 	"durpdeploy/internal/secret"
+	"durpdeploy/internal/stepdefinition"
 )
 
 type projectTemplateE2E struct {
@@ -470,6 +471,11 @@ func (f projectTemplateE2E) checkCopiedConfiguration(
 		t.Fatal("step count changed")
 	}
 	for i, step := range steps.Items {
+		step.ProjectTemplateStep.RequiresPreviousStaging = stepdefinition.RequiresPreviousStagingPtr(
+			stepdefinition.Definition(
+				step.ProjectTemplateStep,
+			).RequiresStagingFromPrevious(),
+		)
 		if !reflect.DeepEqual(step.ProjectTemplateStep, f.snapshot.Steps[i]) {
 			t.Fatalf(
 				"step fields changed: %+v vs %+v",

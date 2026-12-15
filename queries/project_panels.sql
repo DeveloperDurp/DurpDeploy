@@ -3,7 +3,7 @@ WITH runs AS (
     SELECT d.id, d.status, d.environment_id, d.created_at, r.project_id, r.version,
            CAST(CASE WHEN d.ansible_check_mode = 1 OR (d.ansible_check_mode IS NULL AND EXISTS (
                SELECT 1 FROM deployment_steps s WHERE s.deployment_id = d.id
-                 AND s.kind = 'ansible' AND s.ansible_json LIKE '%"check":true%'
+                 AND s.included = 1 AND s.kind = 'ansible' AND s.ansible_json LIKE '%"check":true%'
            )) THEN 1 ELSE 0 END AS INTEGER) AS is_check
     FROM deployments d JOIN releases r ON r.id = d.release_id
     WHERE r.project_id IN (sqlc.slice('project_ids'))

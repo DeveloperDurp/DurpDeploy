@@ -89,6 +89,7 @@ WHERE remote_deployment_claims.deployment_id = ?5
         AND busy.state IN ('claimed', 'started', 'cancel_requested'))
   AND NOT EXISTS (SELECT 1 FROM deployment_steps s
       WHERE s.deployment_id = remote_deployment_claims.deployment_id
+        AND s.included = 1
         AND NOT EXISTS (SELECT 1 FROM agent_step_capabilities capability
             WHERE capability.agent_id = remote_deployment_claims.agent_id
               AND capability.interpreter = s.interpreter
@@ -343,6 +344,7 @@ WHERE remote_deployment_claims.agent_id = ?2
   AND remote_deployment_claims.state = 'waiting'
   AND EXISTS (SELECT 1 FROM deployment_steps s
       WHERE s.deployment_id = remote_deployment_claims.deployment_id
+        AND s.included = 1
         AND NOT EXISTS (SELECT 1 FROM agent_step_capabilities capability
             WHERE capability.agent_id = remote_deployment_claims.agent_id
               AND capability.interpreter = s.interpreter
@@ -563,7 +565,7 @@ WHERE c.agent_id = ?1 AND c.state = 'waiting'
   AND d.assigned_agent_id = c.agent_id AND d.status = 'pending'
   AND EXISTS (SELECT 1 FROM environment_deployment_slots slot WHERE slot.deployment_id = d.id)
   AND NOT EXISTS (SELECT 1 FROM deployment_steps s
-      WHERE s.deployment_id = d.id AND NOT EXISTS (
+      WHERE s.deployment_id = d.id AND s.included = 1 AND NOT EXISTS (
           SELECT 1 FROM agent_step_capabilities capability
           WHERE capability.agent_id = c.agent_id
             AND capability.interpreter = s.interpreter

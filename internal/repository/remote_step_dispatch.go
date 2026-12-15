@@ -283,14 +283,22 @@ func (r *Repository) remoteStepPayloadSnapshot(
 	if err != nil {
 		return RemotePayloadSnapshot{}, err
 	}
-	if candidate.StepIndex < 0 ||
-		candidate.StepIndex >= int64(len(snapshot.Steps)) {
+	var matched *db.DeploymentStep
+	for i := range snapshot.Steps {
+		if snapshot.Steps[i].StepIndex == candidate.StepIndex {
+			matched = &snapshot.Steps[i]
+			break
+		}
+	}
+	if matched == nil ||
+		matched.Included == 0 ||
+		matched.ExecutionTarget != "agent" {
 		return RemotePayloadSnapshot{}, fmt.Errorf(
-			"remote step index %d is out of range",
+			"remote step index %d is not an included agent step",
 			candidate.StepIndex,
 		)
 	}
-	snapshot.Steps = snapshot.Steps[candidate.StepIndex : candidate.StepIndex+1]
+	snapshot.Steps = []db.DeploymentStep{*matched}
 	stage, err := q.HasStagingInput(ctx, db.HasStagingInputParams(candidate))
 	if err != nil {
 		return RemotePayloadSnapshot{}, err

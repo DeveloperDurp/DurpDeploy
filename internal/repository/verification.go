@@ -8,6 +8,7 @@ import (
 
 	"durpdeploy/internal/config"
 	"durpdeploy/internal/db"
+	"durpdeploy/internal/stepdefinition"
 	"durpdeploy/internal/verification"
 )
 
@@ -44,6 +45,8 @@ func snapshotVerification(
 		if len(steps) > 0 {
 			step = steps[len(steps)-1]
 		}
+		step.Kind = stepdefinition.Script
+		step.AnsibleJson = ""
 		step.Name = verification.LogStepName
 		// The encrypted target is the source of truth, not a plaintext script copy.
 		step.ScriptBody = ""
@@ -51,6 +54,12 @@ func snapshotVerification(
 		step.ExecutionTarget = "local"
 		step.ContainerImage = bashImage
 		step.Selectors = nil
+		step.ApprovalArtifactPath = ""
+		step.ApprovalReviewPath = ""
+		step.ApprovalReviewFormat = ""
+		step.SkipApprovalWhenNoChanges = 0
+		step.RequiresPreviousStaging = sql.NullInt64{Int64: 1, Valid: true}
+		step.SkipReason = ""
 		step.TimeoutSeconds = environment.VerificationTimeoutSeconds
 		step.MaxRetries = 0
 		step.SourceStepID.Valid = false

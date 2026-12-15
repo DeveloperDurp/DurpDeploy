@@ -36,6 +36,7 @@ type stepTemplateRequest struct {
 	ApprovalReviewPath        string                  `json:"approval_review_path"`
 	ApprovalReviewFormat      string                  `json:"approval_review_format"`
 	SkipApprovalWhenNoChanges bool                    `json:"skip_approval_when_no_changes"`
+	RequiresPreviousStaging   *bool                   `json:"requires_previous_staging,omitempty"`
 	VariableNames             []string                `json:"variable_names"`
 }
 
@@ -50,6 +51,7 @@ func (req stepTemplateRequest) definition() stepdefinition.Definition {
 		ApprovalReviewPath:        req.ApprovalReviewPath,
 		ApprovalReviewFormat:      req.ApprovalReviewFormat,
 		SkipApprovalWhenNoChanges: req.SkipApprovalWhenNoChanges,
+		RequiresPreviousStaging:   req.RequiresPreviousStaging,
 		VariableNames:             req.VariableNames,
 	}
 }

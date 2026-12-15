@@ -342,6 +342,9 @@ func addRequestStateDetails(
 		details["release_id"] = state.releaseID
 		details["provenance"] = state.releaseSource
 	}
+	if state.stepSelection != nil {
+		details["step_selection"] = state.stepSelection
+	}
 	if state.gitImportSHA != "" {
 		details["git_imported"] = true
 		details["git_imported_sha"] = state.gitImportSHA

@@ -405,6 +405,9 @@ type DeploymentStep struct {
 	Kind                      string        `json:"kind"`
 	AnsibleJson               string        `json:"ansible_json"`
 	SkipApprovalWhenNoChanges int64         `json:"skip_approval_when_no_changes"`
+	RequiresPreviousStaging   int64         `json:"requires_previous_staging"`
+	Included                  int64         `json:"included"`
+	SkipReason                string        `json:"skip_reason"`
 }
 
 type DeploymentStepAttempt struct {
@@ -436,6 +439,7 @@ type DeploymentStepSource struct {
 	StepsJson              string `json:"steps_json"`
 	DefaultExecutionTarget string `json:"default_execution_target"`
 	CreatedAt              int64  `json:"created_at"`
+	SelectionJson          string `json:"selection_json"`
 }
 
 type DeploymentVariableSnapshot struct {
@@ -863,6 +867,7 @@ type Step struct {
 	Kind                      string `json:"kind"`
 	AnsibleJson               string `json:"ansible_json"`
 	SkipApprovalWhenNoChanges int64  `json:"skip_approval_when_no_changes"`
+	RequiresPreviousStaging   int64  `json:"requires_previous_staging"`
 }
 
 type StepAgentSelector struct {
@@ -887,6 +892,7 @@ type StepTemplate struct {
 	Kind                      string `json:"kind"`
 	AnsibleJson               string `json:"ansible_json"`
 	SkipApprovalWhenNoChanges int64  `json:"skip_approval_when_no_changes"`
+	RequiresPreviousStaging   int64  `json:"requires_previous_staging"`
 }
 
 type StepTemplateAgentSelector struct {
@@ -913,6 +919,7 @@ type StepTemplateVersion struct {
 	Kind                      string `json:"kind"`
 	AnsibleJson               string `json:"ansible_json"`
 	SkipApprovalWhenNoChanges int64  `json:"skip_approval_when_no_changes"`
+	RequiresPreviousStaging   int64  `json:"requires_previous_staging"`
 }
 
 type StepTemplateVersionAgentSelector struct {

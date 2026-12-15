@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"sort"
@@ -33,11 +34,35 @@ type deploymentLogView struct {
 	VerificationLogName    string               `json:"verificationLogName"`
 }
 
+func excludedStepIndexSet(ctx context.Context) map[int]bool {
+	selection, ok := deploymentStepSelection(ctx)
+	if !ok || len(selection.ExcludedIndices) == 0 {
+		return nil
+	}
+	out := make(map[int]bool, len(selection.ExcludedIndices))
+	for _, idx := range selection.ExcludedIndices {
+		out[idx] = true
+	}
+	return out
+}
+
 func deploymentLogPanels(
 	hasVerification bool,
 	release db.Release,
 	deployment db.Deployment,
 	logs []db.DeploymentLog,
+) deploymentLogView {
+	return deploymentLogPanelsWithSelection(
+		hasVerification, release, deployment, logs, nil,
+	)
+}
+
+func deploymentLogPanelsWithSelection(
+	hasVerification bool,
+	release db.Release,
+	deployment db.Deployment,
+	logs []db.DeploymentLog,
+	excluded map[int]bool,
 ) deploymentLogView {
 	steps := parseReleaseSteps(release.StepsJson)
 	view := deploymentLogView{
@@ -50,11 +75,15 @@ func deploymentLogPanels(
 		view.VerificationLogName = verification.LogStepName
 	}
 	for index, step := range steps {
+		state := "pending"
+		if excluded[index] {
+			state = "skipped"
+		}
 		view.Panels[index] = deploymentLogPanel{
 			Index: index,
 			Name:  step.Name,
 			Kind:  step.Kind,
-			State: "pending",
+			State: state,
 			Live:  []httpstream.StepLog{},
 		}
 	}
@@ -81,16 +110,14 @@ func deploymentLogPanels(
 			view.LastID = log.ID
 		}
 	}
-	for index := range steps {
-		panel := &view.Panels[index]
-		terminal := isTerminalStatus(deployment.Status) ||
-			deployment.Status == "cleanup_unconfirmed"
-		if terminal &&
-			(panel.State == "running" || panel.State == "waiting") {
-			panel.State = "unknown"
-		}
-		if terminal && panel.State == "pending" {
-			panel.State = "unknown"
+	if isTerminalStatus(deployment.Status) ||
+		deployment.Status == "cleanup_unconfirmed" {
+		for index := range steps {
+			panel := &view.Panels[index]
+			switch panel.State {
+			case "running", "waiting", "pending":
+				panel.State = "unknown"
+			}
 		}
 	}
 	return view
@@ -176,7 +203,7 @@ func deploymentActiveStepLabel(view deploymentLogView, status string) string {
 	if status == "running" {
 		pending, succeeded, count := true, false, 0
 		for _, panel := range view.Panels {
-			if panel.Index < 0 {
+			if panel.Index < 0 || panel.State == "skipped" {
 				continue
 			}
 			count++
@@ -218,6 +245,8 @@ func deploymentStepStateLabel(state string) string {
 		return "Not run"
 	case "not_run_queued":
 		return "Not run: cancelled while queued"
+	case "skipped":
+		return "Skipped (excluded)"
 	case "unknown":
 		return "State unavailable"
 	default:
@@ -226,8 +255,12 @@ func deploymentStepStateLabel(state string) string {
 }
 
 func deploymentStepEmptyMessage(state string) string {
-	if state == "not_run_queued" {
+	switch state {
+	case "not_run_queued":
 		return "No output exists because this step never started."
+	case "skipped":
+		return "Skipped because this step was excluded from this deployment."
+	default:
+		return "No output yet."
 	}
-	return "No output yet."
 }

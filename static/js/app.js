@@ -623,6 +623,9 @@ Alpine.data('deploymentForm', () => ({
 	environmentAlreadyDeployed: false,
 	environmentRequiresApproval: false,
 	forceVisible: false,
+	stepIncludedSummary: '',
+	stepExcludedSummary: '',
+	stepSelectionError: '',
 	get reviewLabel() {
 		return this.environmentAlreadyDeployed ? 'Review redeploy' : 'Review deployment';
 	},
@@ -630,6 +633,47 @@ Alpine.data('deploymentForm', () => ({
 		this.releaseID = this.$root.dataset.releaseId ?? '';
 		this.environmentID = this.$root.dataset.environmentId ?? '';
 		this.updateEnvironmentStatus(this.$root.querySelector('#deploy-environment')?.selectedOptions[0]);
+		this.updateStepSelection();
+	},
+	selectAllSteps() {
+		for (const box of this.$root.querySelectorAll('[data-step-checkbox]')) {
+			box.checked = true;
+		}
+		this.updateStepSelection();
+	},
+	updateStepSelection() {
+		const container = this.$root.querySelector('[data-step-selection]');
+		if (!container) return;
+		const boxes = [...container.querySelectorAll('[data-step-checkbox]')];
+		const total = boxes.length;
+		const protectedStart = Number(container.dataset.protectedStart ?? '-1');
+		const included = [];
+		const excluded = [];
+		const checked = boxes.map(box => box.checked);
+		boxes.forEach((box, idx) => {
+			const label = `Step ${idx + 1} (${box.dataset.stepName || ''})`;
+			if (box.checked) included.push(label);
+			else excluded.push(label);
+		});
+		this.stepIncludedSummary = `Included (${included.length} of ${total}): ${included.length ? included.join(', ') : 'None'}`;
+		this.stepExcludedSummary = `Excluded (${excluded.length}): ${excluded.length ? excluded.join(', ') : 'None'}`;
+		this.stepSelectionError = '';
+		if (included.length === 0) {
+			this.stepSelectionError = 'Select at least one release step.';
+			return;
+		}
+		const protectedSteps = protectedStart >= 0 ? checked.slice(protectedStart) : [];
+		if (protectedSteps.includes(true) && protectedSteps.includes(false)) {
+			this.stepSelectionError = `Steps ${protectedStart + 1} through ${total} form a protected artifact approval segment and must be included or excluded together.`;
+			return;
+		}
+		const firstExcluded = checked.indexOf(false);
+		if (firstExcluded === -1) return;
+		const dependent = boxes.findIndex((box, i) =>
+			i > firstExcluded && box.checked && box.dataset.requiresStaging !== 'false');
+		if (dependent !== -1) {
+			this.stepSelectionError = `Step ${dependent + 1} (${boxes[dependent].dataset.stepName || ''}) requires staging files from earlier excluded steps.`;
+		}
 	},
 	environmentSearchSummary() {
 		const options = [...this.$root.querySelector('#deploy-environment').options]
@@ -649,7 +693,19 @@ Alpine.data('deploymentForm', () => ({
 				address.searchParams.delete('environment_id');
 			}
 		}
+		const link = this.$refs.releaseNav;
+		if (link && document.getElementById('page-content')) {
+			link.setAttribute('href', address.href);
+			htmx.process(link);
+			link.click();
+			return;
+		}
 		window.location.href = address.href;
+	},
+	releaseLoadFailed() {
+		this.releaseID = this.$root.dataset.releaseId ?? '';
+		this.loadingRelease = false;
+		window.showToast('Could not load the release. Try again.', 'error');
 	},
 	environmentChanged(event) {
 		this.environmentID = event.currentTarget.value;

@@ -17,6 +17,7 @@ type requestState struct {
 	libraryTemplate      *repository.LibraryApplyResult
 	releaseID            int64
 	releaseSource        *provenance.Source
+	stepSelection        *repository.FrozenStepSelection
 	gitImportSHA         string
 	gitImportConfirmed   bool
 	projectGroupChange   map[string]any
@@ -41,6 +42,17 @@ func SetReleaseProvenance(r *http.Request, release db.Release) {
 		source := provenance.FromRelease(release)
 		state.releaseID = release.ID
 		state.releaseSource = &source
+	}
+}
+
+// SetDeploymentStepSelection records non-secret step selection metadata.
+func SetDeploymentStepSelection(
+	r *http.Request,
+	selection repository.FrozenStepSelection,
+) {
+	if state, ok := r.Context().Value(requestStateKey{}).(*requestState); ok {
+		copySelection := selection
+		state.stepSelection = &copySelection
 	}
 }
 

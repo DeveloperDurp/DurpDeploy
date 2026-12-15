@@ -33,12 +33,12 @@ func (q *Queries) AddDeploymentStepSelector(ctx context.Context, arg AddDeployme
 }
 
 const createDeploymentStep = `-- name: CreateDeploymentStep :execrows
-INSERT INTO deployment_steps (deployment_id, step_index, source_step_id, name, script_body, timeout_seconds, max_retries, execution_target, interpreter, agent_execution_mode, container_image, variable_names, network_mode, approval_artifact_path, approval_review_path, approval_review_format, skip_approval_when_no_changes, kind, ansible_json)
+INSERT INTO deployment_steps (deployment_id, step_index, source_step_id, name, script_body, timeout_seconds, max_retries, execution_target, interpreter, agent_execution_mode, container_image, variable_names, network_mode, approval_artifact_path, approval_review_path, approval_review_format, skip_approval_when_no_changes, requires_previous_staging, included, skip_reason, kind, ansible_json)
 SELECT ?1, ?2, ?3, ?4,
     ?5, ?6, ?7, ?8,
     COALESCE(NULLIF(CAST(?9 AS TEXT), ''), 'bash'),
     COALESCE(NULLIF(CAST(?10 AS TEXT), ''), 'host'),
-    ?11, ?12, ?13, ?14, ?15, ?16, ?17, COALESCE(NULLIF(CAST(?18 AS TEXT), ''), 'script'), ?19
+    ?11, ?12, ?13, ?14, ?15, ?16, ?17, COALESCE(CAST(?18 AS INTEGER), 1), CASE WHEN CAST(?19 AS TEXT) = '' THEN 1 ELSE 0 END, CAST(?19 AS TEXT), COALESCE(NULLIF(CAST(?20 AS TEXT), ''), 'script'), ?21
 WHERE EXISTS (SELECT 1 FROM deployments WHERE id = ?1 AND status IN ('queued', 'pending', 'pending_approval'))
   AND NOT EXISTS (SELECT 1 FROM deployment_step_sources WHERE deployment_id = ?1)
   AND NOT EXISTS (SELECT 1 FROM deployment_step_attempts WHERE deployment_id = ?1)
@@ -62,6 +62,8 @@ type CreateDeploymentStepParams struct {
 	ApprovalReviewPath        string        `json:"approval_review_path"`
 	ApprovalReviewFormat      string        `json:"approval_review_format"`
 	SkipApprovalWhenNoChanges int64         `json:"skip_approval_when_no_changes"`
+	RequiresPreviousStaging   sql.NullInt64 `json:"requires_previous_staging"`
+	SkipReason                string        `json:"skip_reason"`
 	Kind                      string        `json:"kind"`
 	AnsibleJson               string        `json:"ansible_json"`
 }
@@ -85,6 +87,8 @@ func (q *Queries) CreateDeploymentStep(ctx context.Context, arg CreateDeployment
 		arg.ApprovalReviewPath,
 		arg.ApprovalReviewFormat,
 		arg.SkipApprovalWhenNoChanges,
+		arg.RequiresPreviousStaging,
+		arg.SkipReason,
 		arg.Kind,
 		arg.AnsibleJson,
 	)
@@ -99,10 +103,11 @@ INSERT INTO deployment_step_attempts (deployment_id, step_index, attempt, wait_d
 SELECT s.deployment_id, s.step_index, ?1, ?2
 FROM deployment_steps s JOIN deployments d ON d.id = s.deployment_id
 WHERE s.deployment_id = ?3 AND s.step_index = ?4
+  AND s.included = 1
   AND d.status IN ('pending', 'running') AND ?2 > CAST(?5 AS INTEGER)
   AND CAST(?1 AS INTEGER) > 0 AND ?1 <= s.max_retries + 1
   AND NOT EXISTS (SELECT 1 FROM deployment_steps earlier WHERE earlier.deployment_id = s.deployment_id
-      AND earlier.step_index < s.step_index AND NOT EXISTS (SELECT 1 FROM deployment_step_attempts done
+      AND earlier.included = 1 AND earlier.step_index < s.step_index AND NOT EXISTS (SELECT 1 FROM deployment_step_attempts done
           WHERE done.deployment_id = earlier.deployment_id AND done.step_index = earlier.step_index AND done.state = 'succeeded'))
   AND ?1 = 1 + (SELECT COUNT(*) FROM deployment_step_attempts a
       WHERE a.deployment_id = s.deployment_id AND a.step_index = s.step_index)
@@ -136,6 +141,7 @@ const finishCompletedDeployment = `-- name: FinishCompletedDeployment :execrows
 UPDATE deployments SET status = 'succeeded', finished_at = unixepoch()
 WHERE id = ?1 AND status IN ('pending', 'running')
   AND NOT EXISTS (SELECT 1 FROM deployment_steps s WHERE s.deployment_id = deployments.id
+      AND s.included = 1
       AND NOT EXISTS (SELECT 1 FROM deployment_step_attempts a WHERE a.deployment_id = s.deployment_id
           AND a.step_index = s.step_index AND a.state = 'succeeded'))
 `
@@ -181,14 +187,19 @@ func (q *Queries) FinishLocalDeploymentStep(ctx context.Context, arg FinishLocal
 }
 
 const freezeDeploymentStepSource = `-- name: FreezeDeploymentStepSource :execrows
-INSERT INTO deployment_step_sources (deployment_id, steps_json)
-SELECT d.id, r.steps_json FROM deployments d JOIN releases r ON r.id = d.release_id
-WHERE d.id = ?1 AND d.status IN ('queued', 'pending', 'pending_approval')
+INSERT INTO deployment_step_sources (deployment_id, steps_json, selection_json)
+SELECT d.id, r.steps_json, CAST(?1 AS TEXT) FROM deployments d JOIN releases r ON r.id = d.release_id
+WHERE d.id = ?2 AND d.status IN ('queued', 'pending', 'pending_approval')
   AND NOT EXISTS (SELECT 1 FROM deployment_step_sources s WHERE s.deployment_id = d.id)
 `
 
-func (q *Queries) FreezeDeploymentStepSource(ctx context.Context, deploymentID int64) (int64, error) {
-	result, err := q.db.ExecContext(ctx, freezeDeploymentStepSource, deploymentID)
+type FreezeDeploymentStepSourceParams struct {
+	SelectionJson string `json:"selection_json"`
+	DeploymentID  int64  `json:"deployment_id"`
+}
+
+func (q *Queries) FreezeDeploymentStepSource(ctx context.Context, arg FreezeDeploymentStepSourceParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, freezeDeploymentStepSource, arg.SelectionJson, arg.DeploymentID)
 	if err != nil {
 		return 0, err
 	}
@@ -196,19 +207,20 @@ func (q *Queries) FreezeDeploymentStepSource(ctx context.Context, deploymentID i
 }
 
 const freezeDeploymentStepSourceJSON = `-- name: FreezeDeploymentStepSourceJSON :execrows
-INSERT INTO deployment_step_sources (deployment_id, steps_json)
-SELECT d.id, ?1 FROM deployments d
-WHERE d.id = ?2 AND d.status IN ('queued', 'pending', 'pending_approval')
+INSERT INTO deployment_step_sources (deployment_id, steps_json, selection_json)
+SELECT d.id, ?1, CAST(?2 AS TEXT) FROM deployments d
+WHERE d.id = ?3 AND d.status IN ('queued', 'pending', 'pending_approval')
   AND NOT EXISTS (SELECT 1 FROM deployment_step_sources s WHERE s.deployment_id = d.id)
 `
 
 type FreezeDeploymentStepSourceJSONParams struct {
-	StepsJson    string `json:"steps_json"`
-	DeploymentID int64  `json:"deployment_id"`
+	StepsJson     string `json:"steps_json"`
+	SelectionJson string `json:"selection_json"`
+	DeploymentID  int64  `json:"deployment_id"`
 }
 
 func (q *Queries) FreezeDeploymentStepSourceJSON(ctx context.Context, arg FreezeDeploymentStepSourceJSONParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, freezeDeploymentStepSourceJSON, arg.StepsJson, arg.DeploymentID)
+	result, err := q.db.ExecContext(ctx, freezeDeploymentStepSourceJSON, arg.StepsJson, arg.SelectionJson, arg.DeploymentID)
 	if err != nil {
 		return 0, err
 	}
@@ -249,14 +261,15 @@ func (q *Queries) GetDeploymentStepAttempt(ctx context.Context, arg GetDeploymen
 }
 
 const getDeploymentStepCursor = `-- name: GetDeploymentStepCursor :one
-SELECT s.deployment_id, s.step_index, s.source_step_id, s.name, s.script_body, s.timeout_seconds, s.max_retries, s.execution_target, s.created_at, s.interpreter, s.container_image, s.variable_names, s.network_mode, s.approval_artifact_path, s.approval_review_path, s.approval_review_format, s.agent_execution_mode, s.kind, s.ansible_json, s.skip_approval_when_no_changes FROM deployment_steps s
+SELECT s.deployment_id, s.step_index, s.source_step_id, s.name, s.script_body, s.timeout_seconds, s.max_retries, s.execution_target, s.created_at, s.interpreter, s.container_image, s.variable_names, s.network_mode, s.approval_artifact_path, s.approval_review_path, s.approval_review_format, s.agent_execution_mode, s.kind, s.ansible_json, s.skip_approval_when_no_changes, s.requires_previous_staging, s.included, s.skip_reason FROM deployment_steps s
 WHERE s.deployment_id = ?1
+  AND s.included = 1
   AND NOT EXISTS (SELECT 1 FROM deployment_step_attempts a WHERE a.deployment_id = s.deployment_id
       AND a.step_index = s.step_index AND a.state = 'succeeded')
 ORDER BY s.step_index LIMIT 1
 `
 
-// The cursor is the first immutable step without a successful attempt.
+// The cursor is the first immutable included step without a successful attempt.
 func (q *Queries) GetDeploymentStepCursor(ctx context.Context, deploymentID int64) (DeploymentStep, error) {
 	row := q.db.QueryRowContext(ctx, getDeploymentStepCursor, deploymentID)
 	var i DeploymentStep
@@ -281,12 +294,15 @@ func (q *Queries) GetDeploymentStepCursor(ctx context.Context, deploymentID int6
 		&i.Kind,
 		&i.AnsibleJson,
 		&i.SkipApprovalWhenNoChanges,
+		&i.RequiresPreviousStaging,
+		&i.Included,
+		&i.SkipReason,
 	)
 	return i, err
 }
 
 const getDeploymentStepSource = `-- name: GetDeploymentStepSource :one
-SELECT deployment_id, steps_json, default_execution_target, created_at FROM deployment_step_sources WHERE deployment_id = ?
+SELECT deployment_id, steps_json, default_execution_target, created_at, selection_json FROM deployment_step_sources WHERE deployment_id = ?
 `
 
 func (q *Queries) GetDeploymentStepSource(ctx context.Context, deploymentID int64) (DeploymentStepSource, error) {
@@ -297,6 +313,7 @@ func (q *Queries) GetDeploymentStepSource(ctx context.Context, deploymentID int6
 		&i.StepsJson,
 		&i.DefaultExecutionTarget,
 		&i.CreatedAt,
+		&i.SelectionJson,
 	)
 	return i, err
 }
@@ -377,7 +394,7 @@ func (q *Queries) ListDeploymentStepSelectors(ctx context.Context, arg ListDeplo
 }
 
 const listDeploymentSteps = `-- name: ListDeploymentSteps :many
-SELECT deployment_id, step_index, source_step_id, name, script_body, timeout_seconds, max_retries, execution_target, created_at, interpreter, container_image, variable_names, network_mode, approval_artifact_path, approval_review_path, approval_review_format, agent_execution_mode, kind, ansible_json, skip_approval_when_no_changes FROM deployment_steps WHERE deployment_id = ? ORDER BY step_index
+SELECT deployment_id, step_index, source_step_id, name, script_body, timeout_seconds, max_retries, execution_target, created_at, interpreter, container_image, variable_names, network_mode, approval_artifact_path, approval_review_path, approval_review_format, agent_execution_mode, kind, ansible_json, skip_approval_when_no_changes, requires_previous_staging, included, skip_reason FROM deployment_steps WHERE deployment_id = ? ORDER BY step_index
 `
 
 func (q *Queries) ListDeploymentSteps(ctx context.Context, deploymentID int64) ([]DeploymentStep, error) {
@@ -410,6 +427,9 @@ func (q *Queries) ListDeploymentSteps(ctx context.Context, deploymentID int64) (
 			&i.Kind,
 			&i.AnsibleJson,
 			&i.SkipApprovalWhenNoChanges,
+			&i.RequiresPreviousStaging,
+			&i.Included,
+			&i.SkipReason,
 		); err != nil {
 			return nil, err
 		}
@@ -429,7 +449,7 @@ UPDATE deployment_step_attempts SET state = 'started', started_at = ?1, updated_
 WHERE deployment_step_attempts.deployment_id = ?2 AND deployment_step_attempts.step_index = ?3 AND deployment_step_attempts.attempt = ?4
   AND state = 'waiting' AND agent_id IS NULL AND wait_deadline > ?1
   AND EXISTS (SELECT 1 FROM deployment_steps s WHERE s.deployment_id = deployment_step_attempts.deployment_id
-      AND s.step_index = deployment_step_attempts.step_index AND s.execution_target = 'local')
+      AND s.step_index = deployment_step_attempts.step_index AND s.included = 1 AND s.execution_target = 'local')
   AND EXISTS (SELECT 1 FROM deployments d WHERE d.id = deployment_step_attempts.deployment_id AND d.status IN ('pending', 'running'))
 `
 

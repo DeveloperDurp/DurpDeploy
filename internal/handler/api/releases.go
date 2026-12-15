@@ -29,12 +29,13 @@ func NewReleaseHandler(repo *repository.Repository) *ReleaseHandler {
 // releaseWithVariables is the JSON shape returned by GetRelease.
 type releaseWithVariables struct {
 	provenance.Source
-	ID        int64                 `json:"id"`
-	ProjectID int64                 `json:"project_id"`
-	Version   string                `json:"version"`
-	StepsJSON string                `json:"steps_json"`
-	CreatedAt int64                 `json:"created_at"`
-	Variables []releaseVariableJSON `json:"variables"`
+	ID                  int64                 `json:"id"`
+	ProjectID           int64                 `json:"project_id"`
+	Version             string                `json:"version"`
+	StepsJSON           string                `json:"steps_json"`
+	StepsSnapshotSHA256 string                `json:"steps_snapshot_sha256"`
+	CreatedAt           int64                 `json:"created_at"`
+	Variables           []releaseVariableJSON `json:"variables"`
 }
 
 type releaseVariableJSON struct {
@@ -154,6 +155,9 @@ func (h *ReleaseHandler) GetRelease(w http.ResponseWriter, r *http.Request) {
 		ProjectID: release.ProjectID,
 		Version:   release.Version,
 		StepsJSON: release.StepsJson,
+		StepsSnapshotSHA256: repository.ReleaseStepsSnapshotSHA256(
+			release.StepsJson,
+		),
 		CreatedAt: release.CreatedAt,
 		Variables: varsJSON,
 	})
@@ -257,7 +261,15 @@ func (h *ReleaseHandler) RefreshRelease(
 		return
 	}
 	audit.SetReleaseProvenance(r, updated)
-	RespondJSON(w, http.StatusOK, updated)
+	RespondJSON(w, http.StatusOK, struct {
+		db.Release
+		StepsSnapshotSHA256 string `json:"steps_snapshot_sha256"`
+	}{
+		Release: updated,
+		StepsSnapshotSHA256: repository.ReleaseStepsSnapshotSHA256(
+			updated.StepsJson,
+		),
+	})
 }
 
 func (h *ReleaseHandler) loadProjectRelease(

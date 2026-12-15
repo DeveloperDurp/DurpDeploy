@@ -234,6 +234,7 @@ func (r *Repository) admitArgoPackageSync(
 		},
 		nil,
 		"[]",
+		"",
 		ArgoSyncOperation,
 	)
 	if err != nil {

@@ -110,7 +110,7 @@ WITH successful_deployments AS (
     AND COALESCE(d.ansible_check_mode, 0) = 0
     AND NOT EXISTS (SELECT 1 FROM deployment_steps s
         WHERE d.ansible_check_mode IS NULL AND s.deployment_id = d.id
-        AND s.kind = 'ansible' AND s.ansible_json LIKE '%"check":true%')
+        AND s.included = 1 AND s.kind = 'ansible' AND s.ansible_json LIKE '%"check":true%')
 )
 SELECT p.id, p.name, p.description, p.created_at, p.lifecycle_id, p.slack_webhook_url, p.notify_emails, p.gotify_url, p.gotify_token, p.discord_webhook_url, p.group_id, p.default_repository_url, CAST(COUNT(*) OVER () AS BIGINT) AS total FROM projects p
 WHERE (CAST(?1 AS INTEGER) = 1 OR p.id IN (

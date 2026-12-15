@@ -222,6 +222,7 @@ func (r *Repository) admitArgoSync(
 						ReleaseID: input.ReleaseID, EnvironmentID: input.EnvironmentID, Status: status},
 					nil,
 					"[]",
+					"",
 					ArgoSyncOperation,
 				)
 				if err != nil {

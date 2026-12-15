@@ -46,7 +46,11 @@ func (r *Repository) CreateStepTemplateWithPlacement(
 				ApprovalReviewPath:        template.ApprovalReviewPath,
 				ApprovalReviewFormat:      template.ApprovalReviewFormat,
 				SkipApprovalWhenNoChanges: template.SkipApprovalWhenNoChanges,
-				VariableNames:             template.VariableNames,
+				RequiresPreviousStaging: sql.NullInt64{
+					Int64: template.RequiresPreviousStaging,
+					Valid: true,
+				},
+				VariableNames: template.VariableNames,
 			},
 		)
 		if err != nil {
@@ -109,7 +113,11 @@ func (r *Repository) UpdateStepTemplateWithPlacement(
 				ApprovalReviewPath:        template.ApprovalReviewPath,
 				ApprovalReviewFormat:      template.ApprovalReviewFormat,
 				SkipApprovalWhenNoChanges: template.SkipApprovalWhenNoChanges,
-				VariableNames:             template.VariableNames,
+				RequiresPreviousStaging: sql.NullInt64{
+					Int64: template.RequiresPreviousStaging,
+					Valid: true,
+				},
+				VariableNames: template.VariableNames,
 			},
 		)
 		if err != nil {

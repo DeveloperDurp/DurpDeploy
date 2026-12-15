@@ -301,7 +301,11 @@ func (h *StepHandler) NewStepForm(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	step := db.Step{ProjectID: projectID, ExecutionTarget: "local"}
+	step := db.Step{
+		ProjectID:               projectID,
+		ExecutionTarget:         "local",
+		RequiresPreviousStaging: 1,
+	}
 	if err := components.StepForm(step, projectID, true, labels, "", "").
 		Render(r.Context(), w); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -386,6 +390,16 @@ func (h *StepHandler) prepareStepForm(
 	target string,
 	placementErr error,
 ) (db.Step, []string, string) {
+	step.RequiresPreviousStaging = formBoolDefaultTrueInt(
+		r,
+		"requires_previous_staging",
+	)
+	if _, ok := parseStrictFormBoolDefaultTrue(
+		r,
+		"requires_previous_staging",
+	); !ok {
+		return step, nil, invalidRequiresPreviousStagingMessage
+	}
 	step, message := parseStepFormLimits(r, step)
 	if message != "" {
 		return step, nil, message
@@ -425,6 +439,10 @@ func (h *StepHandler) prepareStepForm(
 	step.ApprovalReviewFormat = r.FormValue("approval_review_format")
 	step.SkipApprovalWhenNoChanges = formBoolInt(
 		r.FormValue("skip_approval_when_no_changes"),
+	)
+	step.RequiresPreviousStaging = formBoolDefaultTrueInt(
+		r,
+		"requires_previous_staging",
 	)
 	step.VariableNames = marshalStepVariableNames(names)
 	return step, names, message
@@ -475,6 +493,10 @@ func writeStepFormError(
 		step.ApprovalReviewFormat = r.FormValue("approval_review_format")
 		step.SkipApprovalWhenNoChanges = formBoolInt(
 			r.FormValue("skip_approval_when_no_changes"),
+		)
+		step.RequiresPreviousStaging = formBoolDefaultTrueInt(
+			r,
+			"requires_previous_staging",
 		)
 		_, names, _ := parseStepContainerConfig(r, step.ExecutionTarget)
 		step.VariableNames = marshalStepVariableNames(names)
@@ -844,7 +866,11 @@ func updateStepOrder(
 		ApprovalReviewPath:        step.ApprovalReviewPath,
 		ApprovalReviewFormat:      step.ApprovalReviewFormat,
 		SkipApprovalWhenNoChanges: step.SkipApprovalWhenNoChanges,
-		VariableNames:             step.VariableNames,
+		RequiresPreviousStaging: sql.NullInt64{
+			Int64: step.RequiresPreviousStaging,
+			Valid: true,
+		},
+		VariableNames: step.VariableNames,
 	})
 	return err
 }

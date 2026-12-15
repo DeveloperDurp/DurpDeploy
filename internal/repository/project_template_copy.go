@@ -240,6 +240,10 @@ func (r *Repository) copyTemplateSteps(
 		if s.SkipApprovalWhenNoChanges {
 			skipNoChanges = 1
 		}
+		requiresStaging := int64(1)
+		if !stepdefinition.Definition(s).RequiresStagingFromPrevious() {
+			requiresStaging = 0
+		}
 		step, err := q.CreateStep(ctx, db.CreateStepParams{
 			ProjectID: projectID,
 			Name:      s.Name,
@@ -256,7 +260,11 @@ func (r *Repository) copyTemplateSteps(
 			ApprovalReviewPath:        s.ApprovalReviewPath,
 			ApprovalReviewFormat:      s.ApprovalReviewFormat,
 			SkipApprovalWhenNoChanges: skipNoChanges,
-			VariableNames:             string(names),
+			RequiresPreviousStaging: sql.NullInt64{
+				Int64: requiresStaging,
+				Valid: true,
+			},
+			VariableNames: string(names),
 		})
 		if err != nil {
 			return err

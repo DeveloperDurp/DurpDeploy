@@ -157,15 +157,26 @@ func TestRollbackAPIWebContainerE2E(t *testing.T) {
 }
 
 func TestRollbackAPICreatesDeploymentE2E(t *testing.T) {
-	// Given: two successful different releases and no environment verification.
+	// Given: two releases with successful deployments, including a partial run.
 	f := newVerificationE2E(t)
+	addRollbackHealthCheck(t, f)
 	v1 := verificationRelease(t, f, "api-v1")
 	first := verificationDeploy(t, f, v1)
 	f.completion(t, first.ID, events.DeploymentSucceeded)
+	partial := deployPartialRollbackCandidate(t, f, v1)
 	v2 := verificationRelease(t, f, "api-v2")
 	second := verificationDeploy(t, f, v2)
 	f.completion(t, second.ID, events.DeploymentSucceeded)
 	path := fmt.Sprintf("/api/v1/deployments/%d/rollback", second.ID)
+	var preview repository.RollbackPreview
+	decodeLifecycleTest(t, f.api(t, "GET", path, nil, 200), &preview)
+	if preview.TargetDeploymentID != first.ID {
+		t.Fatalf("rollback picked %d, want full deployment %d",
+			preview.TargetDeploymentID, first.ID)
+	}
+	f.api(t, "POST", path, map[string]int64{
+		"target_deployment_id": partial.ID,
+	}, 409)
 	validBody := fmt.Sprintf(`{"target_deployment_id":%d}`, first.ID)
 	for _, tc := range []struct {
 		body   string
@@ -198,7 +209,7 @@ func TestRollbackAPICreatesDeploymentE2E(t *testing.T) {
 	}
 	var count int
 	if err := f.h.repo.DB.QueryRow("SELECT count(*) FROM deployments").
-		Scan(&count); err != nil || count != 2 {
+		Scan(&count); err != nil || count != 3 {
 		t.Fatalf(
 			"invalid bodies created deployments: count=%d err=%v",
 			count,
@@ -225,6 +236,12 @@ func TestRollbackAPICreatesDeploymentE2E(t *testing.T) {
 	if rollback.ID == second.ID || rollback.ReleaseID != v1.ID {
 		t.Fatalf("rollback=%+v", rollback)
 	}
+	if !strings.Contains(
+		deploymentLogText(t, f, rollback.ID),
+		"deployment-step-complete",
+	) {
+		t.Fatal("rollback did not replay the original deploy step")
+	}
 	check := string(
 		f.api(
 			t,
@@ -237,4 +254,37 @@ func TestRollbackAPICreatesDeploymentE2E(t *testing.T) {
 	if !strings.Contains(check, `"status":"disabled"`) {
 		t.Fatalf("disabled verification=%s", check)
 	}
+}
+
+func addRollbackHealthCheck(t *testing.T, f *artifactE2E) {
+	t.Helper()
+	f.api(t, "POST", f.base()+"/steps", map[string]any{
+		"name":                      "Health check",
+		"script_body":               "echo rollback-health-check",
+		"container_image":           stepSelectionBashImage,
+		"requires_previous_staging": false,
+	}, 201)
+}
+
+func deployPartialRollbackCandidate(
+	t *testing.T, f *artifactE2E, release db.Release,
+) db.Deployment {
+	t.Helper()
+	var deployment db.Deployment
+	decodeLifecycleTest(
+		t,
+		f.api(t, "POST", f.base()+"/deployments", map[string]any{
+			"release_id":     release.ID,
+			"environment_id": f.environment.ID,
+			"selection": repository.StepSelectionRequest{
+				SnapshotSHA256: repository.ReleaseStepsSnapshotSHA256(
+					release.StepsJson,
+				),
+				StepIndices: []int{1},
+			},
+		}, 201),
+		&deployment,
+	)
+	f.completion(t, deployment.ID, events.DeploymentSucceeded)
+	return deployment
 }

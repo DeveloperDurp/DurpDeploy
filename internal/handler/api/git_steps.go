@@ -682,21 +682,28 @@ func (plan *gitStepPlan) matchStep(
 	stored gitStepRow, next stepdefinition.Definition, from, to int,
 ) error {
 	before := stored.Definition
-	sortOrderChanged := before.SortOrder != next.SortOrder
-	before.SortOrder = next.SortOrder
-	if !reflect.DeepEqual(before, next) {
-		diff, err := plan.diffStep(&before, &next)
+	before.RequiresPreviousStaging = stepdefinition.RequiresPreviousStagingPtr(
+		before.RequiresStagingFromPrevious(),
+	)
+	nextCanon := next
+	nextCanon.RequiresPreviousStaging = stepdefinition.RequiresPreviousStagingPtr(
+		nextCanon.RequiresStagingFromPrevious(),
+	)
+	sortOrderChanged := before.SortOrder != nextCanon.SortOrder
+	before.SortOrder = nextCanon.SortOrder
+	if !reflect.DeepEqual(before, nextCanon) {
+		diff, err := plan.diffStep(&before, &nextCanon)
 		if err != nil {
 			return err
 		}
 		plan.result.RequiresConfirmation = true
-		plan.addChange(next, stored.ID, "update", from+1, to+1, diff)
+		plan.addChange(nextCanon, stored.ID, "update", from+1, to+1, diff)
 	} else if from != to {
-		plan.addChange(next, stored.ID, "reorder", from+1, to+1, "")
+		plan.addChange(nextCanon, stored.ID, "reorder", from+1, to+1, "")
 	} else if sortOrderChanged {
 		// Store canonical sort values for the release revision without
 		// reporting a reorder when the steps stay in the same positions.
-		plan.writes = append(plan.writes, gitStepRow{ID: stored.ID, Definition: next})
+		plan.writes = append(plan.writes, gitStepRow{ID: stored.ID, Definition: nextCanon})
 	}
 	return nil
 }
@@ -809,7 +816,7 @@ func pruneEmptyDiffFields(fields map[string]any) {
 				delete(fields, key)
 			}
 		case bool:
-			if !typed {
+			if !typed && key != "requires_previous_staging" {
 				delete(fields, key)
 			}
 		case []any:

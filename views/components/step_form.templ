@@ -223,6 +223,21 @@ templ StepForm(step db.Step, projectID int64, isNew bool, labels []string, selec
 					<label class="label"><span class="label-text-alt">Leave empty to pass all project variables. Enter names to restrict this step.</span></label>
 				</div>
 			</div>
+			<div class="form-control">
+				<input type="hidden" name="requires_previous_staging" value="false"/>
+				<label class="label cursor-pointer justify-start gap-2" for={ stepInputID(step, isNew, "requires-previous-staging") }>
+					<input
+						id={ stepInputID(step, isNew, "requires-previous-staging") }
+						type="checkbox"
+						name="requires_previous_staging"
+						value="true"
+						checked?={ step.RequiresPreviousStaging != 0 }
+						class="checkbox checkbox-sm"
+					/>
+					<span class="label-text">Requires staging files from earlier steps</span>
+				</label>
+				<p class="text-xs opacity-75">Clear this when the step can run even if an earlier release step is excluded from a deployment. Step 1 never requires earlier staging.</p>
+			</div>
 			@StepArtifactFields(step, isNew)
 <div x-data="stepEditor" x-show="kind !== 'ansible'" class="form-control">
 				<label class="label" for={ stepInputID(step, isNew, "script") }>
@@ -383,6 +398,20 @@ templ StepEditRow(step db.Step, projectID int64, labels []string, selectedLabel 
 						class="input input-bordered input-sm min-w-0 w-full"
 					/>
 					<label class="label"><span class="label-text-alt">Leave empty to pass all project variables.</span></label>
+				</div>
+				<div class="form-control min-w-0 xl:col-span-2">
+					<input type="hidden" name="requires_previous_staging" value="false"/>
+					<label class="label cursor-pointer justify-start gap-2" for={ fmt.Sprintf("step-%d-requires-previous-staging", step.ID) }>
+						<input
+							id={ fmt.Sprintf("step-%d-requires-previous-staging", step.ID) }
+							type="checkbox"
+							name="requires_previous_staging"
+							value="true"
+							checked?={ step.RequiresPreviousStaging != 0 }
+							class="checkbox checkbox-sm"
+						/>
+						<span class="label-text">Requires staging files from earlier steps</span>
+					</label>
 				</div>
 				<div x-data="stepEditor" x-show="kind !== 'ansible'" class="form-control flex-1 xl:col-span-2">
 					<label class="label" for={ fmt.Sprintf("step-%d-script", step.ID) }>

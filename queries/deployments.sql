@@ -79,7 +79,7 @@ UPDATE deployments SET status = 'cleanup_unconfirmed',
 WHERE status IN ('running', 'publishing_artifact') AND assigned_agent_id IS NULL
   AND container_namespace IS NOT NULL
   AND (EXISTS (SELECT 1 FROM deployment_steps s
-      WHERE s.deployment_id = deployments.id AND s.execution_target = 'local')
+      WHERE s.deployment_id = deployments.id AND s.included = 1 AND s.execution_target = 'local')
     OR EXISTS (SELECT 1 FROM deployment_verifications v
       WHERE v.deployment_id = deployments.id AND v.type = 'bash'))
   AND NOT EXISTS (SELECT 1 FROM remote_step_runs r
@@ -118,13 +118,13 @@ SELECT * FROM deployments WHERE release_id = ? AND environment_id = ? ORDER BY c
 -- Legacy ansible_json is the canonical JSON written by the snapshot decoder.
 -- Check the frozen step column only when no execution-wide override exists.
 SELECT d.* FROM deployments d WHERE release_id = ? AND environment_id = ? AND status = 'succeeded' AND COALESCE(ansible_check_mode, 0) = 0
-  AND NOT EXISTS (SELECT 1 FROM deployment_steps s WHERE d.ansible_check_mode IS NULL AND s.deployment_id = d.id AND s.kind = 'ansible' AND s.ansible_json LIKE '%"check":true%')
+  AND NOT EXISTS (SELECT 1 FROM deployment_steps s WHERE d.ansible_check_mode IS NULL AND s.deployment_id = d.id AND s.included = 1 AND s.kind = 'ansible' AND s.ansible_json LIKE '%"check":true%')
 ORDER BY created_at DESC, id DESC LIMIT 1;
 
 -- name: IsAnsibleCheckDeployment :one
 SELECT CAST(CASE WHEN d.ansible_check_mode = 1 OR (d.ansible_check_mode IS NULL AND EXISTS (
     SELECT 1 FROM deployment_steps s WHERE s.deployment_id = d.id
-      AND s.kind = 'ansible' AND s.ansible_json LIKE '%"check":true%'
+      AND s.included = 1 AND s.kind = 'ansible' AND s.ansible_json LIKE '%"check":true%'
 )) THEN 1 ELSE 0 END AS INTEGER) AS is_check
 FROM deployments d WHERE d.id = ?;
 
@@ -132,7 +132,7 @@ FROM deployments d WHERE d.id = ?;
 SELECT d.* FROM deployments d JOIN releases r ON r.id = d.release_id
 WHERE r.project_id = ? AND d.environment_id = ?
   AND d.status = 'succeeded' AND d.kind = 'deployment' AND COALESCE(d.ansible_check_mode, 0) = 0
-  AND NOT EXISTS (SELECT 1 FROM deployment_steps s WHERE d.ansible_check_mode IS NULL AND s.deployment_id = d.id AND s.kind = 'ansible' AND s.ansible_json LIKE '%"check":true%')
+  AND NOT EXISTS (SELECT 1 FROM deployment_steps s WHERE d.ansible_check_mode IS NULL AND s.deployment_id = d.id AND s.included = 1 AND s.kind = 'ansible' AND s.ansible_json LIKE '%"check":true%')
 ORDER BY d.created_at DESC, d.id DESC LIMIT 1;
 
 -- name: ListRecentDeploymentsForProjectEnv :many
@@ -285,7 +285,7 @@ FROM (
     JOIN projects p ON r.project_id = p.id
     JOIN environments e ON d.environment_id = e.id
     WHERE d.kind = 'deployment' AND COALESCE(d.ansible_check_mode, 0) = 0
-      AND NOT EXISTS (SELECT 1 FROM deployment_steps s WHERE d.ansible_check_mode IS NULL AND s.deployment_id = d.id AND s.kind = 'ansible' AND s.ansible_json LIKE '%"check":true%')
+      AND NOT EXISTS (SELECT 1 FROM deployment_steps s WHERE d.ansible_check_mode IS NULL AND s.deployment_id = d.id AND s.included = 1 AND s.kind = 'ansible' AND s.ansible_json LIKE '%"check":true%')
 ) WHERE rn = 1 ORDER BY created_at DESC;
 
 -- name: ListDeploymentsWithRefsFiltered :many

@@ -1,8 +1,10 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -38,10 +40,103 @@ func NewDeploymentHandler(
 	return &DeploymentHandler{repo: repo, runner: r}
 }
 
+type optionalStepSelection struct {
+	present   bool
+	null      bool
+	nullIndex bool
+	value     repository.StepSelectionRequest
+}
+
+func (o *optionalStepSelection) UnmarshalJSON(data []byte) error {
+	o.present = true
+	trimmed := bytes.TrimSpace(data)
+	if bytes.Equal(trimmed, []byte("null")) {
+		o.null = true
+		return nil
+	}
+	var raw struct {
+		SnapshotSHA256 string `json:"snapshot_sha256"`
+		StepIndices    []*int `json:"step_indices"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(trimmed))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&raw); err != nil {
+		return err
+	}
+	indices := make([]int, 0, len(raw.StepIndices))
+	for _, ptr := range raw.StepIndices {
+		if ptr == nil {
+			o.nullIndex = true
+			return nil
+		}
+		indices = append(indices, *ptr)
+	}
+	o.value = repository.StepSelectionRequest{
+		SnapshotSHA256: raw.SnapshotSHA256,
+		StepIndices:    indices,
+	}
+	return nil
+}
+
+func (o optionalStepSelection) normalize() (*repository.StepSelectionRequest, error) {
+	switch {
+	case !o.present:
+		return nil, nil
+	case o.null:
+		return nil, errors.New("selection must not be null")
+	case o.nullIndex:
+		return nil, errors.New("selection step_indices must not contain null")
+	}
+	normalized, err := repository.NormalizedStepSelection(o.value)
+	if err != nil {
+		return nil, err
+	}
+	return &normalized, nil
+}
+
 type deploymentCreateRequest struct {
-	ReleaseID        int64 `json:"release_id"`
-	EnvironmentID    int64 `json:"environment_id"`
-	AnsibleCheckMode bool  `json:"ansible_check_mode,omitempty"`
+	ReleaseID        int64                 `json:"release_id"`
+	EnvironmentID    int64                 `json:"environment_id"`
+	AnsibleCheckMode bool                  `json:"ansible_check_mode,omitempty"`
+	Selection        optionalStepSelection `json:"selection,omitempty"`
+}
+
+type deploymentCreateIdempotencyBody struct {
+	ReleaseID        int64                            `json:"release_id"`
+	EnvironmentID    int64                            `json:"environment_id"`
+	AnsibleCheckMode bool                             `json:"ansible_check_mode,omitempty"`
+	Selection        *repository.StepSelectionRequest `json:"selection,omitempty"`
+}
+
+func (h *DeploymentHandler) loadDeploymentSelectionSummary(
+	ctx context.Context,
+	deployment db.Deployment,
+	releaseStepsJSON string,
+) (*repository.FrozenStepSelection, []repository.DeploymentStepSummary, error) {
+	if deployment.Operation == repository.ArgoSyncOperation {
+		return nil, nil, nil
+	}
+	source, err := h.repo.Queries.GetDeploymentStepSource(ctx, deployment.ID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, nil, err
+	}
+	stepsJSON := releaseStepsJSON
+	selectionJSON := ""
+	if err == nil {
+		stepsJSON = source.StepsJson
+		selectionJSON = source.SelectionJson
+	}
+	rows, err := h.repo.Queries.ListDeploymentSteps(ctx, deployment.ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	selection := repository.ReadDeploymentStepSelection(
+		stepsJSON,
+		selectionJSON,
+		rows,
+	)
+	steps := repository.BuildDeploymentStepSummaries(selection, rows)
+	return &selection, steps, nil
 }
 
 func deploymentIDFromRequest(r *http.Request) (int64, error) {
@@ -97,7 +192,20 @@ func (h *DeploymentHandler) CreateDeployment(
 		)
 		return
 	}
-	request, ok := creationIdempotency(w, r, projectID, "deployment", req)
+	selection, err := req.Selection.normalize()
+	if err != nil {
+		RespondError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	idempotencyBody := deploymentCreateIdempotencyBody{
+		ReleaseID:        req.ReleaseID,
+		EnvironmentID:    req.EnvironmentID,
+		AnsibleCheckMode: req.AnsibleCheckMode,
+		Selection:        selection,
+	}
+	request, ok := creationIdempotency(
+		w, r, projectID, "deployment", idempotencyBody,
+	)
 	if !ok || replayCreation(w, r, h.repo, request) {
 		return
 	}
@@ -152,7 +260,7 @@ func (h *DeploymentHandler) CreateDeployment(
 		status = "pending_approval"
 	}
 
-	result, err := h.repo.CreateDeploymentIdempotent(
+	result, err := h.repo.CreateDeploymentIdempotentWithSelection(
 		r.Context(),
 		db.CreateDeploymentParams{
 			ReleaseID:        req.ReleaseID,
@@ -161,34 +269,44 @@ func (h *DeploymentHandler) CreateDeployment(
 			AnsibleCheckMode: repository.AnsibleCheckMode(req.AnsibleCheckMode),
 		},
 		request,
+		selection,
 	)
 	if err != nil {
-		if replayCreation(w, r, h.repo, request) {
-			return
+		if !replayCreation(w, r, h.repo, request) {
+			writeDeploymentCreateError(w, err)
 		}
-		if writeArtifactError(w, err) {
-			return
-		}
-		if errors.Is(err, sql.ErrNoRows) {
-			RespondError(w, http.StatusNotFound, releaseNotFoundMessage)
-			return
-		}
-		if errors.Is(err, repository.ErrLegacyServerStep) {
-			RespondError(
-				w,
-				http.StatusConflict,
-				repository.ErrLegacyServerStep.Error(),
-			)
-			return
-		}
-		RespondError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 
 	h.startLocalDeployment(result)
 
 	audit.SetReleaseProvenance(r, release)
-	RespondJSON(w, http.StatusCreated, result.Deployment)
+	if result.StepSelection != nil {
+		audit.SetDeploymentStepSelection(r, *result.StepSelection)
+	}
+	RespondJSON(w, http.StatusCreated, result.APIResponse())
+}
+
+func writeDeploymentCreateError(w http.ResponseWriter, err error) {
+	if writeArtifactError(w, err) {
+		return
+	}
+	switch {
+	case errors.Is(err, repository.ErrInvalidStepSelection):
+		RespondError(w, http.StatusUnprocessableEntity, err.Error())
+	case errors.Is(err, repository.ErrStaleStepSelection):
+		RespondError(w, http.StatusConflict, err.Error())
+	case errors.Is(err, sql.ErrNoRows):
+		RespondError(w, http.StatusNotFound, releaseNotFoundMessage)
+	case errors.Is(err, repository.ErrLegacyServerStep):
+		RespondError(
+			w,
+			http.StatusConflict,
+			repository.ErrLegacyServerStep.Error(),
+		)
+	default:
+		RespondError(w, http.StatusInternalServerError, err.Error())
+	}
 }
 
 // swagger:route GET /deployments deployments listAllDeployments
@@ -430,11 +548,30 @@ func (h *DeploymentHandler) GetDeployment(
 		)
 		return
 	}
+	stepSelection, stepSummaries, err := h.loadDeploymentSelectionSummary(
+		r.Context(), deployment, release.StepsJson,
+	)
+	if err != nil {
+		RespondError(
+			w,
+			http.StatusInternalServerError,
+			"Cannot read deployment steps",
+		)
+		return
+	}
 	RespondJSON(w, http.StatusOK, struct {
 		db.Deployment
 		auth.DeploymentQueueInfo
-		Provenance provenance.Source `json:"provenance"`
-	}{deployment, queue, provenance.FromRelease(release)})
+		Provenance    provenance.Source                  `json:"provenance"`
+		StepSelection *repository.FrozenStepSelection    `json:"step_selection,omitempty"`
+		Steps         []repository.DeploymentStepSummary `json:"steps,omitempty"`
+	}{
+		Deployment:          deployment,
+		DeploymentQueueInfo: queue,
+		Provenance:          provenance.FromRelease(release),
+		StepSelection:       stepSelection,
+		Steps:               stepSummaries,
+	})
 }
 
 // GetDeploymentStatus returns the current deployment status.
@@ -852,7 +989,10 @@ func (h *DeploymentHandler) createDeploymentFromSource(
 		return
 	}
 	h.startLocalDeployment(result)
-	RespondJSON(w, http.StatusCreated, result.Deployment)
+	if result.StepSelection != nil {
+		audit.SetDeploymentStepSelection(r, *result.StepSelection)
+	}
+	RespondJSON(w, http.StatusCreated, result.APIResponse())
 }
 
 func (h *DeploymentHandler) startLocalDeployment(

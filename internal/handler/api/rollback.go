@@ -8,7 +8,7 @@ import (
 
 // swagger:route GET /deployments/{id}/rollback deployments previewRollback
 //
-// Preview the latest prior successful different release in the same project and environment.
+// Preview the latest prior successful full deployment of a different release in the same project and environment.
 //
 //	Security:
 //	  bearer:

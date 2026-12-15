@@ -168,6 +168,7 @@ func TestVerificationRollbackBrowserE2E(t *testing.T) {
 		editPath,
 		"document.querySelector('[name=verification_type]').value === 'bash'",
 	)
+	addRollbackHealthCheck(t, f)
 	v1 := verificationRelease(t, f, "browser-v1")
 	releasePath := fmt.Sprintf("/projects/%d/releases/%d", f.project.ID, v1.ID)
 	capture(
@@ -177,6 +178,7 @@ func TestVerificationRollbackBrowserE2E(t *testing.T) {
 	)
 	first := verificationDeploy(t, f, v1)
 	f.completion(t, first.ID, events.DeploymentSucceeded)
+	deployPartialRollbackCandidate(t, f, v1)
 	seen, err := f.h.repo.Queries.ListDeploymentLogsByDeployment(
 		t.Context(),
 		first.ID,
@@ -216,7 +218,7 @@ func TestVerificationRollbackBrowserE2E(t *testing.T) {
 		"document.querySelector('form[action$=refresh]') !== null && !document.body.innerText.includes('snapshot is immutable')",
 	)
 	steps, err := f.h.repo.Queries.ListStepsByProject(t.Context(), f.project.ID)
-	if err != nil || len(steps) != 1 {
+	if err != nil || len(steps) != 2 {
 		t.Fatalf("project steps=%+v error=%v", steps, err)
 	}
 	f.api(t, "PUT", fmt.Sprintf("%s/steps/%d", f.base(), steps[0].ID),
@@ -243,7 +245,7 @@ func TestVerificationRollbackBrowserE2E(t *testing.T) {
 		t.Context(),
 		first.ID,
 	)
-	if err != nil || len(historical) != 2 ||
+	if err != nil || len(historical) != 3 ||
 		historical[0].ScriptBody != steps[0].ScriptBody {
 		t.Fatalf("historical steps=%+v error=%v", historical, err)
 	}
@@ -285,7 +287,10 @@ func TestVerificationRollbackBrowserE2E(t *testing.T) {
 	capture(
 		"rollback-confirmation",
 		rollbackPath,
-		"document.querySelector('[name=target_deployment_id]') !== null",
+		fmt.Sprintf(
+			`document.querySelector('[name=target_deployment_id]')?.value === %q`,
+			fmt.Sprint(first.ID),
+		),
 	)
 	if string(
 		browser.evaluate(

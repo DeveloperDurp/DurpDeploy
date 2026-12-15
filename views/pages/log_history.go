@@ -9,10 +9,26 @@ import (
 )
 
 type logHistoryKey struct{}
+type stepSelectionKey struct{}
+
 type logHistory struct {
 	Page            repository.LogPage
 	States          []db.ListDeploymentLogStateMetadataRow
 	HasVerification bool
+}
+
+func WithStepSelection(
+	ctx context.Context,
+	selection repository.FrozenStepSelection,
+) context.Context {
+	return context.WithValue(ctx, stepSelectionKey{}, selection)
+}
+
+func deploymentStepSelection(
+	ctx context.Context,
+) (repository.FrozenStepSelection, bool) {
+	selection, ok := ctx.Value(stepSelectionKey{}).(repository.FrozenStepSelection)
+	return selection, ok
 }
 
 func WithLogHistory(
@@ -41,9 +57,12 @@ func deploymentPageLogView(
 	deployment db.Deployment,
 	logs []db.DeploymentLog,
 ) deploymentLogView {
+	excluded := excludedStepIndexSet(ctx)
 	history, ok := ctx.Value(logHistoryKey{}).(logHistory)
 	if !ok {
-		return deploymentLogPanels(false, release, deployment, logs)
+		return deploymentLogPanelsWithSelection(
+			false, release, deployment, logs, excluded,
+		)
 	}
 	visible := make(map[int64]bool, len(logs))
 	combined := append([]db.DeploymentLog(nil), logs...)
@@ -59,11 +78,12 @@ func deploymentPageLogView(
 			})
 		}
 	}
-	view := deploymentLogPanels(
+	view := deploymentLogPanelsWithSelection(
 		history.HasVerification,
 		release,
 		deployment,
 		combined,
+		excluded,
 	)
 	for i := range view.Panels {
 		panel := &view.Panels[i]

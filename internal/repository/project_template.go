@@ -218,7 +218,10 @@ func (r *Repository) captureProjectTemplate(
 			ApprovalReviewPath:        s.ApprovalReviewPath,
 			ApprovalReviewFormat:      s.ApprovalReviewFormat,
 			SkipApprovalWhenNoChanges: s.SkipApprovalWhenNoChanges != 0,
-			VariableNames:             names,
+			RequiresPreviousStaging: stepdefinition.RequiresPreviousStagingPtr(
+				s.RequiresPreviousStaging != 0,
+			),
+			VariableNames: names,
 		})
 	}
 	snapshot.Variables, err = r.captureTemplateVariables(ctx, q, projectID)

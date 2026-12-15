@@ -49,7 +49,7 @@ func (r *DeploymentRunner) stageArtifact(
 	}
 	local := false
 	for _, step := range steps {
-		if step.ExecutionTarget != "agent" {
+		if step.Included != 0 && step.ExecutionTarget != "agent" {
 			local = true
 			break
 		}

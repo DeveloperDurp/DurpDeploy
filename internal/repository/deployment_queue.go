@@ -295,6 +295,9 @@ func recordQueuedCancellation(
 		return err
 	}
 	for _, step := range steps {
+		if step.Included == 0 {
+			continue
+		}
 		if _, err := q.CreateStepDeploymentLog(ctx,
 			db.CreateStepDeploymentLogParams{
 				DeploymentID: id, Line: QueuedCancellationLogLine,

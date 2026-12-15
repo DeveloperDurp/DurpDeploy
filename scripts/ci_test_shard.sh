@@ -167,7 +167,7 @@ case ${1:?usage: ci_test_shard.sh SUITE} in
     tests=(
       '^Test(Ansible.*|Credential.*|TemplateLibrary.*|ProjectGroups.*|ProjectTemplates.*|GitSteps)BrowserE2E$'
       '^Test(StepVariables|ReleaseProvenance|ProjectNames|PromotionGuidance|RunbookRetryVersion|RunbookHistoryPhone|ReleaseContent)BrowserE2E$'
-      '^Test(VariableNames|VariableCancel|VariableGroupEdit|ReleaseDuplicateRecovery|ReleaseVariableGuidance|RerunInputs|StepFormActions|AuditIdentities)BrowserE2E$'
+      '^Test(VariableNames|VariableCancel|VariableGroupEdit|ReleaseDuplicateRecovery|ReleaseVariableGuidance|RerunInputs|StepFormActions|AuditIdentities|DeploymentStepSelectionAnsibleCheckModePreservation)BrowserE2E$'
       # Keep race coverage on asynchronous cancellation and concurrent requests.
       '^Test(AnsibleCancellationAPIE2E|ReleaseProvenance(IdempotencyAPIWeb|Execution)E2E)$'
     )
@@ -190,7 +190,7 @@ case ${1:?usage: ci_test_shard.sh SUITE} in
     tests=(
       '^TestQueuedCancellation(APIWeb|Browser)E2E$'
       '^TestDeploymentCancellation(Responses|WebReloadError)E2E$'
-      '^Test(DeploymentStepLogs|DeploymentStepPanels|DeploymentStepLogsHistoricalQuiet|TextLogExport|RunbookLogRevocation|DeploymentStagingFailure|LegacyRunbookStreamDrainsAfterTerminalBadge)BrowserE2E$'
+      '^Test(DeploymentStepLogs|DeploymentStepPanels|DeploymentStepLogsHistoricalQuiet|DeploymentStepSelection|TextLogExport|RunbookLogRevocation|DeploymentStagingFailure|LegacyRunbookStreamDrainsAfterTerminalBadge)BrowserE2E$'
       '^TestVerification(Rollback|Polling|CleanupRetry)BrowserE2E$'
       '^TestEnvironmentQueueBrowserE2E$'
       '^Test(ArtifactGate.*|TerraformPlanColors)BrowserE2E$'

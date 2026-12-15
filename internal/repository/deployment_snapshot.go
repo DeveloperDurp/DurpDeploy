@@ -28,7 +28,14 @@ func snapshotDeploymentSteps(
 	deploymentID int64,
 	steps []DeploymentStepSnapshot,
 ) error {
-	return snapshotDeploymentStepsFromSource(ctx, q, deploymentID, steps, "")
+	return snapshotDeploymentStepsFromSource(
+		ctx,
+		q,
+		deploymentID,
+		steps,
+		"",
+		"",
+	)
 }
 
 func snapshotDeploymentStepsFromSource(
@@ -36,7 +43,7 @@ func snapshotDeploymentStepsFromSource(
 	q *db.Queries,
 	deploymentID int64,
 	steps []DeploymentStepSnapshot,
-	stepsJSON string,
+	stepsJSON, selectionJSON string,
 ) error {
 	n, err := q.LockDeploymentSnapshot(ctx, deploymentID)
 	if err != nil {
@@ -73,12 +80,20 @@ func snapshotDeploymentStepsFromSource(
 		}
 	}
 	if stepsJSON == "" {
-		n, err = q.FreezeDeploymentStepSource(ctx, deploymentID)
+		n, err = q.FreezeDeploymentStepSource(
+			ctx,
+			db.FreezeDeploymentStepSourceParams{
+				SelectionJson: selectionJSON,
+				DeploymentID:  deploymentID,
+			},
+		)
 	} else {
 		n, err = q.FreezeDeploymentStepSourceJSON(
 			ctx,
 			db.FreezeDeploymentStepSourceJSONParams{
-				StepsJson: stepsJSON, DeploymentID: deploymentID,
+				StepsJson:     stepsJSON,
+				SelectionJson: selectionJSON,
+				DeploymentID:  deploymentID,
 			},
 		)
 	}

@@ -4627,6 +4627,42 @@ Use an administrator account and an administrator API token for these checks.
 12. Open `/admin/audit` and confirm an `update_metrics_settings` audit entry exists.
 13. Disable metrics again on `/admin/metrics` and confirm `GET /api/v1/admin/metrics` returns `404`.
 
+## Deployment step selection
+
+Use a project with at least three ordered steps in a retained release.
+Set `requires_previous_staging` to `false` on Step 3 and leave Step 2 at the default `true`.
+Keep all schedules disabled.
+
+1. Request `GET /api/v1/projects/{id}/releases/{relId}` and copy `steps_snapshot_sha256`.
+2. Send `POST /api/v1/projects/{id}/deployments` without `selection` and confirm that all steps execute.
+3. Send `POST /api/v1/projects/{id}/deployments` with `selection` containing `snapshot_sha256` and `step_indices: [0, 2]`.
+4. Confirm that Step 1 and Step 3 execute in order and Step 2 does not run.
+5. Read `GET /api/v1/deployments/{id}` and confirm `step_selection.partial` is `true` and Step 2 has `skip_reason: "operator_excluded"`.
+6. Send `POST /api/v1/projects/{id}/deployments` with `step_indices: [1]` and confirm `422` because Step 2 requires earlier staging.
+7. Send `POST /api/v1/projects/{id}/deployments` with `selection: null`, empty `step_indices`, duplicates, out-of-range indices, or a wrong `snapshot_sha256`.
+8. Confirm `422` for invalid selections and `409` for a stale or cross-release `snapshot_sha256`.
+9. Edit the project steps or refresh the release, then call `POST /api/v1/deployments/{id}/redeploy` on the partial deployment.
+10. Confirm that the re-run preserves the original frozen steps and the original partial selection.
+11. Open `/projects/{id}/deploy?release_id={relId}` as a Deployer.
+12. Confirm that all release steps appear checked by default with dependency explanations and a live summary.
+13. Uncheck Step 2, confirm the summary shows Step 2 excluded, and submit the form.
+14. Open the resulting deployment detail page and confirm Step 2 displays **Skipped (excluded)** without output.
+15. Open `/admin/audit` as an administrator and confirm `create_deployment` records `step_selection` without scripts or secret values.
+16. Repeat step selection against a project with an artifact approval step and confirm partial selection inside the protected segment returns `422`.
+17. Repeat against a viewer account and confirm the deploy form and deployment API reject writes.
+
+To check refresh conflicts, open the deploy form and exclude a step.
+Add a project step and refresh the release in another tab.
+Submit the original deploy form.
+Confirm that every step appears unchecked, including the new step.
+Submit without selecting steps and confirm `422`.
+Select the steps you want to run and submit again.
+
+To check rollback, deploy all steps of the first release.
+Deploy a subset of the same release, then deploy a different release.
+Open the rollback confirmation from the latest deployment.
+Confirm that the rollback target is the first full deployment.
+
 ## Git-backed ArgoCD configuration and workloads
 
 Use a project with at least one DurpDeploy-managed ArgoCD package target.

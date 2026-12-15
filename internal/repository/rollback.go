@@ -16,7 +16,9 @@ var (
 	)
 	ErrRollbackTargetChanged = errors.New(
 		"rollback target changed; reload the confirmation")
-	ErrNoRollbackTarget = errors.New("no prior successful different release")
+	ErrNoRollbackTarget = errors.New(
+		"no prior successful full deployment of a different release",
+	)
 )
 
 // swagger:model RollbackPreview

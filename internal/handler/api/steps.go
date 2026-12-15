@@ -412,7 +412,11 @@ func (h *StepHandler) ReorderSteps(w http.ResponseWriter, r *http.Request) {
 				ApprovalReviewPath:        step.ApprovalReviewPath,
 				ApprovalReviewFormat:      step.ApprovalReviewFormat,
 				SkipApprovalWhenNoChanges: step.SkipApprovalWhenNoChanges,
-				VariableNames:             step.VariableNames,
+				RequiresPreviousStaging: sql.NullInt64{
+					Int64: step.RequiresPreviousStaging,
+					Valid: true,
+				},
+				VariableNames: step.VariableNames,
 			}
 			if _, err := q.UpdateStep(ctx, params); err != nil {
 				return err

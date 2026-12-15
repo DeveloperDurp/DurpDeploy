@@ -1,21 +1,107 @@
 package pages
 
 import (
+	"context"
 	"durpdeploy/internal/db"
+	"durpdeploy/internal/repository"
 	"durpdeploy/views/components"
 	"durpdeploy/views/layouts"
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 )
+
+type deployFormStateKey struct{}
+
+type deployFormState struct {
+	Message          string
+	SelectedIndices  map[int]bool
+	HasSelection     bool
+	EnvironmentID    int64
+	AnsibleCheckMode bool
+	Note             string
+}
+
+type DeployFormState struct {
+	Message          string
+	SelectedIndices  []int
+	HasSelection     bool
+	EnvironmentID    int64
+	AnsibleCheckMode bool
+	Note             string
+}
+
+func WithDeployFormState(
+	ctx context.Context,
+	in DeployFormState,
+) context.Context {
+	selected := make(map[int]bool, len(in.SelectedIndices))
+	for _, idx := range in.SelectedIndices {
+		selected[idx] = true
+	}
+	return context.WithValue(ctx, deployFormStateKey{}, deployFormState{
+		Message:          in.Message,
+		SelectedIndices:  selected,
+		HasSelection:     in.HasSelection,
+		EnvironmentID:    in.EnvironmentID,
+		AnsibleCheckMode: in.AnsibleCheckMode,
+		Note:             in.Note,
+	})
+}
+
+func getDeployFormState(ctx context.Context) deployFormState {
+	state, _ := ctx.Value(deployFormStateKey{}).(deployFormState)
+	return state
+}
+
+func deployStepChecked(ctx context.Context, index int) bool {
+	state := getDeployFormState(ctx)
+	if !state.HasSelection {
+		return true
+	}
+	return state.SelectedIndices[index]
+}
+
+func releaseProtectedArtifactStart(steps []ReleaseStep) int {
+	for i, step := range steps {
+		if step.ApprovalArtifactPath != "" {
+			return i
+		}
+	}
+	return -1
+}
+
+func deployStepSelectionInitialSummary(ctx context.Context, steps []ReleaseStep) (string, string) {
+	included := make([]string, 0, len(steps))
+	excluded := make([]string, 0)
+	for i, step := range steps {
+		label := fmt.Sprintf("Step %d (%s)", i+1, step.Name)
+		if deployStepChecked(ctx, i) {
+			included = append(included, label)
+		} else {
+			excluded = append(excluded, label)
+		}
+	}
+	incText := fmt.Sprintf("Included (%d of %d): %s", len(included), len(steps), "None")
+	if len(included) > 0 {
+		incText = fmt.Sprintf("Included (%d of %d): %s", len(included), len(steps), strings.Join(included, ", "))
+	}
+	excText := "Excluded (0): None"
+	if len(excluded) > 0 {
+		excText = fmt.Sprintf("Excluded (%d): %s", len(excluded), strings.Join(excluded, ", "))
+	}
+	return incText, excText
+}
 
 // DeployFormPage is the dedicated full page for selecting a release and
 // environment to deploy. Reached from the "Deploy" button on the
 // projects list. The inline deploy form on the releases page is still
 // available as a quick alternative.
 templ DeployFormPage(project db.Project, releases []db.Release, selectedRelease *db.Release, envs []AvailableEnv, currentPath string, scriptMode bool) {
+	{{ formState := getDeployFormState(ctx) }}
 	@DeployPage(project, currentPath, "") {
-		@DeployFormContent(project, releases, selectedRelease, envs, scriptMode, false, 0, "")
+		@DeployFormContent(project, releases, selectedRelease, envs, scriptMode, false, formState.EnvironmentID, formState.Message)
 	}
 }
 
@@ -110,6 +196,22 @@ templ DeployFormContent(project db.Project, releases []db.Release, selectedRelea
 						data-environment-id={ strconv.FormatInt(environmentID, 10) }
 					}
 				>
+				<a
+					href={ fmt.Sprintf("/projects/%d/deploy", project.ID) }
+					x-ref="releaseNav"
+					class="hidden"
+					aria-hidden="true"
+					tabindex="-1"
+					hx-boost="true"
+					hx-target="#page-content"
+					hx-select="#page-content"
+					hx-swap="outerHTML show:none"
+					hx-sync="body:replace"
+					hx-indicator="#navigation-loading"
+					hx-push-url="true"
+					x-on:htmx:send-error.camel="releaseLoadFailed"
+					x-on:htmx:timeout="releaseLoadFailed"
+				></a>
 				if scriptMode {
 					<input type="hidden" name="operation" value="script"/>
 				} else if argoMode {
@@ -251,8 +353,11 @@ templ DeployFormContent(project db.Project, releases []db.Release, selectedRelea
 						}
 					}
 				</div>
+				if !argoMode && selectedRelease != nil {
+					@DeployStepSelection(selectedRelease)
+				}
 				if !argoMode && releaseHasAnsible(selectedRelease) {
-					@components.AnsibleCheckOption()
+					@components.AnsibleCheckOptionChecked(getDeployFormState(ctx).AnsibleCheckMode)
 				}
 				if hasForceableEnvs(envs) {
 					<label class="label cursor-pointer gap-2 justify-start">
@@ -273,7 +378,7 @@ templ DeployFormContent(project db.Project, releases []db.Release, selectedRelea
 						<label class="label" for="deploy-note">
 							<span class="label-text">Note (optional — why this deploy, ticket #, etc.)</span>
 						</label>
-						<textarea id="deploy-note" name="note" class="textarea textarea-bordered" rows="2" placeholder=""></textarea>
+						<textarea id="deploy-note" name="note" class="textarea textarea-bordered" rows="2" placeholder="">{ getDeployFormState(ctx).Note }</textarea>
 					</div>
 				}
 			<div class={ "flex gap-2 justify-end", templ.KV("sm:justify-start", argoMode) }>
@@ -362,4 +467,87 @@ func hasAlreadyDeployedEnvs(envs []AvailableEnv) bool {
 		}
 	}
 	return false
+}
+
+templ DeployStepSelection(release *db.Release) {
+	{{ steps := parseReleaseSteps(release.StepsJson)
+	   snapshotSHA256 := repository.ReleaseStepsSnapshotSHA256(release.StepsJson)
+	   protectedStart := releaseProtectedArtifactStart(steps)
+	   incSummary, excSummary := deployStepSelectionInitialSummary(ctx, steps) }}
+	if len(steps) > 0 || getDeployFormState(ctx).HasSelection {
+		<input type="hidden" name="step_selection_present" value="1"/>
+		<input type="hidden" name="steps_snapshot_sha256" value={ snapshotSHA256 }/>
+	}
+	if len(steps) > 0 {
+		<fieldset
+			class="space-y-3 border border-base-300 rounded-box p-4"
+			data-step-selection
+			data-protected-start={ strconv.Itoa(protectedStart) }
+		>
+			<legend class="font-semibold px-1">Release steps</legend>
+			<div class="flex flex-wrap items-center justify-between gap-2 text-sm">
+				<p class="opacity-80">Choose which release steps run in this deployment. Included steps run in release order; excluded steps are recorded as skipped.</p>
+				<button type="button" class="btn btn-ghost btn-xs" x-on:click="selectAllSteps">Select all</button>
+			</div>
+			if protectedStart >= 0 {
+				<div class="alert alert-info text-xs py-2" role="note">
+					<span>Steps { strconv.Itoa(protectedStart + 1) } through { strconv.Itoa(len(steps)) } form a protected artifact approval segment and must be included or excluded together.</span>
+				</div>
+			}
+			<div class="space-y-2">
+				for i, step := range steps {
+					<label
+						class="flex items-start gap-3 p-2 rounded-box bg-base-100 cursor-pointer"
+						for={ fmt.Sprintf("deploy-step-%d", i) }
+					>
+						<input
+							id={ fmt.Sprintf("deploy-step-%d", i) }
+							type="checkbox"
+							name="step_indices"
+							value={ strconv.Itoa(i) }
+							checked?={ deployStepChecked(ctx, i) }
+							data-step-checkbox
+							data-step-index={ strconv.Itoa(i) }
+							data-step-name={ step.Name }
+							data-requires-staging={ strconv.FormatBool(step.RequiresStagingFromPrevious()) }
+							data-artifact-gate={ strconv.FormatBool(step.ApprovalArtifactPath != "") }
+							x-on:change="updateStepSelection"
+							class="checkbox checkbox-sm mt-0.5"
+						/>
+						<span class="flex-1 min-w-0 space-y-1">
+							<span class="flex flex-wrap items-center gap-2">
+								<span class="font-medium break-words">Step { strconv.Itoa(i + 1) }: { step.Name }</span>
+								if step.ExecutionTarget == "agent" {
+									<span class="badge badge-outline badge-xs">Agent</span>
+								} else {
+									<span class="badge badge-outline badge-xs">Server container</span>
+								}
+								if protectedStart >= 0 && i >= protectedStart {
+									<span class="badge badge-warning badge-xs">Artifact approval segment</span>
+								} else if i > 0 && !step.RequiresStagingFromPrevious() {
+									<span class="badge badge-ghost badge-xs">Independent staging</span>
+								}
+							</span>
+							<span class="block text-xs opacity-75">
+								if protectedStart >= 0 && i >= protectedStart {
+									Part of the protected artifact approval segment (steps { strconv.Itoa(protectedStart + 1) }–{ strconv.Itoa(len(steps)) }).
+								} else if i == 0 {
+									First release step (does not require earlier staging).
+								} else if step.RequiresStagingFromPrevious() {
+									Requires staging files from earlier steps.
+								} else {
+									Independent of earlier step staging files.
+								}
+							</span>
+						</span>
+					</label>
+				}
+			</div>
+			<div class="bg-base-100 rounded-box p-3 text-sm space-y-1" data-step-selection-summary aria-live="polite">
+				<div x-text="stepIncludedSummary">{ incSummary }</div>
+				<div class="opacity-80" x-text="stepExcludedSummary">{ excSummary }</div>
+			</div>
+			<div class="alert alert-warning text-sm" role="alert" data-step-selection-warning x-show="stepSelectionError" x-cloak x-text="stepSelectionError"></div>
+		</fieldset>
+	}
 }

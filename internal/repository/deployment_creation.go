@@ -38,8 +38,18 @@ const (
 )
 
 type DeploymentResult struct {
-	Deployment db.Deployment
-	Mode       ExecutionMode
+	Deployment    db.Deployment
+	Mode          ExecutionMode
+	StepSelection *FrozenStepSelection
+	Steps         []DeploymentStepSummary
+}
+
+func (r DeploymentResult) APIResponse() DeploymentAPIResponse {
+	return DeploymentAPIResponse{
+		Deployment:    r.Deployment,
+		StepSelection: r.StepSelection,
+		Steps:         r.Steps,
+	}
 }
 
 func (r *Repository) CreateDeployment(
@@ -49,9 +59,27 @@ func (r *Repository) CreateDeployment(
 	return r.CreateDeploymentIdempotent(ctx, arg, IdempotencyRequest{})
 }
 
+func (r *Repository) CreateDeploymentWithSelection(
+	ctx context.Context,
+	arg db.CreateDeploymentParams,
+	selection *StepSelectionRequest,
+) (DeploymentResult, error) {
+	return r.CreateDeploymentIdempotentWithSelection(
+		ctx, arg, IdempotencyRequest{}, selection,
+	)
+}
+
 func (r *Repository) CreateDeploymentIdempotent(
 	ctx context.Context, arg db.CreateDeploymentParams,
 	request IdempotencyRequest,
+) (DeploymentResult, error) {
+	return r.CreateDeploymentIdempotentWithSelection(ctx, arg, request, nil)
+}
+
+func (r *Repository) CreateDeploymentIdempotentWithSelection(
+	ctx context.Context, arg db.CreateDeploymentParams,
+	request IdempotencyRequest,
+	selection *StepSelectionRequest,
 ) (DeploymentResult, error) {
 	if err := r.MaintainArtifactGates(ctx); err != nil {
 		return DeploymentResult{}, err
@@ -66,11 +94,13 @@ func (r *Repository) CreateDeploymentIdempotent(
 					return err
 				}
 				var createErr error
-				result, createErr = r.createDeployment(ctx, q, arg)
+				result, createErr = r.createDeploymentWithSelection(
+					ctx, q, arg, selection,
+				)
 				if createErr != nil {
 					return createErr
 				}
-				return request.Complete(ctx, q, result.Deployment)
+				return request.Complete(ctx, q, result.APIResponse())
 			},
 		)
 	})
@@ -281,6 +311,7 @@ func (r *Repository) decodeDeploymentSteps(
 				ApprovalReviewPath:        step.ApprovalReviewPath,
 				ApprovalReviewFormat:      step.ApprovalReviewFormat,
 				SkipApprovalWhenNoChanges: skipNoChanges,
+				RequiresPreviousStaging:   step.RequiresPreviousStagingColumn(),
 				VariableNames: marshalVariableNames(
 					step.VariableNames,
 				),

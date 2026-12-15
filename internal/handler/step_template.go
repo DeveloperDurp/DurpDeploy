@@ -65,7 +65,7 @@ func (h *StepTemplateHandler) NewTemplateForm(
 	w http.ResponseWriter,
 	r *http.Request,
 ) {
-	tpl := &db.StepTemplate{}
+	tpl := &db.StepTemplate{RequiresPreviousStaging: 1}
 	if err := pages.TemplateForm(tpl, true, "", r.URL.Path).
 		Render(r.Context(), w); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -102,6 +102,14 @@ func (h *StepTemplateHandler) CreateTemplate(
 		r,
 		target,
 	)
+	if containerErr == "" {
+		if _, ok := parseStrictFormBoolDefaultTrue(
+			r,
+			"requires_previous_staging",
+		); !ok {
+			containerErr = invalidRequiresPreviousStagingMessage
+		}
+	}
 	if containerErr != "" {
 		tpl := &db.StepTemplate{
 			Name: name,
@@ -119,6 +127,10 @@ func (h *StepTemplateHandler) CreateTemplate(
 			ApprovalReviewFormat: r.FormValue("approval_review_format"),
 			SkipApprovalWhenNoChanges: formBoolInt(
 				r.FormValue("skip_approval_when_no_changes"),
+			),
+			RequiresPreviousStaging: formBoolDefaultTrueInt(
+				r,
+				"requires_previous_staging",
 			),
 			VariableNames: marshalStepVariableNames(variableNames),
 		}
@@ -148,6 +160,10 @@ func (h *StepTemplateHandler) CreateTemplate(
 			ApprovalReviewFormat: r.FormValue("approval_review_format"),
 			SkipApprovalWhenNoChanges: formBoolInt(
 				r.FormValue("skip_approval_when_no_changes"),
+			),
+			RequiresPreviousStaging: formBoolDefaultTrueInt(
+				r,
+				"requires_previous_staging",
 			),
 			VariableNames: marshalStepVariableNames(variableNames),
 		}
@@ -190,6 +206,10 @@ func (h *StepTemplateHandler) CreateTemplate(
 				ApprovalReviewFormat: r.FormValue("approval_review_format"),
 				SkipApprovalWhenNoChanges: formBoolInt(
 					r.FormValue("skip_approval_when_no_changes"),
+				),
+				RequiresPreviousStaging: formBoolDefaultTrueInt(
+					r,
+					"requires_previous_staging",
 				),
 				VariableNames: marshalStepVariableNames(variableNames),
 			}
@@ -299,6 +319,14 @@ func (h *StepTemplateHandler) UpdateTemplate(
 		r,
 		target,
 	)
+	if containerErr == "" {
+		if _, ok := parseStrictFormBoolDefaultTrue(
+			r,
+			"requires_previous_staging",
+		); !ok {
+			containerErr = invalidRequiresPreviousStagingMessage
+		}
+	}
 	if containerErr != "" {
 		tpl := &db.StepTemplate{
 			ID:   id,
@@ -317,6 +345,10 @@ func (h *StepTemplateHandler) UpdateTemplate(
 			ApprovalReviewFormat: r.FormValue("approval_review_format"),
 			SkipApprovalWhenNoChanges: formBoolInt(
 				r.FormValue("skip_approval_when_no_changes"),
+			),
+			RequiresPreviousStaging: formBoolDefaultTrueInt(
+				r,
+				"requires_previous_staging",
 			),
 			VariableNames: marshalStepVariableNames(variableNames),
 		}
@@ -347,6 +379,10 @@ func (h *StepTemplateHandler) UpdateTemplate(
 			ApprovalReviewFormat: r.FormValue("approval_review_format"),
 			SkipApprovalWhenNoChanges: formBoolInt(
 				r.FormValue("skip_approval_when_no_changes"),
+			),
+			RequiresPreviousStaging: formBoolDefaultTrueInt(
+				r,
+				"requires_previous_staging",
 			),
 			VariableNames: marshalStepVariableNames(variableNames),
 		}
@@ -400,6 +436,10 @@ func (h *StepTemplateHandler) UpdateTemplate(
 				ApprovalReviewFormat: r.FormValue("approval_review_format"),
 				SkipApprovalWhenNoChanges: formBoolInt(
 					r.FormValue("skip_approval_when_no_changes"),
+				),
+				RequiresPreviousStaging: formBoolDefaultTrueInt(
+					r,
+					"requires_previous_staging",
 				),
 				VariableNames: marshalStepVariableNames(variableNames),
 			}
@@ -554,7 +594,11 @@ func (h *StepTemplateHandler) InsertTemplate(
 		ApprovalReviewPath:        tpl.ApprovalReviewPath,
 		ApprovalReviewFormat:      tpl.ApprovalReviewFormat,
 		SkipApprovalWhenNoChanges: tpl.SkipApprovalWhenNoChanges,
-		VariableNames:             tpl.VariableNames,
+		RequiresPreviousStaging: sql.NullInt64{
+			Int64: tpl.RequiresPreviousStaging,
+			Valid: true,
+		},
+		VariableNames: tpl.VariableNames,
 		// ponytail: StepTemplate has no timeout or max_retries field yet;
 		// new step inherits defaults (0/0).
 	}
@@ -635,7 +679,11 @@ func (h *StepTemplateHandler) SaveStepAsTemplate(
 		ApprovalReviewPath:        step.ApprovalReviewPath,
 		ApprovalReviewFormat:      step.ApprovalReviewFormat,
 		SkipApprovalWhenNoChanges: step.SkipApprovalWhenNoChanges,
-		VariableNames:             step.VariableNames,
+		RequiresPreviousStaging: sql.NullInt64{
+			Int64: step.RequiresPreviousStaging,
+			Valid: true,
+		},
+		VariableNames: step.VariableNames,
 	}
 	selectors, err := h.repo.Queries.ListStepAgentSelectors(
 		r.Context(),

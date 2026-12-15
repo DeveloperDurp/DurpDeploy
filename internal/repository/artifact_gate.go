@@ -348,6 +348,7 @@ func (r *Repository) verifyAutoApproveStepSnapshot(
 	}
 	step := steps[stepIndex]
 	if step.StepIndex != stepIndex ||
+		step.Included != 1 ||
 		(step.Kind != "" && step.Kind != stepdefinition.Script) ||
 		step.ExecutionTarget != "local" ||
 		step.SkipApprovalWhenNoChanges != 1 ||

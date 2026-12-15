@@ -11,17 +11,26 @@ import (
 )
 
 type ReleaseStep struct {
-	Kind            string   `json:"kind"`
-	Name            string   `json:"name"`
-	ScriptBody      string   `json:"script_body"`
-	Interpreter     string   `json:"interpreter"`
-	TimeoutSeconds  int64    `json:"timeout_seconds"`
-	MaxRetries      int64    `json:"max_retries"`
-	ExecutionTarget string   `json:"execution_target"`
-	AgentExecutionMode string `json:"agent_execution_mode"`
-	AgentSelectors  []string `json:"agent_selectors"`
-	ContainerImage  string   `json:"container_image"`
-	VariableNames   []string `json:"variable_names"`
+	Kind                    string   `json:"kind"`
+	Name                    string   `json:"name"`
+	ScriptBody              string   `json:"script_body"`
+	Interpreter             string   `json:"interpreter"`
+	TimeoutSeconds          int64    `json:"timeout_seconds"`
+	MaxRetries              int64    `json:"max_retries"`
+	ExecutionTarget         string   `json:"execution_target"`
+	AgentExecutionMode      string   `json:"agent_execution_mode"`
+	AgentSelectors          []string `json:"agent_selectors"`
+	ContainerImage          string   `json:"container_image"`
+	ApprovalArtifactPath    string   `json:"approval_artifact_path"`
+	RequiresPreviousStaging *bool    `json:"requires_previous_staging,omitempty"`
+	VariableNames           []string `json:"variable_names"`
+}
+
+func (s ReleaseStep) RequiresStagingFromPrevious() bool {
+	if s.RequiresPreviousStaging == nil {
+		return true
+	}
+	return *s.RequiresPreviousStaging
 }
 
 func parseReleaseSteps(stepsJSON string) []ReleaseStep {

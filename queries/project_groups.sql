@@ -39,7 +39,7 @@ WITH successful_deployments AS (
     AND COALESCE(d.ansible_check_mode, 0) = 0
     AND NOT EXISTS (SELECT 1 FROM deployment_steps s
         WHERE d.ansible_check_mode IS NULL AND s.deployment_id = d.id
-        AND s.kind = 'ansible' AND s.ansible_json LIKE '%"check":true%')
+        AND s.included = 1 AND s.kind = 'ansible' AND s.ansible_json LIKE '%"check":true%')
 )
 SELECT sqlc.embed(p), CAST(COUNT(*) OVER () AS BIGINT) AS total FROM projects p
 WHERE (CAST(sqlc.arg(is_admin) AS INTEGER) = 1 OR p.id IN (

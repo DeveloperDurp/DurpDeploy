@@ -489,7 +489,7 @@
     "rule": "G710",
     "file": "internal/handler/deployment.go",
     "line": "100",
-    "source_sha256": "a732b324005a27b75eb0a46b2f58d3917f454b32cbb839f5038f3ce0eb59d582",
+    "source_sha256": "d25684c3d989c54d6bbaa30269e6a94ed8e7dbb798bcc61b28a99f4389f72368",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "The redirect uses the fixed project Deploy path with numeric project, release, and environment IDs. It query-escapes the optional plan ID. The only other query value is a fixed review flag. TestArgoOnboardingDeploymentAPIWebE2E checks the shared flow."
@@ -534,7 +534,7 @@
     "rule": "G710",
     "file": "internal/handler/step.go",
     "line": "238",
-    "source_sha256": "9be00ca32acd2dd4e924693bbcc5508ad21352e9cd18c5af66b58d79d5057ddf",
+    "source_sha256": "128f08edc61e35c52f79f4632d4fe8006f438241502f2a501357433cd3bc09a5",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "The redirect uses the fixed /projects/ prefix and /steps-page suffix. parseProjectID parses the only variable as int64. Evidence: StepHandler.ListSteps and parseProjectID."
@@ -713,8 +713,8 @@
   {
     "rule": "G710",
     "file": "internal/handler/argocd.go",
-    "line": "673",
-    "source_sha256": "982eddfdc1e9dfa0c67d162dabb74945b6685b16d803fb4da8b492b2069b3e2e",
+    "line": "681",
+    "source_sha256": "638d4ce22f91c4957aa243216280cebd4928eab8407943f89fdfc23ad3224b8e",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "Connection updates redirect to a fixed same-origin project path. The selected environment query uses a positive numeric target ID or is omitted. The destination is never supplied as a URL."

@@ -69,12 +69,21 @@ func (r *Repository) createDeploymentFromDeployment(
 	if err != nil {
 		return DeploymentResult{}, err
 	}
+	selectionJSON, err := applyFrozenSelectionJSON(
+		stepSource.StepsJson,
+		stepSource.SelectionJson,
+		steps,
+	)
+	if err != nil {
+		return DeploymentResult{}, err
+	}
 	result, err := r.createDeploymentWithSteps(
 		ctx,
 		q,
 		arg,
 		steps,
 		stepSource.StepsJson,
+		selectionJSON,
 		"script",
 	)
 	if err != nil {
@@ -92,6 +101,15 @@ func (r *Repository) createDeployment(
 	ctx context.Context,
 	q *db.Queries,
 	arg db.CreateDeploymentParams,
+) (DeploymentResult, error) {
+	return r.createDeploymentWithSelection(ctx, q, arg, nil)
+}
+
+func (r *Repository) createDeploymentWithSelection(
+	ctx context.Context,
+	q *db.Queries,
+	arg db.CreateDeploymentParams,
+	selection *StepSelectionRequest,
 ) (DeploymentResult, error) {
 	if !arg.AnsibleCheckMode.Valid {
 		arg.AnsibleCheckMode = AnsibleCheckMode(false)
@@ -118,7 +136,17 @@ func (r *Repository) createDeployment(
 	if err != nil {
 		return DeploymentResult{}, err
 	}
-	result, err := r.createDeploymentWithSteps(ctx, q, arg, steps, "", "script")
+	_, selectionJSON, err := applyStepSelection(
+		release.StepsJson,
+		steps,
+		selection,
+	)
+	if err != nil {
+		return DeploymentResult{}, err
+	}
+	result, err := r.createDeploymentWithSteps(
+		ctx, q, arg, steps, "", selectionJSON, "script",
+	)
 	if err != nil {
 		return result, err
 	}
@@ -139,14 +167,15 @@ func (r *Repository) createDeploymentWithSteps(
 	q *db.Queries,
 	arg db.CreateDeploymentParams,
 	steps []DeploymentStepSnapshot,
-	stepsJSON, operation string,
+	stepsJSON, selectionJSON, operation string,
 ) (DeploymentResult, error) {
 	if operation != "script" && operation != ArgoSyncOperation {
 		return DeploymentResult{}, ErrArgoOperation
 	}
+	executableSteps := includedStepSnapshots(steps)
 	if err := validateAnsibleCheckMode(
 		arg.AnsibleCheckMode.Int64,
-		steps,
+		executableSteps,
 	); err != nil {
 		return DeploymentResult{}, err
 	}
@@ -160,14 +189,17 @@ func (r *Repository) createDeploymentWithSteps(
 		ctx,
 		releaseKind.ProjectID,
 		arg.EnvironmentID,
-		steps,
+		executableSteps,
 	); err != nil {
 		return DeploymentResult{}, err
 	}
 	if err := validateReleaseDeploymentVariables(ctx, q, arg.ReleaseID); err != nil {
 		return DeploymentResult{}, err
 	}
-	gated, err := validateDeploymentArtifactGate(releaseKind.Kind, steps)
+	gated, err := validateDeploymentArtifactGate(
+		releaseKind.Kind,
+		executableSteps,
+	)
 	if err != nil {
 		return DeploymentResult{}, err
 	}
@@ -194,7 +226,7 @@ func (r *Repository) createDeploymentWithSteps(
 	if err := txRepo.validateAnsibleCapturedVariables(
 		ctx,
 		deployment,
-		steps,
+		executableSteps,
 	); err != nil {
 		return DeploymentResult{}, err
 	}
@@ -215,6 +247,7 @@ func (r *Repository) createDeploymentWithSteps(
 		deployment.ID,
 		steps,
 		stepsJSON,
+		selectionJSON,
 	); err != nil {
 		return DeploymentResult{}, fmt.Errorf("snapshot release steps: %w", err)
 	}
@@ -223,7 +256,31 @@ func (r *Repository) createDeploymentWithSteps(
 		return DeploymentResult{}, err
 	}
 	deployment, err = q.GetDeployment(ctx, deployment.ID)
-	return DeploymentResult{Deployment: deployment, Mode: ExecutionLocal}, err
+	if err != nil {
+		return DeploymentResult{}, err
+	}
+	result := DeploymentResult{
+		Deployment: deployment,
+		Mode:       ExecutionLocal,
+	}
+	if operation != ArgoSyncOperation {
+		rows, err := q.ListDeploymentSteps(ctx, deployment.ID)
+		if err != nil {
+			return DeploymentResult{}, err
+		}
+		effectiveStepsJSON := stepsJSON
+		if effectiveStepsJSON == "" {
+			effectiveStepsJSON = releaseKind.StepsJson
+		}
+		frozen := ReadDeploymentStepSelection(
+			effectiveStepsJSON,
+			selectionJSON,
+			rows,
+		)
+		result.StepSelection = &frozen
+		result.Steps = BuildDeploymentStepSummaries(frozen, rows)
+	}
+	return result, nil
 }
 
 func validateReleaseDeploymentVariables(

@@ -4179,7 +4179,7 @@
         "tags": [
           "deployments"
         ],
-        "summary": "Preview the latest prior successful different release in the same project and environment.",
+        "summary": "Preview the latest prior successful full deployment of a different release in the same project and environment.",
         "operationId": "previewRollback",
         "parameters": [
           {
@@ -17391,6 +17391,16 @@
         "status": {
           "type": "string",
           "x-go-name": "Status"
+        },
+        "step_selection": {
+          "$ref": "#/definitions/DeploymentStepSelection"
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/DeploymentStepSummary"
+          },
+          "x-go-name": "Steps"
         }
       },
       "x-go-name": "swaggerDeployment",
@@ -17663,6 +17673,9 @@
           "type": "integer",
           "format": "int64",
           "x-go-name": "ReleaseID"
+        },
+        "selection": {
+          "$ref": "#/definitions/DeploymentStepSelectionRequest"
         }
       },
       "x-go-name": "swaggerDeploymentScheduleRequest",
@@ -17725,6 +17738,100 @@
         }
       },
       "x-go-name": "swaggerDeploymentStatusResponse",
+      "x-go-package": "durpdeploy/internal/handler/api"
+    },
+    "DeploymentStepSelection": {
+      "description": "DeploymentStepSelection describes the frozen step selection on a deployment.",
+      "type": "object",
+      "properties": {
+        "excluded_indices": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "x-go-name": "ExcludedIndices"
+        },
+        "included_indices": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "x-go-name": "IncludedIndices"
+        },
+        "partial": {
+          "type": "boolean",
+          "x-go-name": "Partial"
+        },
+        "snapshot_sha256": {
+          "type": "string",
+          "x-go-name": "SnapshotSHA256"
+        },
+        "total_steps": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "TotalSteps"
+        }
+      },
+      "x-go-name": "swaggerDeploymentStepSelection",
+      "x-go-package": "durpdeploy/internal/handler/api"
+    },
+    "DeploymentStepSelectionRequest": {
+      "description": "DeploymentStepSelectionRequest selects release snapshot steps by zero-based index.",
+      "type": "object",
+      "properties": {
+        "snapshot_sha256": {
+          "type": "string",
+          "x-go-name": "SnapshotSHA256"
+        },
+        "step_indices": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "x-go-name": "StepIndices"
+        }
+      },
+      "x-go-name": "swaggerDeploymentStepSelectionRequest",
+      "x-go-package": "durpdeploy/internal/handler/api"
+    },
+    "DeploymentStepSummary": {
+      "description": "DeploymentStepSummary describes an immutable release step frozen on a deployment.",
+      "type": "object",
+      "properties": {
+        "execution_target": {
+          "type": "string",
+          "x-go-name": "ExecutionTarget"
+        },
+        "included": {
+          "type": "boolean",
+          "x-go-name": "Included"
+        },
+        "kind": {
+          "type": "string",
+          "x-go-name": "Kind"
+        },
+        "name": {
+          "type": "string",
+          "x-go-name": "Name"
+        },
+        "requires_previous_staging": {
+          "type": "boolean",
+          "x-go-name": "RequiresPreviousStaging"
+        },
+        "skip_reason": {
+          "type": "string",
+          "x-go-name": "SkipReason"
+        },
+        "step_index": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "StepIndex"
+        }
+      },
+      "x-go-name": "swaggerDeploymentStepSummary",
       "x-go-package": "durpdeploy/internal/handler/api"
     },
     "DeploymentVerification": {
@@ -18057,16 +18164,16 @@
           "maxLength": 255,
           "description": "Optional merge request title when create_merge_request is true."
         },
-        "username": {
-          "type": "string",
-          "maxLength": 255,
-          "description": "Optional one-time HTTPS username used only for this push."
-        },
         "password": {
           "type": "string",
           "format": "password",
           "maxLength": 4096,
           "description": "Optional one-time HTTPS password or write-capable access token used only for this push."
+        },
+        "username": {
+          "type": "string",
+          "maxLength": 255,
+          "description": "Optional one-time HTTPS username used only for this push."
         },
         "include_argocd": {
           "type": "boolean",
@@ -19102,13 +19209,13 @@
       "description": "MetricsSettings represents the effective runtime Prometheus metrics settings.",
       "type": "object",
       "properties": {
-        "enabled": {
-          "type": "boolean",
-          "x-go-name": "Enabled"
-        },
         "configured_explicit": {
           "type": "boolean",
           "x-go-name": "ConfiguredExplicit"
+        },
+        "enabled": {
+          "type": "boolean",
+          "x-go-name": "Enabled"
         },
         "listen_addr": {
           "type": "string",
@@ -20132,27 +20239,6 @@
       },
       "x-go-package": "durpdeploy/internal/handler/api"
     },
-    "ResolveQueueRequest": {
-      "type": "object",
-      "title": "ResolveQueueRequest attests operator responsibility for unconfirmed cleanup on revoked or missing remote agents.",
-      "required": [
-        "acknowledge_unconfirmed_cleanup",
-        "reason"
-      ],
-      "properties": {
-        "acknowledge_unconfirmed_cleanup": {
-          "description": "Explicit confirmation accepting unconfirmed remote cleanup.",
-          "type": "boolean",
-          "x-go-name": "AcknowledgeUnconfirmedCleanup"
-        },
-        "reason": {
-          "description": "Operator-supplied audit reason (1 to 500 bytes, no control characters).",
-          "type": "string",
-          "x-go-name": "Reason"
-        }
-      },
-      "x-go-package": "durpdeploy/internal/handler/api"
-    },
     "Release": {
       "type": "object",
       "title": "Release is a refreshable snapshot of project steps and variables.",
@@ -20200,6 +20286,10 @@
         "steps_json": {
           "type": "string",
           "x-go-name": "StepsJSON"
+        },
+        "steps_snapshot_sha256": {
+          "type": "string",
+          "x-go-name": "StepsSnapshotSHA256"
         },
         "version": {
           "type": "string",
@@ -20427,6 +20517,10 @@
           "type": "string",
           "x-go-name": "StepsJSON"
         },
+        "steps_snapshot_sha256": {
+          "type": "string",
+          "x-go-name": "StepsSnapshotSHA256"
+        },
         "variables": {
           "type": "array",
           "items": {
@@ -20502,6 +20596,27 @@
         }
       },
       "x-go-name": "swaggerRequestEntityTooLargeError",
+      "x-go-package": "durpdeploy/internal/handler/api"
+    },
+    "ResolveQueueRequest": {
+      "type": "object",
+      "title": "ResolveQueueRequest attests operator responsibility for unconfirmed cleanup on revoked or missing remote agents.",
+      "required": [
+        "acknowledge_unconfirmed_cleanup",
+        "reason"
+      ],
+      "properties": {
+        "acknowledge_unconfirmed_cleanup": {
+          "description": "Explicit confirmation accepting unconfirmed remote cleanup.",
+          "type": "boolean",
+          "x-go-name": "AcknowledgeUnconfirmedCleanup"
+        },
+        "reason": {
+          "description": "Operator-supplied audit reason (1 to 500 bytes, no control characters).",
+          "type": "string",
+          "x-go-name": "Reason"
+        }
+      },
       "x-go-package": "durpdeploy/internal/handler/api"
     },
     "ResourceConfigResponse": {
@@ -21004,6 +21119,10 @@
           "type": "string",
           "x-go-name": "NetworkMode"
         },
+        "requires_previous_staging": {
+          "type": "boolean",
+          "x-go-name": "RequiresPreviousStaging"
+        },
         "script_body": {
           "type": "string",
           "x-go-name": "ScriptBody"
@@ -21349,6 +21468,10 @@
           "format": "int64",
           "x-go-name": "ProjectID"
         },
+        "requires_previous_staging": {
+          "type": "boolean",
+          "x-go-name": "RequiresPreviousStaging"
+        },
         "script_body": {
           "type": "string",
           "x-go-name": "ScriptBody"
@@ -21448,6 +21571,10 @@
           "type": "string",
           "x-go-name": "NetworkMode"
         },
+        "requires_previous_staging": {
+          "type": "boolean",
+          "x-go-name": "RequiresPreviousStaging"
+        },
         "script_body": {
           "type": "string",
           "x-go-name": "ScriptBody"
@@ -21542,6 +21669,10 @@
           "type": "string",
           "x-go-name": "NetworkMode"
         },
+        "requires_previous_staging": {
+          "type": "boolean",
+          "x-go-name": "RequiresPreviousStaging"
+        },
         "script_body": {
           "type": "string",
           "x-go-name": "ScriptBody"
@@ -21624,6 +21755,10 @@
         "network_mode": {
           "type": "string",
           "x-go-name": "NetworkMode"
+        },
+        "requires_previous_staging": {
+          "type": "boolean",
+          "x-go-name": "RequiresPreviousStaging"
         },
         "script_body": {
           "type": "string",
@@ -21708,6 +21843,10 @@
         "network_mode": {
           "type": "string",
           "x-go-name": "NetworkMode"
+        },
+        "requires_previous_staging": {
+          "type": "boolean",
+          "x-go-name": "RequiresPreviousStaging"
         },
         "script_body": {
           "type": "string",

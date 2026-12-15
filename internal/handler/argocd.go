@@ -515,6 +515,14 @@ func (h *ArgoHandler) Sync(w http.ResponseWriter, r *http.Request) {
 		auth.RenderUnauthorized(w, r)
 		return
 	}
+	if hasWebStepSelectionInput(r) {
+		http.Error(
+			w,
+			"Step selection is not supported for ArgoCD sync deployments",
+			http.StatusUnprocessableEntity,
+		)
+		return
+	}
 	releaseID, err1 := strconv.ParseInt(r.FormValue("release_id"), 10, 64)
 	environmentID, err2 := strconv.ParseInt(
 		r.FormValue("environment_id"),

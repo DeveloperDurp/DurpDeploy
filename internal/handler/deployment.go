@@ -318,6 +318,14 @@ func (h *DeploymentHandler) ScheduleDeployment(
 		return
 	}
 	if len(targets) > 0 {
+		if hasWebStepSelectionInput(r) {
+			http.Error(
+				w,
+				"Step selection is not supported for ArgoCD sync deployments",
+				http.StatusUnprocessableEntity,
+			)
+			return
+		}
 		h.prepareArgoDeploy(w, r, project, release, environmentID, targets)
 		return
 	}
@@ -340,17 +348,13 @@ func (h *DeploymentHandler) ScheduleDeployment(
 		environmentID,
 	)
 	if blocked {
-		// Hard restriction: force cannot bypass.
-		if !violation.bypassable {
-			h.renderDeployGateError(w, r, project, release, violation.reason)
+		if !violation.bypassable || !force {
+			h.renderDeployGateError(
+				w, r, project, release, violation.reason, environmentID,
+			)
 			return
 		}
-		// Bypassable: force is required to proceed, but only admins
-		// may override lifecycle promotion gates.
-		if !force {
-			h.renderDeployGateError(w, r, project, release, violation.reason)
-			return
-		}
+		// Only admins may override a bypassable promotion gate.
 		if u := auth.UserFromContext(
 			r.Context(),
 		); u == nil ||
@@ -384,8 +388,22 @@ func (h *DeploymentHandler) ScheduleDeployment(
 		forcedFlag = 1
 	}
 
+	selection, selectedIndices, hasSelection, selErr := parseWebStepSelection(r)
+	state := pages.DeployFormState{
+		SelectedIndices: selectedIndices,
+		HasSelection:    hasSelection,
+		EnvironmentID:   environmentID,
+	}
+	if selErr != nil {
+		state.Message = stepSelectionUserError(selErr)
+		h.renderDeploySelectionError(
+			w, r, project, release, http.StatusUnprocessableEntity, state,
+		)
+		return
+	}
+
 	audit.SetReleaseProvenance(r, release)
-	result, err := h.repo.CreateDeployment(
+	result, err := h.repo.CreateDeploymentWithSelection(
 		r.Context(),
 		db.CreateDeploymentParams{
 			ReleaseID:     release.ID,
@@ -399,10 +417,14 @@ func (h *DeploymentHandler) ScheduleDeployment(
 				isTruthy(r.FormValue("ansible_check_mode")),
 			),
 		},
+		selection,
 	)
 	if err != nil {
-		writeDeploymentCreationError(w, err)
+		h.renderScriptDeploymentError(w, r, project, release, state, err)
 		return
+	}
+	if result.StepSelection != nil {
+		audit.SetDeploymentStepSelection(r, *result.StepSelection)
 	}
 
 	h.startLocalDeployment(result)
@@ -413,6 +435,44 @@ func (h *DeploymentHandler) ScheduleDeployment(
 		fmt.Sprintf("/deployments/%d", result.Deployment.ID),
 		http.StatusSeeOther,
 	)
+}
+
+func (h *DeploymentHandler) renderScriptDeploymentError(
+	w http.ResponseWriter,
+	r *http.Request,
+	project db.Project,
+	release db.Release,
+	state pages.DeployFormState,
+	err error,
+) {
+	switch {
+	case errors.Is(err, repository.ErrInvalidStepSelection):
+		state.Message = stepSelectionUserError(err)
+		h.renderDeploySelectionError(
+			w, r, project, release, http.StatusUnprocessableEntity, state,
+		)
+	case errors.Is(err, repository.ErrStaleStepSelection):
+		latest, relErr := h.repo.Queries.GetDeploymentRelease(
+			r.Context(),
+			release.ID,
+		)
+		if relErr == nil {
+			release = latest
+		}
+		state.Message = "This release snapshot changed. Review the updated steps and select which steps to run."
+		state.SelectedIndices = nil
+		state.HasSelection = true
+		h.renderDeploySelectionError(
+			w,
+			r,
+			project,
+			release,
+			http.StatusConflict,
+			state,
+		)
+	default:
+		writeDeploymentCreationError(w, err)
+	}
 }
 
 func (h *DeploymentHandler) argoDeployTargets(
@@ -522,15 +582,13 @@ func writeDeploymentCreationError(w http.ResponseWriter, err error) {
 	http.Error(w, err.Error(), http.StatusInternalServerError)
 }
 
-// renderDeployGateError renders a 422 with the deploy page re-shown and
-// the gate reason. Re-renders the same page so the user can fix their
-// selection (or tick Force) without losing the form state.
-func (h *DeploymentHandler) renderDeployGateError(
+func (h *DeploymentHandler) renderDeploySelectionError(
 	w http.ResponseWriter,
 	r *http.Request,
 	project db.Project,
 	release db.Release,
-	reason string,
+	status int,
+	state pages.DeployFormState,
 ) {
 	releases, err := h.repo.Queries.ListReleasesByProject(
 		r.Context(),
@@ -545,11 +603,107 @@ func (h *DeploymentHandler) renderDeployGateError(
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	w.WriteHeader(http.StatusUnprocessableEntity)
-	if err := pages.DeployFormPage(project, releases, &release, envs, r.URL.Path, r.FormValue(deploymentOperationField) == scriptDeploymentOperation).
-		Render(r.Context(), w); err != nil {
+	state.AnsibleCheckMode = isTruthy(r.FormValue("ansible_check_mode"))
+	state.Note = r.FormValue("note")
+	ctx := pages.WithDeployFormState(r.Context(), state)
+	if r.Header.Get("HX-Boosted") == "true" {
+		w.Header().Set("HX-Retarget", "#page-content")
+		w.Header().Set("HX-Reselect", "#page-content")
+		w.Header().Set("HX-Reswap", "outerHTML")
+	}
+	w.WriteHeader(status)
+	if err := pages.DeployFormPage(
+		project,
+		releases,
+		&release,
+		envs,
+		r.URL.Path,
+		r.FormValue(deploymentOperationField) == scriptDeploymentOperation,
+	).Render(ctx, w); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
+}
+
+func hasWebStepSelectionInput(r *http.Request) bool {
+	if r.Form == nil {
+		_ = r.ParseForm()
+	}
+	return r.Form.Has("step_selection_present") ||
+		r.Form.Has("step_indices") ||
+		r.Form.Has("steps_snapshot_sha256")
+}
+
+func parseWebStepSelection(
+	r *http.Request,
+) (*repository.StepSelectionRequest, []int, bool, error) {
+	if !hasWebStepSelectionInput(r) {
+		return nil, nil, false, nil
+	}
+	rawValues := r.Form["step_indices"]
+	indices := make([]int, 0, len(rawValues))
+	for _, raw := range rawValues {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" {
+			continue
+		}
+		idx, err := strconv.Atoi(trimmed)
+		if err != nil {
+			return nil, indices, true, fmt.Errorf(
+				"%w: invalid step index %q",
+				repository.ErrInvalidStepSelection,
+				trimmed,
+			)
+		}
+		indices = append(indices, idx)
+	}
+	req := repository.StepSelectionRequest{
+		SnapshotSHA256: r.FormValue("steps_snapshot_sha256"),
+		StepIndices:    indices,
+	}
+	normalized, err := repository.NormalizedStepSelection(req)
+	if err != nil {
+		return nil, indices, true, err
+	}
+	return &normalized, normalized.StepIndices, true, nil
+}
+
+func stepSelectionUserError(err error) string {
+	msg := err.Error()
+	msg = strings.TrimPrefix(msg, "create deployment: ")
+	msg = strings.TrimPrefix(
+		msg,
+		repository.ErrInvalidStepSelection.Error()+": ",
+	)
+	return msg
+}
+
+// renderDeployGateError preserves selections from the current release snapshot.
+func (h *DeploymentHandler) renderDeployGateError(
+	w http.ResponseWriter,
+	r *http.Request,
+	project db.Project,
+	release db.Release,
+	reason string,
+	environmentID int64,
+) {
+	if r.Header.Get("HX-Boosted") == "true" {
+		http.Error(w, reason, http.StatusUnprocessableEntity)
+		return
+	}
+	selection, indices, hasSelection, _ := parseWebStepSelection(r)
+	if selection == nil || selection.SnapshotSHA256 !=
+		repository.ReleaseStepsSnapshotSHA256(release.StepsJson) {
+		indices = nil
+	}
+	h.renderDeploySelectionError(
+		w, r, project, release, http.StatusUnprocessableEntity,
+		pages.DeployFormState{
+			Message:         reason,
+			SelectedIndices: indices,
+			HasSelection:    hasSelection,
+			EnvironmentID:   environmentID,
+		},
+	)
 }
 
 // checkPromotionGate enforces two rules when a project has a lifecycle:
@@ -841,6 +995,9 @@ func (h *DeploymentHandler) RedeployDeployment(
 		return
 	}
 
+	if result.StepSelection != nil {
+		audit.SetDeploymentStepSelection(r, *result.StepSelection)
+	}
 	h.startLocalDeployment(result)
 
 	if r.FormValue("stay") == "1" {

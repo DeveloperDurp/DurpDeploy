@@ -3,10 +3,14 @@ package components
 import "database/sql"
 
 templ AnsibleCheckOption() {
+	@AnsibleCheckOptionChecked(false)
+}
+
+templ AnsibleCheckOptionChecked(checked bool) {
 	<div class="form-control">
 		<label class="label cursor-pointer">
 			<span class="flex items-center gap-2">
-				<input type="checkbox" name="ansible_check_mode" value="true" class="checkbox checkbox-sm" aria-describedby="ansible-check-help" autocomplete="off"/>
+				<input type="checkbox" name="ansible_check_mode" value="true" class="checkbox checkbox-sm" aria-describedby="ansible-check-help" autocomplete="off" checked?={ checked }/>
 				<span>Ansible check mode</span>
 			</span>
 		</label>

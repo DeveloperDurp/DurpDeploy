@@ -36,9 +36,21 @@ func (h *DeploymentHandler) GetDeployment(
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	selectionJSON := ""
 	if err == nil {
 		release.StepsJson = stepSource.StepsJson
+		selectionJSON = stepSource.SelectionJson
 	}
+	deploymentSteps, err := h.repo.Queries.ListDeploymentSteps(r.Context(), id)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	stepSelection := repository.ReadDeploymentStepSelection(
+		release.StepsJson,
+		selectionJSON,
+		deploymentSteps,
+	)
 
 	project, err := h.repo.Queries.GetProject(r.Context(), release.ProjectID)
 	if err != nil {
@@ -103,6 +115,7 @@ func (h *DeploymentHandler) GetDeployment(
 		states,
 		verificationErr == nil,
 	)
+	queueCtx = pages.WithStepSelection(queueCtx, stepSelection)
 	queueCtx = pages.WithArtifactDecisionWarning(
 		queueCtx,
 		r.URL.Query().Get("artifact_decision"),

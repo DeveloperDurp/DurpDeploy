@@ -20,6 +20,9 @@ func StepsRevision(steps []stepdefinition.Definition) (string, error) {
 		selectors := slices.Clone(step.AgentSelectors)
 		slices.Sort(selectors)
 		canonical[i].AgentSelectors = selectors
+		canonical[i].RequiresPreviousStaging = stepdefinition.RequiresPreviousStagingPtr(
+			step.RequiresStagingFromPrevious(),
+		)
 	}
 	data, err := json.Marshal(canonical)
 	if err != nil {

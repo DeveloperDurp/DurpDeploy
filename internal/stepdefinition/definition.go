@@ -3,6 +3,7 @@
 package stepdefinition
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -28,7 +29,35 @@ type Definition struct {
 	ApprovalReviewPath        string   `json:"approval_review_path"`
 	ApprovalReviewFormat      string   `json:"approval_review_format"`
 	SkipApprovalWhenNoChanges bool     `json:"skip_approval_when_no_changes,omitempty"`
+	RequiresPreviousStaging   *bool    `json:"requires_previous_staging,omitempty"`
 	VariableNames             []string `json:"variable_names"`
+}
+
+// RequiresStagingFromPrevious reports whether the step depends on previous
+// step staging files. Absence defaults to true for conservative compatibility.
+func (d Definition) RequiresStagingFromPrevious() bool {
+	if d.RequiresPreviousStaging == nil {
+		return true
+	}
+	return *d.RequiresPreviousStaging
+}
+
+// RequiresPreviousStagingPtr returns nil for the default true value and a
+// pointer to false when the step is declared independent of prior staging.
+func RequiresPreviousStagingPtr(required bool) *bool {
+	if required {
+		return nil
+	}
+	v := false
+	return &v
+}
+
+// RequiresPreviousStagingColumn encodes the effective dependency for storage.
+func (d Definition) RequiresPreviousStagingColumn() sql.NullInt64 {
+	return sql.NullInt64{
+		Int64: boolInt(d.RequiresStagingFromPrevious()),
+		Valid: true,
+	}
 }
 
 func FromStep(step db.Step, selectors []string) (Definition, error) {
@@ -57,7 +86,10 @@ func FromStep(step db.Step, selectors []string) (Definition, error) {
 		ApprovalReviewPath:        step.ApprovalReviewPath,
 		ApprovalReviewFormat:      step.ApprovalReviewFormat,
 		SkipApprovalWhenNoChanges: step.SkipApprovalWhenNoChanges != 0,
-		VariableNames:             names,
+		RequiresPreviousStaging: RequiresPreviousStagingPtr(
+			step.RequiresPreviousStaging != 0,
+		),
+		VariableNames: names,
 	}, nil
 }
 
@@ -99,6 +131,7 @@ func (d Definition) CreateStepParams(
 		ApprovalReviewPath:        d.ApprovalReviewPath,
 		ApprovalReviewFormat:      d.ApprovalReviewFormat,
 		SkipApprovalWhenNoChanges: boolInt(d.SkipApprovalWhenNoChanges),
+		RequiresPreviousStaging:   d.RequiresPreviousStagingColumn(),
 		VariableNames:             variableNames,
 	}
 }
@@ -116,6 +149,7 @@ func (d Definition) UpdateStepParams(
 		ApprovalReviewPath:        d.ApprovalReviewPath,
 		ApprovalReviewFormat:      d.ApprovalReviewFormat,
 		SkipApprovalWhenNoChanges: boolInt(d.SkipApprovalWhenNoChanges),
+		RequiresPreviousStaging:   d.RequiresPreviousStagingColumn(),
 		VariableNames:             variableNames,
 	}
 }
@@ -131,6 +165,7 @@ func (d Definition) CreateTemplateParams(
 		ApprovalReviewPath:        d.ApprovalReviewPath,
 		ApprovalReviewFormat:      d.ApprovalReviewFormat,
 		SkipApprovalWhenNoChanges: boolInt(d.SkipApprovalWhenNoChanges),
+		RequiresPreviousStaging:   d.RequiresPreviousStagingColumn(),
 		VariableNames:             variableNames,
 	}
 }
@@ -146,6 +181,7 @@ func (d Definition) UpdateTemplateParams(
 		ApprovalReviewPath:        d.ApprovalReviewPath,
 		ApprovalReviewFormat:      d.ApprovalReviewFormat,
 		SkipApprovalWhenNoChanges: boolInt(d.SkipApprovalWhenNoChanges),
+		RequiresPreviousStaging:   d.RequiresPreviousStagingColumn(),
 		VariableNames:             variableNames,
 	}
 }

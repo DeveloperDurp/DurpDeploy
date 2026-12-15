@@ -380,10 +380,13 @@ export function registerLogComponents(Alpine) {
 		stateLabel(state) {
 			return ({ waiting: 'Waiting for agents', running: 'Running',
 				succeeded: 'Succeeded', failed: 'Failed', cancelled: 'Cancelled',
+				skipped: 'Skipped (excluded)',
 				not_run: 'Not run', not_run_queued: 'Not run: cancelled while queued', unknown: 'State unavailable' })[state] ?? 'Pending';
 		},
 		emptyMessage(state) {
-			return state === 'not_run_queued' ? 'No output exists because this step never started.' : 'No output yet.';
+			if (state === 'not_run_queued') return 'No output exists because this step never started.';
+			if (state === 'skipped') return 'Skipped because this step was excluded from this deployment.';
+			return 'No output yet.';
 		},
 		activeStepText() {
 			if (this.terminal()) return `Deployment ${this.deploymentStatus.replaceAll('_', ' ')}`;
@@ -393,7 +396,7 @@ export function registerLogComponents(Alpine) {
 			const active = this.panels.find(panel => panel.index >= 0 && ['running', 'waiting'].includes(panel.state));
 			if (active) return `${this.stateLabel(active.state)}: Step ${active.index + 1} — ${active.name}`;
 			if (this.deploymentStatus === 'running') {
-				const steps = this.panels.filter(panel => panel.index >= 0);
+				const steps = this.panels.filter(panel => panel.index >= 0 && panel.state !== 'skipped');
 				if (steps.length && steps.every(panel => panel.state === 'pending')) return 'Waiting for the first step update';
 				if (steps.some(panel => panel.state === 'succeeded')) return 'Waiting for the next step update';
 				return 'Deployment running — waiting for step status';

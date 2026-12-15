@@ -56,6 +56,12 @@ func assertStepFields(
 	if got.Kind == "" {
 		got.Kind = "script"
 	}
+	got.RequiresPreviousStaging = stepdefinition.RequiresPreviousStagingPtr(
+		got.RequiresStagingFromPrevious(),
+	)
+	want.RequiresPreviousStaging = stepdefinition.RequiresPreviousStagingPtr(
+		want.RequiresStagingFromPrevious(),
+	)
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("step fields\ngot  %+v\nwant %+v", got, want)
 	}

@@ -1,7 +1,7 @@
 -- name: GetLatestProjectEnvironmentDeployment :one
 SELECT d.* FROM deployments d JOIN releases r ON r.id = d.release_id
 WHERE r.project_id = ? AND d.environment_id = ? AND d.kind = 'deployment' AND COALESCE(d.ansible_check_mode, 0) = 0
-  AND NOT EXISTS (SELECT 1 FROM deployment_steps s WHERE d.ansible_check_mode IS NULL AND s.deployment_id = d.id AND s.kind = 'ansible' AND s.ansible_json LIKE '%"check":true%')
+  AND NOT EXISTS (SELECT 1 FROM deployment_steps s WHERE d.ansible_check_mode IS NULL AND s.deployment_id = d.id AND s.included = 1 AND s.kind = 'ansible' AND s.ansible_json LIKE '%"check":true%')
 ORDER BY d.created_at DESC, d.id DESC LIMIT 1;
 
 -- name: GetRollbackTarget :one
@@ -12,7 +12,8 @@ WHERE r.project_id = source_release.project_id
   AND d.operation = 'script'
   AND d.environment_id = source.environment_id
   AND d.kind = 'deployment' AND d.status = 'succeeded' AND COALESCE(d.ansible_check_mode, 0) = 0
-  AND NOT EXISTS (SELECT 1 FROM deployment_steps s WHERE d.ansible_check_mode IS NULL AND s.deployment_id = d.id AND s.kind = 'ansible' AND s.ansible_json LIKE '%"check":true%')
+  AND NOT EXISTS (SELECT 1 FROM deployment_steps s WHERE s.deployment_id = d.id AND s.included = 0)
+  AND NOT EXISTS (SELECT 1 FROM deployment_steps s WHERE d.ansible_check_mode IS NULL AND s.deployment_id = d.id AND s.included = 1 AND s.kind = 'ansible' AND s.ansible_json LIKE '%"check":true%')
   AND d.release_id != source.release_id
   AND (d.created_at < source.created_at OR (d.created_at = source.created_at AND d.id < source.id))
 ORDER BY d.created_at DESC, d.id DESC LIMIT 1;

@@ -52,7 +52,8 @@ func (r *Repository) StartRemoteStep(
 			}
 			steps, err := q.ListDeploymentSteps(ctx, run.DeploymentID)
 			if err != nil || run.StepIndex < 0 ||
-				run.StepIndex >= int64(len(steps)) {
+				run.StepIndex >= int64(len(steps)) ||
+				steps[run.StepIndex].Included != 1 {
 				return transitionError(err)
 			}
 			log, err := q.CreateStepDeploymentLog(

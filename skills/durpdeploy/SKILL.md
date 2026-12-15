@@ -1282,7 +1282,9 @@ Rollback is manual:
 
 1. `GET /api/v1/deployments/$DID/rollback` previews exact source and target
    versions, environment, and lifecycle/approval state. It selects the latest
-   earlier successful different release in the same project/environment.
+   prior successful full deployment of a different release.
+   The deployment must use the same project and environment.
+   Deployments with excluded steps cannot be rollback targets.
 2. Confirm `target_deployment_id` from that preview with
    `POST /api/v1/deployments/$DID/rollback` and
    `{"target_deployment_id":123}`. Success returns `201` with a **new**
@@ -1713,6 +1715,33 @@ Use `durpdeploy admin create` for host recovery when no administrator remains.
 
 Release creation and refresh capture step fields and agent selectors from one consistent source version.
 Later step edits do not change a stored release until refresh.
+
+## Select release steps for a deployment
+
+Read `GET /api/v1/projects/{id}/releases/{relId}` to get `steps_json` and `steps_snapshot_sha256`.
+Send `POST /api/v1/projects/{id}/deployments` without `selection` to run all release steps.
+To run a subset, include `selection` with `snapshot_sha256` and zero-based `step_indices`.
+The server executes included steps in original release order.
+Excluded steps are recorded as `operator_excluded` and never execute.
+
+The server rejects `selection: null`, empty `step_indices`, negative indices, duplicates, and out-of-range indices with `422`.
+If `snapshot_sha256` does not match the current release snapshot, the server returns `409`.
+Fetch the release again and review the updated steps before retrying.
+
+By default, every step sets `requires_previous_staging` to `true`.
+Step index `0` never requires earlier staging.
+If you exclude an earlier step, later included steps with `requires_previous_staging: true` fail validation with `422`.
+As a Maintainer, set `requires_previous_staging: false` on a step before creating or refreshing the release.
+Operators cannot override `requires_previous_staging` during deployment creation.
+
+Steps from the first artifact-producing approval step through the final release step form a protected segment.
+Include or exclude that complete segment together.
+Partial selection inside the protected segment returns `422`.
+Mandatory environment verification steps remain outside operator step selection and still run.
+
+Read `step_selection` and `steps` from `POST /api/v1/projects/{id}/deployments` and `GET /api/v1/deployments/{id}`.
+Re-running or retrying a deployment preserves its frozen step selection and frozen step snapshot.
+Scheduled deployments continue to run all release steps by default.
 
 ## Getting help
 
