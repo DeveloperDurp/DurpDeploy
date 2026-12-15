@@ -28,6 +28,13 @@ func Export(steps []stepdefinition.Definition) ([]byte, error) {
 	return zipGitFiles(files)
 }
 
+// ExportFiles returns folder-relative step manifest and script files.
+func ExportFiles(
+	steps []stepdefinition.Definition,
+) (map[string]string, error) {
+	return exportFiles(steps)
+}
+
 func exportFiles(
 	steps []stepdefinition.Definition,
 ) (map[string]string, error) {

@@ -5,6 +5,7 @@ package api_test
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/json"
 	"encoding/pem"
 	"fmt"
 	"net/http"
@@ -28,6 +29,7 @@ type argoRestoreRows struct {
 	bundle     db.ArgocdPackageBundle
 	request    db.ArgocdSyncRequest
 	operation  db.ArgocdPackageOperation
+	gitSource  db.ProjectGitStep
 }
 
 type argoRestoreFixture struct {
@@ -82,6 +84,12 @@ func (a *argoRestoreFixture) seed(t *testing.T, f *restoreFixture) {
 	a.projectID = api.project.ID
 	api.upstream, api.changePackage = a.packageURL, a.changePackage
 	setupArgoPackage(t, &api, a.upstream)
+	api.api(t, "PUT", api.base()+"/steps/git-source", map[string]any{
+		"repository_url": "https://git.example.invalid/team/argocd.git",
+		"branch":         "main",
+		"username":       "restore-git-user",
+		"password":       "restore-git-token",
+	}, 204)
 	release := verificationRelease(t, &api, "package-recovery-1")
 	plan := prepareArgoPackage(t, &api, release.ID)
 	var deployment db.Deployment
@@ -158,6 +166,27 @@ func (a *argoRestoreFixture) read(
 	if err != nil {
 		t.Fatal(err)
 	}
+	rows.gitSource, err = repo.Queries.GetProjectGitSteps(
+		t.Context(), a.projectID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var storedGit repository.StoredGitStepSource
+	if err := json.Unmarshal([]byte(rows.gitSource.SourceJson), &storedGit); err != nil {
+		t.Fatal(err)
+	}
+	gitCred, err := repo.DecryptGitCredential(storedGit.EncryptedCredential)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gitCred.Username != "restore-git-user" ||
+		gitCred.Password != "restore-git-token" {
+		t.Fatal("restore changed decrypted Git source credentials")
+	}
+	// RunGitStepChecks mutates polling schedule and last-error asynchronously.
+	rows.gitSource.NextCheckAt = 0
+	rows.gitSource.CheckedAt = 0
+	rows.gitSource.LastError = ""
 	password, err := repo.ArgoSourcePassword(rows.source)
 	if err != nil {
 		t.Fatal(err)
@@ -190,6 +219,17 @@ func (a *argoRestoreFixture) assertRestored(
 		dashboard.History[0].ID != a.deploymentID ||
 		dashboard.History[0].Status != "succeeded" {
 		t.Fatal("restore lost ArgoCD credentials, identity, or history")
+	}
+	var gitStatus struct {
+		HasCredential bool `json:"has_credential"`
+	}
+	decodeStepLogTest(
+		t,
+		api.api(t, "GET", api.base()+"/steps/git-source", nil, 200),
+		&gitStatus,
+	)
+	if !gitStatus.HasCredential {
+		t.Fatal("restore lost encrypted Git ArgoCD credentials")
 	}
 	plan := prepareArgoPackage(t, &api, rows.bundle.ReleaseID)
 	if plan.ChartSHA256 != rows.bundle.ChartSha256 {

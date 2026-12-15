@@ -484,6 +484,77 @@ The down migration refuses retained sync requests.
 Use the Application's source and ArgoCD workflow for workload recovery.
 External hook effects and deleted application data can require separate recovery.
 
+## Manage package workloads and configuration from Git
+
+DurpDeploy manages project steps and managed ArgoCD package Applications from one project Git source.
+Existing external ArgoCD Applications stay outside Git ArgoCD management.
+Store non-secret ArgoCD settings in `.durpdeploy/argocd.yaml`.
+Set `folder` to use another directory inside the repository.
+This file coexists with `.durpdeploy/steps.yaml` inside the same manifest folder.
+
+```yaml
+version: 1
+workload_path: workloads
+manifest_path: .
+targets:
+  dev:
+    manifest_path: overlays/dev
+  prod:
+    manifest_path: overlays/prod
+```
+
+Set `workload_path` to a dedicated repository directory for workload YAML or Helm charts.
+When omitted, `workload_path` defaults to `workloads`.
+Do not point `workload_path` at `.`, `.durpdeploy`, or the configured `folder`.
+Set `manifest_path` for the default path inside `workload_path`.
+Use `targets` to set a per-environment `manifest_path` for existing authorized package targets.
+Do not store secrets, ArgoCD API tokens, TLS certificates, or Git credentials in Git.
+Git edits cannot create ArgoCD instances, modify target grants, or bypass approval gates.
+
+DurpDeploy rejects unknown fields, YAML aliases, symlinks, submodules, path traversal, and oversized files.
+The limits are 64 KiB for `argocd.yaml`, 256 workload files, and 2 MiB of combined workload content.
+DurpDeploy validates repository files strictly as data without running repository hooks or scripts.
+
+### Connect and approve a Git revision
+
+1. Open **Project Settings** (`/projects/{id}/edit`) and expand **Git**.
+2. As a Project Administrator, enter the HTTPS repository URL, branch, and optional manifest folder.
+3. For a private repository, expand **HTTPS credentials** and enter a username and password or access token.
+4. Select **Save Git Source**.
+5. Select **Check Git Now** to schedule an immediate check, or wait for the next periodic poll.
+6. Select **Refresh Git Status** to load the latest staged revision.
+7. Review step changes, ArgoCD target changes, file diffs, and workload inspections.
+8. If the preview lists modifications or removals, select **Confirm replacements and removals**.
+9. Select **Approve Git Revision** to apply the pinned commit SHA atomically.
+
+The **ArgoCD** page shows a summary of the configured project Git source and links to **Project Settings → Git**.
+Preview diffs redact Kubernetes Secret manifests so Viewers cannot read Secret data.
+Non-author readers see file change metadata without raw workload diffs.
+Transient fetch errors keep the last staged preview and report the error.
+An invalid commit clears the pending preview and preserves the applied state.
+If someone changes a target `manifest_path` manually after approval, DurpDeploy reports drift.
+
+Creating a release freezes the applied Git commit SHA, repository URL, and workload archive.
+Later Git commits do not alter existing releases or in-flight ArgoCD deployments.
+Refreshing a release captures the current applied Git snapshot.
+
+When you add a target, check that its effective `manifest_path` selects workloads in the Git repository.
+If the path is invalid, update `argocd.yaml` and review the new commit before deploying to that target.
+When you need the new commit in an existing release, refresh the release after approval.
+
+Disconnecting the Git source stops polling and deletes stored Git credentials.
+Existing ArgoCD targets, frozen release snapshots, published charts, and deployment history remain intact.
+
+### Export configuration to ZIP or Git
+
+As a Project Administrator, open **Export** inside **Project Settings → Git**.
+Select **Export ZIP** to download the current steps, `.durpdeploy/argocd.yaml`, and applied workload files.
+Select **Push to Git repository** to commit current settings and workloads to a new branch.
+
+DurpDeploy pushes off the configured base branch and never overwrites existing branches.
+Leave one-time credential fields blank to reuse saved credentials, or supply write credentials for that push only.
+Enable **Create merge request automatically** to send GitLab merge-request push options.
+
 ## Public API
 
 Use `/api/v1/admin/argocd/instances` to manage the catalog as a global administrator.
@@ -528,6 +599,9 @@ Save a new target with `revision: 0` and its environment ID.
 | GET | `/sync-plan` | Current destination and resolved source revisions |
 | POST | `/sync` | Create an approval-controlled synchronization deployment |
 | GET | `/syncs/{deploymentId}` | Frozen destination, revisions, and operation acknowledgement |
+
+Use `/api/v1/projects/{id}/steps/git-*` to manage the unified project Git source for both steps and ArgoCD workloads.
+See `docs/git-steps.md` for the `/steps/git-source`, `/steps/git-check`, `/steps/git-preview`, `/steps/git-import`, `/steps/git-export`, and `/steps/git-export/push` endpoints.
 
 Read `GET /instances` to find the grant's ID.
 Use the grant's ID as `instance_target_id` when you create the connection.

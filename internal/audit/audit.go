@@ -342,6 +342,11 @@ func addRequestStateDetails(
 		details["release_id"] = state.releaseID
 		details["provenance"] = state.releaseSource
 	}
+	if state.gitImportSHA != "" {
+		details["git_imported"] = true
+		details["git_imported_sha"] = state.gitImportSHA
+		details["git_confirmed_replacement"] = state.gitImportConfirmed
+	}
 	if state.tokenID != "" {
 		details["token_id"] = state.tokenID
 		details["scope"] = state.tokenScope.Scope

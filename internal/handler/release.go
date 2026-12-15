@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/a-h/templ"
 	"github.com/go-chi/chi/v5"
 
 	"durpdeploy/internal/db"
@@ -15,12 +16,37 @@ import (
 	"durpdeploy/views/pages"
 )
 
-type ReleaseHandler struct {
-	repo *repository.Repository
+type ReleaseGitHooks struct {
+	ReviewPanel func(
+		ctx context.Context,
+		projectID int64,
+		autoCheck bool,
+		submittedToken string,
+		approveChecked, confirmChecked bool,
+	) templ.Component
+	ApplyImport func(
+		ctx context.Context,
+		q *db.Queries,
+		projectID int64,
+		previewToken string,
+		confirmReplacement bool,
+	) (string, error)
 }
 
-func NewReleaseHandler(repo *repository.Repository) *ReleaseHandler {
-	return &ReleaseHandler{repo: repo}
+type ReleaseHandler struct {
+	repo     *repository.Repository
+	gitHooks ReleaseGitHooks
+}
+
+func NewReleaseHandler(
+	repo *repository.Repository,
+	hooks ...ReleaseGitHooks,
+) *ReleaseHandler {
+	var gitHooks ReleaseGitHooks
+	if len(hooks) > 0 {
+		gitHooks = hooks[0]
+	}
+	return &ReleaseHandler{repo: repo, gitHooks: gitHooks}
 }
 
 func (h *ReleaseHandler) ListReleases(w http.ResponseWriter, r *http.Request) {

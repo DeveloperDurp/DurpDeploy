@@ -47,6 +47,7 @@ type PushRequest struct {
 	CreateMergeRequest bool
 	MergeRequestTitle  string
 	Credential         HTTPSCredential
+	ValidateBase       func(reader *CommitReader) error
 }
 
 type PushResult struct {
@@ -168,6 +169,83 @@ func PushExport(
 	if err != nil {
 		return PushResult{}, err
 	}
+	folder := req.Source.Folder
+	if folder == "" {
+		folder = DefaultFolder
+	}
+	repoFiles := make(map[string][]byte, len(files))
+	for relPath, content := range files {
+		fullPath := relPath
+		if folder != "." {
+			fullPath = path.Join(folder, relPath)
+		}
+		repoFiles[fullPath] = []byte(content)
+	}
+	var replaceFolders []string
+	var preservePaths []string
+	if folder != "." {
+		replaceFolders = []string{folder}
+		preservePaths = []string{"*/argocd.yaml"}
+	}
+	return PushFiles(
+		ctx,
+		transport,
+		repoFiles,
+		replaceFolders,
+		preservePaths,
+		req,
+	)
+}
+
+// PushFiles commits repository-relative files onto a new branch off
+// req.Source.Branch in a temporary bare repository without checking out a
+// working tree or running repository hooks, then pushes via the loopback TLS
+// relay. Tracked entries under replaceFolders are cleared before staging files,
+// except for exact paths listed in preservePaths.
+func PushFiles(
+	ctx context.Context,
+	transport http.RoundTripper,
+	files map[string][]byte,
+	replaceFolders []string,
+	preservePaths []string,
+	req PushRequest,
+) (PushResult, error) {
+	if err := req.normalize(); err != nil {
+		return PushResult{}, err
+	}
+	if len(files) == 0 {
+		return PushResult{}, fmt.Errorf(
+			"%w: no files to export",
+			ErrPushInvalid,
+		)
+	}
+	for fullPath := range files {
+		if !validPath(fullPath) {
+			return PushResult{}, fmt.Errorf(
+				"%w: invalid export path %q",
+				ErrPushInvalid,
+				fullPath,
+			)
+		}
+	}
+	for _, folder := range replaceFolders {
+		if !validPath(folder) {
+			return PushResult{}, fmt.Errorf(
+				"%w: invalid replace folder %q",
+				ErrPushInvalid,
+				folder,
+			)
+		}
+	}
+	for _, preserve := range preservePaths {
+		if !validPath(preserve) {
+			return PushResult{}, fmt.Errorf(
+				"%w: invalid preserve path %q",
+				ErrPushInvalid,
+				preserve,
+			)
+		}
+	}
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 
@@ -211,7 +289,14 @@ func PushExport(
 	}
 
 	commitSHA, err := buildExportCommit(
-		ctx, &command, relay, baseSHA, req, files,
+		ctx,
+		&command,
+		relay,
+		baseSHA,
+		req,
+		files,
+		replaceFolders,
+		preservePaths,
 	)
 	if err != nil {
 		return PushResult{}, err
@@ -368,7 +453,9 @@ func buildExportCommit(
 	command *remoteGit,
 	relay, baseSHA string,
 	req PushRequest,
-	files map[string]string,
+	files map[string][]byte,
+	replaceFolders []string,
+	preservePaths []string,
 ) (string, error) {
 	format := "sha1"
 	if len(baseSHA) == 64 {
@@ -405,11 +492,19 @@ func buildExportCommit(
 	if _, err := command.run(ctx, 1024, "read-tree", baseSHA); err != nil {
 		return "", fmt.Errorf("%w: cannot load base tree", ErrPushFailed)
 	}
-	folder := req.Source.Folder
-	if folder == "" {
-		folder = DefaultFolder
+	if req.ValidateBase != nil {
+		if err := req.ValidateBase(
+			&CommitReader{ctx: ctx, git: command, sha: baseSHA},
+		); err != nil {
+			return "", err
+		}
 	}
-	if folder != "." {
+	baseExec := readBaseExecutablePaths(
+		ctx,
+		command,
+		slices.Sorted(maps.Keys(files)),
+	)
+	for _, folder := range replaceFolders {
 		existing, err := command.run(
 			ctx, 1<<20, "ls-files", "-z", "--", folder,
 		)
@@ -419,37 +514,43 @@ func buildExportCommit(
 				ErrPushFailed,
 			)
 		}
-		if len(existing) > 0 {
-			zeroOID := strings.Repeat("0", len(baseSHA))
-			var removals bytes.Buffer
-			for entry := range bytes.SplitSeq(existing, []byte{0}) {
-				if len(entry) == 0 {
-					continue
-				}
-				removals.WriteString("0 ")
-				removals.WriteString(zeroOID)
-				removals.WriteByte('\t')
-				removals.Write(entry)
-				removals.WriteByte(0)
+		if len(existing) == 0 {
+			continue
+		}
+		zeroOID := strings.Repeat("0", len(baseSHA))
+		var removals bytes.Buffer
+		for entry := range bytes.SplitSeq(existing, []byte{0}) {
+			if len(entry) == 0 {
+				continue
 			}
-			if _, _, err := command.runWithIO(
-				ctx, &removals, 1024, 0, nil,
-				"update-index", "-z", "--index-info",
-			); err != nil {
-				return "", fmt.Errorf(
-					"%w: cannot replace existing manifest folder",
-					ErrPushFailed,
-				)
+			if isPreservedPath(string(entry), preservePaths) {
+				continue
 			}
+			removals.WriteString("0 ")
+			removals.WriteString(zeroOID)
+			removals.WriteByte('\t')
+			removals.Write(entry)
+			removals.WriteByte(0)
+		}
+		if removals.Len() == 0 {
+			continue
+		}
+		if _, _, err := command.runWithIO(
+			ctx, &removals, 1024, 0, nil,
+			"update-index", "-z", "--index-info",
+		); err != nil {
+			return "", fmt.Errorf(
+				"%w: cannot replace existing manifest folder",
+				ErrPushFailed,
+			)
 		}
 	}
-	for _, relPath := range slices.Sorted(maps.Keys(files)) {
-		fullPath := relPath
-		if folder != "." {
-			fullPath = path.Join(folder, relPath)
+	for _, fullPath := range slices.Sorted(maps.Keys(files)) {
+		if isPreservedPath(fullPath, preservePaths) {
+			continue
 		}
 		oidBytes, _, err := command.runWithIO(
-			ctx, strings.NewReader(files[relPath]), 128, 0, nil,
+			ctx, bytes.NewReader(files[fullPath]), 128, 0, nil,
 			"hash-object", "-w", "--stdin",
 		)
 		if err != nil {
@@ -460,9 +561,13 @@ func buildExportCommit(
 			)
 		}
 		oid := strings.TrimSpace(string(oidBytes))
+		mode := "100644"
+		if baseExec[fullPath] {
+			mode = "100755"
+		}
 		if _, err := command.run(
 			ctx, 256, "update-index", "--add", "--cacheinfo",
-			"100644,"+oid+","+fullPath,
+			mode+","+oid+","+fullPath,
 		); err != nil {
 			return "", fmt.Errorf(
 				"%w: cannot index exported file %q",
@@ -612,4 +717,48 @@ func isCreatedMergeRequestPath(p string) bool {
 		}
 	}
 	return true
+}
+
+func readBaseExecutablePaths(
+	ctx context.Context,
+	command *remoteGit,
+	paths []string,
+) map[string]bool {
+	execPaths := make(map[string]bool)
+	const chunkSize = 128
+	for start := 0; start < len(paths); start += chunkSize {
+		end := min(start+chunkSize, len(paths))
+		args := make([]string, 0, 4+(end-start))
+		args = append(args, "ls-files", "-s", "-z", "--")
+		args = append(args, paths[start:end]...)
+		raw, err := command.run(ctx, 1<<20, args...)
+		if err != nil || len(raw) == 0 {
+			continue
+		}
+		for entry := range bytes.SplitSeq(raw, []byte{0}) {
+			if len(entry) == 0 {
+				continue
+			}
+			meta, repoPath, ok := strings.Cut(string(entry), "\t")
+			if ok && repoPath != "" && strings.HasPrefix(meta, "100755 ") {
+				execPaths[repoPath] = true
+			}
+		}
+	}
+	return execPaths
+}
+
+func isPreservedPath(entry string, preserved []string) bool {
+	for _, p := range preserved {
+		if strings.HasPrefix(p, "*/") {
+			if path.Base(entry) == strings.TrimPrefix(p, "*/") {
+				return true
+			}
+			continue
+		}
+		if entry == p || strings.HasPrefix(entry, p+"/") {
+			return true
+		}
+	}
+	return false
 }

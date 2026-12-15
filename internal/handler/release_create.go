@@ -27,8 +27,12 @@ func (h *ReleaseHandler) CreateRelease(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	gitPreviewToken := strings.TrimSpace(r.FormValue("git_preview_token"))
 	state := pages.ReleaseFormState{
-		Version: strings.TrimSpace(r.FormValue("version")),
+		Version:               strings.TrimSpace(r.FormValue("version")),
+		GitPreviewToken:       gitPreviewToken,
+		ApproveGitRevision:    r.FormValue("approve_git_revision") == "true",
+		ConfirmGitReplacement: r.FormValue("confirm_git_replacement") == "true",
 	}
 	var returnEnvironmentID int64
 	if r.FormValue("return_to") == repository.ArgoSyncOperation {
@@ -70,13 +74,31 @@ func (h *ReleaseHandler) CreateRelease(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	release, err := CreateReleaseWithProvenance(r.Context(), h.repo,
-		projectID, state.Version, state.Source, repository.IdempotencyRequest{})
+	var gitImport *ReleaseGitImport
+	if state.ApproveGitRevision {
+		if gitPreviewToken == "" {
+			state.Error = "No pending Git revision is ready to approve. Refresh the Git preview and try again."
+			h.renderReleaseCreateForm(w, r, projectID, state)
+			return
+		}
+		gitImport = &ReleaseGitImport{
+			PreviewToken:       gitPreviewToken,
+			ConfirmReplacement: state.ConfirmGitReplacement,
+			Apply:              h.gitHooks.ApplyImport,
+		}
+	}
+
+	release, err := CreateReleaseWithGitImport(r.Context(), h.repo,
+		projectID, state.Version, state.Source, repository.IdempotencyRequest{},
+		"", gitImport)
 	if err != nil {
 		switch {
 		case errors.Is(err, ErrReleaseRepositoryDefault):
 			state.SourceErrors["repository_url"] = err.Error()
 			state.Error = "Check the source details below."
+		case errors.Is(err, ErrReleaseGitImportNotFound),
+			errors.Is(err, ErrReleaseGitImportConflict):
+			state.Error = err.Error()
 		case ArtifactErrorStatus(err) == http.StatusUnprocessableEntity:
 			state.Error = err.Error()
 			state.VersionInvalid = errors.Is(err, artifact.ErrInvalid)
@@ -95,6 +117,13 @@ func (h *ReleaseHandler) CreateRelease(w http.ResponseWriter, r *http.Request) {
 	}
 
 	audit.SetReleaseProvenance(r, release)
+	if gitImport != nil && gitImport.AppliedSHA != "" {
+		audit.SetReleaseGitImport(
+			r,
+			gitImport.AppliedSHA,
+			gitImport.ConfirmReplacement,
+		)
+	}
 	h.renderCreatedRelease(w, r, release, state, returnEnvironmentID)
 }
 

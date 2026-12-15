@@ -96,9 +96,28 @@ func (h *DeploymentHandler) argoPromotionStates(
 	ctx context.Context, project db.Project, release db.Release,
 	targets []repository.ArgoTarget, environments []pages.AvailableEnv,
 ) error {
-	pin, err := h.repo.Queries.GetReleaseArtifact(ctx, release.ID)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return err
+	var pin db.ReleaseArtifact
+	gitSnap, gitErr := h.repo.Queries.GetReleaseArgoGitSnapshot(
+		ctx,
+		release.ID,
+	)
+	if gitErr == nil {
+		pin = db.ReleaseArtifact{
+			ReleaseID: release.ID,
+			ResolutionKey: repository.ArgoGitArtifactKey(
+				gitSnap.ManifestPathsJson,
+				gitSnap.SnapshotRevision,
+			),
+			Sha256: gitSnap.ArchiveSha256,
+		}
+	} else if !errors.Is(gitErr, sql.ErrNoRows) {
+		return gitErr
+	} else {
+		var err error
+		pin, err = h.repo.Queries.GetReleaseArtifact(ctx, release.ID)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
 	}
 	for i := range environments {
 		slot := &environments[i]

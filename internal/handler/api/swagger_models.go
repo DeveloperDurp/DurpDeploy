@@ -681,6 +681,10 @@ type swaggerReleaseRequest struct {
 	Version string `json:"version"`
 	// Require the step content revision returned by Git step import.
 	StepsRevision string `json:"steps_revision,omitempty"`
+	// Atomically approve and import a pending Git preview with this release.
+	GitPreviewToken string `json:"git_preview_token,omitempty"`
+	// Confirm manual-drift or destructive replacements when git_preview_token is supplied.
+	ConfirmGitReplacement bool `json:"confirm_git_replacement,omitempty"`
 }
 
 // ReleaseWithVariablesResponse is the detailed release payload.

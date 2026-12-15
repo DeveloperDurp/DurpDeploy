@@ -147,25 +147,41 @@ func testAppProjectWriteRollback(
 	)
 	requireNoError(t, err, "cancel the deployment before the worker starts")
 	q := db.New(conn)
-	err = q.CreateArgoPackageBundle(ctx, db.CreateArgoPackageBundleParams{
-		ID: "pending-app-project-plan", ProjectID: bundle.ProjectID,
-		ReleaseID: bundle.ReleaseID, EnvironmentID: bundle.EnvironmentID,
-		SourceKey: bundle.SourceKey, ArtifactRepositoryID: bundle.ArtifactRepositoryID,
-		DefinitionJson: definition,
-	})
+	_, err = conn.ExecContext(ctx, `INSERT INTO argocd_package_bundles
+		(id, project_id, release_id, connection_revision, environment_id,
+		 environment_name, config_key, settings_key, owner_key, source_key,
+		 artifact_repository_id, artifact_key, artifact_url, artifact_version,
+		 artifact_sha256, artifact_size, chart_name, chart_version,
+		 chart_sha256, chart_ciphertext, inventory_json, before_json,
+		 definition_json, fingerprint, created_at)
+		VALUES ('pending-app-project-plan', ?, ?, 0, ?, '', '', '', '', ?,
+		 ?, '', '', '', '', 0, '', '', '', '', '', '', ?, '', 0)`,
+		bundle.ProjectID, bundle.ReleaseID, bundle.EnvironmentID,
+		bundle.SourceKey, bundle.ArtifactRepositoryID, definition)
 	requireNoError(t, err, "save an unsubmitted AppProject plan")
 	requireNoError(t, goose.DownContext(ctx, conn, "."),
 		"roll back once pending AppProject work is cancelled")
-	_, err = q.GetArgoPackageBundle(ctx, "pending-app-project-plan")
+	var pendingID string
+	err = conn.QueryRowContext(
+		ctx,
+		"SELECT id FROM argocd_package_bundles WHERE id = ?",
+		"pending-app-project-plan",
+	).Scan(&pendingID)
 	if !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("downgrade retained the unsubmitted AppProject plan: %v", err)
 	}
 	_, err = q.GetArgoPackageOperation(ctx, deploymentID)
 	requireNoError(t, err, "preserve cancelled deployment history on downgrade")
-	retained, err := q.GetArgoPackageBundle(ctx, bundle.ID)
+	var retainedSettingsKey, retainedChart string
+	err = conn.QueryRowContext(
+		ctx,
+		`SELECT settings_key, chart_ciphertext
+		 FROM argocd_package_bundles WHERE id = ?`,
+		bundle.ID,
+	).Scan(&retainedSettingsKey, &retainedChart)
 	requireNoError(t, err, "preserve the published bundle on downgrade")
-	if retained.SettingsKey != "" ||
-		retained.ChartCiphertext != bundle.ChartCiphertext {
+	if retainedSettingsKey != "" ||
+		retainedChart != bundle.ChartCiphertext {
 		t.Fatal(
 			"downgrade did not invalidate the old review or changed the retained chart",
 		)
@@ -236,13 +252,17 @@ func seedLegacyArgoTarget(
 		},
 	)
 	requireNoError(t, err, "create legacy package repository")
-	err = q.CreateArgoPackageBundle(ctx, db.CreateArgoPackageBundleParams{
-		ID: "existing-bundle", ProjectID: release.ProjectID, ReleaseID: releaseID,
-		EnvironmentID: environmentID, EnvironmentName: "dev",
-		OwnerKey: "original-owner", SourceKey: "existing-source",
-		ArtifactSha256:       "legacy-package-digest",
-		ArtifactRepositoryID: repo.ID, ChartCiphertext: "encrypted-chart",
-	})
+	_, err = conn.ExecContext(ctx, `INSERT INTO argocd_package_bundles
+		(id, project_id, release_id, connection_revision, environment_id,
+		 environment_name, config_key, settings_key, owner_key, source_key,
+		 artifact_repository_id, artifact_key, artifact_url, artifact_version,
+		 artifact_sha256, artifact_size, chart_name, chart_version,
+		 chart_sha256, chart_ciphertext, inventory_json, before_json,
+		 definition_json, fingerprint, created_at)
+		VALUES ('existing-bundle', ?, ?, 0, ?, 'dev', '', '', 'original-owner',
+		 'existing-source', ?, '', '', '', 'legacy-package-digest', 0, '', '',
+		 '', 'encrypted-chart', '', '', '', '', 0)`,
+		release.ProjectID, releaseID, environmentID, repo.ID)
 	requireNoError(t, err, "create legacy bundle")
 	_, err = q.PublishArgoPackageBundle(ctx, "existing-bundle")
 	requireNoError(t, err, "publish legacy bundle")

@@ -2,6 +2,7 @@ package gitsteps
 
 import (
 	"compress/gzip"
+	"context"
 	"crypto/x509"
 	"errors"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"durpdeploy/internal/testutil/gitfixture"
 )
@@ -287,6 +289,68 @@ func TestFindExactAdvertisedRefAndSuffixBranchFetch(t *testing.T) {
 		t.Fatalf(
 			"unexpected revision with suffix branch present: %+v",
 			revision,
+		)
+	}
+}
+
+func TestFetchCommitWrapsDeadlineExceededOnReadTimeout(t *testing.T) {
+	remote := gitfixture.Start(t)
+	sha := remote.Commit(t, map[string]string{
+		"file.txt": "hello\n",
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	gotSHA, err := FetchCommit(
+		ctx,
+		remote.Transport,
+		Source{RepositoryURL: remote.URL, Branch: "main"},
+		"",
+		HTTPSCredential{},
+		func(_ string, reader *CommitReader) error {
+			expired, expCancel := context.WithDeadline(
+				t.Context(),
+				time.Now().Add(-time.Second),
+			)
+			defer expCancel()
+			reader.ctx = expired
+			_, readErr := reader.ListTree(".", 10)
+			if readErr == nil {
+				t.Fatal("expected ListTree to fail on expired deadline")
+			}
+			// Also expire outer deadline via short timeout context in sub-case.
+			return readErr
+		},
+	)
+	if gotSHA != sha || err == nil {
+		t.Fatalf("FetchCommit = (%q, %v), want (%q, err)", gotSHA, err, sha)
+	}
+
+	// Verify FetchCommit itself wraps context.DeadlineExceeded when its ctx
+	// expires during the read callback.
+	shortCtx, shortCancel := context.WithTimeout(
+		t.Context(),
+		1500*time.Millisecond,
+	)
+	defer shortCancel()
+	gotSHA2, err2 := FetchCommit(
+		shortCtx,
+		remote.Transport,
+		Source{RepositoryURL: remote.URL, Branch: "main"},
+		"",
+		HTTPSCredential{},
+		func(_ string, reader *CommitReader) error {
+			<-shortCtx.Done()
+			_, readErr := reader.ListTree(".", 10)
+			return readErr
+		},
+	)
+	if gotSHA2 != sha {
+		t.Fatalf("FetchCommit sha = %q, want %q", gotSHA2, sha)
+	}
+	if !errors.Is(err2, context.DeadlineExceeded) {
+		t.Fatalf(
+			"FetchCommit err = %v, want wrapped context.DeadlineExceeded",
+			err2,
 		)
 	}
 }

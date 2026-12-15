@@ -171,6 +171,9 @@ func deleteProjectArgoState(
 	} else if count != 0 {
 		return ErrArgoHistory
 	}
+	if err := q.DeleteProjectReleaseArgoGitSnapshots(ctx, projectID); err != nil {
+		return err
+	}
 	if err := q.DeleteUnpublishedArgoPackageProjectBundles(ctx, projectID); err != nil {
 		return err
 	}

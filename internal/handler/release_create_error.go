@@ -16,7 +16,9 @@ func (h *ReleaseHandler) NewRelease(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid project ID", http.StatusBadRequest)
 		return
 	}
-	h.renderReleaseCreateForm(w, r, projectID, pages.ReleaseFormState{})
+	h.renderReleaseCreateForm(w, r, projectID, pages.ReleaseFormState{
+		AutoCheckGit: r.URL.Query().Get("git_poll") != "1",
+	})
 }
 
 func (h *ReleaseHandler) renderReleaseCreateForm(
@@ -48,6 +50,16 @@ func (h *ReleaseHandler) renderReleaseCreateForm(
 	project.DefaultRepositoryUrl = provenance.PublicRepositoryURL(
 		project.DefaultRepositoryUrl, h.repo.NewScrubber(nil),
 	)
+	if h.gitHooks.ReviewPanel != nil {
+		state.GitReview = h.gitHooks.ReviewPanel(
+			r.Context(),
+			projectID,
+			state.AutoCheckGit,
+			state.GitPreviewToken,
+			state.ApproveGitRevision,
+			state.ConfirmGitReplacement,
+		)
+	}
 	page := pages.NewReleasePage(project, state)
 	if state.Error != "" {
 		path := fmt.Sprintf("/projects/%d/releases", projectID)

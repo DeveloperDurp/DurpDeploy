@@ -99,19 +99,22 @@ func (h *ArgoHandler) renderPackageForm(
 		http.Error(w, "Cannot read package repository", 500)
 		return
 	}
-	if r.Method == http.MethodGet && packageErr != nil &&
-		settings.Connection.SourceMode != "package" && auth.CanAuthor(r.Context()) {
-		target := pages.ArgoSetupReturn{
-			EnvironmentID: environmentID,
-			NewTarget:     r.URL.Query().Get("new_target") == "1",
-		}
-		href := fmt.Sprintf(
-			"/projects/%d/package-repository/edit?from=argocd",
-			project.ID,
-		)
-		http.Redirect(w, r, target.WithTarget(href), http.StatusSeeOther)
+	_, gitSourceErr := h.repo.Queries.GetProjectGitSteps(
+		r.Context(),
+		project.ID,
+	)
+	if gitSourceErr != nil && !errors.Is(gitSourceErr, sql.ErrNoRows) {
+		http.Error(w, "Cannot read Git source", 500)
 		return
 	}
+	hasWorkloadSource := packageErr == nil || gitSourceErr == nil
+	zipSetupHref := pages.ArgoSetupReturn{
+		EnvironmentID: environmentID,
+		NewTarget:     r.URL.Query().Get("new_target") == "1",
+	}.WithTarget(fmt.Sprintf(
+		"/projects/%d/package-repository/edit?from=argocd",
+		project.ID,
+	))
 	instances, err := h.repo.ProjectArgoInstanceGrants(r.Context(), project.ID)
 	if err != nil {
 		http.Error(w, "Cannot read ArgoCD instances", 500)
@@ -125,7 +128,7 @@ func (h *ArgoHandler) renderPackageForm(
 	if setup.Feedback.Message != "" {
 		message = ""
 	}
-	if err := pages.ArgoPackageForm(project, settings, environments, instances, setup, packageErr == nil, message, r.URL.Path).Render(r.Context(), w); err != nil {
+	if err := pages.ArgoPackageForm(project, settings, environments, instances, setup, hasWorkloadSource, zipSetupHref, message, r.URL.Path).Render(r.Context(), w); err != nil {
 		http.Error(w, "Cannot render Application configuration", 500)
 	}
 }
@@ -477,6 +480,9 @@ func argoPackagePreparationError(
 	var folders []string
 	if errors.As(err, &folderError) {
 		folders = folderError.Folders
+		if folderError.Path != "" {
+			path = folderError.Path
+		}
 	}
 	if errors.Is(err, argocd.ErrNoWorkloadYAML) {
 		message = fmt.Sprintf("No workload YAML found in %q.", path)

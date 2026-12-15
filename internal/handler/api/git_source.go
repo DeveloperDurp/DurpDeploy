@@ -14,8 +14,10 @@ import (
 
 	"durpdeploy/internal/auth"
 	"durpdeploy/internal/db"
+	"durpdeploy/internal/gitargocd"
 	"durpdeploy/internal/gitsteps"
 	"durpdeploy/internal/repository"
+	"durpdeploy/internal/stepdefinition"
 )
 
 const gitCheckInterval = time.Minute
@@ -34,8 +36,47 @@ type gitCheckKey struct {
 var activeGitChecks = struct {
 	mu      sync.Mutex
 	entries map[gitCheckKey]bool
+	wakeups map[*sql.DB]chan struct{}
 }{
 	entries: make(map[gitCheckKey]bool),
+	wakeups: make(map[*sql.DB]chan struct{}),
+}
+
+func registerGitPollerWakeup(database *sql.DB) (chan struct{}, func()) {
+	ch := make(chan struct{}, 1)
+	activeGitChecks.mu.Lock()
+	activeGitChecks.wakeups[database] = ch
+	activeGitChecks.mu.Unlock()
+	return ch, func() {
+		activeGitChecks.mu.Lock()
+		if activeGitChecks.wakeups[database] == ch {
+			delete(activeGitChecks.wakeups, database)
+		}
+		activeGitChecks.mu.Unlock()
+	}
+}
+
+func notifyGitPoller(database *sql.DB) {
+	activeGitChecks.mu.Lock()
+	ch := activeGitChecks.wakeups[database]
+	activeGitChecks.mu.Unlock()
+	if ch == nil {
+		return
+	}
+	select {
+	case ch <- struct{}{}:
+	default:
+	}
+}
+
+func isGitCheckActive(database *sql.DB, projectID int64) bool {
+	activeGitChecks.mu.Lock()
+	_, active := activeGitChecks.entries[gitCheckKey{
+		db:        database,
+		projectID: projectID,
+	}]
+	activeGitChecks.mu.Unlock()
+	return active
 }
 
 func beginGitCheck(database *sql.DB, projectID int64) {
@@ -72,13 +113,16 @@ type gitSourceRequest struct {
 
 // swagger:model GitSourceStatus
 type gitSourceStatus struct {
-	Source        gitsteps.Source `json:"source"`
-	HasCredential bool            `json:"has_credential"`
-	CheckedAt     int64           `json:"checked_at"`
-	PendingSHA    string          `json:"pending_sha,omitempty"`
-	AppliedSHA    string          `json:"applied_sha,omitempty"`
-	Drifted       bool            `json:"drifted,omitempty"`
-	LastError     string          `json:"last_error,omitempty"`
+	Source                gitsteps.Source `json:"source"`
+	HasCredential         bool            `json:"has_credential"`
+	CheckedAt             int64           `json:"checked_at"`
+	PendingSHA            string          `json:"pending_sha,omitempty"`
+	AppliedSHA            string          `json:"applied_sha,omitempty"`
+	AppliedArgoCDRevision string          `json:"applied_argocd_revision,omitempty"`
+	Drifted               bool            `json:"drifted,omitempty"`
+	StepsDrifted          bool            `json:"steps_drifted,omitempty"`
+	ArgoCDDrifted         bool            `json:"argocd_drifted,omitempty"`
+	LastError             string          `json:"last_error,omitempty"`
 }
 
 // swagger:route GET /projects/{id}/steps/git-source steps getGitStepSource
@@ -95,8 +139,9 @@ func (h *StepHandler) GetGitStepSource(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var (
-		row     db.ProjectGitStep
-		drifted bool
+		row          db.ProjectGitStep
+		stepsDrifted bool
+		argoDrifted  bool
 	)
 	err := h.repo.WithReadTx(r.Context(), func(q *db.Queries) error {
 		var err error
@@ -104,7 +149,11 @@ func (h *StepHandler) GetGitStepSource(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		drifted, err = gitStepsDrifted(r.Context(), q, row)
+		stepsDrifted, err = gitStepsDrifted(r.Context(), q, row)
+		if err != nil {
+			return err
+		}
+		argoDrifted, err = h.gitArgoDrifted(r.Context(), q, row)
 		return err
 	})
 	if errors.Is(err, sql.ErrNoRows) {
@@ -121,10 +170,16 @@ func (h *StepHandler) GetGitStepSource(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	RespondJSON(w, http.StatusOK, gitSourceStatus{
-		Source: source.Source, HasCredential: source.EncryptedCredential != "",
-		CheckedAt:  row.CheckedAt,
-		PendingSHA: row.PendingSha, AppliedSHA: row.AppliedSha,
-		Drifted: drifted, LastError: row.LastError,
+		Source:                source.Source,
+		HasCredential:         source.EncryptedCredential != "",
+		CheckedAt:             row.CheckedAt,
+		PendingSHA:            row.PendingSha,
+		AppliedSHA:            row.AppliedSha,
+		AppliedArgoCDRevision: row.AppliedArgocdRevision,
+		Drifted:               stepsDrifted || argoDrifted,
+		StepsDrifted:          stepsDrifted,
+		ArgoCDDrifted:         argoDrifted,
+		LastError:             row.LastError,
 	})
 }
 
@@ -177,7 +232,7 @@ func (h *StepHandler) saveGitSource(
 			return err
 		}
 	}
-	return h.repo.WithProjectStepsTx(ctx, projectID, func(q *db.Queries) error {
+	err := h.repo.WithProjectStepsTx(ctx, projectID, func(q *db.Queries) error {
 		old, err := q.GetProjectGitSteps(ctx, projectID)
 		exists := err == nil
 		if !exists && !errors.Is(err, sql.ErrNoRows) {
@@ -210,9 +265,10 @@ func (h *StepHandler) saveGitSource(
 		generation, due := rand.Text(), time.Now().Unix()
 		if exists {
 			if old.SourceJson == string(data) {
-				return nil
+				return scheduleGitCheckInTx(ctx, q, h.repo.DB, projectID, old)
 			}
-			if previousValid && previous.Source == source {
+			if (previousValid && previous.Source == source) ||
+				old.AppliedArgocdSnapshot != "" {
 				return q.ReplaceProjectGitSourceCredential(
 					ctx, db.ReplaceProjectGitSourceCredentialParams{
 						ProjectID: projectID, Generation: generation,
@@ -229,6 +285,10 @@ func (h *StepHandler) saveGitSource(
 			SourceJson: string(data), NextCheckAt: due,
 		})
 	})
+	if err == nil {
+		notifyGitPoller(h.repo.DB)
+	}
+	return err
 }
 
 // swagger:route DELETE /projects/{id}/steps/git-source steps removeGitStepSource
@@ -255,6 +315,11 @@ func (h *StepHandler) disconnectGitSource(
 	projectID int64,
 ) error {
 	return h.repo.WithProjectStepsTx(ctx, projectID, func(q *db.Queries) error {
+		if err := restoreArgoLegacyPathsOnDisconnect(
+			ctx, q, projectID,
+		); err != nil {
+			return err
+		}
 		return q.DeleteProjectGitSteps(ctx, projectID)
 	})
 }
@@ -301,30 +366,44 @@ func (h *StepHandler) scheduleGitCheckNow(
 	ctx context.Context,
 	projectID int64,
 ) error {
-	return h.repo.WithProjectStepsTx(ctx, projectID, func(q *db.Queries) error {
+	err := h.repo.WithProjectStepsTx(ctx, projectID, func(q *db.Queries) error {
 		row, err := q.GetProjectGitSteps(ctx, projectID)
 		if err != nil {
 			return err
 		}
-		if markGitRecheckIfActive(h.repo.DB, projectID) {
-			return nil
-		}
-		now := time.Now().Unix()
-		desiredDue := max(
-			now,
-			row.CheckedAt+int64(gitCheckCooldown/time.Second),
-		)
-		if row.NextCheckAt <= desiredDue {
-			return nil
-		}
-		_, err = q.ClaimProjectGitSteps(ctx, db.ClaimProjectGitStepsParams{
-			NextDue:     desiredDue,
-			ProjectID:   projectID,
-			Generation:  row.Generation,
-			PreviousDue: row.NextCheckAt,
-		})
-		return err
+		return scheduleGitCheckInTx(ctx, q, h.repo.DB, projectID, row)
 	})
+	if err == nil {
+		notifyGitPoller(h.repo.DB)
+	}
+	return err
+}
+
+func scheduleGitCheckInTx(
+	ctx context.Context,
+	q *db.Queries,
+	database *sql.DB,
+	projectID int64,
+	row db.ProjectGitStep,
+) error {
+	if markGitRecheckIfActive(database, projectID) {
+		return nil
+	}
+	now := time.Now().Unix()
+	desiredDue := max(
+		now,
+		row.CheckedAt+int64(gitCheckCooldown/time.Second),
+	)
+	if row.NextCheckAt <= desiredDue {
+		return nil
+	}
+	_, err := q.ClaimProjectGitSteps(ctx, db.ClaimProjectGitStepsParams{
+		NextDue:     desiredDue,
+		ProjectID:   projectID,
+		Generation:  row.Generation,
+		PreviousDue: row.NextCheckAt,
+	})
+	return err
 }
 
 func (h *StepHandler) requireGitProjectAdmin(
@@ -347,6 +426,9 @@ func writeGitSourceChange(w http.ResponseWriter, err error) {
 		w.WriteHeader(http.StatusNoContent)
 	case errors.Is(err, errInvalidGitSource):
 		RespondError(w, http.StatusBadRequest, err.Error())
+	case errors.Is(err, errGitArgoTargetBusy),
+		errors.Is(err, errArgoGitExternalApp):
+		RespondError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, sql.ErrNoRows):
 		RespondError(w, http.StatusNotFound, "Project not found")
 	default:
@@ -361,6 +443,8 @@ func writeGitSourceChange(w http.ResponseWriter, err error) {
 
 // RunGitStepChecks periodically stages revisions without writing project steps.
 func (h *StepHandler) RunGitStepChecks(ctx context.Context) {
+	wakeup, unregister := registerGitPollerWakeup(h.repo.DB)
+	defer unregister()
 	ticker := time.NewTicker(gitPollTick)
 	defer ticker.Stop()
 	for {
@@ -368,42 +452,47 @@ func (h *StepHandler) RunGitStepChecks(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			due, err := h.repo.Queries.ListDueProjectGitSteps(
-				ctx,
-				time.Now().Unix(),
-			)
-			if err != nil {
-				slog.Error("cannot list due Git sources", "error", err)
-				continue
-			}
-			// ponytail: bounded batch concurrency (4); dedicated worker pool
-			// if multi-project poll volume grows beyond periodic batches.
-			sem := make(chan struct{}, gitCheckConcurrency)
-			var wg sync.WaitGroup
-			for _, row := range due {
-				select {
-				case <-ctx.Done():
-					wg.Wait()
-					return
-				case sem <- struct{}{}:
-				}
-				wg.Go(func() {
-					defer func() { <-sem }()
-					if err := h.checkGitSource(ctx, row); err != nil &&
-						ctx.Err() == nil {
-						slog.Error(
-							"cannot save Git check",
-							"project_id",
-							row.ProjectID,
-							"error",
-							err,
-						)
-					}
-				})
-			}
-			wg.Wait()
+		case <-wakeup:
 		}
+		h.pollDueGitSources(ctx)
 	}
+}
+
+func (h *StepHandler) pollDueGitSources(ctx context.Context) {
+	due, err := h.repo.Queries.ListDueProjectGitSteps(
+		ctx,
+		time.Now().Unix(),
+	)
+	if err != nil {
+		slog.Error("cannot list due Git sources", "error", err)
+		return
+	}
+	// ponytail: bounded batch concurrency (4); dedicated worker pool
+	// if multi-project poll volume grows beyond periodic batches.
+	sem := make(chan struct{}, gitCheckConcurrency)
+	var wg sync.WaitGroup
+	for _, row := range due {
+		select {
+		case <-ctx.Done():
+			wg.Wait()
+			return
+		case sem <- struct{}{}:
+		}
+		wg.Go(func() {
+			defer func() { <-sem }()
+			if err := h.checkGitSource(ctx, row); err != nil &&
+				ctx.Err() == nil {
+				slog.Error(
+					"cannot save Git check",
+					"project_id",
+					row.ProjectID,
+					"error",
+					err,
+				)
+			}
+		})
+	}
+	wg.Wait()
 }
 
 func (h *StepHandler) checkGitSource(
@@ -442,7 +531,7 @@ func (h *StepHandler) checkGitSource(
 		ProjectID: row.ProjectID, Generation: row.Generation, NextCheckAt: next,
 	}
 	if err := h.fetchGitCandidate(ctx, row, &result); err != nil {
-		result.LastError = err.Error()
+		result.LastError = sanitizeGitCheckError(err)
 	}
 	result.CheckedAt = time.Now().Unix()
 	saveErr = h.repo.WithProjectStepsTx(
@@ -456,8 +545,45 @@ func (h *StepHandler) checkGitSource(
 			if err != nil || current.Generation != row.Generation {
 				return err
 			}
+			if current.AppliedArgocdSnapshot != row.AppliedArgocdSnapshot {
+				// An ArgoCD revision was approved while this fetch was in
+				// flight; discard the candidate and recheck against the new
+				// applied workload boundary.
+				markGitRecheckIfActive(h.repo.DB, row.ProjectID)
+				return nil
+			}
 			if result.PendingSha == current.AppliedSha {
-				result.PendingSha, result.PendingSteps = "", ""
+				if appliedSourceMatches(current) {
+					result.PendingSha = ""
+					result.PendingSteps = ""
+					result.PendingArgocdSnapshot = ""
+				} else if current.AppliedSourceJson == "" &&
+					result.PendingArgocdSnapshot == "" {
+					// Upgraded Steps-only source at its already-applied
+					// commit with no argocd.yaml discovered: backfill applied
+					// source so subsequent polls can short-circuit.
+					var stored repository.StoredGitStepSource
+					if json.Unmarshal(
+						[]byte(current.SourceJson), &stored,
+					) == nil {
+						if srcBytes, err := json.Marshal(
+							normalizeGitSource(stored.Source),
+						); err == nil {
+							if err := q.BackfillProjectGitAppliedSource(
+								ctx,
+								db.BackfillProjectGitAppliedSourceParams{
+									AppliedSourceJson: string(srcBytes),
+									ProjectID:         row.ProjectID,
+								},
+							); err != nil {
+								return err
+							}
+						}
+					}
+					result.PendingSha = ""
+					result.PendingSteps = ""
+					result.PendingArgocdSnapshot = ""
+				}
 			}
 			return q.SaveProjectGitCheck(ctx, result)
 		},
@@ -475,43 +601,131 @@ func (h *StepHandler) fetchGitCandidate(
 		return errors.New("saved Git source is invalid")
 	}
 	known := row.PendingSha
-	if known == "" {
+	if known == "" && appliedSourceMatches(row) {
 		known = row.AppliedSha
 	}
 	credential, err := h.repo.DecryptGitCredential(source.EncryptedCredential)
 	if err != nil {
-		result.PendingSha, result.PendingSteps = row.PendingSha, row.PendingSteps
+		preservePendingGitCheck(row, result)
 		return err
 	}
-	revision, err := gitsteps.Fetch(
+	folder := normalizeGitSource(source.Source).Folder
+	var baseDenyPaths []string
+	if row.AppliedArgocdSnapshot != "" {
+		if appliedSnap, decErr := h.repo.DecryptGitArgoSnapshot(
+			row.AppliedArgocdSnapshot,
+		); decErr == nil && appliedSnap.Manifest.WorkloadPath != "" {
+			baseDenyPaths = append(
+				baseDenyPaths, appliedSnap.Manifest.WorkloadPath,
+			)
+		}
+	}
+	var (
+		fetched      bool
+		hasStepsFile bool
+		fetchedSteps []stepdefinition.Definition
+		fetchedArgo  *gitargocd.Snapshot
+	)
+	fetchFn := h.fetchCommit
+	if fetchFn == nil {
+		fetchFn = gitsteps.FetchCommit
+	}
+	sha, err := fetchFn(
 		ctx,
 		h.repo.ArtifactClient.HTTP.Transport,
 		source.Source,
 		known,
 		credential,
+		func(_ string, reader *gitsteps.CommitReader) error {
+			fetched = true
+			var readErr error
+			hasStepsFile, readErr = reader.HasFile(folder, "steps.yaml")
+			if readErr != nil {
+				return readErr
+			}
+			hasArgoFile, readErr := reader.HasFile(
+				folder, gitargocd.ManifestFile,
+			)
+			if readErr != nil {
+				return readErr
+			}
+			if !hasStepsFile && !hasArgoFile {
+				return fmt.Errorf(
+					"cannot find steps.yaml or %s in %q",
+					gitargocd.ManifestFile,
+					folder,
+				)
+			}
+			denyPaths := append([]string(nil), baseDenyPaths...)
+			if hasArgoFile {
+				snap, snapErr := gitargocd.ReadSnapshot(reader, folder)
+				if snapErr != nil {
+					return snapErr
+				}
+				fetchedArgo = &snap
+				denyPaths = append(denyPaths, snap.Manifest.WorkloadPath)
+			}
+			if hasStepsFile {
+				fetchedSteps, readErr = gitsteps.ReadSteps(
+					reader, folder, denyPaths...,
+				)
+				if readErr != nil {
+					return readErr
+				}
+			}
+			return nil
+		},
 	)
 	if err != nil {
-		if revision.CommitSHA == "" || ctx.Err() != nil ||
+		if sha == "" || ctx.Err() != nil ||
 			errors.Is(err, context.DeadlineExceeded) ||
 			errors.Is(err, context.Canceled) {
 			// Preserve an already staged preview across transient fetch errors.
-			result.PendingSha = row.PendingSha
-			result.PendingSteps = row.PendingSteps
+			preservePendingGitCheck(row, result)
 		}
 		return err
 	}
-	if revision.Steps == nil {
-		result.PendingSha, result.PendingSteps = row.PendingSha, row.PendingSteps
+	if !fetched {
+		preservePendingGitCheck(row, result)
 		return nil
 	}
-	if err := prepareGitSteps(ctx, h.repo, row.ProjectID, revision.Steps); err != nil {
-		return err
+	var pendingSteps string
+	if hasStepsFile {
+		if err := prepareGitSteps(
+			ctx, h.repo, row.ProjectID, fetchedSteps,
+		); err != nil {
+			return err
+		}
+		data, err := json.Marshal(fetchedSteps)
+		if err != nil {
+			return err
+		}
+		pendingSteps = string(data)
 	}
-	data, err := json.Marshal(revision.Steps)
-	if err == nil {
-		result.PendingSha, result.PendingSteps = revision.CommitSHA, string(
-			data,
-		)
+	var pendingArgo string
+	if fetchedArgo != nil {
+		if _, err := h.validateGitArgoSnapshot(
+			ctx, h.repo.Queries, row.ProjectID, *fetchedArgo, false,
+		); err != nil {
+			return err
+		}
+		ciphertext, err := h.repo.EncryptGitArgoSnapshot(*fetchedArgo)
+		if err != nil {
+			return err
+		}
+		pendingArgo = ciphertext
 	}
-	return err
+	result.PendingSha = sha
+	result.PendingSteps = pendingSteps
+	result.PendingArgocdSnapshot = pendingArgo
+	return nil
+}
+
+func preservePendingGitCheck(
+	row db.ProjectGitStep,
+	result *db.SaveProjectGitCheckParams,
+) {
+	result.PendingSha = row.PendingSha
+	result.PendingSteps = row.PendingSteps
+	result.PendingArgocdSnapshot = row.PendingArgocdSnapshot
 }

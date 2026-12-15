@@ -1,5 +1,6 @@
 package api
 
+import "crypto/sha256"
 import "fmt"
 import "strings"
 import "durpdeploy/internal/auth"
@@ -7,8 +8,27 @@ import "durpdeploy/internal/gitsteps"
 import "durpdeploy/views/layouts"
 import "durpdeploy/views/pages"
 
+func gitStatusPanelAttrs(
+	id int64,
+	open bool,
+	state gitPanelState,
+) templ.Attributes {
+	if !open || state.row.SourceJson == "" ||
+		(state.row.CheckedAt > 0 && !state.queued) {
+		return nil
+	}
+	return templ.Attributes{
+		"hx-get":     fmt.Sprintf("/projects/%d/edit?section=git", id),
+		"hx-trigger": "every 2s",
+		"hx-target":  "#git-status-panel",
+		"hx-select":  "#git-status-panel",
+		"hx-swap":    "outerHTML",
+		"hx-sync":    "this:drop",
+	}
+}
+
 templ gitStepPanel(id int64, admin bool, open bool, state gitPanelState) {
-	@pages.ProjectSettingsSection("git-steps", "Git Steps", open) {
+	@pages.ProjectSettingsSection("git-steps", "Git", open) {
 		<div class={ "grid gap-6", templ.KV("lg:grid-cols-2", admin && pages.CanWrite(ctx)) }>
 			if admin && pages.CanWrite(ctx) {
 				<div class="min-w-0 space-y-3">
@@ -18,7 +38,7 @@ templ gitStepPanel(id int64, admin bool, open bool, state gitPanelState) {
 							Repository URL
 							<input class="input input-bordered w-full" type="url" name="repository_url" required value={ state.source.RepositoryURL } placeholder="https://git.example.com/team/deploy.git" aria-describedby="git-repository-help"/>
 						</label>
-						<p id="git-repository-help" class="text-sm opacity-70">Use the HTTPS clone URL.</p>
+						<p id="git-repository-help" class="text-sm opacity-70">Use the HTTPS clone URL. Reads <code>steps.yaml</code> and <code>argocd.yaml</code> from the manifest folder.</p>
 						<div class="grid gap-3 sm:grid-cols-2">
 							<label class="flex flex-col gap-1">
 								Branch
@@ -113,7 +133,7 @@ templ gitStepPanel(id int64, admin bool, open bool, state gitPanelState) {
 					}
 				</div>
 			}
-			<div class="min-w-0 space-y-3">
+			<div id="git-status-panel" class="min-w-0 space-y-3" { gitStatusPanelAttrs(id, open, state)... }>
 				if !(admin && pages.CanWrite(ctx)) && state.row.SourceJson != "" {
 					<p class="break-all">{ state.source.RepositoryURL } · { state.source.Branch }</p>
 				}
@@ -153,7 +173,7 @@ templ gitStepPanel(id int64, admin bool, open bool, state gitPanelState) {
 						</form>
 					</div>
 					if state.queued && state.row.CheckedAt > 0 {
-						<p role="status">Git check queued. Select Refresh Git Status shortly to view results.</p>
+						<p role="status">Git check queued. Status refreshes automatically.</p>
 					}
 					if state.row.LastError != "" {
 						<p role="status">{ state.row.LastError }</p>
@@ -168,39 +188,20 @@ templ gitStepPanel(id int64, admin bool, open bool, state gitPanelState) {
 					if state.drifted {
 						<p role="status" class="text-warning">Project steps were modified after the applied Git commit. Approving a future Git revision may overwrite manual changes.</p>
 					}
+					if state.argoDrifted {
+						<p role="status" class="text-warning" data-git-argocd-drift>ArgoCD target settings were modified after the applied Git commit. Approving a future Git revision may overwrite manual changes.</p>
+					}
 				}
 				if state.preview.CommitSHA != "" {
 					<h2 class="font-bold">Pending Git Preview</h2>
 					<p class="break-all">{ state.preview.RepositoryURL } · { state.preview.Branch } · <code>{ state.preview.CommitSHA }</code></p>
-					if len(state.preview.Changes) == 0 {
+					if len(state.preview.Changes) == 0 && state.preview.ArgoCD == nil {
 						<p>No step changes in this revision.</p>
-					} else {
-						<ul class="list-disc pl-5">
-							for _, change := range state.preview.Changes {
-								<li class="break-words">
-									{ change.Name } ({ change.Action })
-									if change.FromPosition > 0 && change.ToPosition > 0 && change.FromPosition != change.ToPosition {
-										{ fmt.Sprintf(" · position %d → %d", change.FromPosition, change.ToPosition) }
-									} else if change.ToPosition > 0 {
-										{ fmt.Sprintf(" · position %d", change.ToPosition) }
-									} else if change.FromPosition > 0 {
-										{ fmt.Sprintf(" · position %d", change.FromPosition) }
-									}
-									if change.Diff != "" {
-										<details class="mt-1">
-											<summary class="cursor-pointer text-xs link">View diff</summary>
-											<pre class="mt-1 min-w-0 overflow-x-auto whitespace-pre-wrap wrap-anywhere rounded-box bg-base-100 p-2 font-mono text-xs">
-												<code>
-													for line := range strings.Lines(change.Diff) {
-														<span class={ templ.KV("bg-success text-success-content", strings.HasPrefix(line, "+") && !strings.HasPrefix(line, "+++")), templ.KV("bg-error text-error-content", strings.HasPrefix(line, "-") && !strings.HasPrefix(line, "---")) }>{ line }</span>
-													}
-												</code>
-											</pre>
-										</details>
-									}
-								</li>
-							}
-						</ul>
+					} else if len(state.preview.Changes) > 0 {
+						@gitStepChangesList(state.preview.Changes)
+					}
+					if state.preview.ArgoCD != nil {
+						@gitArgoPreviewSection(*state.preview.ArgoCD)
 					}
 					if pages.CanWrite(ctx) && auth.CanAuthor(ctx) {
 						<form method="post" action={ fmt.Sprintf("/projects/%d/steps/git-import", id) } hx-boost="false" class="space-y-2">
@@ -224,9 +225,9 @@ templ gitStepPanel(id int64, admin bool, open bool, state gitPanelState) {
 templ gitExportPushDialog(id int64, baseBranch string, hasCredential bool) {
 	<dialog id="git-export-push-dialog" x-ref="exportPushDialog" class="modal" aria-labelledby="git-export-push-title">
 		<div class="modal-box space-y-4">
-			<h3 id="git-export-push-title" class="text-lg font-bold">Push steps to Git</h3>
+			<h3 id="git-export-push-title" class="text-lg font-bold">Push configuration to Git</h3>
 			<p class="text-sm opacity-70">
-				Commits current project steps to a new branch off <code>{ baseBranch }</code> without modifying existing branches.
+				Commits current project steps and any managed ArgoCD configuration and applied workloads to a new branch off <code>{ baseBranch }</code> without modifying existing branches.
 			</p>
 			<form
 				id="git-export-push-form"
@@ -317,9 +318,233 @@ templ gitStepPushWebResult(path string, result gitsteps.PushResult) {
 	}
 }
 
+func releaseGitApprovalID(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return fmt.Sprintf("release-git-approval-%x", sum[:12])
+}
+
+func releaseGitReviewAttrs(
+	id int64,
+	autoCheck bool,
+	canAuthor bool,
+	state gitPanelState,
+) templ.Attributes {
+	if state.row.SourceJson == "" {
+		return nil
+	}
+	if state.row.CheckedAt == 0 || state.queued {
+		return templ.Attributes{
+			"hx-get":     fmt.Sprintf("/projects/%d/releases/new?git_poll=1", id),
+			"hx-trigger": "every 2s",
+			"hx-target":  "#release-git-review",
+			"hx-select":  "#release-git-review",
+			"hx-swap":    "outerHTML",
+			"hx-sync":    "closest form:abort",
+		}
+	}
+	if autoCheck && canAuthor {
+		return templ.Attributes{
+			"hx-post":    fmt.Sprintf("/projects/%d/steps/git-check?view=release", id),
+			"hx-trigger": "load",
+			"hx-target":  "#release-git-review",
+			"hx-select":  "#release-git-review",
+			"hx-swap":    "outerHTML",
+			"hx-sync":    "closest form:abort",
+		}
+	}
+	return nil
+}
+
+templ gitStepChangesList(changes []gitStepChange) {
+	<ul class="list-disc pl-5">
+		for _, change := range changes {
+			<li class="break-words">
+				{ change.Name } ({ change.Action })
+				if change.FromPosition > 0 && change.ToPosition > 0 && change.FromPosition != change.ToPosition {
+					{ fmt.Sprintf(" · position %d → %d", change.FromPosition, change.ToPosition) }
+				} else if change.ToPosition > 0 {
+					{ fmt.Sprintf(" · position %d", change.ToPosition) }
+				} else if change.FromPosition > 0 {
+					{ fmt.Sprintf(" · position %d", change.FromPosition) }
+				}
+				if change.Diff != "" {
+					<details class="mt-1">
+						<summary class="cursor-pointer text-xs link">View diff</summary>
+						<pre class="mt-1 min-w-0 overflow-x-auto whitespace-pre-wrap wrap-anywhere rounded-box bg-base-100 p-2 font-mono text-xs">
+							<code>
+								for line := range strings.Lines(change.Diff) {
+									<span class={ templ.KV("bg-success text-success-content", strings.HasPrefix(line, "+") && !strings.HasPrefix(line, "+++")), templ.KV("bg-error text-error-content", strings.HasPrefix(line, "-") && !strings.HasPrefix(line, "---")) }>{ line }</span>
+								}
+							</code>
+						</pre>
+					</details>
+				}
+			</li>
+		}
+	</ul>
+}
+
+templ releaseGitReviewPanel(id int64, state gitPanelState, autoCheck bool, approveChecked bool, confirmChecked bool) {
+	{{ canAuthor := pages.CanWrite(ctx) && auth.CanAuthor(ctx) }}
+	<div
+		id="release-git-review"
+		data-release-git-review
+		class="border border-base-300 rounded-box p-4 space-y-3"
+		{ releaseGitReviewAttrs(id, autoCheck, canAuthor, state)... }
+	>
+		<div class="flex flex-wrap items-center justify-between gap-2">
+			<div class="min-w-0">
+				<h2 class="font-semibold">Git changes</h2>
+				if state.row.SourceJson != "" {
+					<p class="text-xs opacity-70 break-all">{ state.source.RepositoryURL } · { state.source.Branch }</p>
+				}
+			</div>
+			if canAuthor && state.row.SourceJson != "" {
+				<button
+					id="release-check-git-now"
+					type="button"
+					class="btn btn-ghost btn-xs"
+					hx-post={ fmt.Sprintf("/projects/%d/steps/git-check?view=release", id) }
+					hx-target="#release-git-review"
+					hx-select="#release-git-review"
+					hx-swap="outerHTML"
+					hx-sync="closest form:abort"
+				>Check Git Now</button>
+			}
+		</div>
+		if state.message != "" {
+			<p role="status" class="text-sm text-warning">{ state.message }</p>
+		}
+		if state.row.SourceJson != "" && (state.row.CheckedAt == 0 || state.queued) {
+			<p role="status" class="text-sm opacity-75">Checking Git for pending changes. Status refreshes automatically.</p>
+		}
+		if state.row.LastError != "" {
+			<p role="status" class="text-sm text-warning">{ state.row.LastError }</p>
+		}
+		if state.preview.CommitSHA != "" {
+			<p class="text-sm break-all">Pending commit <code>{ state.preview.CommitSHA }</code></p>
+			if len(state.preview.Changes) > 0 {
+				@gitStepChangesList(state.preview.Changes)
+			}
+			if state.preview.ArgoCD != nil {
+				@gitArgoPreviewSection(*state.preview.ArgoCD)
+			}
+			if canAuthor {
+				<input type="hidden" name="git_preview_token" value={ state.preview.PreviewToken }/>
+				<div
+					id={ releaseGitApprovalID(state.preview.PreviewToken) }
+					hx-preserve
+					class="space-y-2 pt-2 border-t border-base-300"
+				>
+					<label class="flex items-start gap-2 cursor-pointer">
+						<input
+							class="checkbox checkbox-sm mt-0.5"
+							type="checkbox"
+							name="approve_git_revision"
+							value="true"
+							checked?={ approveChecked }
+						/>
+						<span class="text-sm">Approve and import this Git commit with this release</span>
+					</label>
+					if state.preview.RequiresConfirmation {
+						<label class="flex items-start gap-2 cursor-pointer">
+							<input
+								class="checkbox checkbox-sm mt-0.5"
+								type="checkbox"
+								name="confirm_git_replacement"
+								value="true"
+								checked?={ confirmChecked }
+							/>
+							<span class="text-sm text-warning">Confirm replacing manual edits or removed steps/workloads</span>
+						</label>
+					}
+				</div>
+			}
+		} else if state.row.CheckedAt > 0 && !state.queued && state.row.LastError == "" && state.message == "" && state.row.PendingSha == "" {
+			if state.row.AppliedSha != "" {
+				<p class="text-sm opacity-75 break-all">Up to date with applied commit <code>{ state.row.AppliedSha }</code>.</p>
+			} else {
+				<p class="text-sm opacity-75">No pending Git changes.</p>
+			}
+		}
+		if state.drifted {
+			<p role="status" class="text-xs text-warning">Project steps were modified after the applied Git commit.</p>
+		}
+		if state.argoDrifted {
+			<p role="status" class="text-xs text-warning">ArgoCD target settings were modified after the applied Git commit.</p>
+		}
+	</div>
+}
+
+templ gitArgoPreviewSection(argo gitArgoPreviewSummary) {
+	<div class="space-y-2 rounded-box border border-base-300 bg-base-100 p-3 text-sm" data-git-argocd-preview>
+		<h3 class="font-semibold">ArgoCD Workloads</h3>
+		<p class="text-xs opacity-75 break-all">
+			Workload folder: <code>{ argo.WorkloadPath }</code>
+		</p>
+		if len(argo.Inspections) > 0 {
+			<ul class="list-disc pl-5 text-xs space-y-1" data-git-argocd-inspections>
+				for _, item := range argo.Inspections {
+					<li class="break-words">
+						if item.Environment != "" {
+							<strong>{ item.Environment }</strong>{ ": " }
+						}
+						<code>{ item.ManifestPath }</code>
+						{ " · " }{ item.Mode }
+						if item.ChartName != "" {
+							{ fmt.Sprintf(" (%s %s)", item.ChartName, item.ChartVersion) }
+						}
+						if item.ResourceCount > 0 {
+							{ fmt.Sprintf(" · %d resources", item.ResourceCount) }
+						}
+					</li>
+				}
+			</ul>
+		}
+		if len(argo.TargetChanges) > 0 {
+			<div class="space-y-1" data-git-argocd-target-changes>
+				<p class="text-xs font-medium">Target manifest path changes</p>
+				<ul class="list-disc pl-5 text-xs">
+					for _, change := range argo.TargetChanges {
+						<li class="break-words">
+							<strong>{ change.Environment }</strong>: <code>{ change.BeforeManifestPath }</code> → <code>{ change.AfterManifestPath }</code>
+						</li>
+					}
+				</ul>
+			</div>
+		}
+		if len(argo.FileChanges) == 0 {
+			<p class="text-xs opacity-75">No workload file changes in this revision.</p>
+		} else {
+			<div class="space-y-1" data-git-argocd-file-changes>
+				<p class="text-xs font-medium">Workload file changes</p>
+				<ul class="list-disc pl-5 text-xs space-y-1">
+					for _, fc := range argo.FileChanges {
+						<li class="break-words">
+							<code>{ fc.Path }</code> ({ fc.Action })
+							if fc.Diff != "" {
+								<details class="mt-1">
+									<summary class="cursor-pointer text-xs link">View diff</summary>
+									<pre class="mt-1 min-w-0 overflow-x-auto whitespace-pre-wrap wrap-anywhere rounded-box bg-base-200 p-2 font-mono text-xs">
+										<code>
+											for line := range strings.Lines(fc.Diff) {
+												<span class={ templ.KV("bg-success text-success-content", strings.HasPrefix(line, "+") && !strings.HasPrefix(line, "+++")), templ.KV("bg-error text-error-content", strings.HasPrefix(line, "-") && !strings.HasPrefix(line, "---")) }>{ line }</span>
+											}
+										</code>
+									</pre>
+								</details>
+							}
+						</li>
+					}
+				</ul>
+			</div>
+		}
+	</div>
+}
+
 templ gitStepWebError(path string, message string) {
-	@layouts.Base("Git Steps", path) {
-		<h1 class="text-xl font-bold">Git Steps</h1>
+	@layouts.Base("Git", path) {
+		<h1 class="text-xl font-bold">Git</h1>
 		<p role="alert">{ message }</p>
 		<a class="link" href={ path }>Back to Edit Project</a>
 	}

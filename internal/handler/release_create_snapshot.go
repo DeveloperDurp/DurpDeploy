@@ -17,6 +17,24 @@ var ErrReleaseStepsRevision = errors.New(
 	"project steps changed; preview and import the intended revision again",
 )
 
+var (
+	ErrReleaseGitImportNotFound = errors.New("git source not configured")
+	ErrReleaseGitImportConflict = errors.New("git import conflict")
+)
+
+type ReleaseGitImport struct {
+	PreviewToken       string
+	ConfirmReplacement bool
+	AppliedSHA         string
+	Apply              func(
+		ctx context.Context,
+		q *db.Queries,
+		projectID int64,
+		previewToken string,
+		confirmReplacement bool,
+	) (string, error)
+}
+
 func CreateReleaseSnapshot(
 	ctx context.Context,
 	repo *repository.Repository,
@@ -41,13 +59,36 @@ func CreateReleaseWithStepRevision(
 	projectID int64, version string, source provenance.Source,
 	request repository.IdempotencyRequest, stepsRevision string,
 ) (db.Release, error) {
+	return CreateReleaseWithGitImport(
+		ctx, repo, projectID, version, source, request, stepsRevision, nil,
+	)
+}
+
+func CreateReleaseWithGitImport(
+	ctx context.Context, repo *repository.Repository,
+	projectID int64, version string, source provenance.Source,
+	request repository.IdempotencyRequest, stepsRevision string,
+	gitImport *ReleaseGitImport,
+) (db.Release, error) {
 	scrubber := repo.NewScrubber(nil)
 	if err := source.ValidateWithScrubber(scrubber); err != nil {
 		return db.Release{}, err
 	}
-	snapshot, err := buildReleaseSnapshot(ctx, repo, projectID, stepsRevision)
-	if err != nil {
-		return db.Release{}, err
+	importingGit := gitImport != nil && gitImport.PreviewToken != ""
+	var (
+		snapshot releaseSnapshotData
+		err      error
+	)
+	if !importingGit {
+		snapshot, err = buildReleaseSnapshot(
+			ctx,
+			repo,
+			projectID,
+			stepsRevision,
+		)
+		if err != nil {
+			return db.Release{}, err
+		}
 	}
 	snapshot.artifact, err = repo.CaptureProjectArtifact(
 		ctx, projectID, version,
@@ -56,14 +97,66 @@ func CreateReleaseWithStepRevision(
 		return db.Release{}, err
 	}
 	var release db.Release
-	err = repo.WithCreationTx(ctx, func(queries *db.Queries) error {
-		if _, err := queries.LockProject(ctx, projectID); err != nil {
-			return err
+	runTx := func(fn func(*db.Queries) error) error {
+		return repo.WithCreationTx(ctx, func(queries *db.Queries) error {
+			if _, err := queries.LockProject(ctx, projectID); err != nil {
+				return err
+			}
+			return fn(queries)
+		})
+	}
+	if importingGit {
+		runTx = func(fn func(*db.Queries) error) error {
+			return repo.WithProjectStepApprovalTx(ctx, projectID, fn)
 		}
+	}
+	var appliedSHA string
+	err = runTx(func(queries *db.Queries) error {
+		appliedSHA = ""
 		if err := request.Claim(ctx, queries); err != nil {
 			return err
 		}
+		activeSnapshot := snapshot
+		if importingGit {
+			if gitImport.Apply == nil {
+				return ErrReleaseGitImportConflict
+			}
+			sha, err := gitImport.Apply(
+				ctx, queries, projectID,
+				gitImport.PreviewToken, gitImport.ConfirmReplacement,
+			)
+			if err != nil {
+				return err
+			}
+			appliedSHA = sha
+			rebuilt, err := buildReleaseSnapshotInTx(
+				ctx, repo, queries, projectID, "",
+			)
+			if err != nil {
+				return err
+			}
+			rebuilt.artifact = snapshot.artifact
+			activeSnapshot = rebuilt
+		} else {
+			currentArgoKey, err := readArgoGitRevisionKey(
+				ctx, queries, projectID,
+			)
+			if err != nil {
+				return err
+			}
+			if currentArgoKey != snapshot.argoGitVersion {
+				rebuilt, err := buildReleaseSnapshotInTx(
+					ctx, repo, queries, projectID, stepsRevision,
+				)
+				if err != nil {
+					return err
+				}
+				rebuilt.artifact = snapshot.artifact
+				activeSnapshot = rebuilt
+			}
+		}
 		repositoryURL := source.RepositoryURL
+		commitSHA := source.CommitSHA
 		if repositoryURL == "" {
 			project, err := queries.GetProject(ctx, projectID)
 			if err != nil {
@@ -77,14 +170,20 @@ func CreateReleaseWithStepRevision(
 			}
 			repositoryURL = inherited.RepositoryURL
 		}
-		var err error
+		argoGit := activeSnapshot.argoGit
+		if argoGit != nil && repositoryURL == "" && commitSHA == "" {
+			repositoryURL = argoGit.RepositoryURL
+			commitSHA = argoGit.CommitSHA
+			argoGit.InferredProvenance = argoGitInferredRepo |
+				argoGitInferredCommit
+		}
 		release, err = queries.CreateReleaseWithProvenance(ctx,
 			db.CreateReleaseWithProvenanceParams{
 				ProjectID:     projectID,
 				Version:       version,
-				StepsJson:     snapshot.stepsJSON,
+				StepsJson:     activeSnapshot.stepsJSON,
 				RepositoryUrl: repositoryURL,
-				CommitSha:     source.CommitSHA,
+				CommitSha:     commitSHA,
 				ArtifactRef:   source.ArtifactRef,
 				CiRunUrl:      source.CIRunURL,
 			})
@@ -95,7 +194,7 @@ func CreateReleaseWithStepRevision(
 			ctx,
 			queries,
 			release.ID,
-			snapshot.variables,
+			activeSnapshot.variables,
 		); err != nil {
 			return err
 		}
@@ -107,14 +206,26 @@ func CreateReleaseWithStepRevision(
 		); err != nil {
 			return err
 		}
-		if err := snapshot.artifact.Insert(
+		if err := activeSnapshot.artifact.Insert(
 			ctx,
 			queries,
 			release.ID,
 		); err != nil {
 			return err
 		}
+		if err := argoGit.insert(
+			ctx,
+			repo,
+			queries,
+			projectID,
+			release.ID,
+		); err != nil {
+			return err
+		}
 		return request.Complete(ctx, queries, release)
 	})
+	if err == nil && importingGit {
+		gitImport.AppliedSHA = appliedSHA
+	}
 	return release, err
 }

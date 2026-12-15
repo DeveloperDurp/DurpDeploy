@@ -136,12 +136,10 @@ func (r *Repository) lockArgoPackagePlan(
 	if err != nil || source.SourceKey != bundle.SourceKey {
 		return release, connection, argocd.ErrChanged
 	}
-	pin, err := q.GetReleaseArtifact(ctx, release.ID)
-	if err != nil {
+	if err := verifyArgoBundleSource(
+		ctx, q, release.ID, bundle,
+	); err != nil {
 		return release, connection, err
-	}
-	if !argoPackagePinMatches(pin, bundle) {
-		return release, connection, argocd.ErrChanged
 	}
 	return release, connection, nil
 }

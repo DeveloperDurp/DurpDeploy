@@ -448,7 +448,10 @@ func newRouter(
 
 		vh := handler.NewVariableHandler(repo)
 
-		rh := handler.NewReleaseHandler(repo)
+		rh := handler.NewReleaseHandler(repo, handler.ReleaseGitHooks{
+			ReviewPanel: gitStepH.ReleaseGitReviewPanel,
+			ApplyImport: gitStepH.ApplyGitImportInTx,
+		})
 
 		dh := handler.NewDeploymentHandler(repo, rnr)
 		artifactGateH := handler.NewArtifactGateHandler(repo, rnr)

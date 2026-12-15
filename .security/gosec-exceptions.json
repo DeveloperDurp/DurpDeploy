@@ -344,8 +344,8 @@
   {
     "rule": "G204",
     "file": "internal/gitsteps/remote.go",
-    "line": "271",
-    "source_sha256": "80fc2ecc363c1c453d5ebe5483976c4c79cdfe7e63251f789b15bcc63444ce33",
+    "line": "426",
+    "source_sha256": "c12114d29c3846c6b313620106c74dd04558b8598716b1fdd2f24f40f019713f",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "Fixed Bash code sets process limits and execs Git with quoted positional arguments. The server resolves both binaries from its operator PATH. Git communicates only through a private TLS loopback relay and uses validated refs, commit IDs, and literal paths. See Fetch, PushExport, remoteGit.file, and TestFetchSelectedGitBranch."
@@ -461,8 +461,8 @@
   {
     "rule": "G710",
     "file": "internal/handler/release_refresh.go",
-    "line": "93",
-    "source_sha256": "6aa2b42b0c08a1c1d53c4e67348d2d49c73d24456d36d624381fb853be6f8fe7",
+    "line": "94",
+    "source_sha256": "83b6159cbbfd4b8b228d0ed2fc5066a32775e049d3282cad04ed418fc240d43d",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "Destination has a fixed same-origin path prefix; project/release IDs are parsed integers. Agent routes retain /admin/agents/. Evidence: corresponding handler and internal/server/server.go route; workflow redirect tests."
@@ -470,8 +470,8 @@
   {
     "rule": "G710",
     "file": "internal/handler/release.go",
-    "line": "199",
-    "source_sha256": "cc62338c364f0e940473362a2cc74c76fd018ee4c8e40b85beba798c4002d624",
+    "line": "225",
+    "source_sha256": "59c64d78a53ef818d5f6b4943f924375263352d22501ef22053be732aaaf0689",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "Existing delete redirect retains a fixed /projects/ path prefix and an ID validated as int64 by parseProjectID. Extracting release creation moved this redirect without changing its destination. Evidence: release.go DeleteRelease, project.go parseProjectID, release deletion/E2E tests."
@@ -479,8 +479,8 @@
   {
     "rule": "G710",
     "file": "internal/handler/release_create.go",
-    "line": "138",
-    "source_sha256": "8107b2a6329db7602cbc729ddf34a8e5f761be1934c4e8dee2852b9c819ea20f",
+    "line": "167",
+    "source_sha256": "5b47a0eabe32c0b88daf45c75f68f913570c4c1841e7c7fb885f8adec4ad5068",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "Release creation uses fixed same-origin release list and ArgoCD sync paths. The URLs contain only numeric project, release, and optional environment IDs. An arbitrary return_to value leaves the release list path in effect. See TestReleaseDeferredPackageAPIWebE2E, TestArgoReleaseReturnTargetIsFixedAPIWebE2E, and TestArgoOnboardingDeploymentAPIWebE2E."
@@ -542,8 +542,8 @@
   {
     "rule": "G710",
     "file": "internal/handler/api/git_web.go",
-    "line": "272",
-    "source_sha256": "160ccca41d4ab7795d3d91c3b65a2b1343e2617bebb5efa17dbd03bf71cd2a1b",
+    "line": "338",
+    "source_sha256": "1e53c5c97562c504e8b77695d16bf5ca3d6da4568e2243c2c7efba673bc1ba60",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "The destination is the fixed same-origin Edit Project page with the Git Steps section open. The only variable is the int64 project ID from the project-access middleware. Evidence: finishGitWeb and TestGitStepsBrowserE2E."
@@ -686,8 +686,8 @@
   {
     "rule": "G710",
     "file": "internal/handler/argocd_onboarding.go",
-    "line": "179",
-    "source_sha256": "ea5eb86a8aba1a424bd19f064f4ea3759ac3863b1ff6c7eb22d5f2932f12312d",
+    "line": "198",
+    "source_sha256": "33758475cb3b7685588cc40c25334691dd9abce41e490b85d748d3bdd405abc0",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "The redirect uses a fixed same-origin Application connection path. The project ID must parse as a positive int64, and the environment ID comes from the created database row. The target route still enforces project access and does not save a connection. Evidence: TestArgoEnvironmentReturnAPIWebE2E and TestArgoEnvironmentReturnBrowserE2E."
@@ -695,8 +695,8 @@
   {
     "rule": "G710",
     "file": "internal/handler/argocd_package.go",
-    "line": "458",
-    "source_sha256": "6c11745a09c8798a01b8c787db9bd7e5923a7b4211899cfecf3163c5a1eaedce",
+    "line": "461",
+    "source_sha256": "605dc503d3cc33874de8bd246fff6d267ec9ff5740ce11b8288fe7c55a4dde63",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "The redirect uses a fixed same-origin path with parsed project, environment, and release IDs and a server-generated plan UUID. ArgoPackageReview binds the plan to the exact target. TestArgoPackageOnboardingBrowserE2E checks reload."
@@ -713,8 +713,8 @@
   {
     "rule": "G710",
     "file": "internal/handler/argocd.go",
-    "line": "637",
-    "source_sha256": "ead1524ff6a7093fae76142c3318856fd8c14ead98ec144d5c33e85fd158d1e9",
+    "line": "673",
+    "source_sha256": "982eddfdc1e9dfa0c67d162dabb74945b6685b16d803fb4da8b492b2069b3e2e",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "Connection updates redirect to a fixed same-origin project path. The selected environment query uses a positive numeric target ID or is omitted. The destination is never supplied as a URL."

@@ -16186,6 +16186,14 @@
             "type": "string"
           },
           "x-go-name": "Warnings"
+        },
+        "git_repository_url": {
+          "type": "string",
+          "x-go-name": "GitRepositoryURL"
+        },
+        "git_commit_sha": {
+          "type": "string",
+          "x-go-name": "GitCommitSHA"
         }
       },
       "x-go-package": "durpdeploy/internal/repository"
@@ -17948,25 +17956,83 @@
       },
       "x-go-package": "durpdeploy/internal/artifact"
     },
-    "GitSource": {
+    "GitArgoFileChange": {
       "type": "object",
-      "required": [
-        "repository_url",
-        "branch"
-      ],
       "properties": {
-        "branch": {
-          "type": "string"
-        },
-        "folder": {
+        "path": {
           "type": "string",
-          "default": ".durpdeploy"
+          "x-go-name": "Path"
         },
-        "repository_url": {
+        "action": {
           "type": "string",
-          "description": "Smart Git HTTPS URL without embedded credentials."
+          "x-go-name": "Action"
+        },
+        "diff": {
+          "type": "string",
+          "x-go-name": "Diff"
         }
-      }
+      },
+      "x-go-package": "durpdeploy/internal/gitargocd"
+    },
+    "GitArgoTargetChange": {
+      "type": "object",
+      "properties": {
+        "environment": {
+          "type": "string",
+          "x-go-name": "Environment"
+        },
+        "action": {
+          "type": "string",
+          "x-go-name": "Action"
+        },
+        "before_manifest_path": {
+          "type": "string",
+          "x-go-name": "BeforeManifestPath"
+        },
+        "after_manifest_path": {
+          "type": "string",
+          "x-go-name": "AfterManifestPath"
+        }
+      },
+      "x-go-package": "durpdeploy/internal/gitargocd"
+    },
+    "GitArgoTargetInspection": {
+      "type": "object",
+      "properties": {
+        "environment": {
+          "type": "string",
+          "x-go-name": "Environment"
+        },
+        "manifest_path": {
+          "type": "string",
+          "x-go-name": "ManifestPath"
+        },
+        "mode": {
+          "type": "string",
+          "x-go-name": "Mode"
+        },
+        "chart_name": {
+          "type": "string",
+          "x-go-name": "ChartName"
+        },
+        "chart_version": {
+          "type": "string",
+          "x-go-name": "ChartVersion"
+        },
+        "resource_count": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "ResourceCount"
+        },
+        "resources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ArgoResource"
+          },
+          "x-go-name": "Resources"
+        }
+      },
+      "x-go-package": "durpdeploy/internal/handler/api"
     },
     "GitExportPushRequest": {
       "type": "object",
@@ -18001,6 +18067,10 @@
           "format": "password",
           "maxLength": 4096,
           "description": "Optional one-time HTTPS password or write-capable access token used only for this push."
+        },
+        "include_argocd": {
+          "type": "boolean",
+          "x-go-name": "IncludeArgoCD"
         }
       }
     },
@@ -18030,6 +18100,26 @@
         },
         "repository_url": {
           "type": "string"
+        }
+      }
+    },
+    "GitSource": {
+      "type": "object",
+      "required": [
+        "repository_url",
+        "branch"
+      ],
+      "properties": {
+        "branch": {
+          "type": "string"
+        },
+        "folder": {
+          "type": "string",
+          "default": ".durpdeploy"
+        },
+        "repository_url": {
+          "type": "string",
+          "description": "Smart Git HTTPS URL without embedded credentials."
         }
       }
     },
@@ -18085,6 +18175,18 @@
         },
         "source": {
           "$ref": "#/definitions/GitSource"
+        },
+        "applied_argocd_revision": {
+          "type": "string",
+          "x-go-name": "AppliedArgoCDRevision"
+        },
+        "steps_drifted": {
+          "type": "boolean",
+          "x-go-name": "StepsDrifted"
+        },
+        "argocd_drifted": {
+          "type": "boolean",
+          "x-go-name": "ArgoCDDrifted"
         }
       }
     },
@@ -18171,6 +18273,13 @@
         "steps_revision": {
           "type": "string",
           "x-go-name": "StepsRevision"
+        },
+        "argocd": {
+          "$ref": "#/definitions/GitArgoPreviewSummary"
+        },
+        "folder": {
+          "type": "string",
+          "x-go-name": "Folder"
         }
       },
       "x-go-package": "durpdeploy/internal/handler/api"
@@ -20186,6 +20295,16 @@
           "description": "Full hexadecimal SHA-1 or SHA-256 commit identifier.",
           "type": "string",
           "x-go-name": "CommitSHA"
+        },
+        "confirm_git_replacement": {
+          "description": "Confirm manual-drift or destructive replacements when git_preview_token is supplied.",
+          "type": "boolean",
+          "x-go-name": "ConfirmGitReplacement"
+        },
+        "git_preview_token": {
+          "description": "Atomically approve and import a pending Git preview with this release.",
+          "type": "string",
+          "x-go-name": "GitPreviewToken"
         },
         "repository_url": {
           "type": "string",
@@ -22564,6 +22683,46 @@
           "type": "boolean"
         }
       },
+      "x-go-package": "durpdeploy/internal/handler/api"
+    },
+    "GitArgoPreviewSummary": {
+      "type": "object",
+      "properties": {
+        "archive_sha256": {
+          "type": "string",
+          "x-go-name": "ArchiveSHA256"
+        },
+        "argocd_revision": {
+          "type": "string",
+          "x-go-name": "ArgoCDRevision"
+        },
+        "file_changes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/GitArgoFileChange"
+          },
+          "x-go-name": "FileChanges"
+        },
+        "inspections": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/GitArgoTargetInspection"
+          },
+          "x-go-name": "Inspections"
+        },
+        "target_changes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/GitArgoTargetChange"
+          },
+          "x-go-name": "TargetChanges"
+        },
+        "workload_path": {
+          "type": "string",
+          "x-go-name": "WorkloadPath"
+        }
+      },
+      "x-go-name": "gitArgoPreviewSummary",
       "x-go-package": "durpdeploy/internal/handler/api"
     }
   },

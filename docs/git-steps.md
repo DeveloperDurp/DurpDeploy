@@ -3,6 +3,7 @@
 Keep the ordered project steps in `.durpdeploy/steps.yaml` at the checkout root.
 Select an HTTPS repository and branch for each DurpDeploy project.
 Set `folder` to use another path inside the repository.
+The same project Git source also reads `argocd.yaml` in that folder for managed ArgoCD package workloads (see `docs/argocd.md`).
 
 ## Manifest version 1
 

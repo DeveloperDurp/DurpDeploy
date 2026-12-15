@@ -8,7 +8,7 @@ import (
 	"strconv"
 )
 
-templ ArgoPackageForm(project db.Project, settings repository.ArgoPackageSettings, environments []db.Environment, instances []repository.ArgoInstanceGrant, setup ProjectArgoTargetSetup, hasPackage bool, message string, currentPath string) {
+templ ArgoPackageForm(project db.Project, settings repository.ArgoPackageSettings, environments []db.Environment, instances []repository.ArgoInstanceGrant, setup ProjectArgoTargetSetup, hasPackage bool, zipSetupHref string, message string, currentPath string) {
 	if !CanWrite(ctx) {
 		@ViewerForbiddenMessage("Application configuration", "configure", "ArgoCD Applications", fmt.Sprintf("/projects/%d/argocd", project.ID), currentPath)
 	} else {
@@ -20,7 +20,13 @@ templ ArgoPackageForm(project db.Project, settings repository.ArgoPackageSetting
 					<div class="alert alert-error" role="alert">{ message }</div>
 				}
 				if !hasPackage {
-					<div class="alert" role="status"><a class="btn btn-outline" href={ fmt.Sprintf("/projects/%d/package-repository/edit?from=argocd", project.ID) }>Set up ZIP package repository</a></div>
+					<div class="alert flex flex-wrap items-center justify-between gap-2" role="status">
+						<span>No workload source configured yet. Save the Application target now, then connect Git or a ZIP package repository before deploying.</span>
+						<div class="flex flex-wrap gap-2">
+							<a class="btn btn-outline btn-sm" href={ fmt.Sprintf("/projects/%d/edit?section=git#git-steps", project.ID) }>Configure Git source</a>
+							<a class="btn btn-outline btn-sm" href={ templ.SafeURL(zipSetupHref) }>Set up ZIP package repository</a>
+						</div>
+					</div>
 				}
 				if settings.Connection.SourceMode=="existing_source" {
 					<p role="status">This replaces the connection settings for this project. Use a new Application name. Existing Applications are not adopted or deleted.</p>
@@ -304,6 +310,10 @@ templ ArgoPackageReviewContent(project db.Project, settings repository.ArgoPacka
 		<details class="space-y-2">
 			<summary class="cursor-pointer py-2 font-semibold">Package details</summary>
 			<p class="break-all">Project YAML folder: { settings.ManifestPath }</p>
+			if plan.GitCommitSHA != "" {
+				<p class="break-all">Git repository: { plan.GitRepositoryURL }</p>
+				<p class="break-all">Git commit: <code>{ plan.GitCommitSHA }</code></p>
+			}
 			<p class="break-all">Package SHA-256: { plan.PackageSHA256 }</p>
 			<p class="break-all">Manifest SHA-256: { plan.ManifestSHA256 }</p>
 			<p class="break-all">Chart SHA-256: { plan.ChartSHA256 }</p>

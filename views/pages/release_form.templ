@@ -14,13 +14,18 @@ import (
 )
 
 type ReleaseFormState struct {
-	Source provenance.Source
-	SourceErrors map[string]string
-	Version string
-	Error string
-	VersionInvalid bool
-	ArgoMode string
-	ArgoEnvironmentID int64
+	Source                provenance.Source
+	SourceErrors          map[string]string
+	Version               string
+	Error                 string
+	VersionInvalid        bool
+	ArgoMode              string
+	ArgoEnvironmentID     int64
+	GitReview             templ.Component
+	AutoCheckGit          bool
+	GitPreviewToken       string
+	ApproveGitRevision    bool
+	ConfirmGitReplacement bool
 }
 
 templ NewReleasePage(project db.Project, state ReleaseFormState) {
@@ -46,7 +51,7 @@ templ NewReleasePage(project db.Project, state ReleaseFormState) {
 }
 
 templ ReleaseCreationContent(releasesPath string, defaultRepositoryURL string, state ReleaseFormState) {
-	<div class="w-full max-w-lg" data-create-form>
+	<div class={ "w-full", templ.KV("max-w-2xl", state.GitReview != nil), templ.KV("max-w-lg", state.GitReview == nil) } data-create-form>
 		<div class="page-header">
 			<h1 class="text-2xl font-bold">New Release</h1>
 		</div>
@@ -87,7 +92,7 @@ templ ReleaseCreationForm(releasesPath string, defaultRepositoryURL string, stat
 			<input type="hidden" name="environment_id" value={ strconv.FormatInt(state.ArgoEnvironmentID, 10) }/>
 		}
 		if state.ArgoMode == "package" {
-			<p class="text-sm opacity-70">Enter a version from the ZIP package repository. Review its workload YAML before deploying.</p>
+			<p class="text-sm opacity-70">For a ZIP package, enter its version from the package repository. For Git workloads, choose a release version.</p>
 		} else if state.ArgoMode == "existing_source" {
 			<p class="text-sm opacity-70">Use a release label to track approval and sync history for the Application's configured source.</p>
 		}
@@ -103,6 +108,9 @@ templ ReleaseCreationForm(releasesPath string, defaultRepositoryURL string, stat
 			}
 		</div>
 		@ReleaseSourceFields(defaultRepositoryURL, state)
+		if state.GitReview != nil {
+			@state.GitReview
+		}
 		<div class="flex flex-wrap justify-end gap-2">
 			<a href={ templ.SafeURL(cancelPath) } class="btn btn-ghost" data-form-cancel hx-boost="false">Cancel</a>
 			<button type="submit" class="btn btn-primary">{ submitLabel }</button>

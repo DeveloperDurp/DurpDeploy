@@ -351,10 +351,24 @@ func (r *Repository) argoPackageBinding(
 	if sameApplication {
 		settings.OwnerKey, settings.ActiveBundleID = previous.OwnerKey, previous.ActiveBundleID
 		identity.UID = oldIdentity.UID
+		if previous.LegacyManifestPath != "" {
+			if input.ManifestPath == previous.ManifestPath {
+				settings.LegacyManifestPath = previous.LegacyManifestPath
+			} else {
+				gitRow, gitErr := q.GetProjectGitSteps(ctx, old.ProjectID)
+				if gitErr != nil && !errors.Is(gitErr, sql.ErrNoRows) {
+					return identity, settings, false, gitErr
+				}
+				if gitErr == nil && gitRow.AppliedArgocdSnapshot != "" {
+					settings.LegacyManifestPath = previous.LegacyManifestPath
+				}
+			}
+		}
 	}
 	unchanged := sameApplication && oldConfig.Key() == input.Key() &&
 		oldConfig.Grant.ID == input.GrantID &&
 		previous.ManifestPath == input.ManifestPath &&
+		previous.LegacyManifestPath == settings.LegacyManifestPath &&
 		oldIdentity.Destination == input.Destination &&
 		old.EnvironmentID == input.EnvironmentID
 	return identity, settings, unchanged, nil
@@ -452,13 +466,16 @@ func argoPackageViewKey(
 	identity argocd.Identity,
 ) string {
 	identity.UID = "" // Creation binds a UID without changing an approved target.
-	encoded, _ := json.Marshal(
-		[]any{
-			config.OwnerKey,
-			config.ManifestPath,
-			environmentID,
-			identity,
-		},
-	)
+	fields := []any{
+		config.OwnerKey,
+		config.ManifestPath,
+		environmentID,
+		identity,
+	}
+	if config.LegacyManifestPath != "" &&
+		config.LegacyManifestPath != config.ManifestPath {
+		fields = append(fields, config.LegacyManifestPath)
+	}
+	encoded, _ := json.Marshal(fields)
 	return argocd.Digest(encoded)
 }

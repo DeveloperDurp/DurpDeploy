@@ -7,6 +7,7 @@ package db
 
 import (
 	"context"
+	"database/sql"
 )
 
 const advanceArgoPackageOperation = `-- name: AdvanceArgoPackageOperation :execrows
@@ -75,37 +76,38 @@ func (q *Queries) CountArgoPackageTargets(ctx context.Context, projectID int64) 
 const createArgoPackageBundle = `-- name: CreateArgoPackageBundle :exec
 INSERT INTO argocd_package_bundles(id, project_id, release_id, connection_revision, environment_id, environment_name, config_key,
     settings_key, owner_key, source_key, artifact_repository_id, artifact_key, artifact_url,
-    artifact_version, artifact_sha256, artifact_size, chart_name, chart_version, chart_sha256,
+    artifact_version, artifact_sha256, artifact_size, git_commit_sha, chart_name, chart_version, chart_sha256,
     chart_ciphertext, inventory_json, before_json, definition_json, fingerprint, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type CreateArgoPackageBundleParams struct {
-	ID                   string `json:"id"`
-	ProjectID            int64  `json:"project_id"`
-	ReleaseID            int64  `json:"release_id"`
-	ConnectionRevision   int64  `json:"connection_revision"`
-	EnvironmentID        int64  `json:"environment_id"`
-	EnvironmentName      string `json:"environment_name"`
-	ConfigKey            string `json:"config_key"`
-	SettingsKey          string `json:"settings_key"`
-	OwnerKey             string `json:"owner_key"`
-	SourceKey            string `json:"source_key"`
-	ArtifactRepositoryID int64  `json:"artifact_repository_id"`
-	ArtifactKey          string `json:"artifact_key"`
-	ArtifactUrl          string `json:"artifact_url"`
-	ArtifactVersion      string `json:"artifact_version"`
-	ArtifactSha256       string `json:"artifact_sha256"`
-	ArtifactSize         int64  `json:"artifact_size"`
-	ChartName            string `json:"chart_name"`
-	ChartVersion         string `json:"chart_version"`
-	ChartSha256          string `json:"chart_sha256"`
-	ChartCiphertext      string `json:"-"`
-	InventoryJson        string `json:"inventory_json"`
-	BeforeJson           string `json:"before_json"`
-	DefinitionJson       string `json:"definition_json"`
-	Fingerprint          string `json:"fingerprint"`
-	CreatedAt            int64  `json:"created_at"`
+	ID                   string        `json:"id"`
+	ProjectID            int64         `json:"project_id"`
+	ReleaseID            int64         `json:"release_id"`
+	ConnectionRevision   int64         `json:"connection_revision"`
+	EnvironmentID        int64         `json:"environment_id"`
+	EnvironmentName      string        `json:"environment_name"`
+	ConfigKey            string        `json:"config_key"`
+	SettingsKey          string        `json:"settings_key"`
+	OwnerKey             string        `json:"owner_key"`
+	SourceKey            string        `json:"source_key"`
+	ArtifactRepositoryID sql.NullInt64 `json:"artifact_repository_id"`
+	ArtifactKey          string        `json:"artifact_key"`
+	ArtifactUrl          string        `json:"artifact_url"`
+	ArtifactVersion      string        `json:"artifact_version"`
+	ArtifactSha256       string        `json:"artifact_sha256"`
+	ArtifactSize         int64         `json:"artifact_size"`
+	GitCommitSha         string        `json:"git_commit_sha"`
+	ChartName            string        `json:"chart_name"`
+	ChartVersion         string        `json:"chart_version"`
+	ChartSha256          string        `json:"chart_sha256"`
+	ChartCiphertext      string        `json:"-"`
+	InventoryJson        string        `json:"inventory_json"`
+	BeforeJson           string        `json:"before_json"`
+	DefinitionJson       string        `json:"definition_json"`
+	Fingerprint          string        `json:"fingerprint"`
+	CreatedAt            int64         `json:"created_at"`
 }
 
 func (q *Queries) CreateArgoPackageBundle(ctx context.Context, arg CreateArgoPackageBundleParams) error {
@@ -126,6 +128,7 @@ func (q *Queries) CreateArgoPackageBundle(ctx context.Context, arg CreateArgoPac
 		arg.ArtifactVersion,
 		arg.ArtifactSha256,
 		arg.ArtifactSize,
+		arg.GitCommitSha,
 		arg.ChartName,
 		arg.ChartVersion,
 		arg.ChartSha256,
@@ -140,16 +143,17 @@ func (q *Queries) CreateArgoPackageBundle(ctx context.Context, arg CreateArgoPac
 }
 
 const createArgoPackageConfig = `-- name: CreateArgoPackageConfig :exec
-INSERT INTO argocd_package_configs(project_id, environment_id, manifest_path, owner_key, active_bundle_id)
-VALUES (?, ?, ?, ?, ?)
+INSERT INTO argocd_package_configs(project_id, environment_id, manifest_path, legacy_manifest_path, owner_key, active_bundle_id)
+VALUES (?, ?, ?, ?, ?, ?)
 `
 
 type CreateArgoPackageConfigParams struct {
-	ProjectID      int64  `json:"project_id"`
-	EnvironmentID  int64  `json:"environment_id"`
-	ManifestPath   string `json:"manifest_path"`
-	OwnerKey       string `json:"owner_key"`
-	ActiveBundleID string `json:"active_bundle_id"`
+	ProjectID          int64  `json:"project_id"`
+	EnvironmentID      int64  `json:"environment_id"`
+	ManifestPath       string `json:"manifest_path"`
+	LegacyManifestPath string `json:"legacy_manifest_path"`
+	OwnerKey           string `json:"owner_key"`
+	ActiveBundleID     string `json:"active_bundle_id"`
 }
 
 func (q *Queries) CreateArgoPackageConfig(ctx context.Context, arg CreateArgoPackageConfigParams) error {
@@ -157,6 +161,7 @@ func (q *Queries) CreateArgoPackageConfig(ctx context.Context, arg CreateArgoPac
 		arg.ProjectID,
 		arg.EnvironmentID,
 		arg.ManifestPath,
+		arg.LegacyManifestPath,
 		arg.OwnerKey,
 		arg.ActiveBundleID,
 	)
@@ -274,7 +279,7 @@ func (q *Queries) GetArgoAppProjectCreation(ctx context.Context, arg GetArgoAppP
 }
 
 const getArgoPackageBundle = `-- name: GetArgoPackageBundle :one
-SELECT id, project_id, release_id, connection_revision, environment_id, environment_name, config_key, settings_key, owner_key, source_key, artifact_repository_id, artifact_key, artifact_url, artifact_version, artifact_sha256, artifact_size, chart_name, chart_version, chart_sha256, chart_ciphertext, inventory_json, before_json, definition_json, fingerprint, published, created_at FROM argocd_package_bundles WHERE id = ?
+SELECT id, project_id, release_id, connection_revision, environment_id, environment_name, config_key, settings_key, owner_key, source_key, artifact_repository_id, artifact_key, artifact_url, artifact_version, artifact_sha256, artifact_size, git_commit_sha, chart_name, chart_version, chart_sha256, chart_ciphertext, inventory_json, before_json, definition_json, fingerprint, published, created_at FROM argocd_package_bundles WHERE id = ?
 `
 
 func (q *Queries) GetArgoPackageBundle(ctx context.Context, id string) (ArgocdPackageBundle, error) {
@@ -297,6 +302,7 @@ func (q *Queries) GetArgoPackageBundle(ctx context.Context, id string) (ArgocdPa
 		&i.ArtifactVersion,
 		&i.ArtifactSha256,
 		&i.ArtifactSize,
+		&i.GitCommitSha,
 		&i.ChartName,
 		&i.ChartVersion,
 		&i.ChartSha256,
@@ -312,7 +318,7 @@ func (q *Queries) GetArgoPackageBundle(ctx context.Context, id string) (ArgocdPa
 }
 
 const getArgoPackageConfig = `-- name: GetArgoPackageConfig :one
-SELECT project_id, environment_id, manifest_path, owner_key, active_bundle_id FROM argocd_package_configs WHERE project_id = ? AND environment_id = ?
+SELECT project_id, environment_id, manifest_path, owner_key, active_bundle_id, legacy_manifest_path FROM argocd_package_configs WHERE project_id = ? AND environment_id = ?
 `
 
 type GetArgoPackageConfigParams struct {
@@ -329,6 +335,7 @@ func (q *Queries) GetArgoPackageConfig(ctx context.Context, arg GetArgoPackageCo
 		&i.ManifestPath,
 		&i.OwnerKey,
 		&i.ActiveBundleID,
+		&i.LegacyManifestPath,
 	)
 	return i, err
 }
@@ -449,7 +456,7 @@ func (q *Queries) GetCancelledArgoPackageCreate(ctx context.Context, arg GetCanc
 }
 
 const getPublishedArgoPackageChart = `-- name: GetPublishedArgoPackageChart :one
-SELECT id, project_id, release_id, connection_revision, environment_id, environment_name, config_key, settings_key, owner_key, source_key, artifact_repository_id, artifact_key, artifact_url, artifact_version, artifact_sha256, artifact_size, chart_name, chart_version, chart_sha256, chart_ciphertext, inventory_json, before_json, definition_json, fingerprint, published, created_at FROM argocd_package_bundles WHERE source_key = ? AND chart_name = ? AND chart_version = ? AND published = 1 LIMIT 1
+SELECT id, project_id, release_id, connection_revision, environment_id, environment_name, config_key, settings_key, owner_key, source_key, artifact_repository_id, artifact_key, artifact_url, artifact_version, artifact_sha256, artifact_size, git_commit_sha, chart_name, chart_version, chart_sha256, chart_ciphertext, inventory_json, before_json, definition_json, fingerprint, published, created_at FROM argocd_package_bundles WHERE source_key = ? AND chart_name = ? AND chart_version = ? AND published = 1 LIMIT 1
 `
 
 type GetPublishedArgoPackageChartParams struct {
@@ -478,6 +485,7 @@ func (q *Queries) GetPublishedArgoPackageChart(ctx context.Context, arg GetPubli
 		&i.ArtifactVersion,
 		&i.ArtifactSha256,
 		&i.ArtifactSize,
+		&i.GitCommitSha,
 		&i.ChartName,
 		&i.ChartVersion,
 		&i.ChartSha256,

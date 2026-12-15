@@ -25,6 +25,7 @@ type gitPanelState struct {
 	hasCredential bool
 	preview       gitStepsResult
 	drifted       bool
+	argoDrifted   bool
 	queued        bool
 	message       string
 	pushResult    *gitsteps.PushResult
@@ -42,6 +43,44 @@ func (h *StepHandler) GitStepsPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, gitStepsPath(id), http.StatusSeeOther)
+}
+
+func keepReleaseGitSelection(
+	state gitPanelState,
+	submittedToken string,
+	approveChecked, confirmChecked bool,
+) (bool, bool) {
+	if submittedToken == "" || state.preview.PreviewToken == "" ||
+		submittedToken != state.preview.PreviewToken {
+		return false, false
+	}
+	return approveChecked, confirmChecked
+}
+
+func (h *StepHandler) ReleaseGitReviewPanel(
+	ctx context.Context,
+	projectID int64,
+	autoCheck bool,
+	submittedToken string,
+	approveChecked, confirmChecked bool,
+) templ.Component {
+	state := h.gitPanelState(ctx, projectID)
+	if state.row.SourceJson == "" && state.message == "" {
+		return nil
+	}
+	approve, confirm := keepReleaseGitSelection(
+		state,
+		submittedToken,
+		approveChecked,
+		confirmChecked,
+	)
+	return releaseGitReviewPanel(
+		projectID,
+		state,
+		autoCheck,
+		approve,
+		confirm,
+	)
 }
 
 func (h *StepHandler) GitStepsPanel(open bool) templ.Component {
@@ -62,9 +101,10 @@ func (h *StepHandler) gitPanelState(
 	id int64,
 ) gitPanelState {
 	var (
-		row     db.ProjectGitStep
-		preview gitStepsResult
-		drifted bool
+		row         db.ProjectGitStep
+		preview     gitStepsResult
+		drifted     bool
+		argoDrifted bool
 	)
 	err := h.repo.WithReadTx(ctx, func(q *db.Queries) error {
 		var err error
@@ -73,6 +113,10 @@ func (h *StepHandler) gitPanelState(
 			return err
 		}
 		drifted, err = gitStepsDrifted(ctx, q, row)
+		if err != nil {
+			return err
+		}
+		argoDrifted, err = h.gitArgoDrifted(ctx, q, row)
 		if err != nil {
 			return err
 		}
@@ -86,10 +130,15 @@ func (h *StepHandler) gitPanelState(
 	if errors.Is(err, sql.ErrNoRows) {
 		return gitPanelState{}
 	}
+	now := time.Now().Unix()
+	cooldownDue := row.CheckedAt + int64(gitCheckCooldown/time.Second)
 	state := gitPanelState{
-		row:     row,
-		drifted: drifted,
-		queued:  row.NextCheckAt <= time.Now().Unix(),
+		row:         row,
+		drifted:     drifted,
+		argoDrifted: argoDrifted,
+		queued: row.SourceJson != "" && (row.NextCheckAt <= now ||
+			isGitCheckActive(h.repo.DB, id) ||
+			(row.CheckedAt > 0 && row.NextCheckAt <= cooldownDue)),
 	}
 	if err != nil {
 		state.message = "Cannot read Git status. Refresh to try again."
@@ -104,6 +153,7 @@ func (h *StepHandler) gitPanelState(
 		state.hasCredential = source.EncryptedCredential != ""
 	}
 	if err == nil {
+		redactGitArgoPreviewForReader(ctx, preview.ArgoCD)
 		state.preview = preview
 	}
 	return state
@@ -148,14 +198,24 @@ func (h *StepHandler) CheckGitStepsWeb(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("HX-Request") == "true" {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
+		releaseView := r.URL.Query().Get("view") == "release"
 		admin := auth.CanManageProject(r.Context(), h.repo, id)
 		state := h.gitPanelState(r.Context(), id)
 		if err == nil {
 			state.queued = true
+			if releaseView {
+				_ = releaseGitReviewPanel(id, state, false, false, false).
+					Render(r.Context(), w)
+				return
+			}
 			_ = gitStepPanel(id, admin, true, state).Render(r.Context(), w)
 			return
 		}
-		w.Header().Set("HX-Retarget", "#git-steps")
+		retarget := "#git-steps"
+		if releaseView {
+			retarget = "#release-git-review"
+		}
+		w.Header().Set("HX-Retarget", retarget)
 		if errors.Is(err, sql.ErrNoRows) {
 			state.message = "Git source not configured."
 			w.WriteHeader(http.StatusConflict)
@@ -163,6 +223,11 @@ func (h *StepHandler) CheckGitStepsWeb(w http.ResponseWriter, r *http.Request) {
 			slog.Error("Git steps check schedule failed", "error", err)
 			state.message = "Cannot schedule Git check."
 			w.WriteHeader(http.StatusInternalServerError)
+		}
+		if releaseView {
+			_ = releaseGitReviewPanel(id, state, false, false, false).
+				Render(r.Context(), w)
+			return
 		}
 		_ = gitStepPanel(id, admin, true, state).Render(r.Context(), w)
 		return
@@ -244,6 +309,7 @@ func (h *StepHandler) writeGitPushHTMX(
 		state.pushError = "Git source not configured."
 		w.WriteHeader(http.StatusConflict)
 	case errors.Is(err, errGitExportInvalid),
+		errors.Is(err, errArgoGitExternalApp),
 		errors.Is(err, gitsteps.ErrBranchExists),
 		errors.Is(err, gitsteps.ErrNoExportChanges),
 		errors.Is(err, gitsteps.ErrBaseBranchMissing),
@@ -251,8 +317,8 @@ func (h *StepHandler) writeGitPushHTMX(
 		state.pushError = err.Error()
 		w.WriteHeader(http.StatusConflict)
 	default:
-		slog.Error("Git steps push failed", "error", err)
-		state.pushError = "Cannot push exported steps to Git."
+		slog.Error("Git push failed", "error", err)
+		state.pushError = "Cannot push exported configuration to Git."
 		w.WriteHeader(http.StatusInternalServerError)
 	}
 	_ = gitStepPanel(id, admin, true, state).Render(r.Context(), w)
@@ -281,6 +347,9 @@ func (h *StepHandler) finishGitWeb(
 	case errors.Is(err, errNoGitPreview),
 		errors.Is(err, errStaleStepPreview), errors.Is(err, errConfirmStepImport),
 		errors.Is(err, errAmbiguousStepName), errors.Is(err, errGitCandidateInvalid),
+		errors.Is(err, errGitArgoCandidateInvalid),
+		errors.Is(err, errArgoGitExternalApp),
+		errors.Is(err, errGitArgoTargetBusy),
 		errors.Is(err, errGitExportInvalid), errors.Is(err, gitsteps.ErrBranchExists),
 		errors.Is(err, gitsteps.ErrNoExportChanges),
 		errors.Is(err, gitsteps.ErrBaseBranchMissing):

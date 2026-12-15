@@ -166,6 +166,10 @@ func (step *sourceStep) resolve(files *contentFiles) error {
 	return nil
 }
 
+func ValidPath(name string) bool {
+	return validPath(name)
+}
+
 func validPath(name string) bool {
 	return fs.ValidPath(name) && name != "." &&
 		!strings.ContainsAny(name, "\\:")

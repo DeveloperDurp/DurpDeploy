@@ -4626,3 +4626,33 @@ Use an administrator account and an administrator API token for these checks.
 11. Repeat the `/admin/metrics` and `/api/v1/admin/metrics` requests as a non-admin user and confirm `403`.
 12. Open `/admin/audit` and confirm an `update_metrics_settings` audit entry exists.
 13. Disable metrics again on `/admin/metrics` and confirm `GET /api/v1/admin/metrics` returns `404`.
+
+## Git-backed ArgoCD configuration and workloads
+
+Use a project with at least one DurpDeploy-managed ArgoCD package target.
+Keep existing external ArgoCD Applications outside this workflow.
+
+1. Open **Project Settings** (`/projects/{id}/edit`) and expand **Git**.
+2. As a Project Administrator, save an HTTPS Git repository, branch, and optional credentials.
+3. Confirm that **HTTPS credentials** reports `(saved)` and never exposes the password in HTML or API output.
+4. Commit `.durpdeploy/argocd.yaml` and workload YAML or a Helm chart to the branch.
+5. Select **Check Git Now** and then **Refresh Git Status**.
+6. Confirm that **Pending Git Preview** shows target `manifest_path` changes, file diffs, and workload inspections.
+7. Confirm that Kubernetes Secret manifests show a redaction notice instead of Secret values.
+8. Select **Confirm replacements and removals** and then **Approve Git Revision**.
+9. Confirm that the applied commit SHA appears and the target `manifest_path` updates.
+10. Open **Project menu → ArgoCD** and confirm that the **Project Git source** card links back to **Project Settings → Git**.
+11. Create a release and confirm its provenance records the repository URL and applied commit SHA.
+12. Push a newer commit to the configured Git branch.
+13. Open **New Release** and wait for the new commit to appear under **Git changes**.
+14. Select **Approve and import this Git commit with this release**.
+15. If the form requests confirmation, select **Confirm replacing manual edits or removed steps/workloads**.
+16. Create the release and confirm that its provenance records the new commit SHA.
+17. Deploy the earlier release and confirm that it uses the earlier commit SHA.
+18. Edit a target `manifest_path` manually and select **Refresh Git Status** under **Project Settings → Git**.
+19. Confirm that the ArgoCD drift warning appears under **Git**.
+20. Open **Export → Export ZIP** and confirm the archive contains `.durpdeploy/argocd.yaml` and workloads.
+21. Open **Export → Push to Git repository**, enter a new branch name, and submit.
+22. Confirm that DurpDeploy pushes the branch and returns any auto-created merge request link.
+23. Sign in as a Viewer and confirm that **Git** hides all write controls and redacts workload diffs.
+24. As a Project Administrator, select **Disconnect Git** and confirm existing targets, releases, and history remain intact.

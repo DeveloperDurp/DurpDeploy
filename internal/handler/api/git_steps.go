@@ -48,13 +48,15 @@ type gitStepChange struct {
 
 // swagger:model GitStepsResult
 type gitStepsResult struct {
-	Changes              []gitStepChange `json:"changes"`
-	RequiresConfirmation bool            `json:"requires_confirmation"`
-	PreviewToken         string          `json:"preview_token,omitempty"`
-	StepsRevision        string          `json:"steps_revision,omitempty"`
-	RepositoryURL        string          `json:"repository_url"`
-	Branch               string          `json:"branch"`
-	CommitSHA            string          `json:"commit_sha"`
+	Changes              []gitStepChange        `json:"changes"`
+	ArgoCD               *gitArgoPreviewSummary `json:"argocd,omitempty"`
+	RequiresConfirmation bool                   `json:"requires_confirmation"`
+	PreviewToken         string                 `json:"preview_token,omitempty"`
+	StepsRevision        string                 `json:"steps_revision,omitempty"`
+	RepositoryURL        string                 `json:"repository_url"`
+	Branch               string                 `json:"branch"`
+	Folder               string                 `json:"folder,omitempty"`
+	CommitSHA            string                 `json:"commit_sha"`
 }
 
 // swagger:route GET /projects/{id}/steps/git-preview steps previewGitSteps
@@ -142,45 +144,162 @@ func (h *StepHandler) gitSteps(
 
 	}
 	result, err := h.processGitSteps(r.Context(), projectID, input, apply)
+	if err == nil && !apply {
+		redactGitArgoPreviewForReader(r.Context(), result.ArgoCD)
+	}
 	writeGitStepResult(w, result, err)
+}
+
+type releaseGitImportErr struct {
+	sentinel error
+	err      error
+}
+
+func (e releaseGitImportErr) Error() string { return e.err.Error() }
+
+func (e releaseGitImportErr) Unwrap() []error {
+	return []error{e.sentinel, e.err}
+}
+
+// ApplyGitImportInTx applies a staged Git preview inside an existing
+// project-locked serializable transaction (used by atomic release creation).
+func (h *StepHandler) ApplyGitImportInTx(
+	ctx context.Context,
+	q *db.Queries,
+	projectID int64,
+	previewToken string,
+	confirmReplacement bool,
+) (string, error) {
+	res, err := h.applyGitStepsInTx(ctx, q, projectID, gitStepsRequest{
+		PreviewToken:       previewToken,
+		ConfirmReplacement: confirmReplacement,
+	})
+	if err == nil {
+		return res.CommitSHA, nil
+	}
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return "", handler.ErrReleaseGitImportNotFound
+	case errors.Is(err, errConfirmStepImport):
+		return "", releaseGitImportErr{
+			sentinel: handler.ErrReleaseGitImportConflict,
+			err: errors.New(
+				"confirm_git_replacement is required for this preview",
+			),
+		}
+	case errors.Is(err, errNoGitPreview),
+		errors.Is(err, errStaleStepPreview),
+		errors.Is(err, errAmbiguousStepName),
+		errors.Is(err, errGitCandidateInvalid),
+		errors.Is(err, errGitArgoCandidateInvalid),
+		errors.Is(err, errGitArgoTargetBusy),
+		errors.Is(err, errArgoGitExternalApp):
+		return "", releaseGitImportErr{
+			sentinel: handler.ErrReleaseGitImportConflict,
+			err:      err,
+		}
+	default:
+		return "", err
+	}
 }
 
 func (h *StepHandler) processGitSteps(
 	ctx context.Context, projectID int64, input gitStepsRequest, apply bool,
 ) (gitStepsResult, error) {
-	runTx := h.repo.WithReadTx
 	if apply {
-		runTx = func(ctx context.Context, fn func(*db.Queries) error) error {
-			return h.repo.WithProjectStepApprovalTx(ctx, projectID, fn)
-		}
+		var result gitStepsResult
+		err := h.repo.WithProjectStepApprovalTx(
+			ctx,
+			projectID,
+			func(q *db.Queries) error {
+				var applyErr error
+				result, applyErr = h.applyGitStepsInTx(ctx, q, projectID, input)
+				return applyErr
+			},
+		)
+		return result, err
 	}
 	var result gitStepsResult
-	err := runTx(ctx, func(q *db.Queries) error {
-		plan, err := h.pendingGitPlan(ctx, q, projectID, apply)
+	err := h.repo.WithReadTx(ctx, func(q *db.Queries) error {
+		row, err := q.GetProjectGitSteps(ctx, projectID)
+		if err != nil {
+			return err
+		}
+		plan, err := h.gitPlanFromSource(ctx, q, row, false)
 		if err != nil {
 			return err
 		}
 		result = plan.result
-		if !apply {
-			return nil
-		}
-		if input.PreviewToken != result.PreviewToken {
-			return errStaleStepPreview
-		}
-		if result.RequiresConfirmation && !input.ConfirmReplacement {
-			return errConfirmStepImport
-		}
-		if err := plan.apply(ctx, q, projectID); err != nil {
-			return err
-		}
-		result.PreviewToken = ""
-		return q.SetAppliedProjectGitSHA(ctx, db.SetAppliedProjectGitSHAParams{
-			ProjectID:            projectID,
-			AppliedSha:           result.CommitSHA,
-			AppliedStepsRevision: result.StepsRevision,
-		})
+		return nil
 	})
 	return result, err
+}
+
+func (h *StepHandler) applyGitStepsInTx(
+	ctx context.Context,
+	q *db.Queries,
+	projectID int64,
+	input gitStepsRequest,
+) (gitStepsResult, error) {
+	row, err := q.GetProjectGitSteps(ctx, projectID)
+	if err != nil {
+		return gitStepsResult{}, err
+	}
+	plan, err := h.gitPlanFromSource(ctx, q, row, true)
+	if err != nil {
+		return gitStepsResult{}, err
+	}
+	result := plan.result
+	if input.PreviewToken != result.PreviewToken {
+		return gitStepsResult{}, errStaleStepPreview
+	}
+	if result.RequiresConfirmation && !input.ConfirmReplacement {
+		return gitStepsResult{}, errConfirmStepImport
+	}
+	if plan.hasSteps {
+		if err := plan.apply(ctx, q, projectID); err != nil {
+			return gitStepsResult{}, err
+		}
+	}
+	appliedStepsRev := row.AppliedStepsRevision
+	if plan.hasSteps {
+		appliedStepsRev = result.StepsRevision
+	}
+	appliedArgoRev := row.AppliedArgocdRevision
+	appliedArgoSource := row.AppliedArgocdSourceJson
+	appliedArgoSnap := row.AppliedArgocdSnapshot
+	if plan.argo != nil {
+		appliedArgoRev, appliedArgoSource, appliedArgoSnap, err = plan.argo.apply(
+			ctx,
+			h.repo,
+			q,
+			projectID,
+			plan.source,
+			result.CommitSHA,
+		)
+		if err != nil {
+			return gitStepsResult{}, err
+		}
+	}
+	appliedSourceBytes, err := json.Marshal(
+		normalizeGitSource(plan.source),
+	)
+	if err != nil {
+		return gitStepsResult{}, err
+	}
+	result.PreviewToken = ""
+	if err := q.SetAppliedProjectGitSHA(ctx, db.SetAppliedProjectGitSHAParams{
+		ProjectID:               projectID,
+		AppliedSha:              result.CommitSHA,
+		AppliedSourceJson:       string(appliedSourceBytes),
+		AppliedStepsRevision:    appliedStepsRev,
+		AppliedArgocdRevision:   appliedArgoRev,
+		AppliedArgocdSourceJson: appliedArgoSource,
+		AppliedArgocdSnapshot:   appliedArgoSnap,
+	}); err != nil {
+		return gitStepsResult{}, err
+	}
+	return result, nil
 }
 
 func writeGitStepResult(
@@ -195,63 +314,88 @@ func writeGitStepResult(
 		RespondError(w, http.StatusNotFound, "Git source not configured")
 	case errors.Is(err, errNoGitPreview), errors.Is(err, errStaleStepPreview),
 		errors.Is(err, errConfirmStepImport), errors.Is(err, errAmbiguousStepName),
-		errors.Is(err, errGitCandidateInvalid):
+		errors.Is(err, errGitCandidateInvalid),
+		errors.Is(err, errGitArgoCandidateInvalid),
+		errors.Is(err, errArgoGitExternalApp),
+		errors.Is(err, errGitArgoTargetBusy):
 		RespondError(w, http.StatusConflict, err.Error())
 	default:
 		slog.Error("git step transaction failed", "error", err)
 		RespondError(
 			w,
 			http.StatusInternalServerError,
-			"Cannot process Git steps",
+			"Cannot process Git revision",
 		)
 	}
-}
-
-func (h *StepHandler) pendingGitPlan(
-	ctx context.Context, q *db.Queries, projectID int64,
-	apply bool,
-) (gitStepPlan, error) {
-	row, err := q.GetProjectGitSteps(ctx, projectID)
-	if err != nil {
-		return gitStepPlan{}, err
-	}
-	return h.gitPlanFromSource(ctx, q, row, apply)
 }
 
 func (h *StepHandler) gitPlanFromSource(
 	ctx context.Context, q *db.Queries, row db.ProjectGitStep, apply bool,
 ) (gitStepPlan, error) {
 	projectID := row.ProjectID
-	if row.PendingSha == "" {
+	if row.PendingSha == "" ||
+		(row.PendingSteps == "" && row.PendingArgocdSnapshot == "") {
 		return gitStepPlan{}, errNoGitPreview
-	}
-	var desired []stepdefinition.Definition
-	if err := json.Unmarshal([]byte(row.PendingSteps), &desired); err != nil {
-		return gitStepPlan{}, err
-	}
-	if apply {
-		txRepo := *h.repo
-		txRepo.Queries = q
-		if err := validateGitApproval(ctx, &txRepo, projectID, desired); err != nil {
-			return gitStepPlan{}, err
-		}
 	}
 	var source gitsteps.Source
 	if err := json.Unmarshal([]byte(row.SourceJson), &source); err != nil {
 		return gitStepPlan{}, err
 	}
-	plan, err := planGitSteps(ctx, q, projectID, desired, !apply)
-	if err != nil {
-		return gitStepPlan{}, err
+	source = normalizeGitSource(source)
+	plan := gitStepPlan{
+		result: gitStepsResult{Changes: []gitStepChange{}},
+		source: source,
+	}
+	var tokenParts []string
+	if row.PendingSteps != "" {
+		var desired []stepdefinition.Definition
+		if err := json.Unmarshal([]byte(row.PendingSteps), &desired); err != nil {
+			return gitStepPlan{}, err
+		}
+		if apply {
+			txRepo := *h.repo
+			txRepo.Queries = q
+			if err := validateGitApproval(
+				ctx, &txRepo, projectID, desired,
+			); err != nil {
+				return gitStepPlan{}, err
+			}
+		}
+		stepPlan, err := planGitSteps(ctx, q, projectID, desired, !apply)
+		if err != nil {
+			return gitStepPlan{}, err
+		}
+		stepPlan.hasSteps = true
+		stepPlan.source = source
+		plan = stepPlan
+		plan.result.StepsRevision, err = gitsteps.StepsRevision(desired)
+		if err != nil {
+			return gitStepPlan{}, err
+		}
+		tokenParts = append(tokenParts, "steps:"+plan.result.PreviewToken)
+	}
+	if row.PendingArgocdSnapshot != "" {
+		argoPlan, err := h.buildGitArgoPlan(ctx, q, row, source, apply)
+		if err != nil {
+			return gitStepPlan{}, err
+		}
+		plan.argo = argoPlan
+		summary := argoPlan.summary
+		plan.result.ArgoCD = &summary
+		if argoPlan.requiresConfirmation {
+			plan.result.RequiresConfirmation = true
+		}
+		tokenParts = append(tokenParts, "argocd:"+argoPlan.tokenPart)
 	}
 	result := &plan.result
-	result.RepositoryURL, result.Branch = source.RepositoryURL, source.Branch
+	result.RepositoryURL = source.RepositoryURL
+	result.Branch = source.Branch
+	result.Folder = source.Folder
 	result.CommitSHA = row.PendingSha
 	result.PreviewToken = gitsteps.Revision([]byte(
-		row.Generation + row.PendingSha + result.PreviewToken,
+		row.Generation + row.PendingSha + strings.Join(tokenParts, "|"),
 	))
-	result.StepsRevision, err = gitsteps.StepsRevision(desired)
-	return plan, err
+	return plan, nil
 }
 
 func validateGitApproval(
@@ -407,6 +551,9 @@ type gitStepRow struct {
 
 type gitStepPlan struct {
 	result      gitStepsResult
+	source      gitsteps.Source
+	hasSteps    bool
+	argo        *gitArgoPlan
 	writes      []gitStepRow
 	removals    []int64
 	includeDiff bool

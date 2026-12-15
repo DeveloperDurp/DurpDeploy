@@ -1,12 +1,14 @@
 package api
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"net/http"
 
 	"durpdeploy/internal/auth"
 	"durpdeploy/internal/db"
+	"durpdeploy/internal/gitsteps"
 	"durpdeploy/internal/repository"
 	"durpdeploy/internal/stepdefinition"
 )
@@ -14,8 +16,18 @@ import (
 const invalidStepIDMessage = "Invalid step ID"
 const stepNotFoundMessage = "Step not found"
 
+type gitCommitFetcher func(
+	ctx context.Context,
+	transport http.RoundTripper,
+	source gitsteps.Source,
+	knownSHA string,
+	credential gitsteps.HTTPSCredential,
+	read func(sha string, reader *gitsteps.CommitReader) error,
+) (string, error)
+
 type StepHandler struct {
-	repo *repository.Repository
+	repo        *repository.Repository
+	fetchCommit gitCommitFetcher
 }
 
 func NewStepHandler(repo *repository.Repository) *StepHandler {

@@ -13,6 +13,7 @@ import (
 	"durpdeploy/internal/audit"
 	"durpdeploy/internal/auth"
 	"durpdeploy/internal/db"
+	"durpdeploy/internal/gitsteps"
 	"durpdeploy/internal/repository"
 	"durpdeploy/internal/runner"
 	"durpdeploy/views/pages"
@@ -193,10 +194,45 @@ func (h *ArgoHandler) Page(w http.ResponseWriter, r *http.Request) {
 	}
 	refreshed := r.URL.Query().Get("refresh") == "1"
 	progress := h.argoDeploymentProgress(r, data)
-	if err := pages.ArgoPage(project, data, environmentID, refreshed, progress, r.URL.Path).
+	gitStatus := h.argoGitStatus(r, project.ID)
+	if err := pages.ArgoPage(project, data, environmentID, refreshed, progress, r.URL.Path, gitStatus).
 		Render(r.Context(), w); err != nil {
 		http.Error(w, "Cannot render ArgoCD", 500)
 	}
+}
+
+func (h *ArgoHandler) argoGitStatus(
+	r *http.Request,
+	projectID int64,
+) pages.ArgoGitStatus {
+	status := pages.ArgoGitStatus{
+		SettingsHref: fmt.Sprintf(
+			"/projects/%d/edit?section=git#git-steps",
+			projectID,
+		),
+	}
+	row, err := h.repo.Queries.GetProjectGitSteps(r.Context(), projectID)
+	if err != nil {
+		return status
+	}
+	var stored repository.StoredGitStepSource
+	if json.Unmarshal([]byte(row.SourceJson), &stored) != nil {
+		return status
+	}
+	folder := stored.Folder
+	if folder == "" {
+		folder = gitsteps.DefaultFolder
+	}
+	status.Configured = true
+	status.RepositoryURL = stored.RepositoryURL
+	status.Branch = stored.Branch
+	status.Folder = folder
+	status.AppliedSHA = row.AppliedSha
+	status.HasAppliedArgoCD = row.AppliedArgocdSnapshot != ""
+	status.PendingSHA = row.PendingSha
+	status.HasPendingArgoCD = row.PendingArgocdSnapshot != ""
+	status.LastError = row.LastError
+	return status
 }
 
 func (h *ArgoHandler) argoDeploymentProgress(

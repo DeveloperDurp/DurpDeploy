@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"durpdeploy/internal/db"
+	"durpdeploy/internal/gitargocd"
 	"durpdeploy/internal/gitsteps"
 	"durpdeploy/internal/repository"
 	"durpdeploy/internal/testutil/gitfixture"
@@ -119,5 +120,139 @@ func TestGitCredentialKeyRotation(t *testing.T) {
 	revision, err := gitsteps.Fetch(ctx, remote.Transport, source, "", rotated)
 	if err != nil || revision.CommitSHA != sha || len(revision.Steps) != 1 {
 		t.Fatalf("Git fetch after key rotation failed: %v", err)
+	}
+}
+
+func TestGitArgoCDKeyRotation(t *testing.T) {
+	f := newServerStateKeyFixture(t)
+	ctx, q := t.Context(), f.repo.Queries
+	credential := gitsteps.HTTPSCredential{
+		Username: "argo-reader", Password: "argo-token",
+	}
+	f.repo.SetSecretBox(f.rotation.oldBox)
+	credCipher, err := f.repo.EncryptGitCredential(credential)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := gitsteps.Source{
+		RepositoryURL: "https://git.example.test/workloads.git",
+		Branch:        "main",
+	}
+	record, err := json.Marshal(repository.StoredGitStepSource{
+		Source: source, EncryptedCredential: credCipher,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string][]byte{
+		"cm.yaml": []byte(
+			"apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: rotated\n",
+		),
+	}
+	zipBytes, archiveSHA, err := gitargocd.BuildWorkloadZIP(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap := gitargocd.Snapshot{
+		Manifest: gitargocd.Manifest{
+			Version:      1,
+			WorkloadPath: "workloads",
+			ManifestPath: ".",
+		},
+		Files:         files,
+		ArchiveSHA256: archiveSHA,
+		ArchiveSize:   int64(len(zipBytes)),
+	}
+	snapCipher, err := f.repo.EncryptGitArgoSnapshot(snap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const commitSHA = "0123456789abcdef0123456789abcdef01234567"
+	if err := q.CreateProjectGitSteps(ctx, db.CreateProjectGitStepsParams{
+		ProjectID: 1, Generation: "argo-gen", SourceJson: string(record),
+		NextCheckAt: 60,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.SetAppliedProjectGitSHA(ctx, db.SetAppliedProjectGitSHAParams{
+		ProjectID:             1,
+		AppliedSha:            commitSHA,
+		AppliedArgocdRevision: "rev-1",
+		AppliedArgocdSnapshot: snapCipher,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.SaveProjectGitCheck(ctx, db.SaveProjectGitCheckParams{
+		ProjectID: 1, Generation: "argo-gen", NextCheckAt: 60,
+		CheckedAt: 55, PendingSha: commitSHA, PendingArgocdSnapshot: snapCipher,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rel, err := q.CreateRelease(ctx, db.CreateReleaseParams{
+		ProjectID: 1, Version: "git-argo-rot-1", StepsJson: "[]",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	archiveCipher, err := f.repo.EncryptArgoGitArchive(
+		rel.ID, commitSHA, archiveSHA, zipBytes,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := q.CreateReleaseArgoGitSnapshot(ctx, db.CreateReleaseArgoGitSnapshotParams{
+		ReleaseID: rel.ID, ProjectID: 1,
+		RepositoryUrl: source.RepositoryURL, Branch: source.Branch,
+		Folder: ".durpdeploy", CommitSha: commitSHA,
+		WorkloadPath: "workloads", ManifestPathsJson: "{}",
+		ArchiveSha256: archiveSHA,
+		ArchiveSize:   int64(len(zipBytes)), ArchiveCiphertext: archiveCipher,
+		CreatedAt: 100,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := f.rotate(t, true); err == nil {
+		t.Fatal("plaintext rotation accepted encrypted Git ArgoCD state")
+	}
+	if err := f.rotate(t, false); err != nil {
+		t.Fatalf("key rotation failed: %v", err)
+	}
+	after, err := q.GetProjectGitSteps(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved repository.StoredGitStepSource
+	if err := json.Unmarshal([]byte(after.SourceJson), &saved); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.repo.DecryptGitCredential(saved.EncryptedCredential); err == nil {
+		t.Fatal("old key still decrypts Git ArgoCD credential")
+	}
+	if _, err := f.repo.DecryptGitArgoSnapshot(after.AppliedArgocdSnapshot); err == nil {
+		t.Fatal("old key still decrypts Git ArgoCD applied snapshot")
+	}
+	f.repo.SetSecretBox(f.rotation.newBox)
+	gotCred, err := f.repo.DecryptGitCredential(saved.EncryptedCredential)
+	if err != nil || gotCred != credential {
+		t.Fatalf("new key failed to decrypt credential: %v", err)
+	}
+	gotSnap, err := f.repo.DecryptGitArgoSnapshot(after.AppliedArgocdSnapshot)
+	if err != nil || gotSnap.ArchiveSHA256 != archiveSHA {
+		t.Fatalf("new key failed to decrypt applied snapshot: %v", err)
+	}
+	gotPending, err := f.repo.DecryptGitArgoSnapshot(
+		after.PendingArgocdSnapshot,
+	)
+	if err != nil || gotPending.ArchiveSHA256 != archiveSHA {
+		t.Fatalf("new key failed to decrypt pending snapshot: %v", err)
+	}
+	relSnap, err := q.GetReleaseArgoGitSnapshot(ctx, rel.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotZip, err := f.repo.DecryptArgoGitArchive(relSnap)
+	if err != nil || string(gotZip) != string(zipBytes) {
+		t.Fatalf("new key failed to decrypt release archive: %v", err)
 	}
 }

@@ -20,23 +20,78 @@ func rotateGitSourceCredentials(
 		if err := json.Unmarshal([]byte(row.SourceJson), &source); err != nil {
 			return err
 		}
-		if source.EncryptedCredential == "" {
+		changed := false
+		sourceJSON := row.SourceJson
+		if source.EncryptedCredential != "" {
+			ciphertext, err := rotateServerCiphertext(
+				source.EncryptedCredential, rotation,
+			)
+			if err != nil {
+				return err
+			}
+			source.EncryptedCredential = ciphertext
+			data, err := json.Marshal(source)
+			if err != nil {
+				return err
+			}
+			sourceJSON = string(data)
+			changed = true
+		}
+		pendingSnapshot := row.PendingArgocdSnapshot
+		if pendingSnapshot != "" {
+			ciphertext, err := rotateServerCiphertext(
+				pendingSnapshot, rotation,
+			)
+			if err != nil {
+				return err
+			}
+			pendingSnapshot = ciphertext
+			changed = true
+		}
+		appliedSnapshot := row.AppliedArgocdSnapshot
+		if appliedSnapshot != "" {
+			ciphertext, err := rotateServerCiphertext(
+				appliedSnapshot, rotation,
+			)
+			if err != nil {
+				return err
+			}
+			appliedSnapshot = ciphertext
+			changed = true
+		}
+		if !changed {
 			continue
 		}
+		if err := q.UpdateProjectGitSourceCiphertext(
+			ctx, db.UpdateProjectGitSourceCiphertextParams{
+				SourceJson:            sourceJSON,
+				PendingArgocdSnapshot: pendingSnapshot,
+				AppliedArgocdSnapshot: appliedSnapshot,
+				ProjectID:             row.ProjectID,
+			},
+		); err != nil {
+			return err
+		}
+	}
+	keys, err := q.ListReleaseArgoGitSnapshotRotationKeys(ctx)
+	if err != nil {
+		return err
+	}
+	for _, releaseID := range keys {
+		row, err := q.GetReleaseArgoGitSnapshot(ctx, releaseID)
+		if err != nil {
+			return err
+		}
 		ciphertext, err := rotateServerCiphertext(
-			source.EncryptedCredential, rotation,
+			row.ArchiveCiphertext, rotation,
 		)
 		if err != nil {
 			return err
 		}
-		source.EncryptedCredential = ciphertext
-		data, err := json.Marshal(source)
-		if err != nil {
-			return err
-		}
-		if err := q.UpdateProjectGitSourceCiphertext(
-			ctx, db.UpdateProjectGitSourceCiphertextParams{
-				ProjectID: row.ProjectID, SourceJson: string(data),
+		if err := q.UpdateReleaseArgoGitSnapshotCiphertext(
+			ctx, db.UpdateReleaseArgoGitSnapshotCiphertextParams{
+				ArchiveCiphertext: ciphertext,
+				ReleaseID:         releaseID,
 			},
 		); err != nil {
 			return err

@@ -159,6 +159,25 @@ Use `DELETE /connection?environment_id={id}&revision={revision}` to unlink a tar
 Unsettled operations block unlinking.
 Read `docs/argocd.md` for the complete contract and recovery steps.
 
+### Manage ArgoCD package projects from Git
+
+Git-backed ArgoCD management uses the same project Git source as Git Steps under `/api/v1/projects/{id}/steps`.
+It applies only to DurpDeploy-managed package Applications.
+Existing external Applications reject commits containing `.durpdeploy/argocd.yaml`.
+
+- `GET /steps/git-source` reads the configured HTTPS source, credential status, applied commit SHA, `applied_argocd_revision`, `drifted`, `steps_drifted`, `argocd_drifted`, and `last_error`.
+- `PUT /steps/git-source` configures `repository_url`, `branch`, optional `folder` (default `.durpdeploy`), and optional `username`/`password` or `remove_credential` (Project Administrator).
+- `DELETE /steps/git-source` disconnects polling and deletes stored credentials while keeping targets, releases, and history (Project Administrator).
+- `POST /steps/git-check` schedules a coalesced immediate branch check and returns `202` (Maintainer+).
+- `GET /steps/git-preview` returns step changes plus the optional `argocd` block with target `manifest_path` changes, bounded unified diffs with Secret redaction, workload inspections, and `preview_token`.
+- `POST /steps/git-import` applies a pinned `preview_token` (with `confirm_replacement: true` when required) atomically for both steps and ArgoCD workloads without issuing ArgoCD writes (Maintainer+).
+- `GET /steps/git-export` downloads current steps, `.durpdeploy/argocd.yaml`, and applied workloads as a ZIP archive (Project Administrator).
+- `POST /steps/git-export/push` commits current steps, `.durpdeploy/argocd.yaml`, and workloads to a new branch with optional one-time credentials and GitLab auto-MR push options (Project Administrator).
+
+Creating a release freezes the applied Git ArgoCD snapshot.
+When neither the caller nor the project `default_repository_url` provides provenance, release creation also records the applied Git ArgoCD `repository_url` and `commit_sha`.
+Subsequent `POST /argocd/application-plan` calls use that frozen snapshot without contacting Git or requiring a ZIP package repository.
+
 ## Diagnose deployment queues
 
 Call `POST /api/v1/admin/maintenance` with an administrator token and an empty body.
@@ -1080,6 +1099,9 @@ Read `docs/git-steps.md` for the versioned manifest and approval workflow.
 
 5. **Release** (snapshot of current steps + variables)
    `POST /api/v1/projects/$PID/releases` `{"version":"1.2.0"}` → `id`.
+   To approve and import a pending Git preview atomically with the release, pass `git_preview_token` using the `preview_token` from `GET /api/v1/projects/$PID/steps/git-preview`.
+   Set `confirm_git_replacement: true` when the preview sets `requires_confirmation: true`.
+   Do not combine `git_preview_token` with `steps_revision`.
    Optionally supply `repository_url`, `commit_sha`, `artifact_ref`, and `ci_run_url` as top-level JSON fields.
    Set `default_repository_url` in `POST /api/v1/projects` or `PUT /api/v1/projects/$PID`.
    Omit the field on update to preserve the current default.
@@ -1096,7 +1118,8 @@ Read `docs/git-steps.md` for the versioned manifest and approval workflow.
    Each field accepts at most 2048 bytes without whitespace or control characters.
    Never include secrets in provenance fields.
    Recognized credential formats are rejected with `422`.
-   Provenance stays unchanged during refresh.
+   Caller-supplied and `default_repository_url` provenance stay unchanged during refresh.
+   A release whose `repository_url` and `commit_sha` pair was inferred from Git ArgoCD updates to the current applied Git ArgoCD revision on refresh.
    Release reads include these fields.
    Deployment detail reads include a `provenance` object.
    Release and deployment pages, notifications, and creation audit details also show provenance.

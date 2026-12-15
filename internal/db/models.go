@@ -163,40 +163,42 @@ type ArgocdInstanceMigration struct {
 }
 
 type ArgocdPackageBundle struct {
-	ID                   string `json:"id"`
-	ProjectID            int64  `json:"project_id"`
-	ReleaseID            int64  `json:"release_id"`
-	ConnectionRevision   int64  `json:"connection_revision"`
-	EnvironmentID        int64  `json:"environment_id"`
-	EnvironmentName      string `json:"environment_name"`
-	ConfigKey            string `json:"config_key"`
-	SettingsKey          string `json:"settings_key"`
-	OwnerKey             string `json:"owner_key"`
-	SourceKey            string `json:"source_key"`
-	ArtifactRepositoryID int64  `json:"artifact_repository_id"`
-	ArtifactKey          string `json:"artifact_key"`
-	ArtifactUrl          string `json:"artifact_url"`
-	ArtifactVersion      string `json:"artifact_version"`
-	ArtifactSha256       string `json:"artifact_sha256"`
-	ArtifactSize         int64  `json:"artifact_size"`
-	ChartName            string `json:"chart_name"`
-	ChartVersion         string `json:"chart_version"`
-	ChartSha256          string `json:"chart_sha256"`
-	ChartCiphertext      string `json:"-"`
-	InventoryJson        string `json:"inventory_json"`
-	BeforeJson           string `json:"before_json"`
-	DefinitionJson       string `json:"definition_json"`
-	Fingerprint          string `json:"fingerprint"`
-	Published            int64  `json:"published"`
-	CreatedAt            int64  `json:"created_at"`
+	ID                   string        `json:"id"`
+	ProjectID            int64         `json:"project_id"`
+	ReleaseID            int64         `json:"release_id"`
+	ConnectionRevision   int64         `json:"connection_revision"`
+	EnvironmentID        int64         `json:"environment_id"`
+	EnvironmentName      string        `json:"environment_name"`
+	ConfigKey            string        `json:"config_key"`
+	SettingsKey          string        `json:"settings_key"`
+	OwnerKey             string        `json:"owner_key"`
+	SourceKey            string        `json:"source_key"`
+	ArtifactRepositoryID sql.NullInt64 `json:"artifact_repository_id"`
+	ArtifactKey          string        `json:"artifact_key"`
+	ArtifactUrl          string        `json:"artifact_url"`
+	ArtifactVersion      string        `json:"artifact_version"`
+	ArtifactSha256       string        `json:"artifact_sha256"`
+	ArtifactSize         int64         `json:"artifact_size"`
+	GitCommitSha         string        `json:"git_commit_sha"`
+	ChartName            string        `json:"chart_name"`
+	ChartVersion         string        `json:"chart_version"`
+	ChartSha256          string        `json:"chart_sha256"`
+	ChartCiphertext      string        `json:"-"`
+	InventoryJson        string        `json:"inventory_json"`
+	BeforeJson           string        `json:"before_json"`
+	DefinitionJson       string        `json:"definition_json"`
+	Fingerprint          string        `json:"fingerprint"`
+	Published            int64         `json:"published"`
+	CreatedAt            int64         `json:"created_at"`
 }
 
 type ArgocdPackageConfig struct {
-	ProjectID      int64  `json:"project_id"`
-	EnvironmentID  int64  `json:"environment_id"`
-	ManifestPath   string `json:"manifest_path"`
-	OwnerKey       string `json:"owner_key"`
-	ActiveBundleID string `json:"active_bundle_id"`
+	ProjectID          int64  `json:"project_id"`
+	EnvironmentID      int64  `json:"environment_id"`
+	ManifestPath       string `json:"manifest_path"`
+	OwnerKey           string `json:"owner_key"`
+	ActiveBundleID     string `json:"active_bundle_id"`
+	LegacyManifestPath string `json:"legacy_manifest_path"`
 }
 
 type ArgocdPackageOperation struct {
@@ -619,16 +621,21 @@ type ProjectArtifactRepository struct {
 }
 
 type ProjectGitStep struct {
-	ProjectID            int64  `json:"project_id"`
-	Generation           string `json:"generation"`
-	SourceJson           string `json:"-"`
-	NextCheckAt          int64  `json:"next_check_at"`
-	CheckedAt            int64  `json:"checked_at"`
-	PendingSha           string `json:"pending_sha"`
-	PendingSteps         string `json:"pending_steps"`
-	AppliedSha           string `json:"applied_sha"`
-	LastError            string `json:"last_error"`
-	AppliedStepsRevision string `json:"applied_steps_revision"`
+	ProjectID               int64  `json:"project_id"`
+	Generation              string `json:"generation"`
+	SourceJson              string `json:"-"`
+	NextCheckAt             int64  `json:"next_check_at"`
+	CheckedAt               int64  `json:"checked_at"`
+	PendingSha              string `json:"pending_sha"`
+	PendingSteps            string `json:"pending_steps"`
+	AppliedSha              string `json:"applied_sha"`
+	LastError               string `json:"last_error"`
+	AppliedStepsRevision    string `json:"applied_steps_revision"`
+	PendingArgocdSnapshot   string `json:"pending_argocd_snapshot"`
+	AppliedSourceJson       string `json:"applied_source_json"`
+	AppliedArgocdRevision   string `json:"applied_argocd_revision"`
+	AppliedArgocdSourceJson string `json:"applied_argocd_source_json"`
+	AppliedArgocdSnapshot   string `json:"applied_argocd_snapshot"`
 }
 
 type ProjectGroup struct {
@@ -666,6 +673,23 @@ type Release struct {
 	CommitSha      string `json:"commit_sha"`
 	ArtifactRef    string `json:"artifact_ref"`
 	CiRunUrl       string `json:"ci_run_url"`
+}
+
+type ReleaseArgocdGitSnapshot struct {
+	ReleaseID          int64  `json:"release_id"`
+	ProjectID          int64  `json:"project_id"`
+	RepositoryUrl      string `json:"repository_url"`
+	Branch             string `json:"branch"`
+	Folder             string `json:"folder"`
+	CommitSha          string `json:"commit_sha"`
+	WorkloadPath       string `json:"workload_path"`
+	ManifestPathsJson  string `json:"manifest_paths_json"`
+	SnapshotRevision   string `json:"snapshot_revision"`
+	InferredProvenance int64  `json:"inferred_provenance"`
+	ArchiveSha256      string `json:"archive_sha256"`
+	ArchiveSize        int64  `json:"archive_size"`
+	ArchiveCiphertext  string `json:"-"`
+	CreatedAt          int64  `json:"created_at"`
 }
 
 type ReleaseArtifact struct {

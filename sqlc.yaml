@@ -11,6 +11,14 @@ sql:
         overrides:
           - column: "project_git_steps.source_json"
             go_struct_tag: 'json:"-"'
+          - column: "project_git_argocd.source_json"
+            go_struct_tag: 'json:"-"'
+          - column: "project_git_argocd.pending_snapshot"
+            go_struct_tag: 'json:"-"'
+          - column: "project_git_argocd.applied_snapshot"
+            go_struct_tag: 'json:"-"'
+          - column: "release_argocd_git_snapshots.archive_ciphertext"
+            go_struct_tag: 'json:"-"'
           - column: "argocd_package_sources.credential_ciphertext"
             go_struct_tag: 'json:"-"'
           - column: "argocd_package_sources.credential_hash"

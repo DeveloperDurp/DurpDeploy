@@ -64,6 +64,130 @@ type RevisionContent struct {
 	Steps     []stepdefinition.Definition
 }
 
+// TreeEntry describes one regular file blob inside a fetched Git commit.
+type TreeEntry struct {
+	Path string
+	OID  string
+	Mode string
+}
+
+// CommitReader reads bounded blobs and subtrees from one shallow Git commit
+// inside an isolated temporary bare repository.
+type CommitReader struct {
+	ctx context.Context
+	git *remoteGit
+	sha string
+}
+
+func (r *CommitReader) File(folder, name string, limit int) (string, error) {
+	return r.git.file(r.ctx, r.sha, folder, name, limit)
+}
+
+// HasFile reports whether a Git tree entry exists at folder/name.
+func (r *CommitReader) HasFile(folder, name string) (bool, error) {
+	if !validPath(name) {
+		return false, fmt.Errorf("%q must be a relative repository path", name)
+	}
+	full := path.Join(folder, name)
+	entry, err := r.git.run(
+		r.ctx, len(full)+128, "ls-tree", "-z", r.sha, "--", full,
+	)
+	if err != nil {
+		return false, fmt.Errorf("cannot read Git file %q", full)
+	}
+	return len(entry) > 0, nil
+}
+
+// ErrStepPathDenied reports a step file reference that points into a reserved
+// ArgoCD workload directory.
+var ErrStepPathDenied = errors.New(
+	"step file must not reference ArgoCD workload path",
+)
+
+// ReadSteps reads and validates steps.yaml plus its referenced scripts from a
+// fetched commit, rejecting any file reference that resolves into denyPaths.
+func ReadSteps(
+	reader *CommitReader,
+	folder string,
+	denyPaths ...string,
+) ([]stepdefinition.Definition, error) {
+	if folder == "" {
+		folder = DefaultFolder
+	}
+	return readSteps(func(name string, limit int) (string, error) {
+		full := path.Join(folder, name)
+		for _, denied := range denyPaths {
+			if denied != "" &&
+				(full == denied || strings.HasPrefix(full, denied+"/")) {
+				return "", ErrStepPathDenied
+			}
+		}
+		return reader.File(folder, name, limit)
+	})
+}
+
+func (r *CommitReader) ListTree(
+	prefix string,
+	maxEntries int,
+) ([]TreeEntry, error) {
+	if prefix != "." && !validPath(prefix) {
+		return nil, fmt.Errorf("%q must be a relative repository path", prefix)
+	}
+	if maxEntries <= 0 {
+		return nil, errors.New("maxEntries must be positive")
+	}
+	args := []string{"ls-tree", "-r", "-z", r.sha}
+	if prefix != "." {
+		args = append(args, "--", prefix)
+	}
+	raw, err := r.git.run(r.ctx, min(maxEntries*512, 2<<20), args...)
+	if err != nil {
+		return nil, fmt.Errorf("cannot list Git folder %q", prefix)
+	}
+	var entries []TreeEntry
+	for record := range bytes.SplitSeq(raw, []byte{0}) {
+		if len(record) == 0 {
+			continue
+		}
+		header, filePath, ok := strings.Cut(string(record), "\t")
+		fields := strings.Fields(header)
+		if !ok || len(fields) != 3 || !validPath(filePath) {
+			return nil, fmt.Errorf("invalid Git tree entry under %q", prefix)
+		}
+		if (fields[0] != "100644" && fields[0] != "100755") ||
+			fields[1] != "blob" {
+			return nil, fmt.Errorf(
+				"%q must be a regular Git file (symlinks and submodules are not allowed)",
+				filePath,
+			)
+		}
+		if len(entries) >= maxEntries {
+			return nil, fmt.Errorf(
+				"folder %q exceeds the %d file limit",
+				prefix,
+				maxEntries,
+			)
+		}
+		entries = append(entries, TreeEntry{
+			Path: filePath,
+			OID:  fields[2],
+			Mode: fields[0],
+		})
+	}
+	return entries, nil
+}
+
+func (r *CommitReader) Blob(oid string, limit int) ([]byte, error) {
+	if oid == "" || (provenance.Source{CommitSHA: oid}).Validate() != nil {
+		return nil, errors.New("invalid Git blob object ID")
+	}
+	data, err := r.git.run(r.ctx, limit+1, "cat-file", "blob", oid)
+	if err != nil || len(data) > limit {
+		return nil, fmt.Errorf("cannot read Git blob within %d bytes", limit)
+	}
+	return data, nil
+}
+
 func (s Source) Validate() error {
 	if s.RepositoryURL == "" || len(s.Branch) == 0 || len(s.Branch) > 255 {
 		return errors.New("repository_url and branch are required")
@@ -106,17 +230,48 @@ func Fetch(
 	knownSHA string,
 	credential HTTPSCredential,
 ) (RevisionContent, error) {
+	folder := source.Folder
+	if folder == "" {
+		folder = DefaultFolder
+	}
+	var steps []stepdefinition.Definition
+	sha, err := FetchCommit(
+		ctx, transport, source, knownSHA, credential,
+		func(_ string, reader *CommitReader) error {
+			var readErr error
+			steps, readErr = readSteps(
+				func(name string, limit int) (string, error) {
+					return reader.File(folder, name, limit)
+				},
+			)
+			return readErr
+		},
+	)
+	return RevisionContent{CommitSHA: sha, Steps: steps}, err
+}
+
+// FetchCommit reads one shallow branch commit over HTTPS and invokes read when
+// the branch tip differs from knownSHA. It never checks out a working tree,
+// runs hooks, or allows Git to access the external network.
+func FetchCommit(
+	ctx context.Context,
+	transport http.RoundTripper,
+	source Source,
+	knownSHA string,
+	credential HTTPSCredential,
+	read func(sha string, reader *CommitReader) error,
+) (string, error) {
 	if err := source.Validate(); err != nil {
-		return RevisionContent{}, err
+		return "", err
 	}
 	if err := credential.Validate(); err != nil {
-		return RevisionContent{}, err
+		return "", err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 	dir, err := os.MkdirTemp("", "durpdeploy-git-")
 	if err != nil {
-		return RevisionContent{}, err
+		return "", err
 	}
 	command := remoteGit{dir: dir}
 	defer func() {
@@ -126,27 +281,27 @@ func Fetch(
 	}()
 	absolute, err := filepath.Abs(dir)
 	if err != nil {
-		return RevisionContent{}, err
+		return "", err
 	}
 	command.dir, err = filepath.EvalSymlinks(absolute)
 	if err != nil {
-		return RevisionContent{}, err
+		return "", err
 	}
 	command.ceiling = filepath.Dir(command.dir)
 	if strings.Contains(command.ceiling, ":") {
-		return RevisionContent{}, errors.New(
+		return "", errors.New(
 			"git temporary directory path contains a colon",
 		)
 	}
 	git, err := exec.LookPath("git")
 	if err != nil {
-		return RevisionContent{}, errors.New("git is unavailable on the server")
+		return "", errors.New("git is unavailable on the server")
 	}
 	command.bin = git
 	ref := "refs/heads/" + source.Branch
 	remote, err := url.Parse(source.RepositoryURL)
 	if err != nil || remote.Scheme != "https" {
-		return RevisionContent{}, errors.New("repository_url must be HTTPS")
+		return "", errors.New("repository_url must be HTTPS")
 	}
 	command.caFile = filepath.Join(command.dir, "relay.pem")
 	access := rand.Text()
@@ -154,7 +309,7 @@ func Fetch(
 		ctx, remote, transport, command.caFile, credential, access, false,
 	)
 	if err != nil {
-		return RevisionContent{}, err
+		return "", err
 	}
 	defer stop()
 	command.configFile = filepath.Join(command.dir, "relay.config")
@@ -162,18 +317,18 @@ func Fetch(
 	config := fmt.Sprintf("[http %q]\n\textraHeader = %q\n",
 		relay, relayAccessHeader+": "+access)
 	if err := os.WriteFile(command.configFile, []byte(config), 0600); err != nil {
-		return RevisionContent{}, err
+		return "", err
 	}
 	raw, err := command.run(ctx, 64<<10, "ls-remote", "--exit-code",
 		"--heads", "--", relay, ref)
 	sha, ok := findExactAdvertisedRef(raw, ref)
 	if err != nil || !ok {
-		return RevisionContent{}, errors.New(
+		return "", errors.New(
 			"cannot read the selected Git branch",
 		)
 	}
 	if sha == knownSHA {
-		return RevisionContent{CommitSHA: sha}, nil
+		return sha, nil
 	}
 	format := "sha1"
 	if len(sha) == 64 {
@@ -181,30 +336,30 @@ func Fetch(
 	}
 	if _, err := command.run(ctx, 1024, "init", "--bare", "--template=",
 		"--object-format="+format, "repo"); err != nil {
-		return RevisionContent{}, errors.New(
+		return "", errors.New(
 			"cannot initialize temporary Git storage",
 		)
 	}
 	command.dir = filepath.Join(command.dir, "repo")
 	if _, err := command.run(ctx, 1024, "fetch", "--depth=1", "--no-tags",
 		"--no-recurse-submodules", "--", relay, sha); err != nil {
-		return RevisionContent{}, errors.New(
+		return "", errors.New(
 			"cannot fetch the selected Git commit",
 		)
 	}
 	if _, err := command.run(ctx, 128, "cat-file", "-e", sha+"^{commit}"); err != nil {
-		return RevisionContent{}, errors.New(
+		return "", errors.New(
 			"the selected revision is not a Git commit",
 		)
 	}
-	folder := source.Folder
-	if folder == "" {
-		folder = DefaultFolder
+	if read == nil {
+		return sha, nil
 	}
-	steps, err := readSteps(func(name string, limit int) (string, error) {
-		return command.file(ctx, sha, folder, name, limit)
-	})
-	return RevisionContent{CommitSHA: sha, Steps: steps}, err
+	err = read(sha, &CommitReader{ctx: ctx, git: &command, sha: sha})
+	if err != nil && ctx.Err() != nil {
+		return sha, fmt.Errorf("%w: %w", err, ctx.Err())
+	}
+	return sha, err
 }
 
 func findExactAdvertisedRef(raw []byte, wantRef string) (string, bool) {

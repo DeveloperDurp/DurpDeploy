@@ -849,6 +849,14 @@ func setupArgoPackageRepositoryBrowser(
 	t.Helper()
 	browser.wait(
 		t,
+		`!!document.querySelector('[data-argocd-package-form]') && !!document.querySelector('a[href$="/package-repository/edit?from=argocd"]') && !!document.querySelector('a[href$="/edit?section=git#git-steps"]')`,
+	)
+	browser.evaluate(
+		t,
+		`document.querySelector('a[href$="/package-repository/edit?from=argocd"]').click()`,
+	)
+	browser.wait(
+		t,
 		`location.pathname.endsWith('/package-repository/edit') && location.search === '?from=argocd' && !!document.querySelector('[name=url_template]') && !document.querySelector('[x-cloak]')`,
 	)
 	browser.evaluate(t, fmt.Sprintf(`(() => {

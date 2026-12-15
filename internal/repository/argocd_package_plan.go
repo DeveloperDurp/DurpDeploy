@@ -35,10 +35,61 @@ type ArgoPackagePlan struct {
 	ManifestSHA256      string              `json:"manifest_sha256"`
 	ChartSHA256         string              `json:"chart_sha256"`
 	SourceVersion       string              `json:"source_version"`
+	GitRepositoryURL    string              `json:"git_repository_url,omitempty"`
+	GitCommitSHA        string              `json:"git_commit_sha,omitempty"`
 	Destination         argocd.Destination  `json:"destination"`
 	CreateNamespace     bool                `json:"create_namespace"`
 	Warnings            []string            `json:"warnings,omitempty"`
 	Resources           []argocd.Resource   `json:"resources"`
+}
+
+// FrozenGitManifestPaths stores the per-environment manifest_path selection
+// captured when a Git-backed ArgoCD release is created or refreshed so later
+// Git imports moving manifest_path or environment renames cannot break or alter
+// older releases.
+type FrozenGitManifestPaths struct {
+	Default   string            `json:"default,omitempty"`
+	Targets   map[string]string `json:"targets,omitempty"`
+	TargetIDs map[int64]string  `json:"target_ids,omitempty"`
+}
+
+// ArgoGitArtifactKey produces a deterministic <=36-char artifact_key (matching
+// SQL Server NVARCHAR(36)) that binds prepared ArgoCD plans and lifecycle
+// promotion checks to the release's frozen manifest paths and snapshot revision.
+func ArgoGitArtifactKey(manifestPathsJSON, snapshotRevision string) string {
+	if (manifestPathsJSON == "" || manifestPathsJSON == "{}") &&
+		snapshotRevision == "" {
+		return "git"
+	}
+	payload := manifestPathsJSON
+	if snapshotRevision != "" {
+		payload = snapshotRevision + "\n" + manifestPathsJSON
+	}
+	return "git:" + argocd.Digest([]byte(payload))[:32]
+}
+
+func resolveFrozenGitManifestPath(
+	rawJSON string,
+	environmentID int64,
+	envName, fallback string,
+) (string, error) {
+	if rawJSON == "" || rawJSON == "{}" {
+		return fallback, nil
+	}
+	var frozen FrozenGitManifestPaths
+	if err := json.Unmarshal([]byte(rawJSON), &frozen); err != nil {
+		return "", argocd.ErrChanged
+	}
+	if p := strings.TrimSpace(frozen.TargetIDs[environmentID]); p != "" {
+		return p, nil
+	}
+	if p := strings.TrimSpace(frozen.Targets[envName]); p != "" {
+		return p, nil
+	}
+	if p := strings.TrimSpace(frozen.Default); p != "" {
+		return p, nil
+	}
+	return fallback, nil
 }
 
 func (r *Repository) packageApplication(
@@ -265,29 +316,94 @@ func (r *Repository) PrepareArgoPackage(
 	if err != nil {
 		return result, err
 	}
-	pin, download, err := r.pullArgoPackage(ctx, projectID, releaseID)
-	if err != nil {
-		return result, err
-	}
-	defer func() { resultErr = errors.Join(resultErr, os.Remove(download.Path)) }()
-	manifest, err := argocd.ReadManifestZIP(
-		ctx,
-		download.Path,
-		settings.ManifestPath,
-		identity.Destination.Namespace,
-		argocd.HelmPackage{
-			ReleaseName: argocd.ManagedReleaseName(settings.OwnerKey),
-			LoadValues: func(ctx context.Context) (argocd.HelmRenderValues, error) {
-				return r.argoHelmVariables(
-					ctx,
-					releaseID,
-					connection.EnvironmentID,
-				)
-			},
+	helmOpts := argocd.HelmPackage{
+		ReleaseName: argocd.ManagedReleaseName(settings.OwnerKey),
+		LoadValues: func(ctx context.Context) (argocd.HelmRenderValues, error) {
+			return r.argoHelmVariables(
+				ctx,
+				releaseID,
+				connection.EnvironmentID,
+			)
 		},
+	}
+	var (
+		manifest             argocd.ManifestBundle
+		artifactRepositoryID sql.NullInt64
+		artifactKey          string
+		artifactURL          string
+		artifactVersion      string
+		artifactSHA256       string
+		artifactSize         int64
+		gitCommitSHA         string
+	)
+	gitSnap, gitBytes, hasGitSnap, err := r.loadArgoGitSnapshot(
+		ctx, projectID, releaseID,
 	)
 	if err != nil {
 		return result, err
+	}
+	if hasGitSnap {
+		releaseRow, relErr := r.Queries.GetRelease(ctx, releaseID)
+		if relErr != nil {
+			return result, relErr
+		}
+		renderManifestPath, pathErr := resolveFrozenGitManifestPath(
+			gitSnap.ManifestPathsJson,
+			connection.EnvironmentID,
+			environment.Name,
+			settings.ManifestPath,
+		)
+		if pathErr != nil {
+			return result, pathErr
+		}
+		manifest, err = argocd.ReadManifestZIPBytes(
+			ctx,
+			gitBytes,
+			renderManifestPath,
+			identity.Destination.Namespace,
+			helmOpts,
+		)
+		if err != nil {
+			return result, err
+		}
+		artifactKey = ArgoGitArtifactKey(
+			gitSnap.ManifestPathsJson,
+			gitSnap.SnapshotRevision,
+		)
+		artifactURL = gitSnap.RepositoryUrl
+		artifactVersion = releaseRow.Version
+		artifactSHA256 = gitSnap.ArchiveSha256
+		artifactSize = gitSnap.ArchiveSize
+		gitCommitSHA = gitSnap.CommitSha
+	} else {
+		pin, download, pullErr := r.pullArgoPackage(ctx, projectID, releaseID)
+		if pullErr != nil {
+			return result, pullErr
+		}
+		defer func() { resultErr = errors.Join(resultErr, os.Remove(download.Path)) }()
+		zipManifestPath := settings.ManifestPath
+		if settings.LegacyManifestPath != "" {
+			zipManifestPath = settings.LegacyManifestPath
+		}
+		manifest, err = argocd.ReadManifestZIP(
+			ctx,
+			download.Path,
+			zipManifestPath,
+			identity.Destination.Namespace,
+			helmOpts,
+		)
+		if err != nil {
+			return result, err
+		}
+		artifactRepositoryID = sql.NullInt64{
+			Int64: pin.RepositoryID,
+			Valid: true,
+		}
+		artifactKey = pin.ResolutionKey
+		artifactURL = pin.Url
+		artifactVersion = pin.Version
+		artifactSHA256 = download.SHA256
+		artifactSize = download.Size
 	}
 	name := "dd-" + strconv.FormatInt(projectID, 10)
 	version, chart, err := argocd.BuildManifestChart(name, manifest)
@@ -361,12 +477,12 @@ func (r *Repository) PrepareArgoPackage(
 		[]byte(
 			id + "\n" + connection.ConfigCiphertext + "\n" + string(
 				definitionJSON,
-			) + "\n" + download.SHA256 + "\n" + pin.ResolutionKey,
+			) + "\n" + artifactSHA256 + "\n" + artifactKey + "\n" + gitCommitSHA,
 		),
 	)
 	candidate := db.CreateArgoPackageBundleParams{
 		ID: id, ProjectID: projectID, ReleaseID: releaseID, ConnectionRevision: connection.Revision, EnvironmentID: connection.EnvironmentID, EnvironmentName: environment.Name, ConfigKey: argoPackageConfigKey(config.Key(), definition.PackageConfigScope()), SettingsKey: argoPackageKey(settings, connection), OwnerKey: settings.OwnerKey,
-		SourceKey: source.SourceKey, ArtifactRepositoryID: pin.RepositoryID, ArtifactKey: pin.ResolutionKey, ArtifactUrl: pin.Url, ArtifactVersion: pin.Version, ArtifactSha256: download.SHA256, ArtifactSize: download.Size,
+		SourceKey: source.SourceKey, ArtifactRepositoryID: artifactRepositoryID, ArtifactKey: artifactKey, ArtifactUrl: artifactURL, ArtifactVersion: artifactVersion, ArtifactSha256: artifactSHA256, ArtifactSize: artifactSize, GitCommitSha: gitCommitSHA,
 		ChartName: name, ChartVersion: version, ChartSha256: chartHash, ChartCiphertext: ciphertext, InventoryJson: string(inventoryJSON), BeforeJson: string(beforeJSON), DefinitionJson: string(definitionJSON), Fingerprint: fingerprint, CreatedAt: time.Now().Unix(),
 	}
 	err = r.WithCreationTx(
@@ -462,6 +578,34 @@ func (r *Repository) argoHelmVariables(
 	return values, argocd.ValidateHelmValueMappings(values.Mappings)
 }
 
+func (r *Repository) loadArgoGitSnapshot(
+	ctx context.Context,
+	projectID, releaseID int64,
+) (db.ReleaseArgocdGitSnapshot, []byte, bool, error) {
+	release, err := r.Queries.GetRelease(ctx, releaseID)
+	if err != nil {
+		return db.ReleaseArgocdGitSnapshot{}, nil, false, err
+	}
+	if release.ProjectID != projectID || release.Kind != "deployment" {
+		return db.ReleaseArgocdGitSnapshot{}, nil, false, sql.ErrNoRows
+	}
+	snap, err := r.Queries.GetReleaseArgoGitSnapshot(ctx, releaseID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return db.ReleaseArgocdGitSnapshot{}, nil, false, nil
+	}
+	if err != nil {
+		return db.ReleaseArgocdGitSnapshot{}, nil, false, err
+	}
+	if snap.ProjectID != projectID {
+		return db.ReleaseArgocdGitSnapshot{}, nil, false, sql.ErrNoRows
+	}
+	data, err := r.DecryptArgoGitArchive(snap)
+	if err != nil {
+		return db.ReleaseArgocdGitSnapshot{}, nil, false, err
+	}
+	return snap, data, true, nil
+}
+
 func (r *Repository) pullArgoPackage(
 	ctx context.Context,
 	projectID, releaseID int64,
@@ -540,19 +684,44 @@ func freezeArgoPackageBundle(
 	if err := lockRelease(ctx, q, candidate.ReleaseID); err != nil {
 		return err
 	}
-	currentPin, err := q.GetReleaseArtifact(ctx, candidate.ReleaseID)
-	if err != nil {
-		return err
-	}
-	if currentPin.RepositoryID != candidate.ArtifactRepositoryID ||
-		currentPin.Url != candidate.ArtifactUrl ||
-		currentPin.Version != candidate.ArtifactVersion ||
-		currentPin.ResolutionKey != candidate.ArtifactKey {
-		return argocd.ErrChanged
-	}
-	if currentPin.Sha256 != candidate.ArtifactSha256 ||
-		currentPin.Size != candidate.ArtifactSize {
-		return artifact.ErrChecksum
+	if candidate.ArtifactRepositoryID.Valid {
+		if _, err := q.GetReleaseArgoGitSnapshot(
+			ctx,
+			candidate.ReleaseID,
+		); err == nil {
+			return argocd.ErrChanged
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		currentPin, err := q.GetReleaseArtifact(ctx, candidate.ReleaseID)
+		if err != nil {
+			return err
+		}
+		if currentPin.RepositoryID != candidate.ArtifactRepositoryID.Int64 ||
+			currentPin.Url != candidate.ArtifactUrl ||
+			currentPin.Version != candidate.ArtifactVersion ||
+			currentPin.ResolutionKey != candidate.ArtifactKey {
+			return argocd.ErrChanged
+		}
+		if currentPin.Sha256 != candidate.ArtifactSha256 ||
+			currentPin.Size != candidate.ArtifactSize {
+			return artifact.ErrChecksum
+		}
+	} else {
+		gitSnap, err := q.GetReleaseArgoGitSnapshot(ctx, candidate.ReleaseID)
+		if err != nil {
+			return err
+		}
+		if gitSnap.RepositoryUrl != candidate.ArtifactUrl ||
+			gitSnap.CommitSha != candidate.GitCommitSha ||
+			ArgoGitArtifactKey(
+				gitSnap.ManifestPathsJson,
+				gitSnap.SnapshotRevision,
+			) != candidate.ArtifactKey ||
+			gitSnap.ArchiveSha256 != candidate.ArtifactSha256 ||
+			gitSnap.ArchiveSize != candidate.ArtifactSize {
+			return argocd.ErrChanged
+		}
 	}
 	return q.CreateArgoPackageBundle(ctx, candidate)
 }
@@ -604,21 +773,61 @@ func (r *Repository) ArgoPackageReview(
 		bundle.SourceKey != sourceKey {
 		return ArgoPackagePlan{}, argocd.ErrChanged
 	}
-	pin, err := r.Queries.GetReleaseArtifact(ctx, releaseID)
-	if err != nil {
+	if err := verifyArgoBundleSource(
+		ctx, r.Queries, releaseID, bundle,
+	); err != nil {
 		return ArgoPackagePlan{}, err
 	}
-	if !argoPackagePinMatches(pin, bundle) {
-		return ArgoPackagePlan{}, argocd.ErrChanged
-	}
 	return describeArgoPackagePlan(bundle)
+}
+
+func verifyArgoBundleSource(
+	ctx context.Context,
+	q *db.Queries,
+	releaseID int64,
+	bundle db.ArgocdPackageBundle,
+) error {
+	if bundle.ArtifactRepositoryID.Valid {
+		if _, err := q.GetReleaseArgoGitSnapshot(
+			ctx,
+			releaseID,
+		); err == nil {
+			return argocd.ErrChanged
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		pin, err := q.GetReleaseArtifact(ctx, releaseID)
+		if err != nil {
+			return err
+		}
+		if !argoPackagePinMatches(pin, bundle) {
+			return argocd.ErrChanged
+		}
+		return nil
+	}
+	gitSnap, err := q.GetReleaseArgoGitSnapshot(ctx, releaseID)
+	if err != nil {
+		return err
+	}
+	if gitSnap.RepositoryUrl != bundle.ArtifactUrl ||
+		gitSnap.CommitSha != bundle.GitCommitSha ||
+		ArgoGitArtifactKey(
+			gitSnap.ManifestPathsJson,
+			gitSnap.SnapshotRevision,
+		) != bundle.ArtifactKey ||
+		gitSnap.ArchiveSha256 != bundle.ArtifactSha256 ||
+		gitSnap.ArchiveSize != bundle.ArtifactSize {
+		return argocd.ErrChanged
+	}
+	return nil
 }
 
 func argoPackagePinMatches(
 	pin db.ReleaseArtifact,
 	bundle db.ArgocdPackageBundle,
 ) bool {
-	return pin.RepositoryID == bundle.ArtifactRepositoryID &&
+	return bundle.ArtifactRepositoryID.Valid &&
+		pin.RepositoryID == bundle.ArtifactRepositoryID.Int64 &&
 		pin.ResolutionKey == bundle.ArtifactKey &&
 		pin.Url == bundle.ArtifactUrl &&
 		pin.Version == bundle.ArtifactVersion &&
@@ -674,6 +883,10 @@ func describeArgoPackagePlan(
 	result.ManifestSHA256 = definition.ManifestSHA256
 	result.ChartSHA256 = bundle.ChartSha256
 	result.SourceVersion = bundle.ChartVersion
+	if !bundle.ArtifactRepositoryID.Valid && bundle.GitCommitSha != "" {
+		result.GitRepositoryURL = bundle.ArtifactUrl
+		result.GitCommitSHA = bundle.GitCommitSha
+	}
 	result.Destination = definition.Destination
 	result.AppProjectToCreate = definition.AppProjectName()
 	result.AppProjectToUpdate = definition.AppProjectUpdateName()

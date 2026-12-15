@@ -17,6 +17,8 @@ type requestState struct {
 	libraryTemplate      *repository.LibraryApplyResult
 	releaseID            int64
 	releaseSource        *provenance.Source
+	gitImportSHA         string
+	gitImportConfirmed   bool
 	projectGroupChange   map[string]any
 	deletedRunbook       db.Runbook
 	suppress             bool
@@ -39,6 +41,18 @@ func SetReleaseProvenance(r *http.Request, release db.Release) {
 		source := provenance.FromRelease(release)
 		state.releaseID = release.ID
 		state.releaseSource = &source
+	}
+}
+
+// SetReleaseGitImport records atomic Git approval metadata on release creation.
+func SetReleaseGitImport(
+	r *http.Request,
+	commitSHA string,
+	confirmedReplacement bool,
+) {
+	if state, ok := r.Context().Value(requestStateKey{}).(*requestState); ok {
+		state.gitImportSHA = commitSHA
+		state.gitImportConfirmed = confirmedReplacement
 	}
 }
 

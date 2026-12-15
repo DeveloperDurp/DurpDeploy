@@ -54,13 +54,31 @@ func (h *ReleaseHandler) CreateRelease(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Version string `json:"version"`
 		provenance.Source
-		StepsRevision string `json:"steps_revision,omitempty"`
+		StepsRevision         string `json:"steps_revision,omitempty"`
+		GitPreviewToken       string `json:"git_preview_token,omitempty"`
+		ConfirmGitReplacement bool   `json:"confirm_git_replacement,omitempty"`
 	}
 	if !readJSONBool(w, r, &body) {
 		return
 	}
 	if body.Version == "" {
 		RespondError(w, http.StatusUnprocessableEntity, "version is required")
+		return
+	}
+	if body.GitPreviewToken != "" && body.StepsRevision != "" {
+		RespondError(
+			w,
+			http.StatusUnprocessableEntity,
+			"cannot combine steps_revision with git_preview_token",
+		)
+		return
+	}
+	if body.ConfirmGitReplacement && body.GitPreviewToken == "" {
+		RespondError(
+			w,
+			http.StatusUnprocessableEntity,
+			"git_preview_token is required when confirm_git_replacement is true",
+		)
 		return
 	}
 
@@ -72,9 +90,17 @@ func (h *ReleaseHandler) CreateRelease(w http.ResponseWriter, r *http.Request) {
 	if !ok || replayCreation(w, r, h.repo, request) {
 		return
 	}
-	release, err := handler.CreateReleaseWithStepRevision(
+	var gitImport *handler.ReleaseGitImport
+	if body.GitPreviewToken != "" {
+		gitImport = &handler.ReleaseGitImport{
+			PreviewToken:       body.GitPreviewToken,
+			ConfirmReplacement: body.ConfirmGitReplacement,
+			Apply:              NewStepHandler(h.repo).ApplyGitImportInTx,
+		}
+	}
+	release, err := handler.CreateReleaseWithGitImport(
 		r.Context(), h.repo, projectID, body.Version, body.Source, request,
-		body.StepsRevision,
+		body.StepsRevision, gitImport,
 	)
 	if err != nil {
 		if replayCreation(w, r, h.repo, request) {
@@ -84,7 +110,12 @@ func (h *ReleaseHandler) CreateRelease(w http.ResponseWriter, r *http.Request) {
 			RespondError(w, http.StatusUnprocessableEntity, err.Error())
 			return
 		}
-		if errors.Is(err, handler.ErrReleaseStepsRevision) {
+		if errors.Is(err, handler.ErrReleaseGitImportNotFound) {
+			RespondError(w, http.StatusNotFound, err.Error())
+			return
+		}
+		if errors.Is(err, handler.ErrReleaseStepsRevision) ||
+			errors.Is(err, handler.ErrReleaseGitImportConflict) {
 			RespondError(w, http.StatusConflict, err.Error())
 			return
 		}
@@ -105,5 +136,12 @@ func (h *ReleaseHandler) CreateRelease(w http.ResponseWriter, r *http.Request) {
 	}
 
 	audit.SetReleaseProvenance(r, release)
+	if gitImport != nil && gitImport.AppliedSHA != "" {
+		audit.SetReleaseGitImport(
+			r,
+			gitImport.AppliedSHA,
+			gitImport.ConfirmReplacement,
+		)
+	}
 	RespondJSON(w, http.StatusCreated, release)
 }

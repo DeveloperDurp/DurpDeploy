@@ -410,6 +410,95 @@ func TestGitStepWebPushAndCheckEdgesE2E(t *testing.T) {
 		rec.Header().Get("HX-Retarget") != "#git-steps" {
 		t.Fatalf("duplicate web push = %d %s", rec.Code, rec.Body.String())
 	}
+
+	// Verify auto-refresh attributes on #git-status-panel: omitted when closed
+	// or after the immediate initial check settles, re-enabled when a manual
+	// check is queued, and active while waiting for the first check.
+	getEdit := func(query string) string {
+		req := httptest.NewRequestWithContext(
+			t.Context(),
+			http.MethodGet,
+			fmt.Sprintf("/projects/%d/edit%s", f.projectID, query),
+			nil,
+		)
+		req.AddCookie(&http.Cookie{Name: "session", Value: adminSID})
+		rec := httptest.NewRecorder()
+		f.router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET edit%s = %d", query, rec.Code)
+		}
+		return rec.Body.String()
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		var status struct {
+			CheckedAt int64 `json:"checked_at"`
+		}
+		f.expect(t, "GET", "/steps/git-source", nil, 200, &status)
+		if status.CheckedAt > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("timed out waiting for immediate Git check")
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if closed := getEdit(""); strings.Contains(
+		closed,
+		`hx-trigger="every 2s"`,
+	) {
+		t.Fatalf("closed Git section should not auto-poll: %s", closed)
+	}
+	if idle := getEdit("?section=git"); strings.Contains(
+		idle,
+		`hx-trigger="every 2s"`,
+	) {
+		t.Fatalf("idle Git panel should stop auto-polling: %s", idle)
+	}
+	queuedRec := postWeb(adminSID, adminCSRF, "/steps/git-check", true, nil)
+	if queuedRec.Code != http.StatusOK ||
+		!strings.Contains(queuedRec.Body.String(), `hx-trigger="every 2s"`) ||
+		!strings.Contains(
+			queuedRec.Body.String(),
+			`hx-select="#git-status-panel"`,
+		) ||
+		!strings.Contains(
+			queuedRec.Body.String(),
+			"Git check queued. Status refreshes automatically.",
+		) {
+		t.Fatalf(
+			"queued check missing auto-poll attrs: %d %s",
+			queuedRec.Code,
+			queuedRec.Body.String(),
+		)
+	}
+	if err := h.repo.Queries.ReplaceProjectGitSourceCredential(
+		t.Context(),
+		db.ReplaceProjectGitSourceCredentialParams{
+			ProjectID:  f.projectID,
+			Generation: "pending-first-check",
+			SourceJson: fmt.Sprintf(
+				`{"repository_url":%q,"branch":"main","folder":".durpdeploy"}`,
+				remote.URL,
+			),
+			NextCheckAt: time.Now().Add(time.Hour).Unix(),
+		},
+	); err != nil {
+		t.Fatal(err)
+	}
+	if closed := getEdit(""); strings.Contains(
+		closed,
+		`hx-trigger="every 2s"`,
+	) {
+		t.Fatalf("closed pending panel should not auto-poll: %s", closed)
+	}
+	if openPending := getEdit("?section=git"); !strings.Contains(
+		openPending,
+		`id="git-status-panel"`,
+	) || !strings.Contains(openPending, `hx-trigger="every 2s"`) ||
+		!strings.Contains(openPending, "Waiting for the first Git check.") {
+		t.Fatalf("pending Git panel missing auto-poll attrs: %s", openPending)
+	}
 }
 
 func exportedGitFiles(t *testing.T, data []byte) map[string]string {

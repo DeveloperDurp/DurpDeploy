@@ -9,6 +9,38 @@ import (
 	"context"
 )
 
+const backfillProjectGitAppliedSource = `-- name: BackfillProjectGitAppliedSource :exec
+UPDATE project_git_steps
+SET applied_source_json = ?
+WHERE project_id = ? AND applied_source_json = ''
+`
+
+type BackfillProjectGitAppliedSourceParams struct {
+	AppliedSourceJson string `json:"applied_source_json"`
+	ProjectID         int64  `json:"project_id"`
+}
+
+func (q *Queries) BackfillProjectGitAppliedSource(ctx context.Context, arg BackfillProjectGitAppliedSourceParams) error {
+	_, err := q.db.ExecContext(ctx, backfillProjectGitAppliedSource, arg.AppliedSourceJson, arg.ProjectID)
+	return err
+}
+
+const bumpReleaseArgoGitSnapshotRevision = `-- name: BumpReleaseArgoGitSnapshotRevision :exec
+UPDATE release_argocd_git_snapshots
+SET snapshot_revision = ?
+WHERE release_id = ?
+`
+
+type BumpReleaseArgoGitSnapshotRevisionParams struct {
+	SnapshotRevision string `json:"snapshot_revision"`
+	ReleaseID        int64  `json:"release_id"`
+}
+
+func (q *Queries) BumpReleaseArgoGitSnapshotRevision(ctx context.Context, arg BumpReleaseArgoGitSnapshotRevisionParams) error {
+	_, err := q.db.ExecContext(ctx, bumpReleaseArgoGitSnapshotRevision, arg.SnapshotRevision, arg.ReleaseID)
+	return err
+}
+
 const claimProjectGitSteps = `-- name: ClaimProjectGitSteps :execrows
 UPDATE project_git_steps SET next_check_at = ?1
 WHERE project_id = ?2
@@ -58,6 +90,52 @@ func (q *Queries) CreateProjectGitSteps(ctx context.Context, arg CreateProjectGi
 	return err
 }
 
+const createReleaseArgoGitSnapshot = `-- name: CreateReleaseArgoGitSnapshot :exec
+INSERT INTO release_argocd_git_snapshots (
+    release_id, project_id, repository_url, branch, folder, commit_sha,
+    workload_path, manifest_paths_json, snapshot_revision, inferred_provenance,
+    archive_sha256, archive_size, archive_ciphertext, created_at
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+`
+
+type CreateReleaseArgoGitSnapshotParams struct {
+	ReleaseID          int64  `json:"release_id"`
+	ProjectID          int64  `json:"project_id"`
+	RepositoryUrl      string `json:"repository_url"`
+	Branch             string `json:"branch"`
+	Folder             string `json:"folder"`
+	CommitSha          string `json:"commit_sha"`
+	WorkloadPath       string `json:"workload_path"`
+	ManifestPathsJson  string `json:"manifest_paths_json"`
+	SnapshotRevision   string `json:"snapshot_revision"`
+	InferredProvenance int64  `json:"inferred_provenance"`
+	ArchiveSha256      string `json:"archive_sha256"`
+	ArchiveSize        int64  `json:"archive_size"`
+	ArchiveCiphertext  string `json:"-"`
+	CreatedAt          int64  `json:"created_at"`
+}
+
+func (q *Queries) CreateReleaseArgoGitSnapshot(ctx context.Context, arg CreateReleaseArgoGitSnapshotParams) error {
+	_, err := q.db.ExecContext(ctx, createReleaseArgoGitSnapshot,
+		arg.ReleaseID,
+		arg.ProjectID,
+		arg.RepositoryUrl,
+		arg.Branch,
+		arg.Folder,
+		arg.CommitSha,
+		arg.WorkloadPath,
+		arg.ManifestPathsJson,
+		arg.SnapshotRevision,
+		arg.InferredProvenance,
+		arg.ArchiveSha256,
+		arg.ArchiveSize,
+		arg.ArchiveCiphertext,
+		arg.CreatedAt,
+	)
+	return err
+}
+
 const deleteProjectGitSteps = `-- name: DeleteProjectGitSteps :exec
 DELETE FROM project_git_steps WHERE project_id = ?
 `
@@ -67,8 +145,26 @@ func (q *Queries) DeleteProjectGitSteps(ctx context.Context, projectID int64) er
 	return err
 }
 
+const deleteProjectReleaseArgoGitSnapshots = `-- name: DeleteProjectReleaseArgoGitSnapshots :exec
+DELETE FROM release_argocd_git_snapshots WHERE project_id = ?
+`
+
+func (q *Queries) DeleteProjectReleaseArgoGitSnapshots(ctx context.Context, projectID int64) error {
+	_, err := q.db.ExecContext(ctx, deleteProjectReleaseArgoGitSnapshots, projectID)
+	return err
+}
+
+const deleteReleaseArgoGitSnapshot = `-- name: DeleteReleaseArgoGitSnapshot :exec
+DELETE FROM release_argocd_git_snapshots WHERE release_id = ?
+`
+
+func (q *Queries) DeleteReleaseArgoGitSnapshot(ctx context.Context, releaseID int64) error {
+	_, err := q.db.ExecContext(ctx, deleteReleaseArgoGitSnapshot, releaseID)
+	return err
+}
+
 const getProjectGitSteps = `-- name: GetProjectGitSteps :one
-SELECT project_id, generation, source_json, next_check_at, checked_at, pending_sha, pending_steps, applied_sha, last_error, applied_steps_revision FROM project_git_steps WHERE project_id = ?
+SELECT project_id, generation, source_json, next_check_at, checked_at, pending_sha, pending_steps, applied_sha, last_error, applied_steps_revision, pending_argocd_snapshot, applied_source_json, applied_argocd_revision, applied_argocd_source_json, applied_argocd_snapshot FROM project_git_steps WHERE project_id = ?
 `
 
 func (q *Queries) GetProjectGitSteps(ctx context.Context, projectID int64) (ProjectGitStep, error) {
@@ -85,12 +181,93 @@ func (q *Queries) GetProjectGitSteps(ctx context.Context, projectID int64) (Proj
 		&i.AppliedSha,
 		&i.LastError,
 		&i.AppliedStepsRevision,
+		&i.PendingArgocdSnapshot,
+		&i.AppliedSourceJson,
+		&i.AppliedArgocdRevision,
+		&i.AppliedArgocdSourceJson,
+		&i.AppliedArgocdSnapshot,
 	)
 	return i, err
 }
 
+const getReleaseArgoGitSnapshot = `-- name: GetReleaseArgoGitSnapshot :one
+SELECT release_id, project_id, repository_url, branch, folder, commit_sha, workload_path, manifest_paths_json, snapshot_revision, inferred_provenance, archive_sha256, archive_size, archive_ciphertext, created_at FROM release_argocd_git_snapshots WHERE release_id = ?
+`
+
+func (q *Queries) GetReleaseArgoGitSnapshot(ctx context.Context, releaseID int64) (ReleaseArgocdGitSnapshot, error) {
+	row := q.db.QueryRowContext(ctx, getReleaseArgoGitSnapshot, releaseID)
+	var i ReleaseArgocdGitSnapshot
+	err := row.Scan(
+		&i.ReleaseID,
+		&i.ProjectID,
+		&i.RepositoryUrl,
+		&i.Branch,
+		&i.Folder,
+		&i.CommitSha,
+		&i.WorkloadPath,
+		&i.ManifestPathsJson,
+		&i.SnapshotRevision,
+		&i.InferredProvenance,
+		&i.ArchiveSha256,
+		&i.ArchiveSize,
+		&i.ArchiveCiphertext,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const listArgoPackageConfigsByProject = `-- name: ListArgoPackageConfigsByProject :many
+SELECT c.project_id, c.environment_id, e.name AS environment_name,
+       c.manifest_path, c.legacy_manifest_path, c.owner_key, c.active_bundle_id
+FROM argocd_package_configs c
+JOIN environments e ON e.id = c.environment_id
+WHERE c.project_id = ?
+ORDER BY e.name ASC, c.environment_id ASC
+`
+
+type ListArgoPackageConfigsByProjectRow struct {
+	ProjectID          int64  `json:"project_id"`
+	EnvironmentID      int64  `json:"environment_id"`
+	EnvironmentName    string `json:"environment_name"`
+	ManifestPath       string `json:"manifest_path"`
+	LegacyManifestPath string `json:"legacy_manifest_path"`
+	OwnerKey           string `json:"owner_key"`
+	ActiveBundleID     string `json:"active_bundle_id"`
+}
+
+func (q *Queries) ListArgoPackageConfigsByProject(ctx context.Context, projectID int64) ([]ListArgoPackageConfigsByProjectRow, error) {
+	rows, err := q.db.QueryContext(ctx, listArgoPackageConfigsByProject, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListArgoPackageConfigsByProjectRow
+	for rows.Next() {
+		var i ListArgoPackageConfigsByProjectRow
+		if err := rows.Scan(
+			&i.ProjectID,
+			&i.EnvironmentID,
+			&i.EnvironmentName,
+			&i.ManifestPath,
+			&i.LegacyManifestPath,
+			&i.OwnerKey,
+			&i.ActiveBundleID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDueProjectGitSteps = `-- name: ListDueProjectGitSteps :many
-SELECT project_id, generation, source_json, next_check_at, checked_at, pending_sha, pending_steps, applied_sha, last_error, applied_steps_revision FROM project_git_steps WHERE next_check_at <= ?
+SELECT project_id, generation, source_json, next_check_at, checked_at, pending_sha, pending_steps, applied_sha, last_error, applied_steps_revision, pending_argocd_snapshot, applied_source_json, applied_argocd_revision, applied_argocd_source_json, applied_argocd_snapshot FROM project_git_steps WHERE next_check_at <= ?
 ORDER BY next_check_at, project_id LIMIT 8
 `
 
@@ -114,6 +291,11 @@ func (q *Queries) ListDueProjectGitSteps(ctx context.Context, nextCheckAt int64)
 			&i.AppliedSha,
 			&i.LastError,
 			&i.AppliedStepsRevision,
+			&i.PendingArgocdSnapshot,
+			&i.AppliedSourceJson,
+			&i.AppliedArgocdRevision,
+			&i.AppliedArgocdSourceJson,
+			&i.AppliedArgocdSnapshot,
 		); err != nil {
 			return nil, err
 		}
@@ -129,12 +311,15 @@ func (q *Queries) ListDueProjectGitSteps(ctx context.Context, nextCheckAt int64)
 }
 
 const listProjectGitSources = `-- name: ListProjectGitSources :many
-SELECT project_id, source_json FROM project_git_steps ORDER BY project_id
+SELECT project_id, source_json, pending_argocd_snapshot, applied_argocd_snapshot
+FROM project_git_steps ORDER BY project_id ASC
 `
 
 type ListProjectGitSourcesRow struct {
-	ProjectID  int64  `json:"project_id"`
-	SourceJson string `json:"-"`
+	ProjectID             int64  `json:"project_id"`
+	SourceJson            string `json:"-"`
+	PendingArgocdSnapshot string `json:"pending_argocd_snapshot"`
+	AppliedArgocdSnapshot string `json:"applied_argocd_snapshot"`
 }
 
 func (q *Queries) ListProjectGitSources(ctx context.Context) ([]ListProjectGitSourcesRow, error) {
@@ -146,7 +331,12 @@ func (q *Queries) ListProjectGitSources(ctx context.Context) ([]ListProjectGitSo
 	var items []ListProjectGitSourcesRow
 	for rows.Next() {
 		var i ListProjectGitSourcesRow
-		if err := rows.Scan(&i.ProjectID, &i.SourceJson); err != nil {
+		if err := rows.Scan(
+			&i.ProjectID,
+			&i.SourceJson,
+			&i.PendingArgocdSnapshot,
+			&i.AppliedArgocdSnapshot,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -160,10 +350,38 @@ func (q *Queries) ListProjectGitSources(ctx context.Context) ([]ListProjectGitSo
 	return items, nil
 }
 
+const listReleaseArgoGitSnapshotRotationKeys = `-- name: ListReleaseArgoGitSnapshotRotationKeys :many
+SELECT release_id FROM release_argocd_git_snapshots ORDER BY release_id ASC
+`
+
+func (q *Queries) ListReleaseArgoGitSnapshotRotationKeys(ctx context.Context) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listReleaseArgoGitSnapshotRotationKeys)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var release_id int64
+		if err := rows.Scan(&release_id); err != nil {
+			return nil, err
+		}
+		items = append(items, release_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const replaceProjectGitSourceCredential = `-- name: ReplaceProjectGitSourceCredential :exec
 UPDATE project_git_steps
 SET source_json = ?, generation = ?, next_check_at = ?,
-    checked_at = 0, pending_sha = '', pending_steps = '', last_error = ''
+    checked_at = 0, pending_sha = '', pending_steps = '',
+    pending_argocd_snapshot = '', last_error = ''
 WHERE project_id = ?
 `
 
@@ -184,19 +402,39 @@ func (q *Queries) ReplaceProjectGitSourceCredential(ctx context.Context, arg Rep
 	return err
 }
 
+const restoreArgoPackageLegacyManifestPath = `-- name: RestoreArgoPackageLegacyManifestPath :exec
+UPDATE argocd_package_configs
+SET manifest_path = legacy_manifest_path,
+    legacy_manifest_path = ''
+WHERE project_id = ? AND environment_id = ? AND legacy_manifest_path != ''
+`
+
+type RestoreArgoPackageLegacyManifestPathParams struct {
+	ProjectID     int64 `json:"project_id"`
+	EnvironmentID int64 `json:"environment_id"`
+}
+
+func (q *Queries) RestoreArgoPackageLegacyManifestPath(ctx context.Context, arg RestoreArgoPackageLegacyManifestPathParams) error {
+	_, err := q.db.ExecContext(ctx, restoreArgoPackageLegacyManifestPath, arg.ProjectID, arg.EnvironmentID)
+	return err
+}
+
 const saveProjectGitCheck = `-- name: SaveProjectGitCheck :exec
-UPDATE project_git_steps SET checked_at = ?, pending_sha = ?, pending_steps = ?, last_error = ?
+UPDATE project_git_steps
+SET checked_at = ?, pending_sha = ?, pending_steps = ?,
+    pending_argocd_snapshot = ?, last_error = ?
 WHERE project_id = ? AND generation = ? AND next_check_at = ?
 `
 
 type SaveProjectGitCheckParams struct {
-	CheckedAt    int64  `json:"checked_at"`
-	PendingSha   string `json:"pending_sha"`
-	PendingSteps string `json:"pending_steps"`
-	LastError    string `json:"last_error"`
-	ProjectID    int64  `json:"project_id"`
-	Generation   string `json:"generation"`
-	NextCheckAt  int64  `json:"next_check_at"`
+	CheckedAt             int64  `json:"checked_at"`
+	PendingSha            string `json:"pending_sha"`
+	PendingSteps          string `json:"pending_steps"`
+	PendingArgocdSnapshot string `json:"pending_argocd_snapshot"`
+	LastError             string `json:"last_error"`
+	ProjectID             int64  `json:"project_id"`
+	Generation            string `json:"generation"`
+	NextCheckAt           int64  `json:"next_check_at"`
 }
 
 func (q *Queries) SaveProjectGitCheck(ctx context.Context, arg SaveProjectGitCheckParams) error {
@@ -204,6 +442,7 @@ func (q *Queries) SaveProjectGitCheck(ctx context.Context, arg SaveProjectGitChe
 		arg.CheckedAt,
 		arg.PendingSha,
 		arg.PendingSteps,
+		arg.PendingArgocdSnapshot,
 		arg.LastError,
 		arg.ProjectID,
 		arg.Generation,
@@ -214,31 +453,113 @@ func (q *Queries) SaveProjectGitCheck(ctx context.Context, arg SaveProjectGitChe
 
 const setAppliedProjectGitSHA = `-- name: SetAppliedProjectGitSHA :exec
 UPDATE project_git_steps
-SET applied_sha = ?, applied_steps_revision = ?, pending_sha = '', pending_steps = ''
+SET applied_sha = ?, applied_source_json = ?, applied_steps_revision = ?,
+    applied_argocd_revision = ?, applied_argocd_source_json = ?,
+    applied_argocd_snapshot = ?,
+    pending_sha = '', pending_steps = '', pending_argocd_snapshot = ''
 WHERE project_id = ?
 `
 
 type SetAppliedProjectGitSHAParams struct {
-	AppliedSha           string `json:"applied_sha"`
-	AppliedStepsRevision string `json:"applied_steps_revision"`
-	ProjectID            int64  `json:"project_id"`
+	AppliedSha              string `json:"applied_sha"`
+	AppliedSourceJson       string `json:"applied_source_json"`
+	AppliedStepsRevision    string `json:"applied_steps_revision"`
+	AppliedArgocdRevision   string `json:"applied_argocd_revision"`
+	AppliedArgocdSourceJson string `json:"applied_argocd_source_json"`
+	AppliedArgocdSnapshot   string `json:"applied_argocd_snapshot"`
+	ProjectID               int64  `json:"project_id"`
 }
 
 func (q *Queries) SetAppliedProjectGitSHA(ctx context.Context, arg SetAppliedProjectGitSHAParams) error {
-	_, err := q.db.ExecContext(ctx, setAppliedProjectGitSHA, arg.AppliedSha, arg.AppliedStepsRevision, arg.ProjectID)
+	_, err := q.db.ExecContext(ctx, setAppliedProjectGitSHA,
+		arg.AppliedSha,
+		arg.AppliedSourceJson,
+		arg.AppliedStepsRevision,
+		arg.AppliedArgocdRevision,
+		arg.AppliedArgocdSourceJson,
+		arg.AppliedArgocdSnapshot,
+		arg.ProjectID,
+	)
+	return err
+}
+
+const updateArgoPackageManifestPath = `-- name: UpdateArgoPackageManifestPath :exec
+UPDATE argocd_package_configs
+SET legacy_manifest_path = CASE
+        WHEN legacy_manifest_path = '' THEN manifest_path
+        ELSE legacy_manifest_path
+    END,
+    manifest_path = ?
+WHERE project_id = ? AND environment_id = ?
+`
+
+type UpdateArgoPackageManifestPathParams struct {
+	ManifestPath  string `json:"manifest_path"`
+	ProjectID     int64  `json:"project_id"`
+	EnvironmentID int64  `json:"environment_id"`
+}
+
+func (q *Queries) UpdateArgoPackageManifestPath(ctx context.Context, arg UpdateArgoPackageManifestPathParams) error {
+	_, err := q.db.ExecContext(ctx, updateArgoPackageManifestPath, arg.ManifestPath, arg.ProjectID, arg.EnvironmentID)
 	return err
 }
 
 const updateProjectGitSourceCiphertext = `-- name: UpdateProjectGitSourceCiphertext :exec
-UPDATE project_git_steps SET source_json = ? WHERE project_id = ?
+UPDATE project_git_steps
+SET source_json = ?, pending_argocd_snapshot = ?, applied_argocd_snapshot = ?
+WHERE project_id = ?
 `
 
 type UpdateProjectGitSourceCiphertextParams struct {
-	SourceJson string `json:"-"`
-	ProjectID  int64  `json:"project_id"`
+	SourceJson            string `json:"-"`
+	PendingArgocdSnapshot string `json:"pending_argocd_snapshot"`
+	AppliedArgocdSnapshot string `json:"applied_argocd_snapshot"`
+	ProjectID             int64  `json:"project_id"`
 }
 
 func (q *Queries) UpdateProjectGitSourceCiphertext(ctx context.Context, arg UpdateProjectGitSourceCiphertextParams) error {
-	_, err := q.db.ExecContext(ctx, updateProjectGitSourceCiphertext, arg.SourceJson, arg.ProjectID)
+	_, err := q.db.ExecContext(ctx, updateProjectGitSourceCiphertext,
+		arg.SourceJson,
+		arg.PendingArgocdSnapshot,
+		arg.AppliedArgocdSnapshot,
+		arg.ProjectID,
+	)
+	return err
+}
+
+const updateReleaseArgoGitSnapshotCiphertext = `-- name: UpdateReleaseArgoGitSnapshotCiphertext :exec
+UPDATE release_argocd_git_snapshots SET archive_ciphertext = ? WHERE release_id = ?
+`
+
+type UpdateReleaseArgoGitSnapshotCiphertextParams struct {
+	ArchiveCiphertext string `json:"-"`
+	ReleaseID         int64  `json:"release_id"`
+}
+
+func (q *Queries) UpdateReleaseArgoGitSnapshotCiphertext(ctx context.Context, arg UpdateReleaseArgoGitSnapshotCiphertextParams) error {
+	_, err := q.db.ExecContext(ctx, updateReleaseArgoGitSnapshotCiphertext, arg.ArchiveCiphertext, arg.ReleaseID)
+	return err
+}
+
+const updateReleaseProvenance = `-- name: UpdateReleaseProvenance :exec
+UPDATE releases
+SET repository_url = ?, commit_sha = ?
+WHERE id = ? AND project_id = ?
+`
+
+type UpdateReleaseProvenanceParams struct {
+	RepositoryUrl string `json:"repository_url"`
+	CommitSha     string `json:"commit_sha"`
+	ID            int64  `json:"id"`
+	ProjectID     int64  `json:"project_id"`
+}
+
+func (q *Queries) UpdateReleaseProvenance(ctx context.Context, arg UpdateReleaseProvenanceParams) error {
+	_, err := q.db.ExecContext(ctx, updateReleaseProvenance,
+		arg.RepositoryUrl,
+		arg.CommitSha,
+		arg.ID,
+		arg.ProjectID,
+	)
 	return err
 }

@@ -10,7 +10,20 @@ import (
 	"time"
 )
 
-templ ArgoPage(project db.Project, data repository.ArgoDashboard, environmentID int64, refreshed bool, progress string, currentPath string) {
+type ArgoGitStatus struct {
+	Configured       bool
+	RepositoryURL    string
+	Branch           string
+	Folder           string
+	AppliedSHA       string
+	HasAppliedArgoCD bool
+	PendingSHA       string
+	HasPendingArgoCD bool
+	LastError        string
+	SettingsHref     string
+}
+
+templ ArgoPage(project db.Project, data repository.ArgoDashboard, environmentID int64, refreshed bool, progress string, currentPath string, gitStatus ArgoGitStatus) {
 	@layouts.Base(project.Name, currentPath, true) {
 		<div class="space-y-4" data-argocd-status hx-get={ ArgoEnvironmentPath(fmt.Sprintf("/projects/%d/argocd", project.ID), environmentID) } hx-trigger={ argoStatusTrigger(data) } hx-select="[data-argocd-status]" hx-target="this" hx-swap="outerHTML" hx-sync="this:drop" hx-disinherit="hx-get hx-trigger hx-select hx-target hx-swap hx-sync">
 			<h1 tabindex="-1" class="text-3xl font-bold scroll-mt-24 focus:outline-none" if len(data.Targets) <= 1 || data.Connection == nil { id="argo-selected-stage" }>{ project.Name }</h1>
@@ -27,10 +40,15 @@ templ ArgoPage(project db.Project, data repository.ArgoDashboard, environmentID 
 				<div class="grid gap-4 sm:grid-cols-2">
 					<section class="card bg-base-200">
 						<div class="card-body">
-							<h2 class="card-title">From a ZIP package</h2>
-							<p>DurpDeploy creates the ArgoCD Application on the first deployment using the workloads in your ZIP package.</p>
+							<h2 class="card-title">From Git or ZIP package</h2>
+							<p>DurpDeploy creates the ArgoCD Application on the first deployment using workloads from your project Git repository or a ZIP package.</p>
 							if CanWrite(ctx) {
-								<div class="card-actions"><a class="btn btn-primary" href={ fmt.Sprintf("/projects/%d/argocd/application", project.ID) }>Set up new Application</a></div>
+								<div class="card-actions flex-wrap items-center gap-2">
+									<a class="btn btn-primary" href={ fmt.Sprintf("/projects/%d/argocd/application", project.ID) }>Set up new Application</a>
+									if !gitStatus.Configured && gitStatus.SettingsHref != "" {
+										<a class="btn btn-outline" href={ gitStatus.SettingsHref }>Configure Git source</a>
+									}
+								</div>
 							}
 						</div>
 					</section>
@@ -154,6 +172,31 @@ templ ArgoPage(project db.Project, data repository.ArgoDashboard, environmentID 
 					</div>
 				</section>
 			}
+			if gitStatus.Configured {
+				<section class="card bg-base-200" aria-labelledby="argo-git-source-title" data-argocd-git-status>
+					<div class="card-body gap-2 sm:flex-row sm:items-center sm:justify-between">
+						<div class="min-w-0 space-y-1">
+							<h2 id="argo-git-source-title" class="card-title text-base">Project Git source</h2>
+							<p class="text-sm break-all">
+								{ gitStatus.RepositoryURL } · <code>{ gitStatus.Branch }</code> · <code>{ gitStatus.Folder }</code>
+							</p>
+							if gitStatus.HasPendingArgoCD && gitStatus.PendingSHA != "" {
+								<p class="text-sm text-info" role="status">ArgoCD Git revision <code>{ gitStatus.PendingSHA }</code> is awaiting approval in Project Settings.</p>
+							} else if gitStatus.HasAppliedArgoCD && gitStatus.AppliedSHA != "" {
+								<p class="text-sm opacity-80 break-all">Applied ArgoCD Git commit <code>{ gitStatus.AppliedSHA }</code></p>
+							}
+							if gitStatus.LastError != "" {
+								<p class="text-sm text-warning" role="status">{ gitStatus.LastError }</p>
+							}
+						</div>
+						if gitStatus.SettingsHref != "" {
+							<div class="card-actions shrink-0">
+								<a class="btn btn-outline btn-sm" href={ gitStatus.SettingsHref }>Manage in Project Settings</a>
+							</div>
+						}
+					</div>
+				</section>
+			}
 			<section aria-labelledby="argo-history">
 				<h2 id="argo-history" class="text-xl font-bold mb-3">Deployment history</h2>
 				if len(data.History)==100 {
@@ -221,6 +264,7 @@ templ ArgoTargetMenu(projectID int64, connection *repository.ArgoConnection, ali
 			}
 			<li><a href={ fmt.Sprintf("/projects/%d/argocd/application?new_target=1", projectID) }>Set up new Application</a></li>
 			<li><a href={ fmt.Sprintf("/projects/%d/argocd/edit?new_target=1", projectID) }>Connect existing Application</a></li>
+			<li><a href={ fmt.Sprintf("/projects/%d/edit?section=git#git-steps", projectID) }>Project Git settings</a></li>
 		</ul>
 	</details>
 }

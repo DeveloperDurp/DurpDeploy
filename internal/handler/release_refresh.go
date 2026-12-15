@@ -43,11 +43,12 @@ func (h *ReleaseHandler) RefreshRelease(
 		http.Error(w, releaseNotFoundMessage, http.StatusNotFound)
 		return
 	}
-	if _, err := RefreshReleaseSnapshot(
+	updated, err := RefreshReleaseSnapshot(
 		r.Context(),
 		h.repo,
 		release,
-	); err != nil {
+	)
+	if err != nil {
 		if writeArtifactError(w, err) {
 			return
 		}
@@ -89,7 +90,7 @@ func (h *ReleaseHandler) RefreshRelease(
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	audit.SetReleaseProvenance(r, release)
+	audit.SetReleaseProvenance(r, updated)
 	http.Redirect(
 		w,
 		r,
