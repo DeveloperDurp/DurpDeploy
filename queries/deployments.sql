@@ -119,6 +119,7 @@ SELECT * FROM deployments WHERE release_id = ? AND environment_id = ? ORDER BY c
 -- Check the frozen step column only when no execution-wide override exists.
 SELECT d.* FROM deployments d WHERE release_id = ? AND environment_id = ? AND status = 'succeeded' AND COALESCE(ansible_check_mode, 0) = 0
   AND NOT EXISTS (SELECT 1 FROM deployment_steps s WHERE d.ansible_check_mode IS NULL AND s.deployment_id = d.id AND s.included = 1 AND s.kind = 'ansible' AND s.ansible_json LIKE '%"check":true%')
+  AND NOT EXISTS (SELECT 1 FROM deployment_step_retries sr WHERE sr.child_deployment_id = d.id)
 ORDER BY created_at DESC, id DESC LIMIT 1;
 
 -- name: IsAnsibleCheckDeployment :one
@@ -133,6 +134,7 @@ SELECT d.* FROM deployments d JOIN releases r ON r.id = d.release_id
 WHERE r.project_id = ? AND d.environment_id = ?
   AND d.status = 'succeeded' AND d.kind = 'deployment' AND COALESCE(d.ansible_check_mode, 0) = 0
   AND NOT EXISTS (SELECT 1 FROM deployment_steps s WHERE d.ansible_check_mode IS NULL AND s.deployment_id = d.id AND s.included = 1 AND s.kind = 'ansible' AND s.ansible_json LIKE '%"check":true%')
+  AND NOT EXISTS (SELECT 1 FROM deployment_step_retries sr WHERE sr.child_deployment_id = d.id)
 ORDER BY d.created_at DESC, d.id DESC LIMIT 1;
 
 -- name: ListRecentDeploymentsForProjectEnv :many

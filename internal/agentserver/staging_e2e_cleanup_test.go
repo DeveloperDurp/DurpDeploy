@@ -63,8 +63,20 @@ func (s *stagingE2E) assertRuntimeStagingPurgedContext(
 		}
 	}
 	var chunks int
-	if err := s.f.repo.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM deployment_staging_chunks").Scan(&chunks); err != nil ||
-		chunks != 0 {
-		t.Fatalf("encrypted staging chunks retained: %d (%v)", chunks, err)
+	if err := s.f.repo.DB.QueryRowContext(ctx, `
+		SELECT COUNT(*) FROM deployment_staging_chunks c
+		JOIN deployments d ON d.id = c.deployment_id
+		WHERE d.status <> 'failed' OR c.producer <> '' OR c.step_index = 0
+		   OR EXISTS (SELECT 1 FROM deployment_step_retries r
+		              WHERE r.child_deployment_id = d.id)
+		   OR NOT EXISTS (SELECT 1 FROM deployment_steps s
+		                  WHERE s.deployment_id = d.id AND s.step_index = c.step_index
+		                    AND s.requires_previous_staging = 1 AND s.included = 1)
+	`).Scan(&chunks); err != nil || chunks != 0 {
+		t.Fatalf(
+			"unexpected encrypted staging chunks retained: %d (%v)",
+			chunks,
+			err,
+		)
 	}
 }

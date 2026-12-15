@@ -153,7 +153,10 @@ Agents keep heartbeats active during transfers and purge local staging before re
 The server encrypts snapshots at rest and merges all successful agent outputs against the same input.
 Conflicting changes fail the deployment.
 Terminal deployment transactions purge transfer snapshots and encrypted chunks.
-The public `GET /api/v1/deployments/{id}/staging` endpoint exposes metadata through deployment access checks.
+The server retains the encrypted input archive for a failed step that requires earlier staging.
+New retries can use the archive for 24 hours after the original failure.
+An admitted retry keeps the archive until it finishes.
+The public `GET /api/v1/deployments/{id}/staging` endpoint exposes active transfer metadata through deployment access checks.
 
 | Contract | Fixed value |
 | --- | --- |

@@ -152,7 +152,7 @@ func (r *Repository) ClaimRemoteStepPayload(
 				ctx,
 				candidate.DeploymentID,
 				func(ctx context.Context, q *db.Queries) error {
-					attempt.completions = nil
+					attempt = claimResult{}
 					claim, claimed, completion, err := r.claimRemoteStepPayload(
 						ctx, q, agentID, candidate, prepare,
 					)

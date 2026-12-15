@@ -14,10 +14,16 @@ import (
 func (r *DeploymentRunner) ServeQueue(ctx context.Context) {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
+	stagingExpiry := time.NewTicker(time.Minute)
+	defer stagingExpiry.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-stagingExpiry.C:
+			if err := r.repo.PurgeExpiredRetryStaging(ctx); err != nil {
+				slog.Error("purge expired retry staging", "err", err)
+			}
 		case <-r.repo.QueueReady():
 		case <-ticker.C:
 			if err := r.repo.ReconcileDeploymentQueues(ctx); err != nil {

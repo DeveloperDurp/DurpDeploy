@@ -4,10 +4,14 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"durpdeploy/internal/db"
 )
 
 type sqliteCodeError int
@@ -147,4 +151,217 @@ func holdClaimWriter(t *testing.T, locker *sql.DB) *sql.Tx {
 		t.Fatal(err)
 	}
 	return tx
+}
+
+type claimRetryFaultConnector struct {
+	base       driver.Driver
+	dsn        string
+	fired      atomic.Bool
+	onRollback func()
+}
+
+func (c *claimRetryFaultConnector) Connect(
+	context.Context,
+) (driver.Conn, error) {
+	raw, err := c.base.Open(c.dsn)
+	if err != nil {
+		return nil, err
+	}
+	return &claimRetryFaultConn{Conn: raw, parent: c}, nil
+}
+
+func (c *claimRetryFaultConnector) Driver() driver.Driver { return c.base }
+
+type claimRetryFaultConn struct {
+	driver.Conn
+	parent  *claimRetryFaultConnector
+	faulted bool
+}
+
+func (c *claimRetryFaultConn) BeginTx(
+	ctx context.Context,
+	opts driver.TxOptions,
+) (driver.Tx, error) {
+	tx, err := c.Conn.(driver.ConnBeginTx).BeginTx(ctx, opts)
+	if err != nil {
+		return nil, err
+	}
+	return &claimRetryFaultTx{Tx: tx, conn: c}, nil
+}
+
+func (c *claimRetryFaultConn) ExecContext(
+	ctx context.Context,
+	query string,
+	args []driver.NamedValue,
+) (driver.Result, error) {
+	if strings.Contains(query, "ReleaseCompletedStepRetrySlots") &&
+		c.parent.fired.CompareAndSwap(false, true) {
+		c.faulted = true
+		return nil, sqliteCodeError(5)
+	}
+	return c.Conn.(driver.ExecerContext).ExecContext(ctx, query, args)
+}
+
+func (c *claimRetryFaultConn) QueryContext(
+	ctx context.Context,
+	query string,
+	args []driver.NamedValue,
+) (driver.Rows, error) {
+	return c.Conn.(driver.QueryerContext).QueryContext(ctx, query, args)
+}
+
+type claimRetryFaultTx struct {
+	driver.Tx
+	conn *claimRetryFaultConn
+}
+
+func (tx *claimRetryFaultTx) Rollback() error {
+	err := tx.Tx.Rollback()
+	if tx.conn.faulted {
+		tx.conn.faulted = false
+		if tx.conn.parent.onRollback != nil {
+			tx.conn.parent.onRollback()
+		}
+	}
+	return err
+}
+
+func TestClaimRemotePayloadResetsClaimOnTxRetry(t *testing.T) {
+	for _, kind := range []string{"deployment", "step"} {
+		t.Run(kind, func(t *testing.T) {
+			engine := newDeploymentCreationEngine(t, "SQLite")
+			other, _ := openDeploymentCreationEngine(t, engine)
+			created := createLegacyRemoteDeployment(t, other)
+			ctx := t.Context()
+
+			if kind == "step" {
+				if err := other.SnapshotDeploymentSteps(
+					ctx,
+					created.ID,
+					[]DeploymentStepSnapshot{{
+						CreateDeploymentStepParams: db.CreateDeploymentStepParams{
+							Name:            "remote",
+							ScriptBody:      "echo remote",
+							Interpreter:     "bash",
+							ExecutionTarget: "agent",
+						},
+					}},
+				); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := other.DB.ExecContext(
+					ctx,
+					"DELETE FROM remote_deployment_claims WHERE deployment_id=?",
+					created.ID,
+				); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := other.DB.ExecContext(
+					ctx,
+					"UPDATE deployments SET status='running', assigned_agent_id=NULL WHERE id=?",
+					created.ID,
+				); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := other.Queries.AddAgentInterpreter(
+					ctx,
+					db.AddAgentInterpreterParams{
+						AgentID:     "race-agent",
+						Interpreter: "bash",
+					},
+				); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := other.Queries.AddAgentEnvironmentLabel(
+					ctx,
+					db.AddAgentEnvironmentLabelParams{
+						AgentID:       "race-agent",
+						EnvironmentID: created.EnvironmentID,
+					},
+				); err != nil {
+					t.Fatal(err)
+				}
+				if count, err := other.QueueRemoteStepRuns(
+					ctx,
+					created.ID,
+					0,
+				); err != nil || count != 1 {
+					t.Fatalf("queue step run=%d err=%v", count, err)
+				}
+			}
+
+			connector := &claimRetryFaultConnector{
+				base: other.DB.Driver(),
+				dsn:  engine.dsn,
+				onRollback: func() {
+					var err error
+					if kind == "step" {
+						_, err = other.DB.ExecContext(
+							ctx,
+							"UPDATE remote_step_runs SET state='claimed', claim_token_hash=? WHERE deployment_id=?",
+							bytes.Repeat([]byte{9}, 32),
+							created.ID,
+						)
+					} else {
+						_, err = other.DB.ExecContext(
+							ctx,
+							`UPDATE remote_deployment_claims
+							 SET state='claimed', claim_token_hash=?, ciphertext=?,
+							     claim_expires_at=4102444800, last_heartbeat_at=100
+							 WHERE deployment_id=?`,
+							bytes.Repeat([]byte{9}, 32),
+							[]byte("other"),
+							created.ID,
+						)
+					}
+					if err != nil {
+						t.Errorf("steal claim on rollback: %v", err)
+					}
+				},
+			}
+			faultDB := sql.OpenDB(connector)
+			t.Cleanup(func() { _ = faultDB.Close() })
+			faultDB.SetMaxOpenConns(1)
+			claimer := New(faultDB)
+
+			prepare := func(RemotePayloadSnapshot) (RemotePreparedClaim, error) {
+				return RemotePreparedClaim{
+					Token:      "stale-token",
+					TokenHash:  bytes.Repeat([]byte{7}, 32),
+					Ciphertext: []byte("sealed"),
+				}, nil
+			}
+			var (
+				claim   RemoteClaim
+				claimed bool
+				err     error
+			)
+			if kind == "step" {
+				claim, claimed, err = claimer.ClaimRemoteStepPayload(
+					ctx,
+					"race-agent",
+					prepare,
+				)
+			} else {
+				claim, claimed, err = claimer.ClaimRemoteDeploymentPayload(
+					ctx,
+					"race-agent",
+					prepare,
+				)
+			}
+			if err != nil {
+				t.Fatalf("claim retry err = %v", err)
+			}
+			if !connector.fired.Load() {
+				t.Fatal("expected injected tx retry fault to fire")
+			}
+			if claimed || claim.DeploymentID != 0 || claim.Token != "" {
+				t.Fatalf(
+					"rolled-back claim leaked across tx retry: claimed=%v claim=%+v",
+					claimed,
+					claim,
+				)
+			}
+		})
+	}
 }

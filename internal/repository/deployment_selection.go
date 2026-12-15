@@ -49,6 +49,7 @@ type DeploymentStepSummary struct {
 	RequiresPreviousStaging bool   `json:"requires_previous_staging"`
 	Included                bool   `json:"included"`
 	SkipReason              string `json:"skip_reason,omitempty"`
+	TargetAgentID           string `json:"target_agent_id,omitempty"`
 }
 
 // DeploymentAPIResponse is the canonical JSON representation returned by
@@ -79,6 +80,7 @@ func BuildDeploymentStepSummaries(
 			RequiresPreviousStaging: row.RequiresPreviousStaging != 0,
 			Included:                row.Included != 0,
 			SkipReason:              row.SkipReason,
+			TargetAgentID:           row.TargetAgentID.String,
 		})
 	}
 	return steps

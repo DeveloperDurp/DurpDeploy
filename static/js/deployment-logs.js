@@ -374,17 +374,24 @@ export function registerLogComponents(Alpine) {
 					panel.state = 'not_run_queued';
 				}
 			} else if (panel.state === 'pending') {
-				panel.state = 'unknown';
+				if (entry.line === 'Not run: skipped (outside_retry).') {
+					panel.state = 'outside_retry';
+				} else if (entry.line === 'Not run: skipped (excluded).') {
+					panel.state = 'excluded';
+				} else {
+					panel.state = 'unknown';
+				}
 			}
 		},
 		stateLabel(state) {
 			return ({ waiting: 'Waiting for agents', running: 'Running',
 				succeeded: 'Succeeded', failed: 'Failed', cancelled: 'Cancelled',
-				skipped: 'Skipped (excluded)',
+				skipped: 'Skipped (excluded)', outside_retry: 'Skipped (outside retry)',
 				not_run: 'Not run', not_run_queued: 'Not run: cancelled while queued', unknown: 'State unavailable' })[state] ?? 'Pending';
 		},
 		emptyMessage(state) {
 			if (state === 'not_run_queued') return 'No output exists because this step never started.';
+			if (state === 'outside_retry') return 'Skipped because this deployment only retried a selected step.';
 			if (state === 'skipped') return 'Skipped because this step was excluded from this deployment.';
 			return 'No output yet.';
 		},

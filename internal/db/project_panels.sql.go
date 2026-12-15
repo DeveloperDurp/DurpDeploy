@@ -16,27 +16,31 @@ WITH runs AS (
            CAST(CASE WHEN d.ansible_check_mode = 1 OR (d.ansible_check_mode IS NULL AND EXISTS (
                SELECT 1 FROM deployment_steps s WHERE s.deployment_id = d.id
                  AND s.included = 1 AND s.kind = 'ansible' AND s.ansible_json LIKE '%"check":true%'
-           )) THEN 1 ELSE 0 END AS INTEGER) AS is_check
+           )) THEN 1 ELSE 0 END AS INTEGER) AS is_check,
+           CAST(CASE WHEN EXISTS (
+               SELECT 1 FROM deployment_step_retries sr
+               WHERE sr.child_deployment_id = d.id
+           ) THEN 1 ELSE 0 END AS INTEGER) AS is_step_retry
     FROM deployments d JOIN releases r ON r.id = d.release_id
     WHERE r.project_id IN (/*SLICE:project_ids*/?)
       AND d.environment_id IN (/*SLICE:environment_ids*/?)
       AND d.kind = 'deployment'
 ), ranked AS (
-    SELECT runs.id, runs.status, runs.environment_id, runs.created_at, runs.project_id, runs.version, runs.is_check,
+    SELECT runs.id, runs.status, runs.environment_id, runs.created_at, runs.project_id, runs.version, runs.is_check, runs.is_step_retry,
            ROW_NUMBER() OVER (
                PARTITION BY project_id, environment_id
                ORDER BY created_at DESC, id DESC
            ) AS recent_rank,
            ROW_NUMBER() OVER (
-               PARTITION BY project_id, environment_id, status, is_check
+               PARTITION BY project_id, environment_id, status, is_check, is_step_retry
                ORDER BY created_at DESC, id DESC
            ) AS status_rank
     FROM runs
 )
-SELECT d.id, d.release_id, d.environment_id, d.status, d.started_at, d.finished_at, d.created_at, d.forced, d.note, d.assigned_agent_id, d.kind, d.container_namespace, d.cleanup_confirmed_at, d.environment_name_snapshot, d.ansible_check_mode, d.operation, d.cleanup_overridden_at, ranked.project_id, ranked.version, ranked.is_check
+SELECT d.id, d.release_id, d.environment_id, d.status, d.started_at, d.finished_at, d.created_at, d.forced, d.note, d.assigned_agent_id, d.kind, d.container_namespace, d.cleanup_confirmed_at, d.environment_name_snapshot, d.ansible_check_mode, d.operation, d.cleanup_overridden_at, ranked.project_id, ranked.version, ranked.is_check, ranked.is_step_retry
 FROM ranked JOIN deployments d ON d.id = ranked.id
 WHERE ranked.recent_rank <= 5
-   OR (ranked.status = 'succeeded' AND ranked.is_check = 0 AND ranked.status_rank = 1)
+   OR (ranked.status = 'succeeded' AND ranked.is_check = 0 AND ranked.is_step_retry = 0 AND ranked.status_rank = 1)
 ORDER BY ranked.project_id ASC, d.environment_id ASC, d.created_at DESC, d.id DESC
 `
 
@@ -46,10 +50,11 @@ type ListProjectPanelDeploymentsParams struct {
 }
 
 type ListProjectPanelDeploymentsRow struct {
-	Deployment Deployment `json:"deployment"`
-	ProjectID  int64      `json:"project_id"`
-	Version    string     `json:"version"`
-	IsCheck    int64      `json:"is_check"`
+	Deployment  Deployment `json:"deployment"`
+	ProjectID   int64      `json:"project_id"`
+	Version     string     `json:"version"`
+	IsCheck     int64      `json:"is_check"`
+	IsStepRetry int64      `json:"is_step_retry"`
 }
 
 func (q *Queries) ListProjectPanelDeployments(ctx context.Context, arg ListProjectPanelDeploymentsParams) ([]ListProjectPanelDeploymentsRow, error) {
@@ -100,6 +105,7 @@ func (q *Queries) ListProjectPanelDeployments(ctx context.Context, arg ListProje
 			&i.ProjectID,
 			&i.Version,
 			&i.IsCheck,
+			&i.IsStepRetry,
 		); err != nil {
 			return nil, err
 		}

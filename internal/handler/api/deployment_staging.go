@@ -31,7 +31,7 @@ func (h *DeploymentHandler) ListStaging(
 		RespondError(w, 400, "Invalid deployment ID")
 		return
 	}
-	rows, err := h.repo.Queries.ListStagingSnapshots(r.Context(), id)
+	rows, err := h.repo.Queries.ListActiveStagingSnapshots(r.Context(), id)
 	if err != nil {
 		RespondError(w, 500, "Could not list staging snapshots")
 		return

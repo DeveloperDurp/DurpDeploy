@@ -178,6 +178,39 @@ Creating a release freezes the applied Git ArgoCD snapshot.
 When neither the caller nor the project `default_repository_url` provides provenance, release creation also records the applied Git ArgoCD `repository_url` and `commit_sha`.
 Subsequent `POST /argocd/application-plan` calls use that frozen snapshot without contacting Git or requiring a ZIP package repository.
 
+## Retry a single failed deployment step
+
+Use `POST /api/v1/deployments/{id}/steps/{stepIndex}/retry` to retry one failed step without running earlier steps again.
+The request requires effective `deployer` permission on the deployment's project.
+Include an optional `Idempotency-Key` header for safe retries on uncertain writes.
+For a server step, send an empty body or `{}`.
+For a remote agent step, send `{"agent_id":"<agent-id>"}` to target one failed agent.
+
+The server creates a linked child deployment and returns `201` with `step_retry` and `step_selection`.
+The original failed deployment and its logs remain unchanged.
+The child deployment copies the source deployment's frozen steps, encrypted variable capture, and retained package pin.
+Later project edits, release refreshes, and credential rotations do not change the child deployment's inputs.
+The child deployment captures the current environment name at retry time, matching standard new deployments.
+Unrelated steps are marked as skipped with `outside_retry` and do not run.
+A successful single-step retry does not satisfy whole-release promotion, deployed-version, or rollback eligibility.
+The child deployment re-evaluates current lifecycle and pre-deployment approval requirements instead of inheriting prior approval.
+
+This endpoint supports server containers (Docker or Podman) and remote agent steps (host mode or container mode) on SQLite, PostgreSQL, and SQL Server.
+For a container step, the step must use a digest-pinned image (`@sha256:...`) or a captured immutable image identity.
+If a failed step needs earlier staging files, the server retains its input archive for 24 hours.
+An admitted retry restores the archive that the failed step received.
+Set `requires_previous_staging: false` only for steps that can run with empty staging.
+Remote step retries pin execution to the exact recorded `agent_id` and never substitute another agent.
+Read `GET /api/v1/deployments/{id}` for `step_retry` and `step_retries`. Inspect `step_selection` for the selection summary and `steps` for individual step details.
+
+The endpoint returns `404` for missing or inaccessible deployments.
+It returns `422` for an invalid `stepIndex`, an unexpected `agent_id`, a missing remote `agent_id`, or an unparticipating agent.
+It also returns `422` for unsupported execution types, floating image tags, or missing execution inputs.
+Missing execution inputs include expired or unavailable staging archives for dependent steps.
+It returns `409` if the source deployment is not `failed`, if the selected step or agent did not fail, if cleanup is unconfirmed, or if another retry is already active for that target.
+Whole-deployment `POST /api/v1/deployments/{id}/retry` and `POST /api/v1/deployments/{id}/redeploy` return `422` for a single-step retry child; retry the original deployment for a full repeat, or retry a failed step on the child.
+If a step belongs to an artifact-gated suffix, create a new complete gated deployment instead.
+
 ## Diagnose deployment queues
 
 Call `POST /api/v1/admin/maintenance` with an administrator token and an empty body.
@@ -1844,14 +1877,16 @@ Each process enforces its local staging and archive budgets.
 The environment variables use the `DURPDEPLOY_LIMITS_CONTAINER_` prefix and the uppercase field name.
 Restart the executor after changing its container settings.
 
-The server purges transfer snapshots when the deployment succeeds, fails, or is canceled.
+The server purges transfer snapshots when the deployment ends, except for saved retry inputs.
+New retries can use the encrypted input archive for 24 hours after the original failure.
+An admitted retry keeps the archive until it finishes.
 Agents remove their private staging files before reporting completion or cancellation.
 Host jobs stop all remaining descendants before transfer, retry, or cleanup, including detached processes.
 If process cleanup cannot be confirmed, the agent retains staging and exits for service-wide cleanup.
 
 Staging is not shared between deployments or runbooks.
 Existing local staging remains available within a runbook execution.
-Staging is not durable storage for an approval pause or restart.
+Runtime staging lasts for one execution and ends at an approval pause or restart.
 
 Pinned release packages use `ARTIFACT_PATH` outside writable staging.
 Container jobs mount this package at `/artifacts` with read-only access.

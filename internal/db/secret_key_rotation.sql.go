@@ -10,12 +10,13 @@ import (
 	"database/sql"
 )
 
-const countStagingChunks = `-- name: CountStagingChunks :one
-SELECT COUNT(*) FROM deployment_staging_chunks
+const countActiveStagingChunks = `-- name: CountActiveStagingChunks :one
+SELECT COUNT(*) FROM deployment_staging_chunks c
+JOIN deployments d ON d.id = c.deployment_id WHERE d.status <> 'failed'
 `
 
-func (q *Queries) CountStagingChunks(ctx context.Context) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countStagingChunks)
+func (q *Queries) CountActiveStagingChunks(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countActiveStagingChunks)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -209,6 +210,46 @@ func (q *Queries) ListRemoteStepLogBufferRotationKeys(ctx context.Context) ([]Li
 	return items, nil
 }
 
+const listStagingChunkRotationKeys = `-- name: ListStagingChunkRotationKeys :many
+SELECT deployment_id, step_index, producer, chunk_index FROM deployment_staging_chunks
+ORDER BY deployment_id, step_index, producer, chunk_index
+`
+
+type ListStagingChunkRotationKeysRow struct {
+	DeploymentID int64  `json:"deployment_id"`
+	StepIndex    int64  `json:"step_index"`
+	Producer     string `json:"producer"`
+	ChunkIndex   int64  `json:"chunk_index"`
+}
+
+func (q *Queries) ListStagingChunkRotationKeys(ctx context.Context) ([]ListStagingChunkRotationKeysRow, error) {
+	rows, err := q.db.QueryContext(ctx, listStagingChunkRotationKeys)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListStagingChunkRotationKeysRow
+	for rows.Next() {
+		var i ListStagingChunkRotationKeysRow
+		if err := rows.Scan(
+			&i.DeploymentID,
+			&i.StepIndex,
+			&i.Producer,
+			&i.ChunkIndex,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTOTPEnrollmentRotationKeys = `-- name: ListTOTPEnrollmentRotationKeys :many
 SELECT token_hash FROM mfa_challenges WHERE purpose = 'totp_enroll' ORDER BY token_hash ASC
 `
@@ -323,6 +364,31 @@ func (q *Queries) UpdateRemoteStepLogBufferRotationValue(ctx context.Context, ar
 		arg.DeploymentID,
 		arg.StepIndex,
 		arg.AgentID,
+	)
+	return err
+}
+
+const updateStagingChunkCiphertext = `-- name: UpdateStagingChunkCiphertext :exec
+UPDATE deployment_staging_chunks SET ciphertext = ?1
+WHERE deployment_id = ?2 AND step_index = ?3
+  AND producer = ?4 AND chunk_index = ?5
+`
+
+type UpdateStagingChunkCiphertextParams struct {
+	Ciphertext   string `json:"ciphertext"`
+	DeploymentID int64  `json:"deployment_id"`
+	StepIndex    int64  `json:"step_index"`
+	Producer     string `json:"producer"`
+	ChunkIndex   int64  `json:"chunk_index"`
+}
+
+func (q *Queries) UpdateStagingChunkCiphertext(ctx context.Context, arg UpdateStagingChunkCiphertextParams) error {
+	_, err := q.db.ExecContext(ctx, updateStagingChunkCiphertext,
+		arg.Ciphertext,
+		arg.DeploymentID,
+		arg.StepIndex,
+		arg.Producer,
+		arg.ChunkIndex,
 	)
 	return err
 }

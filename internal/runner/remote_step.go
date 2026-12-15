@@ -14,10 +14,11 @@ import (
 var errDeploymentCancelled = errors.New("deployment cancelled")
 
 type remoteStepRequest struct {
-	deploymentID int64
-	stepIndex    int64
-	step         deploymentStep
-	logWriter    *broadcastWriter
+	deploymentID  int64
+	stepIndex     int64
+	step          deploymentStep
+	logWriter     *broadcastWriter
+	targetAgentID string
 }
 
 func (r *DeploymentRunner) runRemoteStep(
@@ -146,6 +147,15 @@ func (r *DeploymentRunner) noCompatibleRemoteAgents(
 		selectedInterpreter,
 		capabilities,
 	)
+	if request.targetAgentID != "" {
+		message = fmt.Sprintf(
+			"step %q: pinned target agent %q is unavailable or incompatible with interpreter %q, environment, labels, or %s capabilities",
+			request.step.Name,
+			request.targetAgentID,
+			selectedInterpreter,
+			capabilities,
+		)
+	}
 	_, _ = request.logWriter.Write([]byte(message + "\n"))
 	request.logWriter.Flush()
 	return errors.New(message)

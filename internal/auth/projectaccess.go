@@ -127,6 +127,22 @@ func serveProjectAccess(
 	applyProjectPermission(w, r, repo, projectID, next)
 }
 
+// RequireDeploymentProjectAccessNotFound hides inaccessible deployments as 404.
+func RequireDeploymentProjectAccessNotFound(
+	repo *repository.Repository,
+) func(http.Handler) http.Handler {
+	return requireDeploymentProjectAccess(repo, http.StatusNotFound, false)
+}
+
+// RequireDeploymentStepRetryAccessNotFound checks project access across both
+// deployments and runbooks, hiding unauthorized records as 404 while allowing
+// authorized callers to receive 422 for unsupported execution kinds.
+func RequireDeploymentStepRetryAccessNotFound(
+	repo *repository.Repository,
+) func(http.Handler) http.Handler {
+	return requireDeploymentProjectAccess(repo, http.StatusNotFound, true)
+}
+
 // RequireDeploymentProjectAccess is like RequireProjectAccess, but for
 // routes where the `{id}` chi route param is a deployment id rather than
 // a project id (e.g. /deployments/{id}, /deployments/{id}/logs/stream).
@@ -134,6 +150,14 @@ func serveProjectAccess(
 // same membership check applies to deployment detail and log routes.
 func RequireDeploymentProjectAccess(
 	repo *repository.Repository,
+) func(http.Handler) http.Handler {
+	return requireDeploymentProjectAccess(repo, http.StatusForbidden, false)
+}
+
+func requireDeploymentProjectAccess(
+	repo *repository.Repository,
+	deniedStatus int,
+	allowOtherKinds bool,
 ) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -175,7 +199,7 @@ func RequireDeploymentProjectAccess(
 				)
 				return
 			}
-			if deployment.Kind != "deployment" {
+			if !allowOtherKinds && deployment.Kind != "deployment" {
 				RenderRequestError(
 					w,
 					r,
@@ -210,6 +234,7 @@ func RequireDeploymentProjectAccess(
 				repo,
 				release.ProjectID,
 				user,
+				deniedStatus,
 			)
 		})
 	}
@@ -222,22 +247,57 @@ func serveDeploymentProjectAccess(
 	repo *repository.Repository,
 	projectID int64,
 	user *db.User,
+	deniedStatus int,
 ) {
 	if !TokenAllowsProject(r.Context(), projectID) {
+		message := projectAccessDeniedMessage
+		if deniedStatus == http.StatusNotFound {
+			message = deploymentNotFoundMessage
+		}
 		RenderRequestError(
 			w,
 			r,
-			http.StatusForbidden,
-			projectAccessDeniedMessage,
+			deniedStatus,
+			message,
 		)
 		return
 	}
 	if user.Role != "admin" &&
-		!checkProjectMembership(w, r, repo, user.ID, projectID) {
+		!checkDeploymentProjectMembership(
+			w, r, repo, user.ID, projectID, deniedStatus,
+		) {
 		return
 	}
 	setTokenProject(r.Context(), projectID)
 	applyProjectPermission(w, r, repo, projectID, next)
+}
+
+func checkDeploymentProjectMembership(
+	w http.ResponseWriter,
+	r *http.Request,
+	repo *repository.Repository,
+	userID, projectID int64,
+	deniedStatus int,
+) bool {
+	if deniedStatus != http.StatusNotFound {
+		return checkProjectMembership(w, r, repo, userID, projectID)
+	}
+	member, err := repo.Queries.IsProjectMember(
+		r.Context(),
+		db.IsProjectMemberParams{UserID: userID, ProjectID: projectID},
+	)
+	if err != nil {
+		RenderRequestError(w, r, http.StatusInternalServerError,
+			"Internal server error")
+		return false
+	}
+	if member != 1 {
+		RenderRequestError(
+			w, r, http.StatusNotFound, deploymentNotFoundMessage,
+		)
+		return false
+	}
+	return true
 }
 
 // applyProjectPermission also supplies the membership ceiling to templates.

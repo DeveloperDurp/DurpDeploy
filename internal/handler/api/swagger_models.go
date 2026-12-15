@@ -157,21 +157,23 @@ type swaggerDeployment struct {
 	// Int64 is 1 for check, 0 for apply. Invalid means legacy step options.
 	AnsibleCheckMode swaggerSQLNullInteger `json:"ansible_check_mode"`
 	// Present on the deployment detail response.
-	Provenance         *swaggerReleaseSource           `json:"provenance,omitempty"`
-	QueuePosition      int64                           `json:"queue_position"`
-	ActiveDeploymentID int64                           `json:"active_deployment_id,omitempty"`
-	ActiveWorkURL      string                          `json:"active_work_url,omitempty"`
-	ID                 int64                           `json:"id"`
-	ReleaseID          int64                           `json:"release_id"`
-	EnvironmentID      int64                           `json:"environment_id"`
-	Status             string                          `json:"status"`
-	StartedAt          *int64                          `json:"started_at"`
-	FinishedAt         *int64                          `json:"finished_at"`
-	CreatedAt          int64                           `json:"created_at"`
-	Forced             int64                           `json:"forced"`
-	Note               *string                         `json:"note"`
-	StepSelection      *swaggerDeploymentStepSelection `json:"step_selection,omitempty"`
-	Steps              []swaggerDeploymentStepSummary  `json:"steps,omitempty"`
+	Provenance         *swaggerReleaseSource            `json:"provenance,omitempty"`
+	QueuePosition      int64                            `json:"queue_position"`
+	ActiveDeploymentID int64                            `json:"active_deployment_id,omitempty"`
+	ActiveWorkURL      string                           `json:"active_work_url,omitempty"`
+	ID                 int64                            `json:"id"`
+	ReleaseID          int64                            `json:"release_id"`
+	EnvironmentID      int64                            `json:"environment_id"`
+	Status             string                           `json:"status"`
+	StartedAt          *int64                           `json:"started_at"`
+	FinishedAt         *int64                           `json:"finished_at"`
+	CreatedAt          int64                            `json:"created_at"`
+	Forced             int64                            `json:"forced"`
+	Note               *string                          `json:"note"`
+	StepSelection      *swaggerDeploymentStepSelection  `json:"step_selection,omitempty"`
+	Steps              []swaggerDeploymentStepSummary   `json:"steps,omitempty"`
+	StepRetry          *swaggerDeploymentStepRetryInfo  `json:"step_retry,omitempty"`
+	StepRetries        []swaggerDeploymentStepRetryInfo `json:"step_retries,omitempty"`
 }
 
 // DeploymentStepSelectionRequest selects release snapshot steps by zero-based index.
@@ -207,6 +209,71 @@ type swaggerDeploymentStepSummary struct {
 	RequiresPreviousStaging bool   `json:"requires_previous_staging"`
 	Included                bool   `json:"included"`
 	SkipReason              string `json:"skip_reason,omitempty"`
+	TargetAgentID           string `json:"target_agent_id,omitempty"`
+}
+
+// DeploymentStepRetryInfo describes lineage for a single-step retry deployment.
+// swagger:model DeploymentStepRetryInfo
+//
+//nolint:unused // Used by Swagger specification generation.
+type swaggerDeploymentStepRetryInfo struct {
+	SourceDeploymentID int64  `json:"source_deployment_id"`
+	RootDeploymentID   int64  `json:"root_deployment_id"`
+	ChildDeploymentID  int64  `json:"child_deployment_id"`
+	OriginalStepIndex  int64  `json:"original_step_index"`
+	OriginalAgentID    string `json:"original_agent_id,omitempty"`
+	RetrySequence      int64  `json:"retry_sequence"`
+	ChildStatus        string `json:"child_status,omitempty"`
+	ActorUserID        *int64 `json:"actor_user_id,omitempty"`
+	ActorName          string `json:"actor_name,omitempty"`
+	CreatedAt          int64  `json:"created_at"`
+}
+
+// DeploymentStepSelectionInfo describes included and skipped steps.
+// swagger:model DeploymentStepSelectionInfo
+//
+//nolint:unused // Used by Swagger specification generation.
+type swaggerDeploymentStepSelectionInfo struct {
+	StepIndex               int64  `json:"step_index"`
+	Name                    string `json:"name"`
+	ExecutionTarget         string `json:"execution_target"`
+	Included                bool   `json:"included"`
+	SkipReason              string `json:"skip_reason,omitempty"`
+	TargetAgentID           string `json:"target_agent_id,omitempty"`
+	RequiresPreviousStaging bool   `json:"requires_previous_staging"`
+}
+
+// DeploymentStepRetryRequest selects an optional remote target agent.
+// swagger:model DeploymentStepRetryRequest
+//
+//nolint:unused // Used by Swagger specification generation.
+type swaggerDeploymentStepRetryRequest struct {
+	AgentID string `json:"agent_id,omitempty"`
+}
+
+// DeploymentStepRetryResponse is returned by POST /deployments/{id}/steps/{stepIndex}/retry.
+// swagger:model DeploymentStepRetryResponse
+//
+//nolint:unused // Used by Swagger specification generation.
+type swaggerDeploymentStepRetryResponse struct {
+	ID                  int64                                `json:"id"`
+	ReleaseID           int64                                `json:"release_id"`
+	EnvironmentID       int64                                `json:"environment_id"`
+	Status              string                               `json:"status"`
+	StartedAt           swaggerSQLNullInteger                `json:"started_at"`
+	FinishedAt          swaggerSQLNullInteger                `json:"finished_at"`
+	CreatedAt           int64                                `json:"created_at"`
+	Forced              int64                                `json:"forced"`
+	Note                swaggerSQLNullString                 `json:"note"`
+	AssignedAgentID     swaggerSQLNullString                 `json:"assigned_agent_id"`
+	Kind                string                               `json:"kind"`
+	ContainerNamespace  swaggerSQLNullString                 `json:"container_namespace"`
+	CleanupConfirmedAt  swaggerSQLNullInteger                `json:"cleanup_confirmed_at"`
+	AnsibleCheckMode    swaggerSQLNullInteger                `json:"ansible_check_mode"`
+	Operation           string                               `json:"operation"`
+	CleanupOverriddenAt swaggerSQLNullInteger                `json:"cleanup_overridden_at"`
+	StepRetry           swaggerDeploymentStepRetryInfo       `json:"step_retry"`
+	StepSelection       []swaggerDeploymentStepSelectionInfo `json:"step_selection,omitempty"`
 }
 
 // DeploymentListItem is the enriched row returned by ListDeployments.

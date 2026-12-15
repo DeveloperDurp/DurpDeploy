@@ -559,18 +559,31 @@ func (h *DeploymentHandler) GetDeployment(
 		)
 		return
 	}
+	lineage, err := h.repo.DeploymentStepRetryLineage(r.Context(), depID)
+	if err != nil {
+		RespondError(
+			w,
+			http.StatusInternalServerError,
+			"Cannot read step retry lineage",
+		)
+		return
+	}
 	RespondJSON(w, http.StatusOK, struct {
 		db.Deployment
 		auth.DeploymentQueueInfo
-		Provenance    provenance.Source                  `json:"provenance"`
-		StepSelection *repository.FrozenStepSelection    `json:"step_selection,omitempty"`
-		Steps         []repository.DeploymentStepSummary `json:"steps,omitempty"`
+		Provenance    provenance.Source                    `json:"provenance"`
+		StepSelection *repository.FrozenStepSelection      `json:"step_selection,omitempty"`
+		Steps         []repository.DeploymentStepSummary   `json:"steps,omitempty"`
+		StepRetry     *repository.DeploymentStepRetryInfo  `json:"step_retry,omitempty"`
+		StepRetries   []repository.DeploymentStepRetryInfo `json:"step_retries,omitempty"`
 	}{
 		Deployment:          deployment,
 		DeploymentQueueInfo: queue,
 		Provenance:          provenance.FromRelease(release),
 		StepSelection:       stepSelection,
 		Steps:               stepSummaries,
+		StepRetry:           lineage.Parent,
+		StepRetries:         lineage.Retries,
 	})
 }
 
@@ -735,6 +748,7 @@ func (h *DeploymentHandler) ApproveDeployment(
 //	  401: body:UnauthorizedError
 //	  404: body:NotFoundError
 //	  409: body:ConflictError
+//	  422: body:ValidationError
 //	  500: body:ServerError
 func (h *DeploymentHandler) RedeployDeployment(
 	w http.ResponseWriter,
@@ -963,6 +977,14 @@ func (h *DeploymentHandler) createDeploymentFromSource(
 				w,
 				http.StatusNotFound,
 				"Release or source deployment not found",
+			)
+			return
+		}
+		if errors.Is(err, repository.ErrStepRetryWholeDeploymentRepeat) {
+			RespondError(
+				w,
+				http.StatusUnprocessableEntity,
+				repository.ErrStepRetryWholeDeploymentRepeat.Error(),
 			)
 			return
 		}

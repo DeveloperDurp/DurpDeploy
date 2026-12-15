@@ -44,6 +44,7 @@ AND (
     OR (d.status IN ('failed', 'expired')
         AND COALESCE(d.ansible_check_mode, 0) = 0
         AND NOT EXISTS (SELECT 1 FROM deployment_steps s WHERE d.ansible_check_mode IS NULL AND s.deployment_id = d.id AND s.included = 1 AND s.kind = 'ansible' AND s.ansible_json LIKE '%"check":true%')
+        AND NOT EXISTS (SELECT 1 FROM deployment_step_retries sr WHERE sr.child_deployment_id = d.id)
         AND NOT EXISTS (
             SELECT 1 FROM deployments newer JOIN releases rnew ON rnew.id = newer.release_id
             WHERE rnew.project_id = r.project_id
@@ -52,6 +53,7 @@ AND (
              AND newer.status NOT IN ('cancelled', 'rejected')
              AND COALESCE(newer.ansible_check_mode, 0) = 0
              AND NOT EXISTS (SELECT 1 FROM deployment_steps s WHERE newer.ansible_check_mode IS NULL AND s.deployment_id = newer.id AND s.included = 1 AND s.kind = 'ansible' AND s.ansible_json LIKE '%"check":true%')
+             AND NOT EXISTS (SELECT 1 FROM deployment_step_retries sr WHERE sr.child_deployment_id = newer.id)
              AND (newer.created_at > d.created_at OR (newer.created_at = d.created_at AND newer.id > d.id)))
     ))
  )

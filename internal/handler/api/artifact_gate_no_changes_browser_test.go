@@ -41,7 +41,10 @@ func TestArtifactGateNoChangesBrowserE2E(t *testing.T) {
 	browser.call(t, "Page.navigate", map[string]string{
 		"url": f.baseURL + "/templates/new",
 	}, &struct{}{})
-	browser.wait(t, `document.querySelector('#template-review-format')`)
+	browser.wait(
+		t,
+		`document.querySelector('#template-review-format')?._x_model`,
+	)
 	browser.evaluate(t, `(() => {
 		const sel = document.querySelector('#template-review-format');
 		sel.value = 'terraform';
@@ -82,7 +85,10 @@ func TestArtifactGateNoChangesBrowserE2E(t *testing.T) {
 	)
 	browser.wait(
 		t,
-		`document.querySelector('[name="approval_review_format"]') && window.htmx && document.readyState==='complete'`,
+		`(() => {
+			const select = document.querySelector('[name="approval_review_format"]');
+			return select?._x_model && !select.closest('.htmx-added, .htmx-settling');
+		})()`,
 	)
 
 	// Open the Network and artifact approval disclosure and verify toggle

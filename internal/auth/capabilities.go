@@ -42,6 +42,10 @@ func deploymentWrite(r *http.Request) bool {
 		(parts[4] == "sync" || parts[4] == "application-plan") {
 		return positiveDeploymentID(parts[2])
 	}
+	if len(parts) == 6 && parts[0] == "" && parts[1] == "deployments" &&
+		parts[3] == "steps" && parts[4] != "" && parts[5] == "retry" {
+		return positiveDeploymentID(parts[2])
+	}
 	if len(parts) != 4 || parts[0] != "" {
 		return false
 	}

@@ -93,6 +93,7 @@ case ${1:?usage: ci_test_shard.sh SUITE} in
       'TestConfiguredStaging(CaptureAPIWeb|CapacityAPI|RemoteAPI|ApprovalResumeAPI)E2E'
       'TestConfigured(LogsAPIWeb|PendingLogsAPI)E2E'
       'TestEnvironmentQueue.*E2E'
+      'TestDeploymentStepRetryAPIWebE2E'
     )
     selected=$(IFS='|'; printf '%s' "${docker_tests[*]}")
     DURPDEPLOY_CONTAINER_RUNTIME=docker \
@@ -193,6 +194,7 @@ case ${1:?usage: ci_test_shard.sh SUITE} in
       '^Test(DeploymentStepLogs|DeploymentStepPanels|DeploymentStepLogsHistoricalQuiet|DeploymentStepSelection|TextLogExport|RunbookLogRevocation|DeploymentStagingFailure|LegacyRunbookStreamDrainsAfterTerminalBadge)BrowserE2E$'
       '^TestVerification(Rollback|Polling|CleanupRetry)BrowserE2E$'
       '^TestEnvironmentQueueBrowserE2E$'
+      '^TestDeploymentStepRetry(Staging)?BrowserE2E$'
       '^Test(ArtifactGate.*|TerraformPlanColors)BrowserE2E$'
     )
     ;;

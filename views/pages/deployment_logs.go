@@ -245,6 +245,8 @@ func deploymentStepStateLabel(state string) string {
 		return "Not run"
 	case "not_run_queued":
 		return "Not run: cancelled while queued"
+	case "outside_retry":
+		return "Skipped (outside retry)"
 	case "skipped":
 		return "Skipped (excluded)"
 	case "unknown":
@@ -258,6 +260,8 @@ func deploymentStepEmptyMessage(state string) string {
 	switch state {
 	case "not_run_queued":
 		return "No output exists because this step never started."
+	case "outside_retry":
+		return "Skipped because this deployment only retried a selected step."
 	case "skipped":
 		return "Skipped because this step was excluded from this deployment."
 	default:

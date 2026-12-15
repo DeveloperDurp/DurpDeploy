@@ -133,3 +133,30 @@ func ReadEmptyJSON(w http.ResponseWriter, r *http.Request) bool {
 	}
 	return true
 }
+
+// ReadOptionalJSON allows an empty body or one closed-schema JSON object.
+func ReadOptionalJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	body, err := ReadRequestBody(w, r, RequestBodyLimits(r).JSONBytes)
+	if err != nil {
+		WriteRequestBodyError(w, err)
+		return false
+	}
+	if len(bytes.TrimSpace(body)) == 0 {
+		return true
+	}
+	if strings.HasPrefix(r.URL.Path, "/api/v1/") {
+		mediaType, _, mediaErr := mime.ParseMediaType(
+			r.Header.Get("Content-Type"),
+		)
+		if mediaErr != nil || mediaType != "application/json" {
+			auth.RenderJSONError(w, http.StatusUnsupportedMediaType,
+				"Content-Type must be application/json")
+			return false
+		}
+	}
+	if err := decodeJSONBody(body, v); err != nil {
+		WriteRequestBodyError(w, err)
+		return false
+	}
+	return true
+}

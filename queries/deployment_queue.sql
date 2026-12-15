@@ -18,19 +18,24 @@ JOIN releases r ON r.id=d.release_id WHERE d.id=sqlc.arg(deployment_id);
 DELETE FROM environment_deployment_slots WHERE deployment_id = ?;
 
 -- name: ListEnvironmentQueueProjects :many
-SELECT CAST(MIN(d.id) AS INTEGER) AS deployment_id FROM deployments d
-JOIN releases r ON r.id=d.release_id
-WHERE d.environment_id = sqlc.arg(environment_id) AND d.id IN (
-    SELECT active.id FROM deployments active WHERE active.environment_id = sqlc.arg(environment_id)
-    AND active.status IN ('queued','pending','running','publishing_artifact','awaiting_artifact_approval','cleanup_unconfirmed')
+SELECT CAST(MIN(q.deployment_id) AS INTEGER) AS deployment_id
+FROM (
+    SELECT active.id AS deployment_id, r.project_id
+    FROM deployments active
+    JOIN releases r ON r.id = active.release_id
+    WHERE active.environment_id = sqlc.arg(environment_id)
+      AND active.status IN ('queued','pending','running','publishing_artifact','awaiting_artifact_approval','cleanup_unconfirmed')
     UNION ALL
-    SELECT slot.deployment_id FROM environment_deployment_slots slot
-)
-GROUP BY r.project_id ORDER BY r.project_id;
+    SELECT slot.deployment_id, slot.project_id
+    FROM environment_deployment_slots slot
+    WHERE slot.environment_id = sqlc.arg(environment_id)
+) q
+GROUP BY q.project_id ORDER BY q.project_id;
 
 -- name: ListDeploymentQueueEnvironments :many
 SELECT environment_id FROM deployments WHERE status IN ('queued', 'pending', 'running', 'publishing_artifact', 'awaiting_artifact_approval', 'cleanup_unconfirmed')
 UNION SELECT environment_id FROM environment_deployment_slots
+UNION SELECT environment_id FROM deployment_step_retry_slots
 ORDER BY environment_id ASC;
 
 -- name: CancelWaitingQueuedRemoteClaim :exec

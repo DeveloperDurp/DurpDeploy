@@ -125,6 +125,63 @@ func TestStepsRevisionLegacyCompatibilityAndAutoSkipDrift(t *testing.T) {
 	if len(parsed) != 1 || !parsed[0].SkipApprovalWhenNoChanges {
 		t.Fatalf("round-tripped steps=%+v", parsed)
 	}
+
+	// Explicit true must match legacy hash; explicit false must change it and
+	// round-trip through Export + readSteps.
+	explicitTrue := legacyStep
+	explicitTrue.RequiresPreviousStaging = new(true)
+	gotTrue, err := StepsRevision([]stepdefinition.Definition{explicitTrue})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotTrue != gotDisabled {
+		t.Fatalf("explicit true drifted from legacy hash: got=%s want=%s",
+			gotTrue, gotDisabled)
+	}
+	independent := legacyStep
+	independent.RequiresPreviousStaging = stepdefinition.RequiresPreviousStagingPtr(
+		false,
+	)
+	gotFalse, err := StepsRevision([]stepdefinition.Definition{independent})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotFalse == gotDisabled {
+		t.Fatal("setting requires_previous_staging=false did not change hash")
+	}
+	indArchive, err := Export([]stepdefinition.Definition{independent})
+	if err != nil {
+		t.Fatal(err)
+	}
+	indZR, err := zip.NewReader(
+		bytes.NewReader(indArchive),
+		int64(len(indArchive)),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	indFiles := make(map[string]string, len(indZR.File))
+	for _, f := range indZR.File {
+		rc, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := io.ReadAll(rc)
+		_ = rc.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		indFiles[strings.TrimPrefix(f.Name, DefaultFolder+"/")] = string(data)
+	}
+	indParsed, err := readSteps(func(name string, _ int) (string, error) {
+		return indFiles[name], nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(indParsed) != 1 || indParsed[0].RequiresStagingFromPrevious() {
+		t.Fatalf("round-tripped independent step=%+v", indParsed)
+	}
 }
 
 func TestAnsibleStepRejectsSkipApprovalWhenNoChanges(t *testing.T) {

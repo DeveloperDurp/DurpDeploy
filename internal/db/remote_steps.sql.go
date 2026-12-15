@@ -79,6 +79,13 @@ WHERE remote_step_runs.deployment_id = ?5
         AND s.deployment_id = remote_step_runs.deployment_id
         AND s.step_index = remote_step_runs.step_index
   )
+  AND EXISTS (
+      SELECT 1 FROM deployment_steps ds
+      WHERE ds.deployment_id = remote_step_runs.deployment_id
+        AND ds.step_index = remote_step_runs.step_index
+        AND ds.included = 1
+        AND (ds.target_agent_id IS NULL OR ds.target_agent_id = remote_step_runs.agent_id)
+  )
   AND NOT EXISTS (SELECT 1 FROM remote_step_runs busy
       WHERE busy.agent_id = remote_step_runs.agent_id
         AND ((busy.state = 'cleanup_unconfirmed' AND busy.cleanup_confirmed_at IS NULL AND busy.cleanup_overridden_at IS NULL)
@@ -164,7 +171,9 @@ WHERE s.deployment_id = ?1
   AND s.step_index = ?2
   AND EXISTS (SELECT 1 FROM deployment_steps ds
       WHERE ds.deployment_id = s.deployment_id
-        AND ds.step_index = s.step_index AND ds.included = 1 AND ds.kind = 'script')
+        AND ds.step_index = s.step_index AND ds.kind = 'script'
+        AND ds.included = 1
+        AND (ds.target_agent_id IS NULL OR ds.target_agent_id = s.agent_id))
   AND d.status = 'running'
   AND EXISTS (SELECT 1 FROM environment_deployment_slots slot WHERE slot.deployment_id = d.id)
   AND NOT EXISTS (
@@ -641,6 +650,10 @@ JOIN eligible_remote_step_agents s ON s.deployment_id = r.deployment_id
     AND s.step_index = r.step_index AND s.agent_id = r.agent_id
 WHERE r.agent_id = ?1 AND r.state = 'waiting'
   AND d.status = 'running'
+  AND EXISTS (SELECT 1 FROM deployment_steps ds
+      WHERE ds.deployment_id = r.deployment_id
+        AND ds.step_index = r.step_index AND ds.included = 1
+        AND (ds.target_agent_id IS NULL OR ds.target_agent_id = r.agent_id))
   AND EXISTS (SELECT 1 FROM environment_deployment_slots slot WHERE slot.deployment_id = d.id)
   AND NOT EXISTS (
       SELECT 1 FROM remote_deployment_claims legacy

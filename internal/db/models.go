@@ -385,29 +385,31 @@ type DeploymentStagingSnapshot struct {
 }
 
 type DeploymentStep struct {
-	DeploymentID              int64         `json:"deployment_id"`
-	StepIndex                 int64         `json:"step_index"`
-	SourceStepID              sql.NullInt64 `json:"source_step_id"`
-	Name                      string        `json:"name"`
-	ScriptBody                string        `json:"script_body"`
-	TimeoutSeconds            int64         `json:"timeout_seconds"`
-	MaxRetries                int64         `json:"max_retries"`
-	ExecutionTarget           string        `json:"execution_target"`
-	CreatedAt                 int64         `json:"created_at"`
-	Interpreter               string        `json:"interpreter"`
-	ContainerImage            string        `json:"container_image"`
-	VariableNames             string        `json:"variable_names"`
-	NetworkMode               string        `json:"network_mode"`
-	ApprovalArtifactPath      string        `json:"approval_artifact_path"`
-	ApprovalReviewPath        string        `json:"approval_review_path"`
-	ApprovalReviewFormat      string        `json:"approval_review_format"`
-	AgentExecutionMode        string        `json:"agent_execution_mode"`
-	Kind                      string        `json:"kind"`
-	AnsibleJson               string        `json:"ansible_json"`
-	SkipApprovalWhenNoChanges int64         `json:"skip_approval_when_no_changes"`
-	RequiresPreviousStaging   int64         `json:"requires_previous_staging"`
-	Included                  int64         `json:"included"`
-	SkipReason                string        `json:"skip_reason"`
+	DeploymentID              int64          `json:"deployment_id"`
+	StepIndex                 int64          `json:"step_index"`
+	SourceStepID              sql.NullInt64  `json:"source_step_id"`
+	Name                      string         `json:"name"`
+	ScriptBody                string         `json:"script_body"`
+	TimeoutSeconds            int64          `json:"timeout_seconds"`
+	MaxRetries                int64          `json:"max_retries"`
+	ExecutionTarget           string         `json:"execution_target"`
+	CreatedAt                 int64          `json:"created_at"`
+	Interpreter               string         `json:"interpreter"`
+	ContainerImage            string         `json:"container_image"`
+	VariableNames             string         `json:"variable_names"`
+	NetworkMode               string         `json:"network_mode"`
+	ApprovalArtifactPath      string         `json:"approval_artifact_path"`
+	ApprovalReviewPath        string         `json:"approval_review_path"`
+	ApprovalReviewFormat      string         `json:"approval_review_format"`
+	AgentExecutionMode        string         `json:"agent_execution_mode"`
+	Kind                      string         `json:"kind"`
+	AnsibleJson               string         `json:"ansible_json"`
+	SkipApprovalWhenNoChanges int64          `json:"skip_approval_when_no_changes"`
+	RequiresPreviousStaging   int64          `json:"requires_previous_staging"`
+	Included                  int64          `json:"included"`
+	SkipReason                string         `json:"skip_reason"`
+	TargetAgentID             sql.NullString `json:"target_agent_id"`
+	ResolvedImage             string         `json:"resolved_image"`
 }
 
 type DeploymentStepAttempt struct {
@@ -426,6 +428,26 @@ type DeploymentStepAttempt struct {
 	CancelRequestedAt sql.NullInt64  `json:"cancel_requested_at"`
 	CreatedAt         int64          `json:"created_at"`
 	UpdatedAt         int64          `json:"updated_at"`
+}
+
+type DeploymentStepRetry struct {
+	ChildDeploymentID  int64          `json:"child_deployment_id"`
+	SourceDeploymentID int64          `json:"source_deployment_id"`
+	RootDeploymentID   int64          `json:"root_deployment_id"`
+	OriginalStepIndex  int64          `json:"original_step_index"`
+	OriginalAgentID    sql.NullString `json:"original_agent_id"`
+	RetrySequence      int64          `json:"retry_sequence"`
+	ActorUserID        sql.NullInt64  `json:"actor_user_id"`
+	CreatedAt          int64          `json:"created_at"`
+}
+
+type DeploymentStepRetrySlot struct {
+	EnvironmentID      int64  `json:"environment_id"`
+	SourceDeploymentID int64  `json:"source_deployment_id"`
+	OriginalStepIndex  int64  `json:"original_step_index"`
+	TargetKey          string `json:"target_key"`
+	ChildDeploymentID  int64  `json:"child_deployment_id"`
+	CreatedAt          int64  `json:"created_at"`
 }
 
 type DeploymentStepSelector struct {

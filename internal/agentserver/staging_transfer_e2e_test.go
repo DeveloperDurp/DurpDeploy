@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"durpdeploy/internal/db"
 )
 
 func TestDeploymentStagingTransferAPIE2E(t *testing.T) {
@@ -374,4 +376,25 @@ func (s *stagingE2E) assertTransferResult(
 		t.Fatalf("final step missing: %s", logs)
 	}
 	s.assertTransferPurged(t, scenario, deploymentID)
+	if scenario == "failure" {
+		file, input, err := s.f.repo.LoadStagingSnapshot(
+			t.Context(),
+			db.GetStagingSnapshotParams{
+				DeploymentID: deploymentID,
+				StepIndex:    1,
+			},
+		)
+		if err != nil {
+			t.Fatalf("missing failed step's encrypted input: %v", err)
+		}
+		if err := file.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := input.Entries["seed"]; !ok {
+			t.Fatal("retry staging does not contain the upstream file")
+		}
+		if _, ok := input.Entries["partial"]; ok {
+			t.Fatal("retry staging contains output from the failed step")
+		}
+	}
 }

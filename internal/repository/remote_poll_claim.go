@@ -60,6 +60,9 @@ func (r *Repository) ClaimRemoteDeploymentPayload(
 			ctx,
 			candidate,
 			func(ctx context.Context, q *db.Queries) error {
+				result = RemoteClaim{}
+				claimed = false
+				completions = nil
 				return r.claimRemoteDeploymentPayload(
 					ctx,
 					q,

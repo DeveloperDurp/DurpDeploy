@@ -339,6 +339,7 @@ templ StatusBadgeContainer(deployment db.Deployment, waitingForAgents bool) {
 }
 
 templ DeploymentActions(deployment db.Deployment, outOfBand bool, rollbackID int64) {
+	{{ retryView := deploymentStepRetryFromContext(ctx) }}
 	<div
 		id="deployment-actions"
 		class="flex flex-wrap items-center gap-2"
@@ -347,7 +348,7 @@ templ DeploymentActions(deployment db.Deployment, outOfBand bool, rollbackID int
 		}
 	>
 		if CanDeploy(ctx) {
-			if isTerminalStatus(deployment.Status) && deployment.Operation != "argocd_sync" {
+			if isTerminalStatus(deployment.Status) && deployment.Operation != "argocd_sync" && retryView.Lineage.Parent == nil {
 				<button
 					class="btn btn-primary sm:btn-sm"
 					data-rerun-confirm
@@ -402,6 +403,12 @@ templ DeploymentActions(deployment db.Deployment, outOfBand bool, rollbackID int
 templ DeploymentStatusUpdate(deployment db.Deployment, waitingForAgents bool, rollbackID int64) {
 	@StatusBadgeContainer(deployment, waitingForAgents)
 	@DeploymentActions(deployment, true, rollbackID)
+	{{ retryView := deploymentStepRetryFromContext(ctx) }}
+	if isTerminalStatus(deployment.Status) && len(retryView.Steps) > 0 {
+		for _, step := range retryView.Steps {
+			@DeploymentStepRetryControls(deployment, int(step.StepIndex), step.Name, retryView.stepState(int(step.StepIndex)), retryView, true)
+		}
+	}
 }
 
 templ DeploymentDetailPage(project db.Project, release db.Release, environment db.Environment, deployment db.Deployment, logs []db.DeploymentLog, waitingForAgents bool, rollbackID int64, currentPath string) {
@@ -417,6 +424,7 @@ templ DeploymentDetailPage(project db.Project, release db.Release, environment d
 
 templ DeploymentDetail(project db.Project, release db.Release, environment db.Environment, deployment db.Deployment, logs []db.DeploymentLog, waitingForAgents bool, rollbackID int64) {
 	{{ logView := deploymentPageLogView(ctx, release, deployment, logs) }}
+	{{ retryView := deploymentStepRetryFromContext(ctx) }}
 	<div class="space-y-6" x-data={ fmt.Sprintf("deploymentStepLogs({ url: '/deployments/%d/logs/stream?format=structured&preview=true', status: %q, view: %s })", deployment.ID, deployment.Status, deploymentLogConfig(logView)) } x-bind="logFollowing" x-on:htmx:after-swap.camel.window="statusChanged($event)">
 		if warning := artifactDecisionWarning(ctx); warning != "" {
 			<div class="alert alert-warning" role="alert" data-artifact-decision-warning>{ warning }</div>
@@ -457,6 +465,12 @@ templ DeploymentDetail(project db.Project, release db.Release, environment db.En
 				</blockquote>
 			}
 			@DeploymentActions(deployment, false, rollbackID)
+			if retryView.Lineage.Parent != nil {
+				@DeploymentStepRetryParentBanner(retryView)
+			}
+			if len(retryView.Lineage.Retries) > 0 {
+				@DeploymentStepRetryHistory(retryView)
+			}
 		</div>
 		if deployment.Operation != "argocd_sync" {
 			@DeploymentStepSelectionSummary(release)
@@ -508,8 +522,14 @@ templ DeploymentDetail(project db.Project, release db.Release, environment db.En
 						{ panel.Name }
 						if panel.Index >= 0 {
 							<span class="badge badge-outline ml-2" x-text={ fmt.Sprintf("stateLabel(panels[%d].state)", position) } x-bind:class={ fmt.Sprintf("{ 'badge-info': panels[%d].state === 'running', 'badge-error': panels[%d].state === 'failed', 'badge-ghost': panels[%d].state === 'skipped' }", position, position, position) }>{ deploymentStepStateLabel(panel.State) }</span>
+							if !retryView.isRemoteStep(panel.Index) {
+								@DeploymentStepRetryControls(deployment, panel.Index, panel.Name, panel.State, retryView, false)
+							}
 						}
 					</summary>
+					if panel.Index >= 0 && retryView.isRemoteStep(panel.Index) {
+						@DeploymentStepRetryControls(deployment, panel.Index, panel.Name, panel.State, retryView, false)
+					}
 					<div class="mt-4 space-y-1 overflow-x-auto">
 						for _, log := range panel.Logs {
 							<div class="font-mono text-sm whitespace-pre-wrap break-words" data-log-id={ strconv.FormatInt(log.ID, 10) }>
@@ -535,6 +555,122 @@ templ DeploymentDetail(project db.Project, release db.Release, environment db.En
 		</section>
 		<div hx-get={ fmt.Sprintf("/deployments/%d/verification", deployment.ID) } hx-trigger="load" hx-swap="outerHTML" aria-live="polite"></div>
 	</div>
+}
+
+templ DeploymentStepRetryParentBanner(retryView DeploymentStepRetryView) {
+	{{ parent := retryView.Lineage.Parent }}
+	<div class="alert alert-info text-sm" data-step-retry-parent>
+		<div class="flex flex-wrap items-center gap-2">
+			<span class="font-semibold">Single-step retry #{ strconv.FormatInt(parent.RetrySequence, 10) }</span>
+			<span>of <a class="link font-medium" href={ templ.URL(fmt.Sprintf("/deployments/%d", parent.SourceDeploymentID)) }>Deployment #{ strconv.FormatInt(parent.SourceDeploymentID, 10) }</a></span>
+			if parent.RootDeploymentID != parent.SourceDeploymentID {
+				<span>(root <a class="link font-medium" href={ templ.URL(fmt.Sprintf("/deployments/%d", parent.RootDeploymentID)) }>#{ strconv.FormatInt(parent.RootDeploymentID, 10) }</a>)</span>
+			}
+			<span>· Step { strconv.FormatInt(parent.OriginalStepIndex+1, 10) }: { retryView.stepName(parent.OriginalStepIndex) }</span>
+			if parent.OriginalAgentID != "" {
+				<span class="badge badge-outline">Agent: { parent.OriginalAgentID }</span>
+			}
+		</div>
+	</div>
+}
+
+templ DeploymentStepRetryHistory(retryView DeploymentStepRetryView) {
+	<section class="card bg-base-200 p-4 space-y-2" data-step-retry-history aria-label="Step retries">
+		<h2 class="text-base font-bold">Step retries</h2>
+		<div class="overflow-x-auto">
+			<table class="table table-zebra table-fixed w-full table-sm">
+				<thead>
+					<tr>
+						<th class="w-1/5">Retry</th>
+						<th class="w-2/5">Step &amp; Target</th>
+						<th class="w-1/5">Status</th>
+						<th class="w-1/5">Created</th>
+					</tr>
+				</thead>
+				<tbody>
+					for _, item := range retryView.Lineage.Retries {
+						<tr data-step-retry-child={ strconv.FormatInt(item.ChildDeploymentID, 10) }>
+							<td class="truncate">
+								<a class="link font-medium" href={ templ.URL(fmt.Sprintf("/deployments/%d", item.ChildDeploymentID)) }>#{ strconv.FormatInt(item.ChildDeploymentID, 10) }</a>
+								<span class="text-xs opacity-70 ml-1">(#{ strconv.FormatInt(item.RetrySequence, 10) })</span>
+							</td>
+							<td class="truncate">
+								Step { strconv.FormatInt(item.OriginalStepIndex+1, 10) }: { retryView.stepName(item.OriginalStepIndex) }
+								if item.OriginalAgentID != "" {
+									<span class="badge badge-ghost badge-xs ml-1">{ item.OriginalAgentID }</span>
+								}
+							</td>
+							<td class="truncate">
+								<span class={ "badge badge-sm", statusBadgeClass(item.ChildStatus) }>{ strings.ReplaceAll(item.ChildStatus, "_", " ") }</span>
+							</td>
+							<td class="whitespace-nowrap">{ formatUnixTime(item.CreatedAt) }</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+	</section>
+}
+
+templ DeploymentStepRetryControls(deployment db.Deployment, stepIndex int, stepName string, stepState string, retryView DeploymentStepRetryView, oob bool) {
+	<span
+		id={ fmt.Sprintf("step-retry-controls-%d", stepIndex) }
+		if oob {
+			hx-swap-oob="outerHTML"
+		}
+	>
+		if retryView.canRetryLocalStep(deployment, stepIndex, stepState) {
+			<span class="inline-flex items-center ml-2" data-step-retry-controls={ strconv.Itoa(stepIndex) }>
+				if activeID := retryView.activeSlot(stepIndex, ""); activeID > 0 {
+					<a class="badge badge-warning gap-1" href={ templ.URL(fmt.Sprintf("/deployments/%d", activeID)) }>Retry in progress (#{ strconv.FormatInt(activeID, 10) })</a>
+				} else if CanDeploy(ctx) {
+					<button
+						type="button"
+						class="btn btn-secondary btn-xs"
+						data-step-retry-btn={ strconv.Itoa(stepIndex) }
+						hx-post={ fmt.Sprintf("/deployments/%d/steps/%d/retry", deployment.ID, stepIndex) }
+						hx-confirm={ fmt.Sprintf("Retry Step %d (%s) using the original immutable release snapshot, variables, and pins? Original logs remain unchanged.", stepIndex+1, stepName) }
+						hx-disable-elt
+						data-toast-success="Step retry started"
+						data-toast-error="Cannot retry step"
+					>
+						Retry step
+					</button>
+				}
+			</span>
+		} else if retryView.isRemoteStep(stepIndex) {
+			{{ runs := retryView.remoteRunsForStep(stepIndex) }}
+			if len(runs) > 0 {
+				<span class="mt-3 flex flex-wrap items-center gap-2" data-step-retry-remote-controls={ strconv.Itoa(stepIndex) }>
+					for _, run := range runs {
+						<span class="flex items-center gap-1 bg-base-300 rounded px-2 py-1 text-xs" data-remote-agent-run={ run.AgentID }>
+							<span class="font-medium">{ run.AgentName }</span>
+							<span class="badge badge-outline badge-xs">{ run.State }</span>
+							if deployment.Status == "failed" && run.State == "failed" {
+								if activeID := retryView.activeSlot(stepIndex, run.AgentID); activeID > 0 {
+									<a class="badge badge-warning badge-xs" href={ templ.URL(fmt.Sprintf("/deployments/%d", activeID)) }>Retry #{ strconv.FormatInt(activeID, 10) } active</a>
+								} else if CanDeploy(ctx) {
+									<button
+										type="button"
+										class="btn btn-secondary btn-xs ml-1"
+										data-step-retry-agent={ run.AgentID }
+										hx-post={ fmt.Sprintf("/deployments/%d/steps/%d/retry", deployment.ID, stepIndex) }
+										hx-vals={ stepRetryAgentVals(run.AgentID) }
+										hx-confirm={ fmt.Sprintf("Retry Step %d (%s) on agent %s using the original immutable execution inputs? Original logs remain unchanged.", stepIndex+1, stepName, run.AgentName) }
+										hx-disable-elt
+										data-toast-success="Step retry started"
+										data-toast-error="Cannot retry step"
+									>
+										Retry on { run.AgentName }
+									</button>
+								}
+							}
+						</span>
+					}
+				</span>
+			}
+		}
+	</span>
 }
 
 templ DeploymentStepSelectionSummary(release db.Release) {

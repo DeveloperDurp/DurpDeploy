@@ -1,5 +1,15 @@
--- name: CountStagingChunks :one
-SELECT COUNT(*) FROM deployment_staging_chunks;
+-- name: CountActiveStagingChunks :one
+SELECT COUNT(*) FROM deployment_staging_chunks c
+JOIN deployments d ON d.id = c.deployment_id WHERE d.status <> 'failed';
+
+-- name: ListStagingChunkRotationKeys :many
+SELECT deployment_id, step_index, producer, chunk_index FROM deployment_staging_chunks
+ORDER BY deployment_id, step_index, producer, chunk_index;
+
+-- name: UpdateStagingChunkCiphertext :exec
+UPDATE deployment_staging_chunks SET ciphertext = sqlc.arg(ciphertext)
+WHERE deployment_id = sqlc.arg(deployment_id) AND step_index = sqlc.arg(step_index)
+  AND producer = sqlc.arg(producer) AND chunk_index = sqlc.arg(chunk_index);
 
 -- name: ListTOTPRotationKeys :many
 SELECT user_id FROM mfa_totp ORDER BY user_id ASC;

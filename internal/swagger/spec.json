@@ -4084,6 +4084,12 @@
               "$ref": "#/definitions/RequestEntityTooLargeError"
             }
           },
+          "422": {
+            "description": "Validation error response.",
+            "schema": {
+              "$ref": "#/definitions/ValidationError"
+            }
+          },
           "500": {
             "description": "Server error response.",
             "schema": {
@@ -4446,6 +4452,116 @@
             "bearer": []
           }
         ]
+      }
+    },
+    "/deployments/{id}/steps/{stepIndex}/retry": {
+      "post": {
+        "description": "Retry a single failed deployment step or failed remote agent target without rerunning earlier successful steps. Creates a linked child deployment using the source deployment's immutable execution inputs.",
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "deployments"
+        ],
+        "operationId": "retryDeploymentStep",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Source failed deployment ID.",
+            "required": true,
+            "type": "integer",
+            "format": "int64"
+          },
+          {
+            "name": "stepIndex",
+            "in": "path",
+            "description": "Zero-based step index in the frozen release snapshot.",
+            "required": true,
+            "type": "integer",
+            "format": "int64"
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional idempotency key (1 to 255 visible ASCII characters).",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "description": "Optional JSON body. Supply agent_id for remote agent steps; omit for server steps.",
+            "required": false,
+            "schema": {
+              "$ref": "#/definitions/DeploymentStepRetryRequest"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "DeploymentStepRetryResponse",
+            "schema": {
+              "$ref": "#/definitions/DeploymentStepRetryResponse"
+            }
+          },
+          "400": {
+            "description": "BadRequestError",
+            "schema": {
+              "$ref": "#/definitions/BadRequestError"
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "schema": {
+              "$ref": "#/definitions/ForbiddenError"
+            }
+          },
+          "404": {
+            "description": "NotFoundError",
+            "schema": {
+              "$ref": "#/definitions/NotFoundError"
+            }
+          },
+          "409": {
+            "description": "ConflictError",
+            "schema": {
+              "$ref": "#/definitions/ConflictError"
+            }
+          },
+          "413": {
+            "description": "RequestEntityTooLargeError",
+            "schema": {
+              "$ref": "#/definitions/RequestEntityTooLargeError"
+            }
+          },
+          "422": {
+            "description": "ValidationError",
+            "schema": {
+              "$ref": "#/definitions/ValidationError"
+            }
+          },
+          "500": {
+            "description": "ServerError",
+            "schema": {
+              "$ref": "#/definitions/ServerError"
+            }
+          }
+        }
       }
     },
     "/deployments/{id}/verification": {
@@ -17392,6 +17508,15 @@
           "type": "string",
           "x-go-name": "Status"
         },
+        "step_retries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/DeploymentStepRetryInfo"
+          }
+        },
+        "step_retry": {
+          "$ref": "#/definitions/DeploymentStepRetryInfo"
+        },
         "step_selection": {
           "$ref": "#/definitions/DeploymentStepSelection"
         },
@@ -17740,6 +17865,131 @@
       "x-go-name": "swaggerDeploymentStatusResponse",
       "x-go-package": "durpdeploy/internal/handler/api"
     },
+    "DeploymentStepRetryInfo": {
+      "type": "object",
+      "properties": {
+        "actor_name": {
+          "type": "string"
+        },
+        "actor_user_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "child_deployment_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "child_status": {
+          "type": "string"
+        },
+        "created_at": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "original_agent_id": {
+          "type": "string"
+        },
+        "original_step_index": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "retry_sequence": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "root_deployment_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "source_deployment_id": {
+          "type": "integer",
+          "format": "int64"
+        }
+      }
+    },
+    "DeploymentStepRetryRequest": {
+      "type": "object",
+      "properties": {
+        "agent_id": {
+          "type": "string"
+        }
+      }
+    },
+    "DeploymentStepRetryResponse": {
+      "type": "object",
+      "properties": {
+        "ansible_check_mode": {
+          "$ref": "#/definitions/swaggerSQLNullInteger"
+        },
+        "assigned_agent_id": {
+          "$ref": "#/definitions/swaggerSQLNullString"
+        },
+        "cleanup_confirmed_at": {
+          "$ref": "#/definitions/swaggerSQLNullInteger"
+        },
+        "cleanup_overridden_at": {
+          "$ref": "#/definitions/swaggerSQLNullInteger"
+        },
+        "container_namespace": {
+          "$ref": "#/definitions/swaggerSQLNullString"
+        },
+        "created_at": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "CreatedAt"
+        },
+        "environment_id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "EnvironmentID"
+        },
+        "finished_at": {
+          "$ref": "#/definitions/swaggerSQLNullInteger"
+        },
+        "forced": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "Forced"
+        },
+        "id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "ID"
+        },
+        "kind": {
+          "type": "string",
+          "x-go-name": "Kind"
+        },
+        "note": {
+          "$ref": "#/definitions/swaggerSQLNullString"
+        },
+        "operation": {
+          "type": "string",
+          "x-go-name": "Operation"
+        },
+        "release_id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "ReleaseID"
+        },
+        "started_at": {
+          "$ref": "#/definitions/swaggerSQLNullInteger"
+        },
+        "status": {
+          "type": "string",
+          "x-go-name": "Status"
+        },
+        "step_retry": {
+          "$ref": "#/definitions/DeploymentStepRetryInfo"
+        },
+        "step_selection": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/DeploymentStepSelectionInfo"
+          }
+        }
+      }
+    },
     "DeploymentStepSelection": {
       "description": "DeploymentStepSelection describes the frozen step selection on a deployment.",
       "type": "object",
@@ -17776,6 +18026,33 @@
       },
       "x-go-name": "swaggerDeploymentStepSelection",
       "x-go-package": "durpdeploy/internal/handler/api"
+    },
+    "DeploymentStepSelectionInfo": {
+      "type": "object",
+      "properties": {
+        "execution_target": {
+          "type": "string"
+        },
+        "included": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "requires_previous_staging": {
+          "type": "boolean"
+        },
+        "skip_reason": {
+          "type": "string"
+        },
+        "step_index": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "target_agent_id": {
+          "type": "string"
+        }
+      }
     },
     "DeploymentStepSelectionRequest": {
       "description": "DeploymentStepSelectionRequest selects release snapshot steps by zero-based index.",
@@ -17829,6 +18106,10 @@
           "type": "integer",
           "format": "int64",
           "x-go-name": "StepIndex"
+        },
+        "target_agent_id": {
+          "type": "string",
+          "x-go-name": "TargetAgentID"
         }
       },
       "x-go-name": "swaggerDeploymentStepSummary",

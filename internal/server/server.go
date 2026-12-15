@@ -502,6 +502,10 @@ func newRouter(
 			dpr.Get("/deployments/{id}/logs.txt", lh.ExportLogs)
 		})
 
+		pr.With(auth.RequireDeploymentStepRetryAccessNotFound(repo)).Post(
+			"/deployments/{id}/steps/{stepIndex}/retry",
+			dh.RetryDeploymentStep,
+		)
 		pr.With(auth.RequireProjectAccessNotFound(repo)).Post(
 			"/projects/{id}/runbooks/{runbookId}/delete", runbookH.Delete,
 		)
@@ -1094,6 +1098,10 @@ func newRouter(
 			})
 		})
 
+		ar.With(auth.RequireDeploymentStepRetryAccessNotFound(repo)).Post(
+			"/deployments/{id}/steps/{stepIndex}/retry",
+			apiDepH.RetryDeploymentStep,
+		)
 		ar.With(auth.RequireProjectAccessNotFound(repo)).Delete(
 			"/projects/{id}/runbooks/{runbookId}", api.EmptyBody(apiRunbookH.Delete),
 		)

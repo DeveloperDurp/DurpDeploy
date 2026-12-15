@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"durpdeploy/internal/db"
+	"durpdeploy/internal/mssqldriver"
 )
 
 var ErrDeploymentQueueConflict = errors.New("deployment queue state changed")
@@ -83,6 +84,9 @@ func (r *Repository) WithDeploymentTx(
 func advanceEnvironmentQueue(
 	ctx context.Context, q *db.Queries, environmentID int64,
 ) error {
+	if err := q.ReleaseCompletedStepRetrySlots(ctx, environmentID); err != nil {
+		return err
+	}
 	projects, err := q.ListEnvironmentQueueProjects(ctx, environmentID)
 	if err != nil {
 		return err
@@ -230,44 +234,50 @@ func (r *Repository) CancelQueuedDeployment(
 		deployment db.Deployment
 		finishedAt int64
 	)
-	err := r.WithDeploymentTx(
-		ctx,
-		id,
-		func(ctx context.Context, q *db.Queries) error {
-			var err error
-			deployment, err = q.GetDeployment(ctx, id)
-			if err != nil {
-				return err
-			}
-			finishedAt, err = q.CurrentUnixTime(ctx)
-			if err != nil {
-				return err
-			}
-			changed, err := q.CancelQueuedDeployment(ctx, id)
-			if err != nil {
-				return err
-			}
-			if changed != 1 {
-				return ErrDeploymentQueueConflict
-			}
-			if deployment.Status == "queued" {
-				if err := recordQueuedCancellation(ctx, q, id); err != nil {
+	err := mssqldriver.RetryDeadlock(ctx, func() error {
+		deployment = db.Deployment{}
+		finishedAt = 0
+		return r.WithDeploymentTx(
+			ctx,
+			id,
+			func(ctx context.Context, q *db.Queries) error {
+				deployment = db.Deployment{}
+				finishedAt = 0
+				var err error
+				deployment, err = q.GetDeployment(ctx, id)
+				if err != nil {
 					return err
 				}
-			}
-			if err := q.CancelWaitingQueuedRemoteClaim(ctx, id); err != nil {
-				return err
-			}
-			if err := q.FinishDeploymentVerification(ctx,
-				db.FinishDeploymentVerificationParams{
-					DeploymentID: id, Status: "cancelled",
-				}); err != nil {
-				return err
-			}
-			queueAudit(ctx, id, "deployment_queue_cancelled")
-			return nil
-		},
-	)
+				finishedAt, err = q.CurrentUnixTime(ctx)
+				if err != nil {
+					return err
+				}
+				changed, err := q.CancelQueuedDeployment(ctx, id)
+				if err != nil {
+					return err
+				}
+				if changed != 1 {
+					return ErrDeploymentQueueConflict
+				}
+				if deployment.Status == "queued" {
+					if err := recordQueuedCancellation(ctx, q, id); err != nil {
+						return err
+					}
+				}
+				if err := q.CancelWaitingQueuedRemoteClaim(ctx, id); err != nil {
+					return err
+				}
+				if err := q.FinishDeploymentVerification(ctx,
+					db.FinishDeploymentVerificationParams{
+						DeploymentID: id, Status: "cancelled",
+					}); err != nil {
+					return err
+				}
+				queueAudit(ctx, id, "deployment_queue_cancelled")
+				return nil
+			},
+		)
+	})
 	if err == nil && !isTerminalDeploymentStatus(deployment.Status) {
 		r.recordDeploymentCompleted(
 			deployment.Kind,
@@ -296,6 +306,7 @@ func recordQueuedCancellation(
 	}
 	for _, step := range steps {
 		if step.Included == 0 {
+			// Excluded step markers are persisted once at child creation.
 			continue
 		}
 		if _, err := q.CreateStepDeploymentLog(ctx,

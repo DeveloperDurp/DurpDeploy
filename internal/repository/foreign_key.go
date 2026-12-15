@@ -47,3 +47,23 @@ func msForeignKey(err mssql.Error) bool {
 		(strings.Contains(message, "FOREIGN KEY") ||
 			strings.Contains(message, "REFERENCE CONSTRAINT"))
 }
+
+func isUniqueViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return pgErr.Code == "23505"
+	}
+	var msErr mssql.Error
+	if errors.As(err, &msErr) {
+		return msErr.Number == 2627 || msErr.Number == 2601
+	}
+	var msPtr *mssql.Error
+	if errors.As(err, &msPtr) && msPtr != nil {
+		return msPtr.Number == 2627 || msPtr.Number == 2601
+	}
+	var code interface{ Code() int }
+	if errors.As(err, &code) {
+		return code.Code() == 1555 || code.Code() == 2067
+	}
+	return false
+}

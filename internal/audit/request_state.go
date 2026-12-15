@@ -21,6 +21,7 @@ type requestState struct {
 	gitImportSHA         string
 	gitImportConfirmed   bool
 	projectGroupChange   map[string]any
+	stepRetry            map[string]any
 	deletedRunbook       db.Runbook
 	suppress             bool
 	overridden           *actionOverride
@@ -42,6 +43,27 @@ func SetReleaseProvenance(r *http.Request, release db.Release) {
 		source := provenance.FromRelease(release)
 		state.releaseID = release.ID
 		state.releaseSource = &source
+	}
+}
+
+// SetStepRetryProvenance records non-secret step-retry lineage metadata.
+func SetStepRetryProvenance(
+	r *http.Request,
+	sourceID, rootID, childID, stepIndex, retrySequence int64,
+	agentID string,
+) {
+	if state, ok := r.Context().Value(requestStateKey{}).(*requestState); ok {
+		entry := map[string]any{
+			"source_deployment_id": sourceID,
+			"root_deployment_id":   rootID,
+			"child_deployment_id":  childID,
+			"step_index":           stepIndex,
+			"retry_sequence":       retrySequence,
+		}
+		if agentID != "" {
+			entry["agent_id"] = agentID
+		}
+		state.stepRetry = entry
 	}
 }
 

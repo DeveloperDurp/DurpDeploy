@@ -4627,6 +4627,32 @@ Use an administrator account and an administrator API token for these checks.
 12. Open `/admin/audit` and confirm an `update_metrics_settings` audit entry exists.
 13. Disable metrics again on `/admin/metrics` and confirm `GET /api/v1/admin/metrics` returns `404`.
 
+## Single-step retry for failed deployments
+
+This workflow covers SQLite, PostgreSQL, and SQL Server backends with server containers and remote agents.
+Retain the project, release, failed source deployment, and successful child retry after verification.
+Keep all schedules disabled after testing.
+
+1. Create a project with three digest-pinned steps: step A succeeds, step B succeeds, and step C fails once.
+2. Clear **Requires staging files from earlier steps** on step C (`requires_previous_staging: false`).
+3. Create a release and deploy it to an environment.
+4. Confirm that steps A and B succeed, step C fails, and the deployment status is `failed`.
+5. Edit a project variable or rotate a credential after the failure.
+6. Select **Retry step** beside **Failed** on step C with the step logs closed.
+7. Confirm that the server redirects to a new child deployment linked to the failed source deployment.
+8. Confirm that steps A and B show `Skipped (outside retry)` and do not run again.
+9. Confirm that step C runs with the original variable capture and succeeds.
+10. Return to the source deployment and confirm that its `failed` status and logs remain unchanged.
+11. Confirm that the **Step retries** table lists the child deployment with its status and sequence number.
+12. Repeat the retry request through `POST /api/v1/deployments/{id}/steps/2/retry` with an `Idempotency-Key` header.
+13. Confirm that a concurrent duplicate retry returns `409` while the child deployment is active.
+14. Repeat with a step that reads a file from an earlier step and then fails.
+15. Retry the failed step and confirm that it receives the original file content.
+16. After the 24-hour retention period, confirm that a new retry of the dependent step returns `422`.
+17. Confirm that retrying a container step with a floating tag, a runbook execution, or an artifact-gated suffix returns `422`.
+18. Confirm that a viewer cannot see **Retry step** and receives `403` on the API endpoint.
+19. Open `/admin/audit` and confirm a `retry_deployment_step` event records the source, child, step index, and actor.
+
 ## Deployment step selection
 
 Use a project with at least three ordered steps in a retained release.

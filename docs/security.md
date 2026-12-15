@@ -516,8 +516,9 @@ and `deployment_variable_snapshots` use AES-256-GCM encryption before database s
 ### Key rotation runbook
 
 First finish deployments and confirm remote cleanup.
-The command rejects both rotation modes while encrypted deployment staging chunks remain.
-If rotation rejects staging chunks, finish deployment cleanup before retrying.
+Both rotation modes reject staging from active deployments or unconfirmed cleanup.
+Standard rotation re-encrypts saved retry inputs from failed deployments.
+For plaintext rotation, wait for saved retry inputs to expire before you stop the server.
 Back up the database, matching key, and server identity. Stop all server and
 replication processes; an active server keeps the old key and can write
 old-key ciphertext after the rotation transaction. For Compose:

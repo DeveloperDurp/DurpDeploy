@@ -219,6 +219,7 @@ func populateStageView(
 		deployment := row.Deployment
 		if deployment.Status == "succeeded" &&
 			row.IsCheck == 0 &&
+			row.IsStepRetry == 0 &&
 			v.LatestDeployment == nil {
 			v.LatestDeployment = &deployment
 			v.LatestVersion = row.Version

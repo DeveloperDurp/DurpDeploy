@@ -107,7 +107,7 @@ func (r *Repository) ReleaseAvailabilityForPanel(
 	for _, row := range rows {
 		key := [2]int64{row.ProjectID, row.Deployment.EnvironmentID}
 		if data.current[key] == nil && row.Deployment.Status == "succeeded" &&
-			row.IsCheck == 0 {
+			row.IsCheck == 0 && row.IsStepRetry == 0 {
 			data.current[key] = &ReleaseReference{
 				ID: row.Deployment.ReleaseID, Version: row.Version,
 			}

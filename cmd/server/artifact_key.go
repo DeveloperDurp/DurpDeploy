@@ -19,7 +19,7 @@ func rotateStoredCredentials(
 	q *db.Queries,
 	rotation secretKeyRotation,
 ) error {
-	staging, err := q.CountStagingChunks(ctx)
+	staging, err := q.CountActiveStagingChunks(ctx)
 	if err != nil {
 		return err
 	}
@@ -39,6 +39,9 @@ func rotateStoredCredentials(
 		return err
 	}
 	if err := rotateArtifactGateChunks(ctx, q, rotation); err != nil {
+		return err
+	}
+	if err := rotateRetryStagingChunks(ctx, q, rotation); err != nil {
 		return err
 	}
 	rows, err := q.ListPackageRepositoryCredentials(ctx)
@@ -82,6 +85,36 @@ func rotateStoredCredentials(
 		rotateGitSourceCredentials,
 	} {
 		if err := rotate(ctx, q, rotation); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func rotateRetryStagingChunks(
+	ctx context.Context, q *db.Queries, rotation secretKeyRotation,
+) error {
+	keys, err := q.ListStagingChunkRotationKeys(ctx)
+	if err != nil {
+		return err
+	}
+	if rotation.plaintext && len(keys) > 0 {
+		return errors.New("--plaintext cannot rotate encrypted retry staging")
+	}
+	for _, key := range keys {
+		value, err := q.GetStagingChunk(ctx, db.GetStagingChunkParams(key))
+		if err != nil {
+			return err
+		}
+		value, err = rotateServerCiphertext(value, rotation)
+		if err != nil {
+			return err
+		}
+		if err := q.UpdateStagingChunkCiphertext(ctx,
+			db.UpdateStagingChunkCiphertextParams{
+				DeploymentID: key.DeploymentID, StepIndex: key.StepIndex,
+				Producer: key.Producer, ChunkIndex: key.ChunkIndex, Ciphertext: value,
+			}); err != nil {
 			return err
 		}
 	}

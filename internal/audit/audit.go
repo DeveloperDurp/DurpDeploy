@@ -140,6 +140,11 @@ func recordSuccessfulWrite(
 		// Project permission toasts return 200 without applying a template.
 		return
 	}
+	if action == "retry_deployment_step" &&
+		state.stepRetry == nil {
+		// Project permission toasts return 200 without creating a step retry.
+		return
+	}
 	// HTMX permission denials return 200 without a mutation.
 	if entityType == "project_group" &&
 		state.projectGroupChange == nil {
@@ -330,6 +335,9 @@ func addRequestStateDetails(
 	}
 	if state.projectGroupChange != nil {
 		details["project_group_change"] = state.projectGroupChange
+	}
+	if state.stepRetry != nil {
+		details["step_retry"] = state.stepRetry
 	}
 	if state.argoGrantID != "" {
 		details["grant_id"] = state.argoGrantID

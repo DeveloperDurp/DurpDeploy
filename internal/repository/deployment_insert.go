@@ -36,6 +36,11 @@ func (r *Repository) createDeploymentFromDeployment(
 	if source.Operation == ArgoSyncOperation {
 		return DeploymentResult{}, ErrArgoOperation
 	}
+	if _, err := q.GetDeploymentStepRetryByChild(ctx, source.ID); err == nil {
+		return DeploymentResult{}, ErrStepRetryWholeDeploymentRepeat
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return DeploymentResult{}, err
+	}
 	unconfirmed, err := q.HasUnconfirmedContainerCleanup(ctx, source.ID)
 	if err != nil {
 		return DeploymentResult{}, err

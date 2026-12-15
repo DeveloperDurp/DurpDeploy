@@ -54,6 +54,7 @@ const getLatestProjectEnvironmentDeployment = `-- name: GetLatestProjectEnvironm
 SELECT d.id, d.release_id, d.environment_id, d.status, d.started_at, d.finished_at, d.created_at, d.forced, d.note, d.assigned_agent_id, d.kind, d.container_namespace, d.cleanup_confirmed_at, d.environment_name_snapshot, d.ansible_check_mode, d.operation, d.cleanup_overridden_at FROM deployments d JOIN releases r ON r.id = d.release_id
 WHERE r.project_id = ? AND d.environment_id = ? AND d.kind = 'deployment' AND COALESCE(d.ansible_check_mode, 0) = 0
   AND NOT EXISTS (SELECT 1 FROM deployment_steps s WHERE d.ansible_check_mode IS NULL AND s.deployment_id = d.id AND s.included = 1 AND s.kind = 'ansible' AND s.ansible_json LIKE '%"check":true%')
+  AND NOT EXISTS (SELECT 1 FROM deployment_step_retries sr WHERE sr.child_deployment_id = d.id)
 ORDER BY d.created_at DESC, d.id DESC LIMIT 1
 `
 
@@ -97,6 +98,7 @@ WHERE r.project_id = source_release.project_id
   AND d.kind = 'deployment' AND d.status = 'succeeded' AND COALESCE(d.ansible_check_mode, 0) = 0
   AND NOT EXISTS (SELECT 1 FROM deployment_steps s WHERE s.deployment_id = d.id AND s.included = 0)
   AND NOT EXISTS (SELECT 1 FROM deployment_steps s WHERE d.ansible_check_mode IS NULL AND s.deployment_id = d.id AND s.included = 1 AND s.kind = 'ansible' AND s.ansible_json LIKE '%"check":true%')
+  AND NOT EXISTS (SELECT 1 FROM deployment_step_retries sr WHERE sr.child_deployment_id = d.id)
   AND d.release_id != source.release_id
   AND (d.created_at < source.created_at OR (d.created_at = source.created_at AND d.id < source.id))
 ORDER BY d.created_at DESC, d.id DESC LIMIT 1

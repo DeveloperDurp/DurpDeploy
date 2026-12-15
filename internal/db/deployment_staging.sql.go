@@ -75,6 +75,28 @@ func (q *Queries) CreateStagingSnapshot(ctx context.Context, arg CreateStagingSn
 	return err
 }
 
+const deleteExpiredRetryStaging = `-- name: DeleteExpiredRetryStaging :exec
+DELETE FROM deployment_staging_snapshots
+WHERE deployment_id = ?1 AND EXISTS (
+  SELECT 1 FROM deployments d WHERE d.id = deployment_staging_snapshots.deployment_id
+    AND d.status = 'failed' AND d.finished_at <= CAST(?2 AS BIGINT)
+) AND NOT EXISTS (
+  SELECT 1 FROM deployment_step_retry_slots r
+  WHERE r.source_deployment_id = deployment_staging_snapshots.deployment_id
+    AND r.original_step_index = deployment_staging_snapshots.step_index
+)
+`
+
+type DeleteExpiredRetryStagingParams struct {
+	DeploymentID   int64 `json:"deployment_id"`
+	FinishedBefore int64 `json:"finished_before"`
+}
+
+func (q *Queries) DeleteExpiredRetryStaging(ctx context.Context, arg DeleteExpiredRetryStagingParams) error {
+	_, err := q.db.ExecContext(ctx, deleteExpiredRetryStaging, arg.DeploymentID, arg.FinishedBefore)
+	return err
+}
+
 const deleteStepStaging = `-- name: DeleteStepStaging :exec
 DELETE FROM deployment_staging_snapshots WHERE deployment_id = ? AND step_index = ?
 `
@@ -87,6 +109,26 @@ type DeleteStepStagingParams struct {
 func (q *Queries) DeleteStepStaging(ctx context.Context, arg DeleteStepStagingParams) error {
 	_, err := q.db.ExecContext(ctx, deleteStepStaging, arg.DeploymentID, arg.StepIndex)
 	return err
+}
+
+const getRetainedRetryStagingSize = `-- name: GetRetainedRetryStagingSize :one
+SELECT s.size FROM deployment_staging_snapshots s
+JOIN deployments d ON d.id = s.deployment_id
+WHERE s.deployment_id = ?1 AND s.step_index = ?2
+  AND s.producer = '' AND d.status = 'failed' AND d.finished_at > CAST(?3 AS BIGINT)
+`
+
+type GetRetainedRetryStagingSizeParams struct {
+	DeploymentID  int64 `json:"deployment_id"`
+	StepIndex     int64 `json:"step_index"`
+	FinishedAfter int64 `json:"finished_after"`
+}
+
+func (q *Queries) GetRetainedRetryStagingSize(ctx context.Context, arg GetRetainedRetryStagingSizeParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, getRetainedRetryStagingSize, arg.DeploymentID, arg.StepIndex, arg.FinishedAfter)
+	var size int64
+	err := row.Scan(&size)
+	return size, err
 }
 
 const getStagingChunk = `-- name: GetStagingChunk :one
@@ -154,6 +196,76 @@ func (q *Queries) HasStagingInput(ctx context.Context, arg HasStagingInputParams
 	return count, err
 }
 
+const listActiveStagingSnapshots = `-- name: ListActiveStagingSnapshots :many
+SELECT s.deployment_id, s.step_index, s.producer, s.sha256, s.size FROM deployment_staging_snapshots s JOIN deployments d ON d.id = s.deployment_id
+WHERE s.deployment_id = ? AND d.status IN (
+  'queued', 'pending', 'pending_approval', 'running', 'publishing_artifact', 'awaiting_artifact_approval'
+)
+ORDER BY s.step_index, s.producer
+`
+
+func (q *Queries) ListActiveStagingSnapshots(ctx context.Context, deploymentID int64) ([]DeploymentStagingSnapshot, error) {
+	rows, err := q.db.QueryContext(ctx, listActiveStagingSnapshots, deploymentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DeploymentStagingSnapshot
+	for rows.Next() {
+		var i DeploymentStagingSnapshot
+		if err := rows.Scan(
+			&i.DeploymentID,
+			&i.StepIndex,
+			&i.Producer,
+			&i.Sha256,
+			&i.Size,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listExpiredRetryStagingDeployments = `-- name: ListExpiredRetryStagingDeployments :many
+SELECT DISTINCT s.deployment_id FROM deployment_staging_snapshots s
+JOIN deployments d ON d.id = s.deployment_id
+WHERE d.status = 'failed' AND d.finished_at <= CAST(?1 AS BIGINT)
+  AND NOT EXISTS (
+    SELECT 1 FROM deployment_step_retry_slots r
+    WHERE r.source_deployment_id = s.deployment_id AND r.original_step_index = s.step_index
+  ) ORDER BY s.deployment_id
+`
+
+func (q *Queries) ListExpiredRetryStagingDeployments(ctx context.Context, finishedBefore int64) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listExpiredRetryStagingDeployments, finishedBefore)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var deployment_id int64
+		if err := rows.Scan(&deployment_id); err != nil {
+			return nil, err
+		}
+		items = append(items, deployment_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listStagingSnapshots = `-- name: ListStagingSnapshots :many
 SELECT deployment_id, step_index, producer, sha256, size FROM deployment_staging_snapshots
 WHERE deployment_id = ? ORDER BY step_index, producer
@@ -190,8 +302,38 @@ func (q *Queries) ListStagingSnapshots(ctx context.Context, deploymentID int64) 
 
 const purgeTerminalStaging = `-- name: PurgeTerminalStaging :exec
 DELETE FROM deployment_staging_snapshots WHERE EXISTS (
-    SELECT 1 FROM deployments WHERE id = deployment_staging_snapshots.deployment_id AND status NOT IN (
+    SELECT 1 FROM deployments d WHERE d.id = deployment_staging_snapshots.deployment_id AND d.status NOT IN (
       'queued', 'pending', 'pending_approval', 'running', 'publishing_artifact', 'awaiting_artifact_approval'
+    )
+    AND NOT (
+      d.status = 'failed' AND d.kind = 'deployment' AND d.finished_at IS NOT NULL
+      AND NULLIF(deployment_staging_snapshots.producer, '') IS NULL
+      AND deployment_staging_snapshots.step_index > 0
+      AND NOT EXISTS (SELECT 1 FROM deployment_step_retries r WHERE r.child_deployment_id = d.id)
+      AND EXISTS (
+        SELECT 1 FROM deployment_steps s
+        WHERE s.deployment_id = d.id AND s.step_index = deployment_staging_snapshots.step_index
+          AND s.requires_previous_staging = 1 AND s.included = 1
+          AND (
+            (s.execution_target = 'agent' AND EXISTS (
+              SELECT 1 FROM remote_step_runs r
+              WHERE r.deployment_id = s.deployment_id AND r.step_index = s.step_index AND r.state = 'failed'
+            )) OR (s.execution_target = 'local' AND EXISTS (
+              SELECT 1 FROM deployment_logs l WHERE l.deployment_id = s.deployment_id
+                AND l.step_index = s.step_index AND l.is_step_metadata = 1 AND l.step_state = 'failed'
+                AND NOT EXISTS (
+                  SELECT 1 FROM deployment_logs newer WHERE newer.deployment_id = l.deployment_id
+                    AND newer.step_index = l.step_index AND newer.id > l.id
+                    AND newer.is_step_metadata = 1 AND newer.step_state IS NOT NULL
+                )
+            ))
+          )
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM deployment_steps s
+        WHERE s.deployment_id = d.id AND s.step_index <= deployment_staging_snapshots.step_index
+          AND NULLIF(s.approval_artifact_path, '') IS NOT NULL
+      )
     )
 )
 `

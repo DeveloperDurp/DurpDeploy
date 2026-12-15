@@ -787,9 +787,16 @@ func (h *DeploymentHandler) renderCancellationStatus(
 	}
 
 	if r.Header.Get(hxRequestHeader) == "true" {
-		rollbackID := h.rollbackActionID(r.Context(), deployment)
+		renderCtx := r.Context()
+		if retryView, err := h.deploymentStepRetryView(
+			renderCtx,
+			deployment.ID,
+		); err == nil {
+			renderCtx = pages.WithDeploymentStepRetry(renderCtx, retryView)
+		}
+		rollbackID := h.rollbackActionID(renderCtx, deployment)
 		if err := pages.DeploymentStatusUpdate(deployment, false, rollbackID).
-			Render(r.Context(), w); err != nil {
+			Render(renderCtx, w); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 		}
 	} else {
@@ -969,6 +976,14 @@ func (h *DeploymentHandler) RedeployDeployment(
 				w,
 				"Release or source deployment not found",
 				http.StatusNotFound,
+			)
+			return
+		}
+		if errors.Is(err, repository.ErrStepRetryWholeDeploymentRepeat) {
+			http.Error(
+				w,
+				repository.ErrStepRetryWholeDeploymentRepeat.Error(),
+				http.StatusUnprocessableEntity,
 			)
 			return
 		}

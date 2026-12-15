@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 
@@ -19,6 +20,43 @@ type remoteStagingInput struct {
 	key     db.GetStagingSnapshotParams
 	volume  artifactStage
 	current *os.File
+}
+
+func (r *DeploymentRunner) restoreStepRetryStaging(
+	ctx context.Context, run *deploymentRun, stepIndex int,
+) error {
+	file, err := r.repo.LoadStepRetryStaging(
+		ctx,
+		run.deploymentID,
+		int64(stepIndex),
+	)
+	if err != nil || file == nil {
+		return err
+	}
+	run.keepRetryStaging = false
+	run.transferred = file
+	return r.replaceTransfer(run.deploymentID, file)
+}
+
+func (r *DeploymentRunner) saveStepRetryStaging(
+	ctx context.Context, run *deploymentRun, logs *broadcastWriter,
+) bool {
+	err := r.prepareRemoteStaging(ctx, remoteStagingInput{
+		key: db.GetStagingSnapshotParams{
+			DeploymentID: run.deploymentID, StepIndex: logs.stepIndex.Int64,
+		},
+		volume: run.handoff, current: run.transferred,
+	})
+	if err == nil {
+		return true
+	}
+	slog.Warn("save step retry staging", "deployment_id", run.deploymentID,
+		"step_index", logs.stepIndex.Int64, "err", err)
+	if _, err := io.WriteString(logs,
+		"Could not save this step's staging files for retry.\n"); err != nil {
+		slog.Warn("persist retry staging message", "err", err)
+	}
+	return false
 }
 
 func (r *DeploymentRunner) replaceTransfer(id int64, next *os.File) error {

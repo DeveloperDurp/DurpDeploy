@@ -72,6 +72,12 @@ func (h *DeploymentHandler) GetDeployment(
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	// Resolve current deployment status before reading log state metadata so a
+	// terminal render never pairs a failed badge with stale pre-failure step state.
+	queueCtx, waiting, ok := h.deploymentQueueState(w, r, &deployment)
+	if !ok {
+		return
+	}
 	page, err := h.repo.ReadLogPage(r.Context(), id, before)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -104,11 +110,6 @@ func (h *DeploymentHandler) GetDeployment(
 		)
 		return
 	}
-
-	queueCtx, waiting, ok := h.deploymentQueueState(w, r, &deployment)
-	if !ok {
-		return
-	}
 	queueCtx = pages.WithLogHistory(
 		queueCtx,
 		page,
@@ -120,6 +121,16 @@ func (h *DeploymentHandler) GetDeployment(
 		queueCtx,
 		r.URL.Query().Get("artifact_decision"),
 	)
+	retryView, err := h.deploymentStepRetryView(r.Context(), id)
+	if err != nil {
+		http.Error(
+			w,
+			"Cannot read step retry state",
+			http.StatusInternalServerError,
+		)
+		return
+	}
+	queueCtx = pages.WithDeploymentStepRetry(queueCtx, retryView)
 	rollbackID := h.rollbackActionID(queueCtx, deployment)
 	content := pages.DeploymentDetailPage(project, release, environment,
 		deployment, logs, waiting != 0, rollbackID, r.URL.Path)
@@ -144,6 +155,46 @@ func (h *DeploymentHandler) GetDeploymentStatus(
 	queueCtx, waiting, ok := h.deploymentQueueState(w, r, &deployment)
 	if !ok {
 		return
+	}
+	if deployment.Status == "failed" ||
+		deployment.Status == "succeeded" ||
+		deployment.Status == "cancelled" ||
+		deployment.Status == "rejected" ||
+		deployment.Status == "expired" ||
+		deployment.Status == "cleanup_unconfirmed" {
+		retryView, err := h.deploymentStepRetryView(r.Context(), deployment.ID)
+		if err != nil {
+			http.Error(
+				w,
+				"Cannot read step retry state",
+				http.StatusInternalServerError,
+			)
+			return
+		}
+		states, err := h.repo.Queries.ListDeploymentLogStateMetadata(
+			r.Context(),
+			db.ListDeploymentLogStateMetadataParams{
+				DeploymentID:           deployment.ID,
+				LastID:                 math.MaxInt64,
+				QueuedCancellationLine: repository.QueuedCancellationLogLine,
+			},
+		)
+		if err != nil {
+			http.Error(
+				w,
+				"Cannot read step states",
+				http.StatusInternalServerError,
+			)
+			return
+		}
+		retryView.StepStates = make(map[int]string, len(states))
+		for _, state := range states {
+			if state.StepIndex.Valid && state.StepState.Valid {
+				retryView.StepStates[int(state.StepIndex.Int64)] =
+					state.StepState.String
+			}
+		}
+		queueCtx = pages.WithDeploymentStepRetry(queueCtx, retryView)
 	}
 	rollbackID := h.rollbackActionID(queueCtx, deployment)
 	if err := pages.DeploymentStatusUpdate(deployment, waiting != 0, rollbackID).

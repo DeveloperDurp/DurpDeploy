@@ -60,9 +60,11 @@ func deploymentPageLogView(
 	excluded := excludedStepIndexSet(ctx)
 	history, ok := ctx.Value(logHistoryKey{}).(logHistory)
 	if !ok {
-		return deploymentLogPanelsWithSelection(
+		view := deploymentLogPanelsWithSelection(
 			false, release, deployment, logs, excluded,
 		)
+		applyRetryStepStates(ctx, &view)
+		return view
 	}
 	visible := make(map[int64]bool, len(logs))
 	combined := append([]db.DeploymentLog(nil), logs...)
@@ -100,5 +102,20 @@ func deploymentPageLogView(
 	view.OlderBefore = history.Page.NextBefore
 	view.Limit = history.Page.Limit
 	view.ByteLimit = history.Page.ByteLimit
+	applyRetryStepStates(ctx, &view)
 	return view
+}
+
+func applyRetryStepStates(ctx context.Context, view *deploymentLogView) {
+	retryView := deploymentStepRetryFromContext(ctx)
+	for i := range view.Panels {
+		panel := &view.Panels[i]
+		if panel.Index < 0 {
+			continue
+		}
+		step, ok := retryView.stepRow(panel.Index)
+		if ok && step.SkipReason == repository.StepSkipOutsideRetry {
+			panel.State = repository.StepSkipOutsideRetry
+		}
+	}
 }

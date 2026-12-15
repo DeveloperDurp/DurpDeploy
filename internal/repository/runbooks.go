@@ -185,6 +185,25 @@ func deleteDeploymentHistory(
 	q *db.Queries,
 	deploymentID int64,
 ) error {
+	if err := q.DeleteDeploymentStepRetrySlotsByDeployment(
+		ctx,
+		db.DeleteDeploymentStepRetrySlotsByDeploymentParams{
+			SourceDeploymentID: deploymentID,
+			ChildDeploymentID:  deploymentID,
+		},
+	); err != nil {
+		return err
+	}
+	if err := q.DeleteDeploymentStepRetriesByDeployment(
+		ctx,
+		db.DeleteDeploymentStepRetriesByDeploymentParams{
+			SourceDeploymentID: deploymentID,
+			RootDeploymentID:   deploymentID,
+			ChildDeploymentID:  deploymentID,
+		},
+	); err != nil {
+		return err
+	}
 	if err := q.DeleteDeploymentArtifact(ctx, deploymentID); err != nil {
 		return err
 	}

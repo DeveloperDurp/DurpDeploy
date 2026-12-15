@@ -166,24 +166,30 @@ type deploymentRun struct {
 	envName                               string
 	steps                                 []deploymentStep
 	included                              []bool
+	targetAgents                          []string
 	includedCount                         int
-	lastIncluded                          int
+	lastIncludedStep                      int
 	environment                           map[string]string
 	secretValues                          []string
 	scrubber                              *logscrub.Scrubber
 	artifact, handoff, approved           artifactStage
 	transferred                           *os.File
+	keepRetryStaging                      bool
 	artifactWork, cleanupDone, autoResume bool
 }
 
-func (run *deploymentRun) stepIncluded(index int) bool {
-	if index < 0 || index >= len(run.steps) {
-		return false
-	}
-	if len(run.included) == 0 {
+func (run *deploymentRun) stepIncluded(stepIndex int) bool {
+	if stepIndex < 0 || stepIndex >= len(run.included) {
 		return true
 	}
-	return run.included[index]
+	return run.included[stepIndex]
+}
+
+func (run *deploymentRun) stepTargetAgent(stepIndex int) string {
+	if stepIndex < 0 || stepIndex >= len(run.targetAgents) {
+		return ""
+	}
+	return run.targetAgents[stepIndex]
 }
 
 func (r *DeploymentRunner) runClaimedDeployment(
@@ -295,8 +301,9 @@ func (r *DeploymentRunner) loadDeploymentRun(
 		deploymentRunClaim: claim,
 		projectID:          projectID,
 		envName:            deployment.EnvironmentNameSnapshot.String,
+		keepRetryStaging:   deployment.Kind == "deployment",
 	}
-	steps, included, includedCount, lastIncluded, err := r.loadDeploymentSteps(
+	steps, included, targetAgents, err := r.loadDeploymentSteps(
 		ctx, claim.deploymentID, deployment.AnsibleCheckMode,
 	)
 	if err != nil {
@@ -305,8 +312,14 @@ func (r *DeploymentRunner) loadDeploymentRun(
 	}
 	run.steps = steps
 	run.included = included
-	run.includedCount = includedCount
-	run.lastIncluded = lastIncluded
+	run.targetAgents = targetAgents
+	run.lastIncludedStep = len(steps) - 1
+	for i, inc := range included {
+		if inc {
+			run.includedCount++
+			run.lastIncludedStep = i
+		}
+	}
 	if !r.loadDeploymentEnvironment(ctx, runCtx, run, deployment) {
 		return nil, false
 	}
@@ -318,20 +331,31 @@ func (r *DeploymentRunner) loadDeploymentSteps(
 	ctx context.Context,
 	deploymentID int64,
 	ansibleCheckMode sql.NullInt64,
-) ([]deploymentStep, []bool, int, int, error) {
+) ([]deploymentStep, []bool, []string, error) {
 	var steps []deploymentStep
 	stepSource, err := r.repo.Queries.GetDeploymentStepSource(ctx, deploymentID)
 	if err != nil {
-		return nil, nil, 0, -1, err
+		return nil, nil, nil, err
 	}
 	if err := json.Unmarshal([]byte(stepSource.StepsJson), &steps); err != nil {
-		return nil, nil, 0, -1, err
+		return nil, nil, nil, err
 	}
 	frozenSteps, err := r.repo.Queries.ListDeploymentSteps(ctx, deploymentID)
 	if err != nil {
-		return nil, nil, 0, -1, err
+		return nil, nil, nil, err
 	}
 	included := frozenStepInclusion(stepSource, frozenSteps, len(steps))
+	targetAgents := make([]string, len(steps))
+	for _, step := range frozenSteps {
+		idx := int(step.StepIndex)
+		if idx < 0 || idx >= len(steps) {
+			continue
+		}
+		targetAgents[idx] = step.TargetAgentID.String
+		if step.ResolvedImage != "" {
+			steps[idx].ContainerImage = step.ResolvedImage
+		}
+	}
 	if ansibleCheckMode.Valid {
 		for _, step := range steps {
 			if step.Ansible != nil {
@@ -340,23 +364,19 @@ func (r *DeploymentRunner) loadDeploymentSteps(
 			}
 		}
 	}
-	includedCount := 0
-	lastIncluded := -1
 	for i, step := range steps {
 		if !included[i] {
 			continue
 		}
-		includedCount++
-		lastIncluded = i
 		if err := agentexecution.ValidateLimitsWithPolicy(
 			step.TimeoutSeconds,
 			step.MaxRetries,
 			r.repo.ResourceLimits().Execution,
 		); err != nil {
-			return nil, nil, 0, -1, err
+			return nil, nil, nil, err
 		}
 	}
-	return steps, included, includedCount, lastIncluded, nil
+	return steps, included, targetAgents, nil
 }
 
 func frozenStepInclusion(
@@ -582,6 +602,14 @@ func (r *DeploymentRunner) runDeploymentStep(
 		ctx:          ctx,
 		scrubber:     run.scrubber,
 	}
+	if run.keepRetryStaging && stepIndex > 0 &&
+		stepdefinition.Definition(step).RequiresStagingFromPrevious() {
+		if err := r.restoreStepRetryStaging(runCtx, run, stepIndex); err != nil {
+			_ = logWriter.failStaging(err, runCtx.Err() != nil)
+			r.failUnlessCancelled(ctx, runCtx, deploymentID)
+			return false
+		}
+	}
 	switch step.ExecutionTarget {
 	case "agent":
 		return r.runRemoteDeploymentStep(
@@ -662,16 +690,17 @@ func (r *DeploymentRunner) runRemoteDeploymentStep(
 	stagingFailed := stageErr != nil
 	if err == nil {
 		err = r.runRemoteStep(ctx, runCtx, remoteStepRequest{
-			deploymentID: deploymentID,
-			stepIndex:    int64(stepIndex),
-			step:         step,
-			logWriter:    logWriter,
+			deploymentID:  deploymentID,
+			stepIndex:     int64(stepIndex),
+			step:          step,
+			logWriter:     logWriter,
+			targetAgentID: run.stepTargetAgent(stepIndex),
 		})
 	}
 	if err == nil {
 		var next *os.File
 		next, err = r.mergeRemoteStaging(
-			runCtx, stageKey, stepIndex == run.lastIncluded,
+			runCtx, stageKey, stepIndex == run.lastIncludedStep,
 		)
 		err = errors.Join(err, r.replaceTransfer(deploymentID, next))
 		run.transferred = next
@@ -757,10 +786,14 @@ func (r *DeploymentRunner) runLocalDeploymentStep(
 		}, true)
 		return false
 	}
+	keepRetryInput := run.keepRetryStaging && logWriter.stepIndex.Int64 > 0 &&
+		stepdefinition.Definition(step).RequiresStagingFromPrevious() &&
+		repository.IsImmutableImageIdentity(step.ContainerImage) &&
+		step.ApprovalArtifactPath == "" && run.gateRun.NextStep == 0
 	var probes localStepProbes
 	finalStage := (r.engine.localPodman || r.engine.podmanAPI != nil) &&
 		!run.gated && step.MaxRetries == 0 && step.ApprovalArtifactPath == "" &&
-		logWriter.stepIndex.Valid && int(logWriter.stepIndex.Int64) == run.lastIncluded
+		logWriter.stepIndex.Valid && int(logWriter.stepIndex.Int64) == run.lastIncludedStep
 	releaseKeeper := finalStage && run.handoff.keeper != "" &&
 		step.Kind != stepdefinition.AnsibleKind
 	if finalStage && (run.includedCount == 1 || releaseKeeper) &&
@@ -782,7 +815,8 @@ func (r *DeploymentRunner) runLocalDeploymentStep(
 	if run.handoff.volume == "" {
 		// The workload can hold the volume mount when staging does not
 		// need to survive across attempts, steps, or an approval barrier.
-		keepMounted := !finalStage || run.includedCount != 1
+		keepMounted := !finalStage || run.includedCount != 1 ||
+			keepRetryInput || run.transferred != nil
 		run.handoff, err = r.stageDeploymentWithKeeper(
 			runCtx,
 			deploymentID,
@@ -801,6 +835,9 @@ func (r *DeploymentRunner) runLocalDeploymentStep(
 			}, true)
 			return false
 		}
+	}
+	if keepRetryInput {
+		keepRetryInput = r.saveStepRetryStaging(runCtx, run, logWriter)
 	}
 	maxAttempts := int(step.MaxRetries + 1)
 	if run.transferred != nil && !releaseKeeper {
@@ -843,6 +880,14 @@ func (r *DeploymentRunner) runLocalDeploymentStep(
 			),
 		}, true)
 		return false
+	}
+	if keepRetryInput {
+		if err := r.repo.Queries.DeleteStepStaging(ctx,
+			db.DeleteStepStagingParams{
+				DeploymentID: deploymentID, StepIndex: logWriter.stepIndex.Int64,
+			}); err != nil {
+			slog.Warn("discard successful step retry staging", "err", err)
+		}
 	}
 	return true
 }

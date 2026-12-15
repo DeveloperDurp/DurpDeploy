@@ -16,6 +16,27 @@ func TestRunSecretKeyRejectsStagingUntilCleanup(t *testing.T) {
 	}
 }
 
+func TestRunSecretKeyRotatesRetainedRetryStaging(t *testing.T) {
+	f := newServerStateKeyFixture(t)
+	ctx := t.Context()
+	seedStagingRotationChunk(t, f)
+	if err := f.repo.Queries.UpdateDeploymentStatus(ctx,
+		db.UpdateDeploymentStatusParams{ID: 1, Status: "failed"}); err != nil {
+		t.Fatal(err)
+	}
+	box := runServerStateRotationCLI(t, f, false)
+	value, err := f.repo.Queries.GetStagingChunk(ctx, db.GetStagingChunkParams{
+		DeploymentID: 1, StepIndex: 0, Producer: "server",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := box.Decrypt(value)
+	if err != nil || plain != "staged-content" {
+		t.Fatalf("rotation lost the retained staging content: %v", err)
+	}
+}
+
 func assertSecretKeyRejectsStagingUntilCleanup(t *testing.T, mode string) {
 	t.Helper()
 	f := newServerStateKeyFixture(t)

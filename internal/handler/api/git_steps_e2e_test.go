@@ -286,7 +286,10 @@ func TestGitStepApprovalUsesCurrentLimitsAPIE2E(t *testing.T) {
 
 func TestGitStepImportAPIE2E(t *testing.T) {
 	f, h, remote := gitStepsAPI(t)
-	sha := remote.Commit(t, gitStepFiles("First", "Second"))
+	const independent = "    requires_previous_staging: false\n"
+	files := gitStepFiles("First", "Second")
+	files[".durpdeploy/steps.yaml"] += independent
+	sha := remote.Commit(t, files)
 	remote.Branch(t, "approved")
 	remote.Commit(t, gitStepFiles("Unselected", "Branch"))
 	alsoSeed := gitsteps.Source{RepositoryURL: remote.URL, Branch: "approved"}
@@ -296,6 +299,13 @@ func TestGitStepImportAPIE2E(t *testing.T) {
 		preview.Changes[0].Name != "First" || preview.Changes[1].To != 2 ||
 		!strings.Contains(preview.Changes[0].Diff, "+    echo First") {
 		t.Fatalf("initial preview = %+v", preview)
+	}
+	// Simulate a cached preview created before the staging flag was added.
+	if _, err := h.repo.DB.ExecContext(t.Context(), `
+		UPDATE project_git_steps
+		SET pending_steps = json_remove(pending_steps, '$[0].requires_previous_staging')
+		WHERE project_id = ? AND pending_sha = ?`, f.projectID, sha); err != nil {
+		t.Fatal(err)
 	}
 	invalid := alsoSeed
 	invalid.Branch = "main..backup"
@@ -319,6 +329,16 @@ func TestGitStepImportAPIE2E(t *testing.T) {
 	assertGitImportPermissions(t, f, h, input)
 	var imported gitStepsOutput
 	f.expect(t, "POST", "/steps/git-import", input, 200, &imported)
+	var applied struct {
+		Items []struct {
+			RequiresPreviousStaging bool `json:"requires_previous_staging"`
+		}
+	}
+	f.expect(t, "GET", "/steps", nil, 200, &applied)
+	if len(applied.Items) != 2 || !applied.Items[0].RequiresPreviousStaging ||
+		applied.Items[1].RequiresPreviousStaging {
+		t.Fatalf("imported staging requirements = %+v", applied.Items)
+	}
 	releaseInput := map[string]string{
 		"version": "approved", "steps_revision": imported.Revision,
 		"commit_sha": sha, "repository_url": remote.URL,
@@ -330,7 +350,9 @@ func TestGitStepImportAPIE2E(t *testing.T) {
 		t.Fatalf("wrong imported release: %+v", release)
 	}
 
-	newSHA := remote.Commit(t, gitStepFiles("Second"))
+	files = gitStepFiles("Second")
+	files[".durpdeploy/steps.yaml"] += independent
+	newSHA := remote.Commit(t, files)
 	f.expect(t, "PUT", "/steps/git-source",
 		gitsteps.Source{RepositoryURL: remote.URL, Branch: "main"}, 204, nil)
 	preview = f.awaitPreview(t, newSHA)
