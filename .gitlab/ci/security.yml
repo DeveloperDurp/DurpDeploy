@@ -44,7 +44,7 @@ security-scan:
     KUBERNETES_CPU_REQUEST: "2"
     KUBERNETES_CPU_LIMIT: "4"
     KUBERNETES_MEMORY_LIMIT: "6Gi"
-    # Keep concurrent analyzer heaps bounded inside the job's memory limit.
+    # Keep analyzer and compiler heaps bounded inside the job's 6Gi memory limit.
     GOMEMLIMIT: 1536MiB
   script:
     - bash scripts/check-ci-contract.sh
@@ -59,9 +59,12 @@ security-scan:
         export SECURITY_GIT_RANGE="${CI_COMMIT_SHA:?}"
       fi
       result=0
+      # Run gitleaks concurrently, but keep Go static analyzers serial to avoid cold-cache OOMs.
+      bash scripts/security_scan.sh gitleaks &
+      pids+=("$!")
       for scanner in govulncheck gosec gitleaks; do
-        bash scripts/security_scan.sh "$scanner" &
-        pids+=("$!")
+        if [[ $scanner == gitleaks ]]; then continue; fi
+        bash scripts/security_scan.sh "$scanner" || result=1
       done
       for pid in "${pids[@]}"; do
         wait "$pid" || result=1
