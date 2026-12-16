@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -20,7 +19,6 @@ import (
 	"durpdeploy/internal/repository"
 	"durpdeploy/internal/runner"
 	"durpdeploy/internal/server"
-	"durpdeploy/internal/testutil/sqlitefixture"
 
 	"github.com/robfig/cron/v3"
 )
@@ -28,27 +26,17 @@ import (
 // testHarness holds a full-stack server backed by an on-disk SQLite and a real
 // DeploymentRunner. Tests exercise the actual /deployments endpoint so they
 // verify status codes (303/422) plus the gate logic in one shot.
-//
-// ponytail: :memory: doesn't share across multiple connections in modernc/sqlite,
-// and the runner uses a background goroutine on a different connection. We use
-// a temp file instead so all connections see the same data.
 type testHarness struct {
 	repo   *repository.Repository
 	rnr    *runner.DeploymentRunner
 	server *httptest.Server
-	dbPath string
 	sess   *authedSession
 }
 
 func newHarness(t *testing.T) *testHarness {
 	t.Helper()
 	binary := setupTestPodman(t)
-	dbPath := filepath.Join(t.TempDir(), "test.db")
-	conn := sqlitefixture.Open(t, dbPath,
-		"_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)",
-	)
-
-	repo := repository.New(conn)
+	repo := repository.New(newHandlerDatabase(t))
 	broker := runner.NewLogBroker()
 	rnr := runner.NewWithPodmanBinaryForTest(repo, broker, binary)
 	parser := cron.NewParser(
@@ -58,7 +46,7 @@ func newHarness(t *testing.T) *testHarness {
 	srv := httptest.NewServer(server.NewRouter(repo, rnr, parser, authHandler))
 	t.Cleanup(srv.Close)
 
-	h := &testHarness{repo: repo, rnr: rnr, server: srv, dbPath: dbPath}
+	h := &testHarness{repo: repo, rnr: rnr, server: srv}
 	h.sess = seedSession(t, repo, srv.URL, "admin")
 	return h
 }

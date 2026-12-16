@@ -50,13 +50,13 @@ func Run(dsn string) (*sql.DB, error) {
 		return runMigrations(dsn, "pgx-qmark", "postgres", migrations.FS)
 	}
 	return runMigrations(
-		sqliteDSNWithDefaults(dsn), "sqlite", "sqlite3", migrations.FS,
+		SQLiteDSNWithDefaults(dsn), "sqlite", "sqlite3", migrations.FS,
 	)
 }
 
-// sqliteDSNWithDefaults gives bare paths the same connection settings as
+// SQLiteDSNWithDefaults gives bare paths the same connection settings as
 // defaultDSN. A query string represents explicit operator configuration.
-func sqliteDSNWithDefaults(dsn string) string {
+func SQLiteDSNWithDefaults(dsn string) string {
 	if strings.Contains(dsn, "?") {
 		return dsn
 	}

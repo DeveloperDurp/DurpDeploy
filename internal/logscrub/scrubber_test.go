@@ -167,18 +167,31 @@ func TestPendingBytesPreservesWholeStreamRedaction(t *testing.T) {
 	tests := []struct {
 		pattern string
 		text    string
+		want    string
 	}{
-		{`CUSTOM-[0-9]+`, "before CUSTOM-123\nafter"},
-		{`CUSTOM-[0-9]{3}`, "CUSTOM-1234"},
-		{`CUSTOM-(foo)?`, "CUSTOM-foo done"},
-		{`(foo|bar)[0-9]+`, "safe bar42 done"},
-		{`CUSTOM-.*SECRET`, "CUSTOM-one\nCUSTOM-two SECRET\nafter"},
-		{`(?m)^TOKEN=[^\n]+$`, "before\nTOKEN=secret\nafter"},
-		{`\bTOKEN\b`, "before TOKEN after"},
-		{`foo\B`, "before foox after"},
-		{`\BTOKEN[0-9]+`, "aTOKEN42 done"},
-		{`\b-[A-Z]+`, "a-TOKEN done"},
-		{`é+[0-9]+`, "before éé42 after"},
+		{
+			`CUSTOM-[0-9]+`,
+			"before CUSTOM-123\nafter",
+			"before [REDACTED]\nafter",
+		},
+		{`CUSTOM-[0-9]{3}`, "CUSTOM-1234", "[REDACTED]4"},
+		{`CUSTOM-(foo)?`, "CUSTOM-foo done", "[REDACTED] done"},
+		{`(foo|bar)[0-9]+`, "safe bar42 done", "safe [REDACTED] done"},
+		{
+			`CUSTOM-.*SECRET`,
+			"CUSTOM-one\nCUSTOM-two SECRET\nafter",
+			"[REDACTED]\nafter",
+		},
+		{
+			`(?m)^TOKEN=[^\n]+$`,
+			"before\nTOKEN=secret\nafter",
+			"before\n[REDACTED]\nafter",
+		},
+		{`\bTOKEN\b`, "before TOKEN after", "before [REDACTED] after"},
+		{`foo\B`, "before foox after", "before [REDACTED]x after"},
+		{`\BTOKEN[0-9]+`, "aTOKEN42 done", "a[REDACTED] done"},
+		{`\b-[A-Z]+`, "a-TOKEN done", "a[REDACTED] done"},
+		{`é+[0-9]+`, "before éé42 after", "before [REDACTED] after"},
 	}
 	for _, test := range tests {
 		scrubber := NewWithPatterns(nil, []string{test.pattern})
@@ -191,9 +204,10 @@ func TestPendingBytesPreservesWholeStreamRedaction(t *testing.T) {
 			pending = pending[safeEnd:]
 		}
 		got := emitted + scrubber.Scrub(pending)
-		want := scrubber.Scrub(test.text)
-		if got != want {
-			t.Errorf("pattern %q: streamed=%q want=%q", test.pattern, got, want)
+		whole := scrubber.Scrub(test.text)
+		if got != test.want || whole != test.want {
+			t.Errorf("pattern %q: streamed=%q whole=%q want=%q",
+				test.pattern, got, whole, test.want)
 		}
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"durpdeploy/internal/argocd"
 	"durpdeploy/internal/argocd/argocdtest"
 	"durpdeploy/internal/artifact"
+	"durpdeploy/internal/config"
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/secret"
 )
@@ -19,11 +20,20 @@ func TestArgoPackageConfigurationAcrossDatabases(t *testing.T) {
 }
 
 func testArgoPackageConfiguration(t *testing.T, name string) {
-	t.Setenv("DURPDEPLOY_URL", "https://deploy.example")
-	repo, _ := openDeploymentCreationEngine(
+	original, _ := openDeploymentCreationEngine(
 		t,
 		newDeploymentCreationEngine(t, name),
 	)
+	cfg, err := config.LoadWithLookup(func(key string) (string, bool) {
+		if key == "DURPDEPLOY_URL" {
+			return "https://deploy.example", true
+		}
+		return "", false
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := NewConfigured(original.DB, cfg)
 	box, err := secret.NewBox(make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)

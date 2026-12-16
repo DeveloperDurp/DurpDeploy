@@ -73,5 +73,5 @@ required=$(IFS='|'; printf '%s' "${tests[*]}")
 
 exec bash "$ROOT/scripts/run_named_go_tests.sh" --race \
 	--packages \
-	"./cmd/server ./internal/agentserver ./internal/dispatch ./internal/migrate ./internal/repository ./internal/runner" \
+	"./internal/runner ./internal/dispatch ./cmd/server ./internal/agentserver ./internal/migrate ./internal/repository" \
 	--tests "$required" --require "$required"

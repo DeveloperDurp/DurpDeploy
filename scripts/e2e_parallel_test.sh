@@ -13,6 +13,7 @@ if [[ -z $runtime ]]; then
 	done
 fi
 export DURPDEPLOY_EMBEDDED_AGENT_ENABLED=true
+export DURPDEPLOY_STAGING_E2E_ONLY=1 DURPDEPLOY_E2E_RUNNING_SUITE=0
 engine=("$runtime")
 if [[ -n ${DURPDEPLOY_CONTAINER_URL:-} ]]; then
 	if [[ $runtime == podman ]]; then
@@ -52,7 +53,9 @@ for lane in 1 2; do
 	(
 		unset DURPDEPLOY_CONTAINER_NAMESPACE
 		export DURPDEPLOY_CONTAINER_RUNTIME="$runtime"
-		export DURPDEPLOY_E2E_PORT=0 DURPDEPLOY_STAGING_E2E_ONLY=1
+		export DURPDEPLOY_E2E_PORT=0
+		# Staging must work without either of the full suite's other interpreters.
+		export DURPDEPLOY_E2E_PYTHON_IMAGE='!unused' DURPDEPLOY_E2E_PWSH_IMAGE='!unused'
 		export DURPDEPLOY_E2E_CLIENT_ONLY=0 DURPDEPLOY_AUTH_MFA_HTTP_MATRIX=0
 		export DURPDEPLOY_E2E_START_GATE="$tmp/start"
 		exec bash "$root/scripts/e2e_test.sh"
@@ -153,7 +156,7 @@ status=0
 (
 	unset DURPDEPLOY_CONTAINER_NAMESPACE
 	DURPDEPLOY_CONTAINER_RUNTIME="$runtime" DURPDEPLOY_E2E_PORT="$port" \
-		DURPDEPLOY_E2E_CLIENT_ONLY=0 DURPDEPLOY_STAGING_E2E_ONLY=1 \
+		DURPDEPLOY_E2E_CLIENT_ONLY=0 \
 		bash "$root/scripts/e2e_test.sh"
 ) >"$tmp/occupied.log" 2>&1 || status=$?
 if ((status == 0)) || grep -q '^E2E instance:' "$tmp/occupied.log"; then

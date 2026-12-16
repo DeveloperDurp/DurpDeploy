@@ -95,3 +95,33 @@ for log in "$tmp/server.log" "$tmp/absent.log"; do
     grep -q 'owned E2E server exited before readiness' "$tmp/exited.err"
 done
 printf 'Exited owner rejection with existing and absent logs: PASS\n'
+
+(
+    BASE=http://localhost
+    API_PROJECT_ID=3
+    api_get() {
+        [[ ${!#} == "$BASE/api/v1/projects/3/runbook-executions/7" ]] || return 1
+        printf '{"id":7,"runbook_name":"inspect","status":"%s"}\n' "$state"
+    }
+    # Advance the clock without making the test wait for a slow container.
+    sleep() { SECONDS=$((SECONDS + delay)); state=succeeded; }
+    delay=30
+    state=running
+    wait_runbook_execution 7 inspect
+    [[ $state == succeeded ]]
+    if wait_runbook_execution 7 other 2>"$tmp/identity.err"; then
+        echo 'FAIL: accepted success for another runbook' >&2
+        exit 1
+    fi
+    grep -q 'unexpected runbook execution' "$tmp/identity.err"
+    for initial in failed cleanup_unconfirmed running; do
+        state=$initial
+        if [[ $initial == running ]]; then delay=90; fi
+        if wait_runbook_execution 7 inspect 2>"$tmp/status.err"; then
+            echo 'FAIL: accepted an unsuccessful runbook execution' >&2
+            exit 1
+        fi
+        grep -q "execution 7=$initial," "$tmp/status.err"
+    done
+)
+printf 'Runbook completion, identity, failure and deadline: PASS\n'

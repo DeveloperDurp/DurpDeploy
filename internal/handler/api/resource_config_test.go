@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"durpdeploy/internal/config"
 	"durpdeploy/internal/handler"
 	"durpdeploy/internal/repository"
 	"durpdeploy/internal/server"
@@ -27,8 +26,7 @@ func TestResourceConfigAPIE2E(t *testing.T) {
 
 func checkResourceConfigAPI(t *testing.T, custom bool) {
 	t.Helper()
-	settings := config.Defaults()
-	settings.Container.Enabled = "false"
+	settings := configWithoutEmbeddedAgent(t)
 	settings.SecretKey = "private-secret-key"
 	settings.DB = "private-database-path"
 	settings.SMTP.Pass = "private-smtp-password"

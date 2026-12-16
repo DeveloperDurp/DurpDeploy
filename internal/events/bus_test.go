@@ -3,15 +3,14 @@ package events_test
 import (
 	"context"
 	"database/sql"
-	"durpdeploy/internal/testutil"
 	"encoding/json"
 	"fmt"
 	"testing"
 
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/events"
-	"durpdeploy/internal/migrate"
 	"durpdeploy/internal/repository"
+	"durpdeploy/internal/testutil/sqlitefixture"
 )
 
 type fakeNotifier struct {
@@ -39,12 +38,7 @@ func (f *fakeNotifier) Notify(
 
 func newTestRepo(t *testing.T) *repository.Repository {
 	t.Helper()
-	dbConn, err := migrate.Run(":memory:?_pragma=foreign_keys(1)")
-	if err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
-	t.Cleanup(func() { testutil.Close(t, dbConn) })
-	return repository.New(dbConn)
+	return repository.New(sqlitefixture.Memory(t))
 }
 
 func TestBus_RunbookNotificationUsesExecutionID(t *testing.T) {

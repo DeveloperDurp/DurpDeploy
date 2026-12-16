@@ -49,7 +49,7 @@ matrix_require_environment() {
 
 matrix_db_query() {
     local query=$1
-    sqlite3 "$DURPDEPLOY_AUTH_MFA_DB" "$query"
+    sqlite3 -cmd '.timeout 5000' "$DURPDEPLOY_AUTH_MFA_DB" "$query"
 }
 
 matrix_emit() {

@@ -6,11 +6,12 @@ import (
 
 	"durpdeploy/internal/migrate"
 	"durpdeploy/internal/repository"
+	"durpdeploy/internal/testutil/sqlitefixture"
 )
 
 func TestRemoteLifecycleSurvivesRepositoryRestart(t *testing.T) {
-	dsn := filepath.Join(t.TempDir(), "restart.db") +
-		"?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)"
+	dsn := sqlitefixture.DSN(t, filepath.Join(t.TempDir(), "restart.db"),
+		"_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)")
 	conn, err := migrate.Run(dsn)
 	if err != nil {
 		t.Fatal(err)

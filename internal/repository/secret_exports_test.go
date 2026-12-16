@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"durpdeploy/internal/db"
-	"durpdeploy/internal/migrate"
 	"durpdeploy/internal/repository"
 	"durpdeploy/internal/secret"
 )
@@ -26,16 +25,7 @@ func testSecretExportBackend(t *testing.T, backend string) {
 	if backend == "SQLite" {
 		repo = newTestRepo(t)
 	} else {
-		conn, err := migrate.Run(repository.RepositoryDatabaseDSN(t, backend))
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() {
-			if err := conn.Close(); err != nil {
-				t.Error(err)
-			}
-		})
-		repo = repository.New(conn)
+		repo = repository.New(repository.OpenRepositoryDatabase(t, backend))
 	}
 	box, err := secret.NewBox(make([]byte, 32))
 	if err != nil {

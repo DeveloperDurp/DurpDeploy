@@ -305,43 +305,84 @@ func (f *artifactE2E) failurePayload(result []byte) string {
 	return string(result)
 }
 
-func (f *artifactE2E) completion(t *testing.T, id int64, want events.Type) {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), f.completionTimeout)
-	defer cancel()
+func (f *artifactE2E) cleanupFailure(ctx context.Context, id int64) error {
+	failure := fmt.Errorf("deployment %d: cleanup_unconfirmed", id)
+	if f.omitFailurePayloads {
+		return failure
+	}
+	// Report only the operation. Runtime output can contain secrets.
+	logs, err := f.h.repo.Queries.ListDeploymentLogsByDeployment(ctx, id)
+	if err != nil {
+		return failure
+	}
+	for _, log := range logs {
+		for _, op := range []string{
+			"create staging volume", "start staging keeper",
+			"remove staging keeper", "remove staging volume",
+		} {
+			if strings.Contains(log.Line, ": "+op) {
+				return fmt.Errorf("%w (%s)", failure, op)
+			}
+		}
+	}
+	return failure
+}
+
+func (f *artifactE2E) completionEvent(
+	ctx context.Context,
+	id int64,
+) (events.Event, error) {
+	check := time.NewTicker(time.Second)
+	defer check.Stop()
 	for {
 		select {
 		case event := <-f.done:
 			if event.DeploymentID == id {
-				if event.Type != want {
-					if f.omitFailurePayloads {
-						t.Fatalf("completion=%s, want=%s", event.Type, want)
-					}
-					logs, err := f.h.repo.Queries.ListDeploymentLogsByDeployment(
-						t.Context(),
-						id,
-					)
-					t.Logf("deployment logs (read error: %v): %+v", err, logs)
-					t.Fatalf("completion=%s: %s", event.Type, event.Message)
-				}
-				return
+				return event, nil
+			}
+		case <-check.C:
+			// Unconfirmed cleanup ends the run without a completion event.
+			if f.h.runner.Broker().DeploymentActive(id) {
+				continue
+			}
+			d, err := f.h.repo.Queries.GetDeployment(ctx, id)
+			if err == nil && d.Status == "cleanup_unconfirmed" {
+				return events.Event{}, f.cleanupFailure(ctx, id)
 			}
 		case <-ctx.Done():
-			statusCtx, cancelStatus := context.WithTimeout(
-				t.Context(), time.Second,
-			)
-			deployment, err := f.h.repo.Queries.GetDeployment(statusCtx, id)
-			cancelStatus()
-			if err == nil {
-				t.Logf(
-					"deployment %d status at deadline: %s",
-					id,
-					deployment.Status,
-				)
-			}
-			t.Fatalf("deployment %d did not finish: %v", id, ctx.Err())
+			return events.Event{}, ctx.Err()
 		}
 	}
+}
+
+func (f *artifactE2E) completion(t *testing.T, id int64, want events.Type) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), f.completionTimeout)
+	defer cancel()
+	event, err := f.completionEvent(ctx, id)
+	if err != nil {
+		if ctx.Err() == nil {
+			t.Fatal(err)
+		}
+		statusCtx, cancelStatus := context.WithTimeout(t.Context(), time.Second)
+		defer cancelStatus()
+		d, readErr := f.h.repo.Queries.GetDeployment(statusCtx, id)
+		if readErr == nil {
+			t.Logf("deployment %d status at deadline: %s", id, d.Status)
+		}
+		t.Fatalf("deployment %d did not finish: %v", id, err)
+	}
+	if event.Type == want {
+		return
+	}
+	if f.omitFailurePayloads {
+		t.Fatalf("completion=%s, want=%s", event.Type, want)
+	}
+	logs, err := f.h.repo.Queries.ListDeploymentLogsByDeployment(
+		t.Context(), id,
+	)
+	t.Logf("deployment logs (read error: %v): %+v", err, logs)
+	t.Fatalf("completion=%s: %s", event.Type, event.Message)
 }
 
 func (f *artifactE2E) base() string { return fmt.Sprintf("/api/v1/projects/%d", f.project.ID) }

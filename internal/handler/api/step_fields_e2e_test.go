@@ -36,6 +36,19 @@ func stepFieldsForm(step stepdefinition.Definition) url.Values {
 	}
 }
 
+func assertStepResponse(
+	t *testing.T,
+	raw []byte,
+	want stepdefinition.Definition,
+) {
+	t.Helper()
+	// Live steps and templates expose the default. Snapshots omit it.
+	if want.RequiresPreviousStaging == nil {
+		want.RequiresPreviousStaging = new(true)
+	}
+	assertStepFields(t, raw, want)
+}
+
 func assertStepFields(
 	t *testing.T,
 	raw []byte,
@@ -56,12 +69,6 @@ func assertStepFields(
 	if got.Kind == "" {
 		got.Kind = "script"
 	}
-	got.RequiresPreviousStaging = stepdefinition.RequiresPreviousStagingPtr(
-		got.RequiresStagingFromPrevious(),
-	)
-	want.RequiresPreviousStaging = stepdefinition.RequiresPreviousStagingPtr(
-		want.RequiresStagingFromPrevious(),
-	)
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("step fields\ngot  %+v\nwant %+v", got, want)
 	}
@@ -226,14 +233,14 @@ func (f *artifactE2E) checkStepFieldsMode(
 	var created struct{ ID int64 }
 	data := f.api(t, "POST", f.base()+"/steps", want, 201)
 	decodeLifecycleTest(t, data, &created)
-	assertStepFields(t, data, want)
+	assertStepResponse(t, data, want)
 	path := fmt.Sprintf("%s/steps/%d", f.base(), created.ID)
 	want.ScriptBody, want.TimeoutSeconds, want.MaxRetries = "echo edited", 86400, 10
-	assertStepFields(t, f.api(t, "PUT", path, want, 200), want)
+	assertStepResponse(t, f.api(t, "PUT", path, want, 200), want)
 	want.ScriptBody = "echo web-edited"
 	webPath := fmt.Sprintf("%s/steps/%d", webBase, created.ID)
 	f.web(t, "PUT", webPath, stepFieldsForm(want), 200)
-	assertStepFields(t, f.api(t, "GET", path, nil, 200), want)
+	assertStepResponse(t, f.api(t, "GET", path, nil, 200), want)
 	f.web(t, "POST", webPath+"/save-as-template", nil, 303)
 	templates, err := f.h.repo.Queries.ListStepTemplates(t.Context())
 	if err != nil {
@@ -251,7 +258,7 @@ func (f *artifactE2E) checkStepFieldsMode(
 	templatePath := fmt.Sprintf("/api/v1/templates/%d", templateID)
 	templateWant := want
 	templateWant.SortOrder, templateWant.TimeoutSeconds, templateWant.MaxRetries = 0, 0, 0
-	assertStepFields(
+	assertStepResponse(
 		t,
 		f.api(t, "GET", templatePath, nil, 200),
 		templateWant,
@@ -269,7 +276,7 @@ func (f *artifactE2E) checkStepFieldsMode(
 	}
 	payload["script_body"] = "echo template-api"
 	templateWant.ScriptBody = "echo template-api"
-	assertStepFields(
+	assertStepResponse(
 		t,
 		f.api(t, "PUT", templatePath, payload, 200),
 		templateWant,
@@ -282,7 +289,7 @@ func (f *artifactE2E) checkStepFieldsMode(
 		stepFieldsForm(templateWant),
 		303,
 	)
-	assertStepFields(
+	assertStepResponse(
 		t,
 		f.api(t, "GET", templatePath, nil, 200),
 		templateWant,
@@ -303,7 +310,7 @@ func (f *artifactE2E) checkStepFieldsMode(
 		&listed,
 	)
 	templateWant.SortOrder = want.SortOrder + 1
-	assertStepFields(t, listed.Items[len(listed.Items)-1], templateWant)
+	assertStepResponse(t, listed.Items[len(listed.Items)-1], templateWant)
 	var release db.Release
 	decodeLifecycleTest(
 		t,

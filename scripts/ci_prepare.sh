@@ -6,6 +6,11 @@ set -euo pipefail
 mkdir -p artifacts
 mkdir -p "${CI_JOB_TEMP:?}"
 git remote set-url origin "${CI_PROJECT_URL:?}.git"
+capture_baseline() {
+  if ! timeout --kill-after=2s 8s bash scripts/ci_build_diagnostics.sh before; then
+    echo 'CI build diagnostics unavailable' >&2
+  fi
+}
 case ${CI_RUNTIME:-docker} in
   none) exit 0 ;;
   docker)
@@ -23,9 +28,7 @@ case ${CI_RUNTIME:-docker} in
       > "$CI_JOB_TEMP/dockerd.log" 2>&1 &
     for _ in {1..60}; do
       if docker info >/dev/null 2>&1; then
-        if ! timeout --kill-after=2s 8s bash scripts/ci_build_diagnostics.sh before; then
-          echo 'CI build diagnostics unavailable' >&2
-        fi
+        capture_baseline
         exit 0
       fi
       sleep 1
@@ -35,6 +38,7 @@ case ${CI_RUNTIME:-docker} in
     exit 1 ;;
   podman)
     # Run the job script with ci_rootless.sh after preparing its writable checkout.
+    capture_baseline
     chown -R pwuser:pwuser "$CI_PROJECT_DIR"
     install -d -m 700 -o pwuser -g pwuser /tmp/durpdeploy-ci-podman
     ;;

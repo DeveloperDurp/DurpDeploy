@@ -21,6 +21,22 @@ chmod 0755 "$work/source"
 DURPDEPLOY_E2E_BINARY=$work/source bash "$helper" "$work/reused"
 [[ $("$work/reused") == 'reused build' ]]
 cmp "$work/source" "$work/reused"
+# A prebuilt SQLite MFA server needs neither Go nor generated assets.
+cp "$root/Makefile" "$work/"
+prepare=("$(command -v make)" -s -C "$work" DURPDEPLOY_SECRET_KEY=fixture-only
+  auth-mfa-e2e-sqlite-prepare)
+mkdir "$work/bin"
+PATH="$work/bin" DURPDEPLOY_E2E_BINARY=$work/source "${prepare[@]}"
+if env -u DURPDEPLOY_E2E_BINARY PATH="$work/bin" "${prepare[@]}" >"$work/go.log" 2>&1; then
+  echo 'FAIL: local MFA build accepted missing Go' >&2
+  exit 1
+fi
+grep -q 'go is required for auth/MFA E2E' "$work/go.log"
+if env -u DURPDEPLOY_E2E_BINARY "${prepare[@]}" >"$work/local.log" 2>&1; then
+  echo 'FAIL: local MFA build accepted missing Swagger UI files' >&2
+  exit 1
+fi
+grep -q 'generated Swagger UI is required' "$work/local.log"
 for invalid in "$work/missing" "$work/not-executable"; do
   printf 'not executable\n' > "$work/not-executable"
   if DURPDEPLOY_E2E_BINARY=$invalid bash "$helper" "$work/rejected"; then
@@ -28,5 +44,10 @@ for invalid in "$work/missing" "$work/not-executable"; do
     exit 1
   fi
   [[ ! -e $work/rejected ]]
+  if DURPDEPLOY_E2E_BINARY=$invalid "${prepare[@]}" >"$work/invalid.log" 2>&1; then
+    echo 'FAIL: MFA setup accepted an invalid binary' >&2
+    exit 1
+  fi
+  grep -q 'DURPDEPLOY_E2E_BINARY must be an executable' "$work/invalid.log"
 done
 printf 'E2E binary reuse and local fallback: PASS\n'

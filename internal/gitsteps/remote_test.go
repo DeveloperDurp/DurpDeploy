@@ -339,7 +339,7 @@ func TestFetchCommitWrapsDeadlineExceededOnReadTimeout(t *testing.T) {
 		"",
 		HTTPSCredential{},
 		func(_ string, reader *CommitReader) error {
-			<-shortCtx.Done()
+			<-reader.ctx.Done()
 			_, readErr := reader.ListTree(".", 10)
 			return readErr
 		},

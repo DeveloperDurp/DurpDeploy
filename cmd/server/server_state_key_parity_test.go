@@ -28,6 +28,7 @@ func serverStateParityDSN(t *testing.T, engine string) string {
 		postgres.WithDatabase("rotation"),
 		postgres.WithUsername("rotation"),
 		postgres.WithPassword("fixture-only"),
+		testutil.PostgresStorage(),
 		postgres.BasicWaitStrategies(),
 	)
 	testutil.CleanupContainer(t, container)

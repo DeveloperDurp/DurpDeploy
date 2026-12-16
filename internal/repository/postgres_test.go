@@ -6,21 +6,12 @@ import (
 	"testing"
 
 	"durpdeploy/internal/db"
-	"durpdeploy/internal/migrate"
-	"durpdeploy/internal/testutil"
 )
 
 // TestPostgres_RepositoryWithTx checks transactions in a fresh PostgreSQL database.
 func TestPostgres_RepositoryWithTx(t *testing.T) {
 	ctx := context.Background()
-	dsn := RepositoryDatabaseDSN(t, "PostgreSQL")
-	conn, err := migrate.Run(dsn)
-	if err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
-	defer testutil.Close(t, conn)
-
-	repo := New(conn)
+	repo := New(OpenRepositoryDatabase(t, "PostgreSQL"))
 
 	p, err := repo.Queries.CreateProject(
 		ctx,

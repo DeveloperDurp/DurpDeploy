@@ -18,18 +18,16 @@ import (
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/handler"
 	"durpdeploy/internal/metrics"
-	"durpdeploy/internal/migrate"
 	"durpdeploy/internal/repository"
 	"durpdeploy/internal/runner"
 	"durpdeploy/internal/server"
+	"durpdeploy/internal/testutil/sqlitefixture"
 )
 
 func TestStartMetricsListenerDisabledByDefault(t *testing.T) {
-	conn, err := migrate.Run(filepath.Join(t.TempDir(), "metrics-listener.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer closeOnExit(conn)
+	conn := sqlitefixture.Open(
+		t, filepath.Join(t.TempDir(), "metrics-listener.db"), "",
+	)
 	cfg := config.Defaults()
 	repo := repository.NewConfigured(conn, cfg)
 	prom := metrics.New(repo, nil)
@@ -45,11 +43,9 @@ func TestStartMetricsListenerDisabledByDefault(t *testing.T) {
 }
 
 func TestStartMetricsListenerLifecycleAndAdminToggle(t *testing.T) {
-	conn, err := migrate.Run(filepath.Join(t.TempDir(), "metrics-listener.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer closeOnExit(conn)
+	conn := sqlitefixture.Open(
+		t, filepath.Join(t.TempDir(), "metrics-listener.db"), "",
+	)
 
 	cfg, err := config.LoadWithLookup(func(key string) (string, bool) {
 		if key == "DURPDEPLOY_METRICS_LISTEN_ADDR" {
@@ -162,13 +158,9 @@ func TestLoadServerStartupRejectsInvalidMetricsListenAddr(t *testing.T) {
 func TestMetricsAuthenticatedAPIToggleAndDedicatedListenerLifecycle(
 	t *testing.T,
 ) {
-	conn, err := migrate.Run(
-		filepath.Join(t.TempDir(), "metrics-integrated.db"),
+	conn := sqlitefixture.Open(
+		t, filepath.Join(t.TempDir(), "metrics-integrated.db"), "",
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer closeOnExit(conn)
 
 	cfg, err := config.LoadWithLookup(func(key string) (string, bool) {
 		if key == "DURPDEPLOY_METRICS_LISTEN_ADDR" {
@@ -357,13 +349,9 @@ func TestMetricsAuthenticatedAPIToggleAndDedicatedListenerLifecycle(
 }
 
 func TestStartupRecoveryEmitsMetricsCompletions(t *testing.T) {
-	conn, err := migrate.Run(
-		filepath.Join(t.TempDir(), "metrics-startup-recovery.db"),
+	conn := sqlitefixture.Open(
+		t, filepath.Join(t.TempDir(), "metrics-startup-recovery.db"), "",
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer closeOnExit(conn)
 
 	repo := repository.New(conn)
 	broker := runner.NewLogBroker()

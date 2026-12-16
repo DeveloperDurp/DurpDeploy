@@ -35,8 +35,7 @@ func TestConfiguredArtifactTimeoutsAPIWebE2E(t *testing.T) {
 
 func checkArtifactTimeoutAPI(t *testing.T, mode string, seconds int64) {
 	t.Helper()
-	settings := config.Defaults()
-	settings.Container.Enabled = "false"
+	settings := configWithoutEmbeddedAgent(t)
 	settings.Limits.Artifact.DialTimeoutSeconds = 2
 	settings.Limits.Artifact.TLSTimeoutSeconds = 2
 	if mode == "slow-headers" {

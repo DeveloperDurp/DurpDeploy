@@ -7,6 +7,7 @@ case $shard in
   *) echo "Unknown coverage shard: $shard" >&2; exit 2 ;;
 esac
 packages=$(go list -tags=e2e ./...)
+remaining=()
 while IFS= read -r package; do
   case $package in
     */internal/handler/api) group=api ;;
@@ -19,5 +20,11 @@ while IFS= read -r package; do
       ;;
     *) group=core ;;
   esac
-  if [[ $group == "$shard" ]]; then printf '%s\n' "$package"; fi
+  [[ $group == "$shard" ]] || continue
+  # Start long packages early so short tests can fill the second worker.
+  case $package in
+    */internal/testutil|*/internal/server|*/internal/dispatch) printf '%s\n' "$package" ;;
+    *) remaining+=("$package") ;;
+  esac
 done <<< "$packages"
+if ((${#remaining[@]} > 0)); then printf '%s\n' "${remaining[@]}"; fi

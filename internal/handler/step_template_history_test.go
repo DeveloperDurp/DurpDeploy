@@ -14,8 +14,8 @@ import (
 
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/handler"
-	"durpdeploy/internal/migrate"
 	"durpdeploy/internal/repository"
+	"durpdeploy/internal/testutil/sqlitefixture"
 )
 
 // stepTemplateHarness mounts the step-template routes on an httptest server
@@ -30,13 +30,7 @@ type stepTemplateHarness struct {
 func newStepTemplateHarness(t *testing.T) *stepTemplateHarness {
 	t.Helper()
 
-	dbConn, err := migrate.Run(":memory:?_pragma=foreign_keys(1)")
-	if err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
-	t.Cleanup(func() { _ = dbConn.Close() })
-
-	repo := repository.New(dbConn)
+	repo := repository.New(sqlitefixture.Memory(t))
 	sth := handler.NewStepTemplateHandler(repo)
 
 	r := chi.NewRouter()

@@ -207,6 +207,32 @@ func TestAnsibleAPIE2E(t *testing.T) {
 	testAnsibleFailureOutcomes(t, f, definition, path)
 	testAnsibleAuthorization(t, f, definition, private, path)
 	testAnsibleParserAndEmptyMappings(t, f, definition, path)
+
+	// Run last so an interrupted setup cannot block the other deployments.
+	t.Run("timeout", func(t *testing.T) {
+		// The step deadline includes staging the inputs on a busy engine.
+		definition.TimeoutSeconds = 15
+		definition.Ansible.Tags = nil
+		definition.Ansible.Playbook = `- hosts: all
+  gather_facts: false
+  tasks:
+    - name: wait for deadline
+      ansible.builtin.command: sleep 30
+`
+		f.api(t, "PUT", path, definition, 200)
+		release := verificationRelease(t, f, "ansible-timeout")
+		deployment := verificationDeploy(t, f, release)
+		f.completion(t, deployment.ID, events.DeploymentFailed)
+		logPath := fmt.Sprintf("/api/v1/deployments/%d/logs", deployment.ID)
+		logs := f.api(t, "GET", logPath, nil, 200)
+		if !bytes.Contains(logs, []byte("TASK [wait for deadline]")) {
+			t.Fatal("Ansible did not start the blocking task")
+		}
+		if !bytes.Contains(logs, []byte("timed out after 15s")) {
+			t.Fatal("Ansible did not reach the step deadline")
+		}
+		assertStagingPolicyCleanup(t, f)
+	})
 }
 
 func assertAnsibleVariableCatalog(
@@ -399,11 +425,6 @@ func testAnsibleFailureOutcomes(
 		},
 		"missing executable": func(d *stepdefinition.Definition) {
 			d.ContainerImage = "harbor.durp.info/dockerhub/library/alpine:3.24"
-		},
-		"timeout": func(d *stepdefinition.Definition) {
-			d.Ansible.Playbook = "- hosts: all\n  gather_facts: false\n  tasks:\n    - ansible.builtin.command: sleep 30\n"
-			d.Ansible.Tags = nil
-			d.TimeoutSeconds = 3
 		},
 		"wrong host key": func(d *stepdefinition.Definition) {
 			_, pub := ansibleKey(t)

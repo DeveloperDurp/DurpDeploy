@@ -8,14 +8,14 @@ import (
 	"testing"
 	"time"
 
+	"durpdeploy/internal/migrate"
 	"durpdeploy/internal/mssqldriver"
-	"durpdeploy/internal/testutil"
 
 	agentproto "github.com/DeveloperDurp/durpdeploy-agent/protocol"
 )
 
 func TestSQLServerPollRecoversRolledBackClaimThroughAPI(t *testing.T) {
-	dsn := testutil.SQLServerDSN(t)
+	dsn := pollSQLServer.MigratedDSN(t, "SQLServer", migrate.Run)
 	f := newAgentFixtureWithDSN(t, dsn, nil)
 	f.client.Timeout = 30 * time.Second
 	id := seedPollPayload(t, f, "pending", "test-agent")
@@ -137,8 +137,9 @@ AND database_id=DB_ID() AND wait_type LIKE 'LCK_M%'`, spid).
 }
 
 func TestSQLServerConcurrentPollCapacityThroughAPI(t *testing.T) {
+	dsn := pollSQLServer.MigratedDSN(t, "SQLServer", migrate.Run)
 	f := newAgentFixtureWithDSNAndPollInterval(
-		t, testutil.SQLServerDSN(t), shortPollInterval, nil,
+		t, dsn, shortPollInterval, nil,
 	)
 	f.client.Timeout = agentproto.PollInterval + 10*time.Second
 	for range 2 {

@@ -14,9 +14,9 @@ import (
 	"durpdeploy/internal/containerenv"
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/handler"
-	"durpdeploy/internal/migrate"
 	"durpdeploy/internal/repository"
 	"durpdeploy/internal/secret"
+	"durpdeploy/internal/testutil/sqlitefixture"
 )
 
 func TestReleaseSnapshotVariableParityReservedAndRollback(t *testing.T) {
@@ -426,9 +426,9 @@ func openHookedReleaseRepo(
 	hook *releaseVarInsertHook,
 ) *repository.Repository {
 	t.Helper()
-	dsn := filepath.Join(t.TempDir(), "release-var.db") +
-		"?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)"
-	base, err := migrate.Run(dsn)
+	dsn := sqlitefixture.DSN(t, filepath.Join(t.TempDir(), "release-var.db"),
+		"_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)")
+	base, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		t.Fatal(err)
 	}

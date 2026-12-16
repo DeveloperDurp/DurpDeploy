@@ -2,11 +2,35 @@ package repository
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
 	"durpdeploy/internal/db"
 )
+
+func TestSQLiteQueueMaintenanceReservesWriterOnEmptyQueue(t *testing.T) {
+	engine := newDeploymentCreationEngine(t, "SQLite")
+	engine.dsn = strings.Replace(
+		engine.dsn, "busy_timeout(5000)", "busy_timeout(0)", 1,
+	)
+	maintenance, competing := openDeploymentCreationEngine(t, engine)
+	err := maintenance.WithQueueMaintenanceTx(
+		t.Context(), func(ctx context.Context, _ *db.Queries) error {
+			// An agent poll must not take the writer between the queue
+			// snapshot and the first maintenance update.
+			_, err := competing.DB.ExecContext(ctx,
+				"UPDATE agents SET updated_at=updated_at WHERE id='race-agent'")
+			if !IsSQLiteBusy(err) {
+				t.Errorf("competing write returned %v, want SQLITE_BUSY", err)
+			}
+			return nil
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestCreateDeploymentRetriesSQLiteBusyUpgrade(t *testing.T) {
 	engine := newDeploymentCreationEngine(t, "SQLite")

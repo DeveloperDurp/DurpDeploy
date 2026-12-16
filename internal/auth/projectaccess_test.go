@@ -3,10 +3,10 @@ package auth_test
 import (
 	"context"
 	"database/sql"
-	"durpdeploy/internal/testutil"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -14,8 +14,8 @@ import (
 
 	"durpdeploy/internal/auth"
 	"durpdeploy/internal/db"
-	"durpdeploy/internal/migrate"
 	"durpdeploy/internal/repository"
+	"durpdeploy/internal/testutil/sqlitefixture"
 )
 
 func TestDeploymentAccessErrorFormats(t *testing.T) {
@@ -86,16 +86,10 @@ func assertDeploymentAccessErrorResponse(
 	}
 }
 
-// newAccessTestRepo boots an in-memory SQLite, runs all migrations, and
-// returns a Repository wrapping it. Schema comes from migrate.Run — no
-// inline SQL (see AGENTS.md warning about logs_test.go).
 func newAccessTestRepo(t *testing.T) *repository.Repository {
 	t.Helper()
-	conn, err := migrate.Run(":memory:?_pragma=foreign_keys(1)")
-	if err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
-	t.Cleanup(func() { testutil.Close(t, conn) })
+	conn := sqlitefixture.Open(t, filepath.Join(t.TempDir(), "access.db"),
+		"_pragma=foreign_keys(1)")
 	return repository.New(conn)
 }
 

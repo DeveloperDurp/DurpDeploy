@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/events"
@@ -63,7 +64,11 @@ printf 'applied' > "$DURPDEPLOY_STAGE_DIR/result"`,
 	}, 201)
 	release := verificationRelease(t, f, "gate-plan")
 	deployment := verificationDeploy(t, f, release)
+	// Preparing the review includes a container launch and artifact capture.
+	completionTimeout := f.completionTimeout
+	f.completionTimeout = max(completionTimeout, time.Minute)
 	f.completion(t, deployment.ID, events.ArtifactAwaitingApproval)
+	f.completionTimeout = completionTimeout
 	var gates []pages.ArtifactGateInfo
 	if err := json.Unmarshal(
 		f.api(t, "GET", gateAPIPath(deployment.ID), nil, 200),

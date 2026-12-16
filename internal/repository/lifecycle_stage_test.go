@@ -11,9 +11,7 @@ import (
 	"time"
 
 	"durpdeploy/internal/db"
-	"durpdeploy/internal/migrate"
 	"durpdeploy/internal/repository"
-	"durpdeploy/internal/testutil"
 	"github.com/stretchr/testify/require"
 )
 
@@ -27,12 +25,7 @@ func lifecycleReorderFixture(
 	if backend == "SQLite" {
 		repo = newTestRepo(t)
 	} else {
-		conn, err := migrate.Run(repository.RepositoryDatabaseDSN(t, backend))
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { testutil.Close(t, conn) })
-		repo = repository.New(conn)
+		repo = repository.New(repository.OpenRepositoryDatabase(t, backend))
 	}
 	lc, err := repo.Queries.CreateLifecycle(t.Context(),
 		db.CreateLifecycleParams{Name: "reorder"})

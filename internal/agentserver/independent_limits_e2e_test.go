@@ -88,9 +88,11 @@ func (s *stagingE2E) checkUnstartedAgentDeadline(t *testing.T) {
 		"Short deadline", "echo unexpected-execution", "test-agent",
 	)
 	step["max_retries"] = 1
-	step["timeout_seconds"] = 5
+	// Allow a busy agent to poll again after the previous rejection.
+	// The step must still time out before the 60-second claim expires.
+	step["timeout_seconds"] = 15
 	id := s.independentLimitsDeployment(t, "short-agent-deadline", step)
-	s.waitFor(t, id, "failed", 20*time.Second, 100*time.Millisecond)
+	s.waitFor(t, id, "failed", 30*time.Second, 100*time.Millisecond)
 	require.Eventually(t, func() bool {
 		return !s.f.broker.DeploymentActive(id)
 	}, 5*time.Second, 50*time.Millisecond)
@@ -100,7 +102,9 @@ func (s *stagingE2E) checkUnstartedAgentDeadline(t *testing.T) {
 	require.Greater(t, countRejections(), before)
 	var state string
 	require.NoError(t, s.f.repo.DB.QueryRowContext(t.Context(),
-		"SELECT state FROM remote_step_runs WHERE deployment_id=?", id,
+		`SELECT state FROM remote_step_runs WHERE deployment_id=?
+		AND started_at IS NULL AND expired_claims=0
+		AND finished_at < claim_expires_at`, id,
 	).Scan(&state))
 	require.Equal(t, "cancelled", state)
 	s.assertTransferPurged(t, "short-agent-deadline", id)

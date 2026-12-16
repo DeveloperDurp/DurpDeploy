@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -21,8 +20,6 @@ import (
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/handler"
 	"durpdeploy/internal/repository"
-	"durpdeploy/internal/runner"
-	"durpdeploy/internal/testutil/sqlitefixture"
 )
 
 // scheduledHarness holds a test server with scheduled-deployment routes mounted.
@@ -34,23 +31,11 @@ type scheduledHarness struct {
 
 func newScheduledHarness(t *testing.T) *scheduledHarness {
 	t.Helper()
-	// ponytail: file-backed SQLite, not :memory:, because the runner spawns
-	// goroutines that need their own DB connection.
-	conn := sqlitefixture.Open(t, filepath.Join(t.TempDir(), "test.db"),
-		"_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)",
-	)
-
-	repo := repository.New(conn)
-	broker := runner.NewLogBroker()
-	rnr := runner.New(repo, broker)
+	repo := repository.New(newHandlerDatabase(t))
 	parser := cron.NewParser(
 		cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow,
 	)
 	sdh := handler.NewScheduledDeploymentHandler(repo, parser)
-
-	// Also mount deployment handler so we can reuse availableEnvsForDeployPage
-	// via the NewForm route if needed; not required for the core tests.
-	dh := handler.NewDeploymentHandler(repo, rnr)
 
 	r := chi.NewRouter()
 	r.Get("/projects/{id}/schedules", sdh.List)
@@ -60,11 +45,6 @@ func newScheduledHarness(t *testing.T) *scheduledHarness {
 	r.Put("/projects/{id}/schedules/{schedId}", sdh.Update)
 	r.Delete("/projects/{id}/schedules/{schedId}", sdh.Delete)
 	r.Post("/projects/{id}/schedules/{schedId}/toggle", sdh.Toggle)
-
-	// Mount deploy routes so the harness can create releases via the repo
-	// and the env helpers work consistently with the rest of the suite.
-	r.Get("/projects/{id}/deploy", dh.NewDeploymentPage)
-	r.Post("/projects/{id}/deploy", dh.ScheduleDeployment)
 
 	srv := httptest.NewServer(r)
 	t.Cleanup(srv.Close)

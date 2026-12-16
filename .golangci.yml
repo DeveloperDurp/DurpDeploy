@@ -12,7 +12,12 @@ linters:
     - govet
     - ineffassign
     - staticcheck
+    - testifylint
     - unused
+  settings:
+    testifylint:
+      disable-all: true
+      enable: [useless-assert]
   exclusions:
     generated: strict
     presets: []

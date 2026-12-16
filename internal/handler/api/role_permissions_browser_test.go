@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"durpdeploy/internal/db"
+	"durpdeploy/internal/events"
 	"durpdeploy/internal/roles"
 )
 
@@ -112,6 +113,15 @@ environment.dispatchEvent(new Event('change', {bubbles:true}));
 environment.form.querySelector('button[type=submit]').click();
 return true;
 })()`, fmt.Sprint(f.environment.ID)))
+	// Container startup and the live UI update have separate deadlines.
+	b.wait(t, `/^\/deployments\/\d+$/.test(location.pathname)`)
+	var deploymentID int64
+	decodeLifecycleTest(
+		t,
+		b.evaluate(t, `Number(location.pathname.split('/').pop())`),
+		&deploymentID,
+	)
+	f.completion(t, deploymentID, events.DeploymentSucceeded)
 	b.wait(
 		t,
 		`location.pathname.startsWith('/deployments/') && document.querySelector('[data-deployment-status="succeeded"]')`,

@@ -13,6 +13,30 @@ import (
 	"github.com/testcontainers/testcontainers-go/wait"
 )
 
+func TestDisposableDatabaseStorage(t *testing.T) {
+	for _, tc := range []struct {
+		ci, runtime, profile string
+		tmpfs                bool
+	}{
+		{"true", "docker", "", true},
+		{"true", "docker", "controlled", false},
+		{"true", "podman", "", false},
+		{"", "docker", "", false},
+	} {
+		t.Run(tc.ci+"/"+tc.runtime+"/"+tc.profile, func(t *testing.T) {
+			t.Setenv("GITLAB_CI", tc.ci)
+			t.Setenv("DURPDEPLOY_CONTAINER_RUNTIME", tc.runtime)
+			t.Setenv("DURPDEPLOY_RESILIENCE_PROFILE", tc.profile)
+			var request testcontainers.GenericContainerRequest
+			require.NoError(t, PostgresStorage().Customize(&request))
+			_, postgresMount := request.Tmpfs["/var/lib/postgresql/data"]
+			_, sqlServerMount := SQLServerTmpfs()["/var/opt/mssql/data"]
+			require.Equal(t, tc.tmpfs, postgresMount)
+			require.Equal(t, tc.tmpfs, sqlServerMount)
+		})
+	}
+}
+
 func TestCleanupContainerRemovesFailedStartup(t *testing.T) {
 	testcontainers.SkipIfProviderIsNotHealthy(t)
 	// Given: a database that starts but fails its readiness check.
@@ -28,6 +52,7 @@ func TestCleanupContainerRemovesFailedStartup(t *testing.T) {
 			ctx,
 			"harbor.durp.info/dockerhub/library/postgres:16-alpine",
 			postgres.WithPassword("fixture-only"),
+			PostgresStorage(),
 			testcontainers.WithWaitStrategy(wait.ForLog(
 				"deliberately absent readiness marker",
 			).WithStartupTimeout(time.Second)),
@@ -61,6 +86,7 @@ func TestCleanupContainerRemovesContainerAfterContextCancellation(
 		ctx,
 		"harbor.durp.info/dockerhub/library/postgres:16-alpine",
 		postgres.WithPassword("fixture-only"),
+		PostgresStorage(),
 		postgres.BasicWaitStrategies(),
 	)
 	CleanupContainer(t, container)
@@ -101,6 +127,7 @@ func TestSQLServerStartupFailureRegistersOwnership(t *testing.T) {
 		// Bash exits without SQL Server readiness, after a container exists.
 		container, _, err := StartSQLServer(ctx,
 			"harbor.durp.info/dockerhub/library/bash:5.2",
+			nil,
 			func(c testcontainers.Container) {
 				CleanupContainer(t, c)
 				owned, registered = c, true
@@ -108,7 +135,7 @@ func TestSQLServerStartupFailureRegistersOwnership(t *testing.T) {
 		)
 		require.Error(t, err)
 		require.True(t, registered)
-		require.NotNil(t, owned)
+		require.NotNil(t, owned, "create startup failure fixture: %v", err)
 		require.Equal(t, owned, container)
 	})
 	// Failed readiness still leaves cleanup responsible for the real handle.

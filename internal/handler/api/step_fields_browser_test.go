@@ -75,7 +75,7 @@ func TestStepFieldsBrowserE2E(t *testing.T) {
 		`!document.querySelector('#step-edit-dialog').open && !document.querySelector('.htmx-request,.htmx-settling')`,
 	)
 	want.ScriptBody = `print("edited")`
-	assertStepFields(
+	assertStepResponse(
 		t,
 		f.api(
 			t,

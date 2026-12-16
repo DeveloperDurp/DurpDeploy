@@ -80,12 +80,7 @@ api_get "$BASE/api/v1/projects/$API_PROJECT_ID/runbooks/$RUNBOOK_ID/versions/$RU
     | python3 -c 'import sys,json; assert json.load(sys.stdin)["steps"][0]["script_body"] == "printf runbook-e2e-ok"'
 RUNBOOK_RETRY=$(api_post '{}' "$BASE/api/v1/projects/$API_PROJECT_ID/runbook-executions/$RUNBOOK_EXECUTION_ID/retry")
 RUNBOOK_RETRY_ID=$(echo "$RUNBOOK_RETRY" | python3 -c "$RUNNING_JSON_ID")
-for i in {1..200}; do
-    RUNBOOK_STATUS=$(api_get "$BASE/api/v1/projects/$API_PROJECT_ID/runbook-executions/$RUNBOOK_RETRY_ID" | python3 -c 'import sys,json; print(json.load(sys.stdin)["status"])')
-    [[ "$RUNBOOK_STATUS" =~ ^(succeeded|failed|cancelled|cleanup_unconfirmed)$ ]] && break
-    sleep 0.1
-done
-[[ "$RUNBOOK_STATUS" == succeeded ]] || { echo "FAIL: runbook retry=$RUNBOOK_STATUS"; exit 1; }
+wait_runbook_execution "$RUNBOOK_RETRY_ID" "$RUNBOOK_NAME"
 RUNBOOK_LOGS=$(api_get "$BASE/api/v1/projects/$API_PROJECT_ID/runbook-executions/$RUNBOOK_RETRY_ID/logs")
 [[ "$RUNBOOK_LOGS" == *runbook-e2e-ok* && "$RUNBOOK_LOGS" != *runbook-e2e-v2* ]] || { echo "FAIL: retry changed pinned runbook version"; exit 1; }
 RUNBOOK_SCHEDULE=$(api_post "{\"environment_id\":$API_ENV_ID,\"version_id\":$RUNBOOK_VERSION,\"cron\":\"0 3 * * *\"}" \

@@ -4,6 +4,8 @@ set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 runner=${RUNNER_PATH_OVERRIDE:-$root/scripts/go_test.sh}
 test_dir=$(mktemp -d)
+# Keep the fake sessions independent of any helper in the caller's checkout.
+export CI_PROJECT_DIR=$test_dir
 cleanup_fixture() {
     if [[ -n ${case_dir:-} && -f $case_dir/child ]]; then
         read -r child < "$case_dir/child" || true
@@ -49,6 +51,10 @@ fi
 [[ $1 == test && $2 == -exec ]] || exit 68
 shift 3
 [[ $1 == -count=1 && $2 == ./fixture ]] || exit 68
+if [[ ${SCENARIO:-} == shared-template ]]; then
+    [[ ${DURPDEPLOY_TEST_SQLITE_TEMPLATE:-} == true ]]
+    exit
+fi
 [[ -n $TESTCONTAINERS_SESSION_ID && $TESTCONTAINERS_SESSION_ID != caller-session ]] || exit 69
 printf '%s\n' "$TESTCONTAINERS_SESSION_ID" >> "$CASE_DIR/session"
 mkdir -p "$CASE_DIR/resources"
@@ -128,6 +134,72 @@ chmod +x "$test_dir/bin/find"
 export FAKE_CLEANUP="$test_dir/cleanup"
 export REAL_MV=$(command -v mv)
 export REAL_FIND=$(command -v find)
+
+# A downloaded suite must clean up its own session without invoking go build.
+case_dir="$test_dir/compiled"
+mkdir -p "$case_dir/resources"
+cp "$test_dir/cleanup" "$case_dir/go-test-cleanup"
+chmod 600 "$case_dir/go-test-cleanup"
+cat > "$case_dir/suite.test" <<'SUITE'
+#!/usr/bin/env bash
+set -eu
+[[ -z ${DURPDEPLOY_TEST_SQLITE_TEMPLATE:-} ]]
+touch "$CASE_DIR/resources/${TESTCONTAINERS_SESSION_ID:?}"
+SUITE
+chmod +x "$case_dir/suite.test"
+PATH="$test_dir/bin:$PATH" CASE_DIR="$case_dir" GITLAB_CI=true DURPDEPLOY_TEST_SQLITE_TEMPLATE=true \
+    FAKE_CLEANUP="$case_dir/missing" bash "$runner" --binary "$case_dir/suite.test" \
+    2>"$case_dir/output"
+grep -q '^durpdeploy-go-test\.' "$case_dir/output"
+[[ -z $(ls -A "$case_dir/resources") ]]
+
+# Source tests can reuse the pipeline helper, even without its executable bit.
+mkdir -p "$case_dir/bin/ci"
+cp "$case_dir/go-test-cleanup" "$case_dir/bin/ci/"
+PATH="$test_dir/bin:$PATH" CASE_DIR="$case_dir" GITLAB_CI=true CI_PROJECT_DIR="$case_dir" \
+    FAKE_CLEANUP="$case_dir/missing" SCENARIO=success bash "$runner" -count=1 ./fixture \
+    2>"$case_dir/output"
+grep -Fxq -f "$case_dir/session" "$case_dir/output"
+[[ -z $(ls -A "$case_dir/resources") ]]
+
+# A running test binary can start a new session from Go's build directory.
+mkdir "$case_dir/build"
+cp "$case_dir/suite.test" "$case_dir/build/"
+PATH="$test_dir/bin:$PATH" CASE_DIR="$case_dir" GITLAB_CI=true CI_PROJECT_DIR="$case_dir" \
+    FAKE_CLEANUP="$case_dir/missing" bash "$runner" --binary "$case_dir/build/suite.test" \
+    2>"$case_dir/output"
+grep -q '^durpdeploy-go-test\.' "$case_dir/output"
+[[ -z $(ls -A "$case_dir/resources") ]]
+
+# The shared API binary and opted-in Go packages require the pipeline template.
+(
+    export GITLAB_CI=true CI_PROJECT_DIR=$case_dir CASE_DIR=$case_dir
+    export PATH="$test_dir/bin:$PATH"
+    unset DURPDEPLOY_TEST_SQLITE_TEMPLATE
+    bin=$case_dir/artifacts/browser-bin
+    mkdir -p "$bin"
+    cp "$case_dir/go-test-cleanup" "$bin/"
+    cat > "$bin/api.test" <<'SUITE'
+#!/usr/bin/env bash
+[[ ${DURPDEPLOY_TEST_SQLITE_TEMPLATE:-} == true ]]
+SUITE
+    chmod +x "$bin/api.test"
+    if bash "$runner" --binary "$bin/api.test" 2>"$case_dir/output"; then
+        echo 'FAIL: accepted a missing API database template' >&2
+        exit 1
+    fi
+    grep -Fq 'Missing SQLite test database template' "$case_dir/output"
+    export CI_USE_SQLITE_TEMPLATE=true SCENARIO=shared-template
+    if bash "$runner" -count=1 ./fixture 2>"$case_dir/output"; then
+        echo 'FAIL: accepted a missing rollout database template' >&2
+        exit 1
+    fi
+    grep -Fq 'Missing SQLite test database template' "$case_dir/output"
+    printf 'fixture\n' > "$bin/api.test.db"
+    bash "$runner" -count=1 ./fixture
+    unset CI_USE_SQLITE_TEMPLATE
+    bash "$runner" --binary "$bin/api.test"
+)
 
 for scenario in success failure timeout INT TERM HUP nested startup-race late-nested removal-failure failure-removal list-failure no-provider provider-lost; do
     case_dir="$test_dir/$scenario"

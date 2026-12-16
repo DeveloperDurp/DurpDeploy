@@ -7,25 +7,36 @@
 # Node.js 24.22.3 on Alpine 3.24 retains its bundled license notices.
 FROM harbor.durp.info/dockerhub/library/node:24.22.3-alpine3.24@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS node
 
+# Merge requests can supply the static generator and cached Go packages.
+FROM scratch AS ci-tools
+FROM scratch AS ci-go-cache
+FROM scratch AS ci-helm
+
 # Stage 1: Go 1.26.12 Alpine builder, pinned by digest.
 FROM harbor.durp.info/dockerhub/library/golang:1.26.12-alpine3.24@sha256:331a6c8bb44067c328e5bf9b1dece056b1583432ece8f14fd160166c12fc98ef AS builder
 
 # Install build tooling (Node/npm for Tailwind/esbuild, make for the Makefile, git
 # and ca-certificates for Go module proxy / npm registry HTTPS fetches).
-# The Makefile runs templ from the version and checksums locked in go.mod/go.sum.
 # hadolint ignore=DL3018
 RUN apk add --no-cache bash ca-certificates curl git libatomic libstdc++ make
 COPY --from=node /usr/local/ /usr/local/
 RUN node --version && npm --version
 
 COPY scripts/install_helm_renderer.sh /tmp/install_helm_renderer.sh
+COPY --from=ci-helm / /out/helm/
 RUN bash /tmp/install_helm_renderer.sh /out/helm
 
 WORKDIR /build
 
-# Copy Go dependency files first for layer caching.
+# Match the server's build flags so Go can reuse packages compiled for templ.
 COPY go.mod go.sum ./
 RUN go mod download
+RUN --mount=type=bind,from=ci-tools,target=/ci-tools \
+    if [ -x /ci-tools/templ ]; then \
+        cp /ci-tools/templ /usr/local/bin/templ; \
+    else \
+        CGO_ENABLED=0 go build -trimpath -o /usr/local/bin/templ github.com/a-h/templ/cmd/templ; \
+    fi
 
 # Copy Node dependency files and install them deterministically before copying
 # the full source tree, so node_modules is cached independently of source edits.
@@ -50,7 +61,11 @@ ARG BUILD_MODIFIED=false
 # static/swagger-ui/ (the //go:embed pattern in static/static.go needs the
 # files at build time; the directory is .gitignore'd). tailwind-build and
 # js-build do not produce it.
-RUN make templ-generate tailwind-build js-build swagger-ui-copy && \
+# npm ci already installed the locked dependencies above.
+RUN --mount=type=bind,from=ci-go-cache,target=/ci-go-cache,rw \
+    if [ -d /ci-go-cache/00 ]; then export GOCACHE=/ci-go-cache; fi && \
+    templ generate && \
+    make -o npm-install tailwind-build js-build swagger-ui-copy && \
     CGO_ENABLED=0 GOOS=linux bash scripts/build_server.sh -trimpath -o /out/durpdeploy && \
     /out/durpdeploy version
 

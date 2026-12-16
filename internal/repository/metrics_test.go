@@ -4,13 +4,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
-	"path/filepath"
 	"sync"
 	"testing"
 	"time"
 
 	"durpdeploy/internal/db"
-	"durpdeploy/internal/migrate"
 	"durpdeploy/internal/repository"
 )
 
@@ -20,12 +18,7 @@ type completionRecord struct {
 }
 
 func TestDeploymentMetricsObserverRemoteAndArtifactTransitions(t *testing.T) {
-	conn, err := migrate.Run(filepath.Join(t.TempDir(), "observer.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
-	repo := repository.New(conn)
+	repo := newTestRepo(t)
 
 	var (
 		mu        sync.Mutex
@@ -439,14 +432,7 @@ func TestDeploymentMetricsObserverRemoteAndArtifactTransitions(t *testing.T) {
 }
 
 func TestDeploymentMetricsObserverContainerCleanupAndArgoCancel(t *testing.T) {
-	conn, err := migrate.Run(
-		filepath.Join(t.TempDir(), "observer-cleanup-argo.db"),
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
-	repo := repository.New(conn)
+	repo := newTestRepo(t)
 
 	var (
 		mu        sync.Mutex

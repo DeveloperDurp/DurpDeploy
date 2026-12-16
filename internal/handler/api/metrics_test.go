@@ -343,8 +343,8 @@ func TestAdminMetricsLifecycleProductionWiring(t *testing.T) {
 		t.Fatalf("unmarshal deployment: %v", err)
 	}
 	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		_, statusBody := doMetricsAPIRequest(
+	for {
+		status, statusBody := doMetricsAPIRequest(
 			t,
 			http.MethodGet,
 			ts.URL+"/api/v1/deployments/"+strconv.FormatInt(
@@ -354,8 +354,16 @@ func TestAdminMetricsLifecycleProductionWiring(t *testing.T) {
 			adminToken,
 			"",
 		)
-		if strings.Contains(statusBody, `"succeeded"`) {
+		if status.StatusCode != http.StatusOK {
+			t.Fatalf("deployment status = %d, want 200", status.StatusCode)
+		}
+		// The runner records metrics after it commits the terminal status.
+		if strings.Contains(statusBody, `"succeeded"`) &&
+			!broker.DeploymentActive(created.ID) {
 			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("deployment did not finish successfully: %s", statusBody)
 		}
 		time.Sleep(25 * time.Millisecond)
 	}

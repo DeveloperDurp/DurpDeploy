@@ -8,14 +8,15 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"durpdeploy/internal/db"
-	"durpdeploy/internal/migrate"
 	"durpdeploy/internal/oidc"
 	"durpdeploy/internal/repository"
+	"durpdeploy/internal/testutil/sqlitefixture"
 )
 
 func TestTransactionStore_StartPersistsOnlyStateHash(t *testing.T) {
@@ -130,12 +131,9 @@ func mustTransactionStore(
 	now func() time.Time,
 ) (*oidc.TransactionStore, *repository.Repository) {
 	t.Helper()
-	conn, err := migrate.Run(":memory:?_pragma=foreign_keys(1)")
-	if err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
+	conn := sqlitefixture.Open(t, filepath.Join(t.TempDir(), "transactions.db"),
+		"_pragma=foreign_keys(1)")
 	conn.SetMaxOpenConns(1)
-	t.Cleanup(func() { _ = conn.Close() })
 	codec, err := oidc.NewTransactionCookieCodec(
 		mustBox(t, 0), oidc.TransactionCookieConfig{Now: now},
 	)

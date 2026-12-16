@@ -3,7 +3,6 @@ package runner
 import (
 	"context"
 	"database/sql"
-	"durpdeploy/internal/testutil"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,8 +12,9 @@ import (
 	"time"
 
 	"durpdeploy/internal/db"
-	"durpdeploy/internal/migrate"
 	"durpdeploy/internal/repository"
+	"durpdeploy/internal/testutil"
+	"durpdeploy/internal/testutil/sqlitefixture"
 	"durpdeploy/internal/verification"
 )
 
@@ -89,11 +89,7 @@ esac
 	t.Setenv("DURPDEPLOY_CONTAINER_RUNTIME", "podman")
 	t.Setenv("DURPDEPLOY_CONTAINER_URL", "unix:///run/podman/podman.sock")
 	t.Setenv("DURPDEPLOY_CONTAINER_NAMESPACE", "test-suite")
-	conn, err := migrate.Run(":memory:?_pragma=foreign_keys(1)")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { testutil.Close(t, conn) })
+	conn := sqlitefixture.Memory(t)
 	conn.SetMaxOpenConns(1)
 	repo := repository.New(conn)
 	r := NewWithPodmanBinaryForTest(repo, NewLogBroker(), binary)
@@ -871,11 +867,7 @@ esac
 		t.Setenv("DURPDEPLOY_CONTAINER_URL", "unix:///run/podman/podman.sock")
 		t.Setenv("DURPDEPLOY_CONTAINER_NAMESPACE", "test-suite")
 		t.Setenv("DURPDEPLOY_DOCKERHUB_MIRROR", mirror)
-		conn, err := migrate.Run(":memory:?_pragma=foreign_keys(1)")
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { testutil.Close(t, conn) })
+		conn := sqlitefixture.Memory(t)
 		conn.SetMaxOpenConns(1)
 		repo := repository.New(conn)
 		r := NewWithPodmanBinaryForTest(repo, NewLogBroker(), binary)

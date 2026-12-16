@@ -166,12 +166,17 @@ func waitForPackageBrowser(t *testing.T, stderr io.Reader) string {
 // HTTPS certificate overrides affect the process, so keep those browsers private.
 func startLivePackageBrowser(t *testing.T, base string) *packageBrowser {
 	t.Helper()
-	private := strings.HasPrefix(strings.ToLower(base), "https://")
-	b := startPackageBrowser(t, private)
-	if private {
-		b.call(t, "Security.setIgnoreCertificateErrors",
-			map[string]bool{"ignore": true}, &struct{}{})
+	if strings.HasPrefix(strings.ToLower(base), "https://") {
+		return privateHTTPSContext(t, packageBrowserEndpoint(t))
 	}
+	return startPackageBrowser(t)
+}
+
+func privateHTTPSContext(t *testing.T, endpoint string) *packageBrowser {
+	t.Helper()
+	b := newPackageBrowserContext(t, endpoint)
+	b.call(t, "Security.setIgnoreCertificateErrors",
+		map[string]bool{"ignore": true}, &struct{}{})
 	return b
 }
 
@@ -184,6 +189,11 @@ func startPackageBrowser(t *testing.T, privateProcess ...bool) *packageBrowser {
 	if endpoint == "" {
 		endpoint = packageBrowserEndpoint(t)
 	}
+	return newPackageBrowserContext(t, endpoint)
+}
+
+func newPackageBrowserContext(t *testing.T, endpoint string) *packageBrowser {
+	t.Helper()
 	wire, err := connectPackageBrowser(endpoint)
 	if err != nil {
 		t.Fatal(err)

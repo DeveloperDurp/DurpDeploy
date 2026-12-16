@@ -182,8 +182,8 @@ check_workload_isolation() {
     echo "  Step cannot reach service state, engine socket, or control plane: OK"
 }
 
-source "$SCRIPT_DIR/deployment_staging_e2e.sh"
 if [[ "${DURPDEPLOY_STAGING_E2E_ONLY:-0}" == "1" ]]; then
+    source "$SCRIPT_DIR/deployment_staging_e2e.sh"
     isolation_environment=$(api_post '{"name":"container-isolation"}' \
         "$BASE/api/v1/environments" | python3 -c "$JSON_ID_FILTER")
     check_workload_isolation "$isolation_environment"
@@ -285,7 +285,17 @@ echo "$NOTE_STATUS" | grep -q "$SUCCEEDED_STATUS" || {
   echo "FAIL: note deployment did not succeed before cancellation test"; exit 1;
 }
 
+# Each release retains its own step. Do not run it in later scenarios.
+remove_test_step() {
+  local id
+  id=$(api_item_id_by_name "$BASE/api/v1/projects/$PROJECT_ID/steps" "$1")
+  [[ "$id" =~ ^[0-9]+$ && $(do_delete "$BASE/projects/$PROJECT_ID/steps/$id") == 200 ]] || {
+    echo "FAIL: could not remove $1 from the next release"; exit 1;
+  }
+}
+
 echo "=== F3.2: Cancel Path ==="
+remove_test_step Step1
 curl -s -b "$COOKIES" -o /dev/null -X POST -d "name=LongStep&script_body=sleep+10&container_image=$BASH_IMAGE&csrf_token=$CSRF" "$BASE/projects/$PROJECT_ID/steps"
 curl -s -b "$COOKIES" -o /dev/null -X POST -d "version=1.0.1&csrf_token=$CSRF" "$BASE/projects/$PROJECT_ID/releases"
 CANCEL_REL=$(curl_body "$BASE/projects/$PROJECT_ID/releases" | grep -oP "$RELEASE_HREF_PREFIX$PROJECT_ID$RELEASE_HREF_SUFFIX" | sort -n | tail -1)
@@ -316,14 +326,12 @@ done
 echo "$CANCEL_STATUS" | grep -q "$CANCELLED_STATUS" || { echo "FAIL: web cancellation did not finish"; exit 1; }
 
 echo "=== F3.2b: Per-Step Timeout ==="
-STEPS_PAGE=$(curl_body "$BASE/projects/$PROJECT_ID/steps-page")
-LONG_STEP_ID=$(echo "$STEPS_PAGE" | grep -oP 'step-row-\K[0-9]+' | sort -n | tail -1)
-if [[ -n "$LONG_STEP_ID" ]]; then
-  do_delete "$BASE/projects/$PROJECT_ID/steps/$LONG_STEP_ID"
-fi
+remove_test_step LongStep
 
-# The execution budget includes container setup. Allow setup before timing out.
-CODE=$(curl_silent -X POST -d "name=TimeoutStep&script_body=sleep+30&timeout_seconds=5&container_image=$BASH_IMAGE&csrf_token=$CSRF" "$BASE/projects/$PROJECT_ID/steps")
+CODE=$(curl_silent -X POST \
+    --data-urlencode 'script_body=echo timeout-fixture-started; sleep 30' \
+    -d "name=TimeoutStep&timeout_seconds=5&container_image=$BASH_IMAGE&csrf_token=$CSRF" \
+    "$BASE/projects/$PROJECT_ID/steps")
 [[ "$CODE" == "200" ]] || { echo "FAIL: create timeout step got $CODE"; exit 1; }
 
 CODE=$(curl_silent -X POST -d "version=1.0.2&csrf_token=$CSRF" "$BASE/projects/$PROJECT_ID/releases")
@@ -336,22 +344,8 @@ TIMEOUT_DEP=$(echo "$TIMEOUT_URL" | grep -oP "$DEPLOYMENT_ID_PATTERN")
 [[ -n "$TIMEOUT_DEP" ]] || { echo "FAIL: timeout deployment did not redirect"; exit 1; }
 echo "Timeout Deployment ID: $TIMEOUT_DEP"
 
-START=$(date +%s)
-for i in {1..100}; do
-  STATUS_BODY=$(curl_body "$BASE/deployments/$TIMEOUT_DEP/status")
-  if echo "$STATUS_BODY" | grep -qE "$TERMINAL_STATUS_PATTERN"; then break; fi
-  sleep 0.2
-done
-END=$(date +%s)
-ELAPSED=$((END - START))
-
-echo "$STATUS_BODY" | grep -q 'failed' || {
-  curl_body "$BASE/deployments/$TIMEOUT_DEP/logs.txt" >&2
-  echo "FAIL: timeout deploy did not fail, got status: $STATUS_BODY"; exit 1;
-}
-[[ $ELAPSED -lt 25 ]] || { echo "FAIL: timeout deploy took ${ELAPSED}s, expected <25s"; exit 1; }
-curl_body "$BASE/deployments/$TIMEOUT_DEP/logs.txt" | grep 'timed out' >/dev/null || { echo "FAIL: timeout log missing"; exit 1; }
-echo "  Per-step timeout killed long sleep: OK (failed in ${ELAPSED}s)"
+TIMEOUT_SCRIPT_STARTED=false
+check_timeout_deployment "$TIMEOUT_DEP"
 
 echo "=== F3.2c: Re-run ==="
 # Re-run the failed timeout deployment. The endpoint bypasses the gate and
@@ -362,19 +356,13 @@ NEW_DEP=$(echo "$REDIR" | grep -oP "$DEPLOYMENT_ID_PATTERN")
 [[ "$NEW_DEP" != "$TIMEOUT_DEP" ]] || { echo "FAIL: redeploy returned same deployment ID $NEW_DEP"; exit 1; }
 echo "Re-run Deployment ID: $NEW_DEP"
 
-# Poll the new deployment until it reaches a terminal state (same sleep/timeout
-# step, so it will also fail).
-for i in {1..100}; do
-  RERUN_STATUS=$(curl_body "$BASE/deployments/$NEW_DEP/status")
-  if echo "$RERUN_STATUS" | grep -qE "$TERMINAL_STATUS_PATTERN"; then break; fi
-  sleep 0.2
-done
-echo "$RERUN_STATUS" | grep -q 'failed' || {
-  curl_body "$BASE/deployments/$NEW_DEP/logs.txt" >&2
-  echo "FAIL: re-run deploy did not fail, got status: $RERUN_STATUS"; exit 1;
+check_timeout_deployment "$NEW_DEP"
+# Each timeout includes container startup. Prove that at least one attempt
+# reached the long-running script before its execution budget expired.
+[[ $TIMEOUT_SCRIPT_STARTED == true ]] || {
+  printf 'FAIL: timeout deployments #%s and #%s never logged script startup\n' "$TIMEOUT_DEP" "$NEW_DEP" >&2
+  exit 1
 }
-curl_body "$BASE/deployments/$NEW_DEP/logs.txt" | grep 'timed out' >/dev/null || { echo "FAIL: re-run timeout log missing"; exit 1; }
-echo "  Re-run deployment failed as expected: OK"
 
 # The new deployment's note should record the lineage.
 RERUN_PAGE=$(curl_body "$BASE/deployments/$NEW_DEP")
@@ -384,11 +372,7 @@ echo "  Re-run note records lineage: OK"
 echo "=== F3.2d: Step Retry on Failure ==="
 # A step with max_retries=2 and script_body=exit+1 should be retried twice,
 # logging attempt and retry messages, before the deployment fails.
-STEPS_PAGE=$(curl_body "$BASE/projects/$PROJECT_ID/steps-page")
-TIMEOUT_STEP_ID=$(echo "$STEPS_PAGE" | grep -oP 'step-row-\K[0-9]+' | sort -n | tail -1)
-if [[ -n "$TIMEOUT_STEP_ID" ]]; then
-  do_delete "$BASE/projects/$PROJECT_ID/steps/$TIMEOUT_STEP_ID"
-fi
+remove_test_step TimeoutStep
 
 CODE=$(curl_silent -X POST -d "name=RetryStep&script_body=exit+1&max_retries=2&container_image=$BASH_IMAGE&csrf_token=$CSRF" "$BASE/projects/$PROJECT_ID/steps")
 [[ "$CODE" == "200" ]] || { echo "FAIL: create retry step got $CODE"; exit 1; }
@@ -420,10 +404,39 @@ CODE=$(curl_silent -X POST -d "name=&csrf_token=$CSRF" "$BASE/projects")
 [[ "$CODE" == "422" ]] || { echo "FAIL: empty project name should be 422, got $CODE"; exit 1; }
 
 echo "=== F3.4: Variable Fallback ==="
-curl -s -b "$COOKIES" -o /dev/null -X POST -d "name=StepMissing&script=echo+%24%7BMISSING%7D&container_image=$BASH_IMAGE&csrf_token=$CSRF" "$BASE/projects/$PROJECT_ID/steps"
-curl -s -b "$COOKIES" -o /dev/null -X POST -d "version=2.0.0&csrf_token=$CSRF" "$BASE/projects/$PROJECT_ID/releases"
+remove_test_step RetryStep
+CODE=$(curl_silent -X POST \
+    --data-urlencode 'script_body=test -z "${MISSING:-}" && echo missing-variable-empty' \
+    -d "name=StepMissing&container_image=$BASH_IMAGE&csrf_token=$CSRF" \
+    "$BASE/projects/$PROJECT_ID/steps")
+[[ "$CODE" == "200" ]] || { echo "FAIL: create missing-variable step got $CODE"; exit 1; }
+CODE=$(curl_silent -X POST -d "version=2.0.0&csrf_token=$CSRF" "$BASE/projects/$PROJECT_ID/releases")
+[[ "$CODE" == "303" ]] || { echo "FAIL: create missing-variable release got $CODE"; exit 1; }
 NEW_REL=$(curl_body "$BASE/projects/$PROJECT_ID/releases" | grep -oP "$RELEASE_HREF_PREFIX$PROJECT_ID$RELEASE_HREF_SUFFIX" | sort -n | tail -1)
-curl -s -b "$COOKIES" -o /dev/null -X POST -d "release_id=$NEW_REL&environment_id=$ENV_ID&csrf_token=$CSRF" "$BASE/projects/$PROJECT_ID/deploy"
+MISSING_URL=$(curl -s -b "$COOKIES" -D - -o /dev/null -X POST -d "release_id=$NEW_REL&environment_id=$ENV_ID&csrf_token=$CSRF" "$BASE/projects/$PROJECT_ID/deploy" | read_redirect)
+MISSING_DEP=$(grep -oP "$DEPLOYMENT_ID_PATTERN" <<<"$MISSING_URL")
+wait_running_deployment "$MISSING_DEP" "$SUCCEEDED_STATUS" 20
+curl_body --fail --show-error "$BASE/deployments/$MISSING_DEP/logs.txt" | grep -F '[StepMissing] missing-variable-empty' >/dev/null || {
+  echo "FAIL: missing-variable output not found"; exit 1;
+}
+echo "  Missing variable falls back to empty: OK"
+
+# Let the real scheduler tick while the lifecycle tests use separate environments.
+CODE=$(curl_silent -X POST -d "release_id=$RELEASE_ID&environment_id=$ENV_ID&cron=*+*+*+*+*&note=e2e-scheduled&enabled=1&csrf_token=$CSRF" "$BASE/projects/$PROJECT_ID/schedules")
+[[ "$CODE" == "303" ]] || { echo "FAIL: create schedule got $CODE"; exit 1; }
+SCHEDULE_ID=$(api_get "$BASE/api/v1/projects/$PROJECT_ID/schedules?limit=1000" | python3 -c '
+import json,sys
+print(max(s["id"] for s in json.load(sys.stdin)["items"]
+    if s["release_id"] == int(sys.argv[1])
+    and s["environment_id"] == int(sys.argv[2]) and s["note"]["String"] == "e2e-scheduled"))
+' "$RELEASE_ID" "$ENV_ID")
+SCHEDULE_NOTE="Scheduled: $SCHEDULE_ID - e2e-scheduled"
+
+# Give the file handoff its own environment, outside the scheduled deployment queue.
+(
+    unset ENV_ID
+    source "$SCRIPT_DIR/deployment_staging_e2e.sh"
+)
 
 echo "=== F3.5: Lifecycle Gate ==="
 # Separate project + envs + lifecycle so the F3.1 project stays free-floating.
@@ -734,52 +747,37 @@ CODE=$(curl_silent -X POST -d "release_id=$LC_REL_ID&environment_id=$LC_DEV_ID&c
 echo "  Cross-project release rejected: 400"
 
 echo "=== F3.11: Scheduled Deployment ==="
-CODE=$(curl_silent -X POST -d "release_id=$RELEASE_ID&environment_id=$ENV_ID&cron=*+*+*+*+*&note=e2e-scheduled&enabled=1&csrf_token=$CSRF" "$BASE/projects/$PROJECT_ID/schedules")
-[[ "$CODE" == "303" ]] || { echo "FAIL: create schedule got $CODE"; exit 1; }
-
-BEFORE_DEP=$(curl_body "$BASE/deployments" | grep -oP 'href="/deployments/\K[0-9]+' | sort -n | tail -1)
-echo "Latest deployment before schedule: $BEFORE_DEP"
-
-echo "  Waiting for scheduler tick..."
-AFTER_DEP="$BEFORE_DEP"
+SCHEDULE_WAIT=$SECONDS
 for i in {1..130}; do
-    AFTER_DEP=$(curl_body "$BASE/deployments" | grep -oP 'href="/deployments/\K[0-9]+' | sort -n | tail -1)
-    [[ "$AFTER_DEP" -gt "$BEFORE_DEP" ]] && break
+    SCHEDULED_DEP=$(api_get --fail --show-error "$BASE/api/v1/projects/$PROJECT_ID/deployments?env_id=$ENV_ID" | python3 -c '
+import json,sys
+print(min((d["id"] for d in json.load(sys.stdin)["items"]
+    if d["release_id"] == int(sys.argv[1]) and d["environment_id"] == int(sys.argv[2])
+    and d["note"]["String"] == sys.argv[3]), default=""))
+' "$RELEASE_ID" "$ENV_ID" "$SCHEDULE_NOTE")
+    [[ -n "$SCHEDULED_DEP" ]] && break
     sleep 1
 done
-echo "Latest deployment after schedule: $AFTER_DEP"
-[[ "$AFTER_DEP" -gt "$BEFORE_DEP" ]] || { echo "FAIL: scheduler did not create a new deployment"; exit 1; }
-
-DEP_PAGE=$(curl_body "$BASE/deployments/$AFTER_DEP")
-echo "$DEP_PAGE" | grep -q "Scheduled:" || { echo "FAIL: scheduled deployment note missing 'Scheduled:'"; exit 1; }
-echo "  Scheduled deployment created with note: OK"
-
-SCHEDULED_STATUS=""
-for i in {1..200}; do
-    SCHEDULED_STATUS=$(api_get "$BASE/api/v1/deployments/$AFTER_DEP/status" \
-        | python3 -c "$JSON_STATUS_FILTER")
-    [[ "$SCHEDULED_STATUS" =~ ^($TERMINAL_STATUS_PATTERN)$ ]] && break
-    sleep 0.1
-done
-[[ "$SCHEDULED_STATUS" == "$SUCCEEDED_STATUS" ]] || {
-    echo "FAIL: scheduled deployment status=$SCHEDULED_STATUS"; exit 1;
-}
-echo "  Scheduled deployment finished before later write contracts: OK"
+[[ -n "$SCHEDULED_DEP" ]] || { echo "FAIL: no deployment for $SCHEDULE_NOTE"; exit 1; }
+echo "  Scheduler wait: $((SECONDS - SCHEDULE_WAIT)) seconds"
 
 SCHED_LIST=$(curl_body "$BASE/projects/$PROJECT_ID/schedules")
-echo "$SCHED_LIST" | grep -qF "* * * * *" || { echo "FAIL: schedule missing from list"; exit 1; }
-echo "$SCHED_LIST" | grep -q "On" || { echo "FAIL: schedule not enabled"; exit 1; }
-echo "  Schedule list shows enabled schedule with future next_run_at: OK"
-
-SCHEDULE_ID=$(api_get "$BASE/api/v1/projects/$PROJECT_ID/schedules?limit=1000" | python3 -c '
-import json,sys
-print(max(s["id"] for s in json.load(sys.stdin)["items"]
-    if s["release_id"] == int(sys.argv[1])
-    and s["environment_id"] == int(sys.argv[2]) and s["note"]["String"] == "e2e-scheduled"))
-' "$RELEASE_ID" "$ENV_ID")
+grep -qF "* * * * *" <<<"$SCHED_LIST" || { echo "FAIL: schedule missing from list"; exit 1; }
+grep -qF ">On</span>" <<<"$SCHED_LIST" || { echo "FAIL: schedule not enabled"; exit 1; }
 api_post '{}' "$BASE/api/v1/projects/$PROJECT_ID/schedules/$SCHEDULE_ID/toggle" \
-    | python3 -c 'import sys,json; assert json.load(sys.stdin)["enabled"] == 0'
+    | python3 -c '
+import sys,json
+s = json.load(sys.stdin)
+assert s["enabled"] == 0 and s["last_fired_at"]["Valid"]
+assert s["next_run_at"] > s["last_fired_at"]["Int64"]'
 echo "  Scheduled deployment example retained and disabled: OK"
+wait_running_deployment "$SCHEDULED_DEP" "$SUCCEEDED_STATUS" 20
+DEP_PAGE=$(curl_body --fail --show-error "$BASE/deployments/$SCHEDULED_DEP")
+grep -qF "$SCHEDULE_NOTE" <<<"$DEP_PAGE" || { echo "FAIL: scheduled deployment note missing"; exit 1; }
+curl_body --fail --show-error "$BASE/deployments" | grep -F "href=\"/deployments/$SCHEDULED_DEP\"" >/dev/null || {
+    echo "FAIL: scheduled deployment missing from list"; exit 1;
+}
+echo "  Scheduled deployment succeeded with the expected note: OK"
 
 echo "=== F3.12: User Management (P1-2) ==="
 # List the seed admin in /admin/users.
@@ -913,6 +911,8 @@ CODE=$(api_post_code "{\"name\":\"bare-path-step\",\"script_body\":\"echo ready\
 [[ "$CODE" == "201" ]] || { echo "FAIL: bare-path step create got $CODE"; exit 1; }
 STEP_ID=$(api_item_id_by_name "$BASE/api/v1/projects/$API_PROJECT_ID/steps" bare-path-step)
 [[ -n "$STEP_ID" ]] || { echo "FAIL: bare-path step not persisted"; exit 1; }
+CODE=$(api_get_code -X DELETE "$BASE/api/v1/projects/$API_PROJECT_ID/steps/$STEP_ID")
+[[ "$CODE" == 204 ]] || { echo "FAIL: bare-path step delete got $CODE"; exit 1; }
 
 CODE=$(api_post_code '{"name":"BARE_PATH_VAR","value":"ready"}' \
     "$BASE/api/v1/projects/$API_PROJECT_ID/variables")
@@ -975,13 +975,7 @@ RUNBOOK_HISTORY=$(api_get "$BASE/api/v1/projects/$API_PROJECT_ID/runbook-executi
 echo "$RUNBOOK_HISTORY" | python3 -c 'import sys,json; p=json.load(sys.stdin); assert p["total"] >= 1 and p["limit"] == 1 and len(p["items"]) == 1'
 CODE=$(api_get_code "$BASE/api/v1/projects/$API_PROJECT_ID/runbook-executions?limit=0")
 [[ "$CODE" == "400" ]] || { echo "FAIL: invalid runbook history limit got $CODE"; exit 1; }
-for i in {1..100}; do
-    RUNBOOK_STATUS=$(api_get "$BASE/api/v1/projects/$API_PROJECT_ID/runbook-executions/$RUNBOOK_EXECUTION_ID" \
-        | python3 -c 'import sys,json; d=json.load(sys.stdin); assert d["runbook_name"] == "e2e-maintenance", d; print(d["status"])')
-    [[ "$RUNBOOK_STATUS" =~ ^($TERMINAL_STATUS_PATTERN)$ ]] && break
-    sleep 0.1
-done
-[[ "$RUNBOOK_STATUS" == "$SUCCEEDED_STATUS" ]] || { echo "FAIL: runbook execution status=$RUNBOOK_STATUS"; exit 1; }
+wait_runbook_execution "$RUNBOOK_EXECUTION_ID" e2e-maintenance
 RUNBOOK_LOGS=$(api_get "$BASE/api/v1/projects/$API_PROJECT_ID/runbook-executions/$RUNBOOK_EXECUTION_ID/logs")
 grep -q "$RUNBOOK_V1_MARKER" <<<"$RUNBOOK_LOGS" || { echo "FAIL: pinned runbook logs missing"; exit 1; }
 if grep -q 'runbook-e2e-v2' <<<"$RUNBOOK_LOGS"; then
@@ -994,13 +988,7 @@ echo "  Web/API runbook streams: OK"
 RUNBOOK_RETRY=$(api_post '{}' \
     "$BASE/api/v1/projects/$API_PROJECT_ID/runbook-executions/$RUNBOOK_EXECUTION_ID/retry")
 RUNBOOK_RETRY_ID=$(echo "$RUNBOOK_RETRY" | python3 -c "$JSON_ID_FILTER")
-for i in {1..100}; do
-    RUNBOOK_RETRY_STATUS=$(api_get "$BASE/api/v1/projects/$API_PROJECT_ID/runbook-executions/$RUNBOOK_RETRY_ID" \
-        | python3 -c "$JSON_STATUS_FILTER")
-    [[ "$RUNBOOK_RETRY_STATUS" =~ ^($TERMINAL_STATUS_PATTERN)$ ]] && break
-    sleep 0.1
-done
-[[ "$RUNBOOK_RETRY_STATUS" == "$SUCCEEDED_STATUS" ]] || { echo "FAIL: runbook retry status=$RUNBOOK_RETRY_STATUS"; exit 1; }
+wait_runbook_execution "$RUNBOOK_RETRY_ID" e2e-maintenance
 RUNBOOK_SCHEDULE=$(api_post "{\"environment_id\":$RUNBOOK_ENV_ID,\"version_id\":$RUNBOOK_V1,\"cron\":\"0 3 * * *\"}" \
     "$BASE/api/v1/projects/$API_PROJECT_ID/runbooks/$RUNBOOK_ID/schedules")
 RUNBOOK_SCHEDULE_ID=$(echo "$RUNBOOK_SCHEDULE" | python3 -c "$JSON_ID_FILTER")
@@ -1352,16 +1340,9 @@ assert len(matches) == 1 and matches[0]["interpreter"] == "pwsh", matches
 '
 echo "  Web template save/insert preserves interpreter: OK"
 
-# A5: Step CRUD.
-API_STEP=$(api_post "{\"name\":\"long-step\",\"script_body\":\"sleep 10\",\"container_image\":\"$BASH_IMAGE\"}" "$BASE/api/v1/projects/$API_PROJECT_ID/steps")
-API_STEP_ID=$(echo "$API_STEP" | python3 -c "$JSON_ID_FILTER")
-[[ -n "$API_STEP_ID" ]] || { echo "FAIL: create step did not return id: $API_STEP"; exit 1; }
-echo "  Step CRUD: OK ($API_STEP_ID)"
+source "$SCRIPT_DIR/e2e_api_deployments.sh"
+create_api_test_releases
 
-# A6: Release CRUD.
-API_RELEASE=$(api_post '{"version":"v1"}' "$BASE/api/v1/projects/$API_PROJECT_ID/releases")
-API_RELEASE_ID=$(echo "$API_RELEASE" | python3 -c "$JSON_ID_FILTER")
-[[ -n "$API_RELEASE_ID" ]] || { echo "FAIL: create release did not return id: $API_RELEASE"; exit 1; }
 DELETE_RELEASE=$(api_post '{"version":"delete-api"}' "$BASE/api/v1/projects/$API_PROJECT_ID/releases")
 DELETE_RELEASE_ID=$(echo "$DELETE_RELEASE" | python3 -c "$JSON_ID_FILTER")
 RELEASE_DELETE_URL="$BASE/api/v1/projects/$API_PROJECT_ID/releases/$DELETE_RELEASE_ID"
@@ -1672,33 +1653,7 @@ done
 }
 echo "  Deployment cancelled: OK"
 
-# A8: Log streaming (ndjson). Use a fresh step + release + deployment so we can
-# read at least one line from the live stream and then cancel it.
-API_LOG_STEP=$(api_post "{\"name\":\"streamer\",\"script_body\":\"for i in 1 2 3; do echo api-line-\$i; sleep 0.1; done\",\"container_image\":\"$BASH_IMAGE\"}" \
-    "$BASE/api/v1/projects/$API_PROJECT_ID/steps")
-API_LOG_RELEASE=$(api_post '{"version":"v2"}' "$BASE/api/v1/projects/$API_PROJECT_ID/releases")
-API_LOG_RELEASE_ID=$(echo "$API_LOG_RELEASE" | python3 -c "$JSON_ID_FILTER")
-API_LOG_DEP=$(api_post "{\"release_id\":$API_LOG_RELEASE_ID,\"environment_id\":$API_ENV_ID}" \
-    "$BASE/api/v1/projects/$API_PROJECT_ID/deployments")
-API_LOG_DEP_ID=$(echo "$API_LOG_DEP" | python3 -c "$JSON_ID_FILTER")
-
-for i in {1..300}; do
-    API_LOG_STATUS=$(api_get "$BASE/api/v1/deployments/$API_LOG_DEP_ID/status" | python3 -c "$JSON_STATUS_FILTER")
-    if [[ "$API_LOG_STATUS" =~ ^($TERMINAL_STATUS_PATTERN)$ ]]; then break; fi
-    sleep 0.1
-done
-[[ "$API_LOG_STATUS" =~ ^($TERMINAL_STATUS_PATTERN)$ ]] || {
-    echo "FAIL: log deployment did not finish, status=$API_LOG_STATUS"
-    exit 1
-}
-
-# Read the ndjson stream. The stream replays historical logs first, so we should
-# get a line almost immediately; cap the connection at 5s to avoid hanging.
-LOGS=$(curl -s -m 5 -H "Authorization: Bearer $API_TOKEN" \
-    "$BASE/api/v1/deployments/$API_LOG_DEP_ID/logs/stream?format=ndjson") || true
-LOG_LINE=$(echo "$LOGS" | sed -n '1p')
-echo "$LOG_LINE" | python3 -c "import sys,json; d=json.load(sys.stdin); assert 'line' in d; print('ndjson line OK')"
-echo "  Log streaming (ndjson): OK"
+check_api_log_replay
 
 assert_log_stream "/deployments/$API_LOG_DEP_ID/logs/stream" 'data:'
 assert_log_stream "/api/v1/deployments/$API_LOG_DEP_ID/logs/stream" 'data:'

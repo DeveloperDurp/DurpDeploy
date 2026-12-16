@@ -4,21 +4,20 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"durpdeploy/internal/db"
-	"durpdeploy/internal/migrate"
 	"durpdeploy/internal/mssqldriver"
 	"durpdeploy/internal/pgdriver"
 )
 
 type deploymentCreationEngine struct {
-	name     string
-	dsn      string
-	driver   string
-	migrated bool
+	name   string
+	dsn    string
+	driver string
 }
 
 func forEachDeploymentCreationEngine(
@@ -26,8 +25,15 @@ func forEachDeploymentCreationEngine(
 	test func(*testing.T, string),
 ) {
 	t.Helper()
-	for _, name := range []string{"SQLite", "PostgreSQL", "SQLServer"} {
+	// Let an idle coverage worker start another case while a backend finishes.
+	// The repository shard limits concurrent database tests to two.
+	if os.Getenv("COVERAGE_SHARD") == "repository" {
+		t.Parallel()
+	}
+	// Start the slowest backend first when Go permits only two workers.
+	for _, name := range []string{"SQLServer", "PostgreSQL", "SQLite"} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			test(t, name)
 		})
 	}
@@ -38,9 +44,7 @@ func newDeploymentCreationEngine(
 	name string,
 ) deploymentCreationEngine {
 	t.Helper()
-	engine := deploymentCreationEngineForDSN(t, name, RepositoryDatabaseDSN)
-	engine.migrated = true
-	return engine
+	return deploymentCreationEngineForDSN(t, name, repositoryDatabaseDSN)
 }
 
 const repositoryLockTestDeadline = 150 * time.Millisecond
@@ -86,47 +90,29 @@ func deploymentCreationEngineForDSN(
 	}
 }
 
+func (engine deploymentCreationEngine) open(t *testing.T) *sql.DB {
+	t.Helper()
+	conn, err := sql.Open(engine.driver, engine.dsn)
+	if err != nil {
+		t.Fatalf("open %s: %v", engine.name, err)
+	}
+	t.Cleanup(func() {
+		if err := conn.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := conn.PingContext(t.Context()); err != nil {
+		t.Fatalf("ping %s: %v", engine.name, err)
+	}
+	return conn
+}
+
 func openDeploymentCreationEngine(
 	t *testing.T,
 	engine deploymentCreationEngine,
 ) (*Repository, *Repository) {
 	t.Helper()
-	var (
-		primary *sql.DB
-		err     error
-	)
-	if engine.migrated {
-		primary, err = sql.Open(engine.driver, engine.dsn)
-		if err == nil {
-			err = primary.Ping()
-		}
-	} else {
-		primary, err = migrate.Run(engine.dsn)
-	}
-	if err != nil {
-		if primary != nil {
-			_ = primary.Close()
-		}
-		t.Fatalf("open %s: %v", engine.name, err)
-	}
-	t.Cleanup(func() {
-		if err := primary.Close(); err != nil {
-			t.Error(err)
-		}
-	})
-	secondary, err := sql.Open(engine.driver, engine.dsn)
-	if err != nil {
-		t.Fatalf("open second %s connection: %v", engine.name, err)
-	}
-	t.Cleanup(func() {
-		if err := secondary.Close(); err != nil {
-			t.Error(err)
-		}
-	})
-	if err := secondary.Ping(); err != nil {
-		t.Fatalf("ping second %s connection: %v", engine.name, err)
-	}
-	first, second := New(primary), New(secondary)
+	first, second := New(engine.open(t)), New(engine.open(t))
 	seedDeploymentCreationRace(t, first)
 	return first, second
 }

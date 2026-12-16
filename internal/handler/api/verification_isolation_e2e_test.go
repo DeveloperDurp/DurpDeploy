@@ -62,12 +62,21 @@ echo verification-isolated`
 	logs := string(f.api(t, "GET", "/api/v1"+path+"/logs", nil, 200))
 	page := html.UnescapeString(f.web(t, "GET", path, nil, 200))
 	encoded := base64.StdEncoding.EncodeToString([]byte(target))
-	for _, output := range []string{logs, page} {
-		if strings.Contains(output, encoded) ||
-			strings.Contains(output, "inline-private-proof") ||
-			!strings.Contains(output, "verification-isolated") ||
-			!strings.Contains(output, "project-image-ran") {
-			t.Fatal("verification isolation or ordinary image execution failed")
+	for source, output := range map[string]string{
+		"API logs": logs, "deployment page": page,
+	} {
+		// Report each condition without printing potentially private output.
+		if strings.Contains(output, encoded) {
+			t.Errorf("%s exposed the encoded verification script", source)
+		}
+		if strings.Contains(output, "inline-private-proof") {
+			t.Errorf("%s exposed the private verification value", source)
+		}
+		if !strings.Contains(output, "verification-isolated") {
+			t.Errorf("%s lacked the verification marker", source)
+		}
+		if !strings.Contains(output, "project-image-ran") {
+			t.Errorf("%s lacked the project image marker", source)
 		}
 	}
 }

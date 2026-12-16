@@ -63,11 +63,10 @@ func testConfiguredContainerResources(t *testing.T, raised, approval bool) {
 	deployment := verificationDeploy(t, f, release)
 	path := fmt.Sprintf("/api/v1/deployments/%d", deployment.ID)
 	waitVerificationLog(t, f, path, "filesystem-budget-confirmed")
-	filter := "--filter=label=io.durpdeploy.namespace=" +
-		os.Getenv("DURPDEPLOY_CONTAINER_RUNTIME") + ":" +
+	engine := os.Getenv("DURPDEPLOY_CONTAINER_RUNTIME")
+	filter := "--filter=label=io.durpdeploy.namespace=" + engine + ":" +
 		os.Getenv("DURPDEPLOY_CONTAINER_NAMESPACE")
-	ids := strings.Fields(stagingRuntime(t, "ps", "--quiet", filter))
-	require.Len(t, ids, 2, "workload and staging helper must remain available")
+	ids := waitStagingPolicyContainers(t, engine, filter, 2)
 	inspectConfiguredHelperResources(t, ids, limits)
 	f.api(t, "POST", path+"/cancel", nil, 200)
 	waitVerificationStatus(t, f, deployment.ID, "cancelled")

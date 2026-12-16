@@ -9,6 +9,7 @@ import (
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/migrate"
 	"durpdeploy/internal/repository"
+	"durpdeploy/internal/testutil/sqlitefixture"
 )
 
 type identityLink struct {
@@ -23,12 +24,9 @@ type identitySession struct {
 
 func newIdentityRepository(t *testing.T) *repository.Repository {
 	t.Helper()
-	conn, err := migrate.Run(":memory:?_pragma=foreign_keys(1)")
-	if err != nil {
-		t.Fatalf("migrate database: %v", err)
-	}
+	conn := sqlitefixture.Open(t, filepath.Join(t.TempDir(), "identity.db"),
+		"_pragma=foreign_keys(1)")
 	conn.SetMaxOpenConns(1)
-	t.Cleanup(func() { _ = conn.Close() })
 	return repository.New(conn)
 }
 
@@ -36,8 +34,11 @@ func newConcurrentIdentityRepositories(
 	t *testing.T,
 ) (*repository.Repository, *repository.Repository) {
 	t.Helper()
-	dsn := "file:" + filepath.Join(t.TempDir(), "identity.db") +
-		"?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)"
+	dsn := sqlitefixture.DSN(
+		t,
+		filepath.Join(t.TempDir(), "identity.db"),
+		"_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)",
+	)
 	first, err := migrate.Run(dsn)
 	if err != nil {
 		t.Fatalf("migrate first database handle: %v", err)

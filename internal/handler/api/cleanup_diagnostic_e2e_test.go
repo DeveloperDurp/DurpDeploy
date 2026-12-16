@@ -3,6 +3,7 @@
 package api_test
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"strings"
@@ -79,5 +80,15 @@ volume) if [ "$4" = rm ]; then printf 'volume is in use cleanup-secret-1484\n'; 
 }
 
 func TestDeploymentStagingCleanupDiagnosticAPIWebE2E(t *testing.T) {
-	stagingCleanupDiagnosticE2E(t)
+	f, deployment := stagingCleanupDiagnosticE2E(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	_, err := f.completionEvent(ctx, deployment.ID)
+	want := fmt.Sprintf(
+		"deployment %d: cleanup_unconfirmed (remove staging volume)",
+		deployment.ID,
+	)
+	if err == nil || err.Error() != want {
+		t.Fatal("completion did not report only the failed cleanup operation")
+	}
 }

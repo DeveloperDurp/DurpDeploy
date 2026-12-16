@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"go.yaml.in/yaml/v3"
@@ -68,15 +69,22 @@ func TestSonarPipelineEventsAndDependencies(t *testing.T) {
 				addIncludedJobs(t, include.Local, include.Rules, env, included)
 			}
 			for name, want := range map[string]bool{
+				"api-token-telemetry": slices.Contains(
+					env, "CI_PIPELINE_SOURCE=merge_request_event",
+				),
 				"coverage":                  fixture.coverage,
 				"coverage-api":              fixture.coverage,
+				"coverage-api-no-ansible":   fixture.coverage,
 				"coverage-repository":       fixture.coverage,
 				"coverage-handlers":         fixture.coverage,
+				"coverage-server":           extended,
 				"coverage-migrations":       fixture.coverage,
 				"coverage-handler-binaries": fixture.coverage,
 				"ansible-test-image":        fixture.coverage,
 				"coverage-test-binaries":    fixture.coverage,
+				"test-assets":               fixture.coverage,
 				"browser-test-binary":       extended,
+				"sqlite-test-template":      extended,
 				"sonarcloud":                fixture.sonar,
 			} {
 				checkSonarEventJob(t, name, want, jobs, included, env)
@@ -85,12 +93,11 @@ func TestSonarPipelineEventsAndDependencies(t *testing.T) {
 				return
 			}
 			want := []string{
-				"api-1", "api-2", "handlers", "repository", "migrations", "core",
+				"api-1", "api-2", "api-3", "api-4", "api-5", "api-6",
+				"handlers", "repository", "migrations", "core",
 			}
 			if extended {
-				want = append(want,
-					"api-3", "api-4", "api-5", "api-6",
-					"handlers-2", "repository-2", "core-server")
+				want = append(want, "handlers-2", "core-server")
 			}
 			got := enabledCoverageShards(t, jobs, env)
 			slices.Sort(got)
@@ -102,8 +109,10 @@ func TestSonarPipelineEventsAndDependencies(t *testing.T) {
 	}
 	for _, name := range []string{
 		"coverage", "coverage-api", "coverage-repository", "sonarcloud",
+		"coverage-api-no-ansible",
 		"coverage-test-binaries", "coverage-handlers", "coverage-handler-binaries",
-		"coverage-migrations",
+		"test-assets",
+		"coverage-migrations", "coverage-server",
 		"ansible-test-image",
 	} {
 		if jobs[name].allowsFailure() {
@@ -113,7 +122,9 @@ func TestSonarPipelineEventsAndDependencies(t *testing.T) {
 	if jobs["sonarcloud"].Environment.Name != "sonar" ||
 		!jobs["sonarcloud"].needs("coverage") ||
 		!jobs["sonarcloud"].needs("coverage-api") ||
+		!jobs["sonarcloud"].needs("coverage-api-no-ansible") ||
 		!jobs["sonarcloud"].needs("coverage-handlers") ||
+		!jobs["sonarcloud"].needs("coverage-server") ||
 		!jobs["sonarcloud"].needs("coverage-migrations") ||
 		!jobs["sonarcloud"].needs("coverage-repository") {
 		t.Fatal("scanner must use the existing credential scope and coverage")
@@ -133,15 +144,34 @@ func TestAPICoverageDownloadsOnlyItsTestArtifacts(t *testing.T) {
 		len(coverage.Cache.Content) != 0 {
 		t.Fatal("API coverage must skip the Go build cache download")
 	}
+	other := jobs["coverage-api-no-ansible"]
+	if !other.needs("lint") || !other.needs("coverage-test-binaries") ||
+		len(other.Needs) != 2 {
+		t.Fatal("API shards without Ansible need only lint and the test build")
+	}
 	paths := []string{"artifacts/coverage/", "artifacts/ci-build-diagnostics/"}
 	for _, name := range []string{
 		"coverage-api", "coverage-repository", "coverage-handlers", "coverage",
-		"coverage-migrations",
+		"coverage-api-no-ansible",
+		"coverage-migrations", "coverage-server",
 	} {
 		artifacts := jobs[name].Artifacts
 		if artifacts.When != "always" || !slices.Equal(artifacts.Paths, paths) {
 			t.Errorf("%s must upload only coverage and diagnostics", name)
 		}
+	}
+}
+
+func TestRepositoryCoverageRunsTheWholePackage(t *testing.T) {
+	script := strings.Join(pipeline(t)["coverage-repository"].Script, "\n")
+	if !strings.Contains(script, "./internal/repository") ||
+		!strings.Contains(script, "-tags=e2e -covermode=set -coverpkg=./...") ||
+		!strings.Contains(
+			script,
+			`scripts/ci_paired_coverage.sh "$COVERAGE_SHARD"`,
+		) ||
+		strings.Contains(script, "-test.run") {
+		t.Fatal("run the full repository package across both engine workers")
 	}
 }
 
@@ -186,6 +216,11 @@ func checkSonarEventJob(
 		return
 	}
 	for _, dependency := range jobs[name].Needs {
+		// Only full pipelines publish the separate server report.
+		if dependency.Job == "coverage-server" && dependency.Optional &&
+			!rulesEnabled(t, jobs["coverage-server"].Rules, env) {
+			continue
+		}
 		if !included[dependency.Job] ||
 			!rulesEnabled(t, jobs[dependency.Job].Rules, env) {
 			t.Errorf("%s needs excluded %s", name, dependency.Job)
@@ -195,27 +230,38 @@ func checkSonarEventJob(
 
 var ruleRegex = regexp.MustCompile(` =~ /([^/]+)/`)
 var ruleNull = regexp.MustCompile(`\$([A-Z0-9_]+) == null`)
+var ruleMatches sync.Map
 
 // Evaluate the fixture rules without using variables from the host environment.
 func rulesEnabled(t *testing.T, rules []rule, env []string) bool {
 	t.Helper()
 	for _, rule := range rules {
-		if rule.If != "" {
-			expression := ruleRegex.ReplaceAllString(rule.If, " =~ $1")
-			expression = ruleNull.ReplaceAllString(expression, "! -v $1")
-			cmd := exec.Command("bash", "-c", "[[ "+expression+" ]]")
-			cmd.Env = env
-			if output, err := cmd.CombinedOutput(); err != nil {
-				if exit, ok := err.(*exec.ExitError); !ok ||
-					exit.ExitCode() != 1 {
-					t.Fatalf("rule %s: %v: %s", rule.If, err, output)
-				}
-				continue
-			}
+		if rule.If == "" || matchesRule(t, rule.If, env) {
+			return rule.When != "never"
 		}
-		return rule.When != "never"
 	}
 	return rules == nil
+}
+
+func matchesRule(t *testing.T, condition string, env []string) bool {
+	t.Helper()
+	// Jobs share conditions. Keep the fixture order because overrides come last.
+	key := [2]string{condition, strings.Join(env, "\x00")}
+	if match, ok := ruleMatches.Load(key); ok {
+		return match.(bool)
+	}
+	expression := ruleRegex.ReplaceAllString(condition, " =~ $1")
+	expression = ruleNull.ReplaceAllString(expression, "! -v $1")
+	cmd := exec.Command("bash", "-c", "[[ "+expression+" ]]")
+	cmd.Env = append([]string{}, env...)
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 1 {
+			t.Fatalf("rule %s: %v: %s", condition, err, output)
+		}
+	}
+	ruleMatches.Store(key, err == nil)
+	return err == nil
 }
 
 func coverageFixtureShards(
@@ -238,7 +284,8 @@ func enabledCoverageShards(
 	shards := []string{}
 	for _, name := range []string{
 		"coverage-api", "coverage-repository", "coverage-handlers", "coverage",
-		"coverage-migrations",
+		"coverage-api-no-ansible",
+		"coverage-migrations", "coverage-server",
 	} {
 		coverage := jobs[name]
 		for _, matrix := range coverage.Parallel.Matrix {

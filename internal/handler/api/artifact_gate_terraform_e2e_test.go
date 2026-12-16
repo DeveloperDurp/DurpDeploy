@@ -253,6 +253,9 @@ cp -a /tmp/context "$DURPDEPLOY_STAGE_DIR/context"`,
 		f,
 		verificationRelease(t, f, "terraform-network-noop"),
 	)
+	// Automatic approval runs plan and apply in one wait. Give each
+	// the same budget as the two separate waits above.
+	f.completionTimeout *= 2
 	f.completion(t, noopDeploy.ID, events.DeploymentSucceeded)
 	var noopGates []pages.ArtifactGateInfo
 	if err := json.Unmarshal(

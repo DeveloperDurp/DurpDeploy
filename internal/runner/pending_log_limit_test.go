@@ -2,7 +2,6 @@ package runner
 
 import (
 	"context"
-	"durpdeploy/internal/testutil"
 	"errors"
 	"fmt"
 	"strings"
@@ -10,8 +9,8 @@ import (
 
 	"durpdeploy/internal/config"
 	"durpdeploy/internal/db"
-	"durpdeploy/internal/migrate"
 	"durpdeploy/internal/repository"
+	"durpdeploy/internal/testutil/sqlitefixture"
 )
 
 func TestPendingLogLimitDropsAmbiguousOutputAndKeepsState(t *testing.T) {
@@ -25,11 +24,7 @@ func TestPendingLogLimitDropsAmbiguousOutputAndKeepsState(t *testing.T) {
 func testPendingLogLimit(t *testing.T, limit int) {
 	t.Helper()
 	// Given: output with no safe newline is retained for redaction.
-	conn, err := migrate.Run(":memory:?_pragma=foreign_keys(1)")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { testutil.Close(t, conn) })
+	conn := sqlitefixture.Memory(t)
 	settings := config.Defaults()
 	settings.Limits.Logs.PendingBytes = int64(limit)
 	if err := settings.Limits.Validate(); err != nil {

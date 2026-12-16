@@ -49,12 +49,15 @@ func TestLoginCrossOriginBrowserE2E(t *testing.T) {
 	)
 	t.Cleanup(attacker.Close)
 	attackerURL := strings.Replace(attacker.URL, "127.0.0.1", "localhost", 1)
+	// Share only the private process. Each case gets a fresh browser context.
+	endpoint := packageBrowserEndpoint(t)
 	for mode, base := range map[string]string{"direct": direct.URL, "caddy": proxy} {
 		for _, authenticated := range []bool{false, true} {
 			t.Run(
 				fmt.Sprintf("%s/victim=%t", mode, authenticated),
 				func(t *testing.T) {
-					checkLoginOriginBrowser(t, f, base, mode, attackerURL,
+					b := privateHTTPSContext(t, endpoint)
+					b.checkLoginOrigin(t, f, base, mode, attackerURL,
 						authenticated, observations)
 				},
 			)
@@ -62,12 +65,33 @@ func TestLoginCrossOriginBrowserE2E(t *testing.T) {
 	}
 }
 
-func checkLoginOriginBrowser(
-	t *testing.T, f *artifactE2E, base, mode, attackerURL string,
+func (b *packageBrowser) checkLoginOrigin(
+	t *testing.T, f *artifactE2E,
+	base, mode, attackerURL string,
 	authenticated bool, observations <-chan loginOriginObservation,
 ) {
 	t.Helper()
-	b := startLivePackageBrowser(t, base)
+	// Establish HTTPS before the one-shot form submission. Only the read-only
+	// probe may repeat if Chromium loses the first connection during startup.
+	health := base + "/api/v1/healthz"
+	for attempt := range 2 {
+		var nav struct {
+			ErrorText string `json:"errorText"`
+		}
+		b.call(t, "Page.navigate", map[string]string{"url": health}, &nav)
+		if nav.ErrorText == "" {
+			break
+		}
+		if attempt == 1 || (nav.ErrorText != "net::ERR_CONNECTION_CLOSED" &&
+			nav.ErrorText != "net::ERR_CONNECTION_RESET" &&
+			nav.ErrorText != "net::ERR_NETWORK_CHANGED") {
+			t.Fatalf("browser HTTPS probe: %s", nav.ErrorText)
+		}
+		t.Logf("retry browser HTTPS probe: %s", nav.ErrorText)
+	}
+	b.wait(t, fmt.Sprintf(`location.href === %q &&
+document.readyState === 'complete' &&
+performance.getEntriesByType('navigation')[0].responseStatus === 200`, health))
 	if authenticated {
 		b.setBackTestSession(t, base, f.session)
 	}
@@ -116,8 +140,11 @@ document.body.textContent.trim() === 'Forbidden'`, base+"/login"))
 	} else {
 		b.wait(t, `location.pathname === '/login' && document.querySelector('#login-email')`)
 	}
+	// Consume this case's POST even if the browser fails during MFA.
+	defer checkLoginOriginObservation(
+		t, observations, "same-origin", base, base,
+	)
 	checkLoginOriginBrowserMFA(t, f, b, base, mode, authenticated)
-	checkLoginOriginObservation(t, observations, "same-origin", base, base)
 }
 
 func checkLoginOriginObservation(

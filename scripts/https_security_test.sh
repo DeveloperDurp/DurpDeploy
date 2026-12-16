@@ -47,10 +47,15 @@ containers=()
 stage=setup
 stack=
 cleanup_failed=0
+build_pid=
 
 finish() {
     local result=$? name label diagnostic phase=runtime reason=runtime-or-timeout
     trap - EXIT INT TERM HUP
+    if [[ -n $build_pid ]]; then
+        kill -TERM "$build_pid" 2>/dev/null || true
+        wait "$build_pid" || true
+    fi
     for name in "${containers[@]}"; do
         if engine container inspect "$name" >"$private/inspect.json" 2>/dev/null; then
             label=$(jq -r '.[0].Config.Labels["io.durpdeploy.transport-run"]' "$private/inspect.json")
@@ -107,25 +112,34 @@ trap finish EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM HUP
 
-stage=tool-build
-phase_started=$SECONDS
+# The image and the Go binaries use separate outputs. Join before fixture startup.
+build_started=$SECONDS
 if ((build_tools)); then
     timeout --signal=TERM --kill-after=10s 10m "$runtime" "${engine_args[@]}" build \
-        -f Dockerfile.transport-security -t "$tools_image" . >"$private/tools.log" 2>&1 || {
-        tool_build_exit=$?
-        printf 'Transport tools image build failed (exit %d after %ds)\n' \
-            "$tool_build_exit" "$((SECONDS - phase_started))" >&2
-        exit "$tool_build_exit"
-    }
+        -f Dockerfile.transport-security -t "$tools_image" . >"$private/tools.log" 2>&1 &
+    build_pid=$!
 fi
-printf 'Transport %s: %ss\n' "$stage" "$((SECONDS - phase_started))"
 stage=tool-compile
 phase_started=$SECONDS
-CGO_ENABLED=0 go build -o "$private/transportcheck" ./scripts/transportcheck
-CGO_ENABLED=0 go test -c -tags=e2e,transportsecurity,packagebrowser \
-    -o "$private/transport-browser.test" ./internal/handler/api
+build_cache=()
+if [[ ${GITLAB_CI:-} == true ]]; then
+    build_cache=(bash scripts/ci_go_build_cache.sh)
+fi
+"${build_cache[@]}" bash scripts/transport_build.sh "$private"
 chmod 755 "$private/transportcheck" "$private/transport-browser.test"
 printf 'Transport test compilation: %ss\n' "$((SECONDS - phase_started))"
+if [[ -n $build_pid ]]; then
+    stage=tool-build
+    tool_build_exit=0
+    wait "$build_pid" || tool_build_exit=$?
+    build_pid=
+    if ((tool_build_exit)); then
+        printf 'Transport tools image build failed (exit %d after %ds)\n' \
+            "$tool_build_exit" "$((SECONDS - build_started))" >&2
+        exit "$tool_build_exit"
+    fi
+    printf 'Transport image and test compilation: %ss\n' "$((SECONDS - build_started))"
+fi
 stage=fixture-startup
 phase_started=$SECONDS
 DEV_STACK_PROFILE=security DEV_STACK_IMAGE=${HTTPS_SECURITY_APP_IMAGE:-} \
@@ -216,6 +230,15 @@ for service in app caddy; do
 done
 "$private/transportcheck" listeners <"$private/listeners.json" >"$report/listeners.json"
 
+# Reuse the host binary, but keep each phase in its own test process and cleanup session.
+run_transport_tests() (
+    local test_timeout=$1 selection=$2
+    shift 2
+    cd "$root/internal/handler/api" || exit 1
+    exec bash "$root/scripts/go_test.sh" --binary "$private/transport-api.test" \
+        -test.paniconexit0 -test.count=1 -test.v -test.timeout="$test_timeout" -test.run "$selection" "$@"
+)
+
 zap_har=
 if [[ ${HTTPS_SECURITY_PASSIVE_ZAP:-false} == true ]]; then
     source scripts/transport_zap.sh
@@ -223,10 +246,11 @@ if [[ ${HTTPS_SECURITY_PASSIVE_ZAP:-false} == true ]]; then
     zap_har="$private/fixture.har"
 fi
 stage=api-web
+# The forwarding and framing tests run below with their own fixture state.
 HTTPS_SECURITY_FIXTURE="$private/fixture.json" HTTPS_SECURITY_PASSIVE_REPORT="$report/passive-headers.json" \
     HTTPS_SECURITY_ZAP_HAR="$zap_har" HTTPS_SECURITY_ZAP_PROVISION= \
-    DURPDEPLOY_PACKAGE_UI_EVIDENCE="$report/screenshots" bash scripts/go_test.sh \
-    -tags=e2e,transportsecurity -count=1 -timeout=3m -v -run '^TestTransport' ./internal/handler/api \
+    DURPDEPLOY_PACKAGE_UI_EVIDENCE="$report/screenshots" run_transport_tests 3m '^TestTransport' \
+    -test.skip '^TestTransport(ForwardingPeer|FramingHeaders)E2E$' \
     >"$private/api.log" 2>&1
 grep -Eq '^--- PASS: TestTransportCookiesAPIWebE2E \(' "$private/api.log" || {
     echo 'Authenticated transport case did not pass' >&2
@@ -295,9 +319,9 @@ if [[ $mode == full ]]; then
             engine cp --archive=false "$private/ec.crt" "$proxy:/config/cert.pem"
             engine cp --archive=false "$private/ec.key" "$proxy:/config/key.pem"
             engine exec "$proxy" caddy reload --force --config /config/security.json >"$private/reload.log" 2>&1
-            HTTPS_SECURITY_FIXTURE="$private/fixture.json" bash scripts/go_test.sh \
-                -tags=e2e,transportsecurity -count=1 -timeout=2m -run '^TestTransportTLSAPIWebE2E$' \
-                ./internal/handler/api >"$private/ec-api.log" 2>&1
+            HTTPS_SECURITY_FIXTURE="$private/fixture.json" run_transport_tests 2m \
+                '^TestTransportTLSAPIWebE2E$' >"$private/ec-api.log" 2>&1
+            grep -q '^--- PASS: TestTransportTLSAPIWebE2E ' "$private/ec-api.log"
         fi
         create_check "$stack-tls-$key_type" "$payload_image" --ip "$proxy_ip" "https://$stack.localhost:443"
         timeout --signal=TERM --kill-after=5s 5m "$runtime" "${engine_args[@]}" start --attach \
@@ -306,9 +330,9 @@ if [[ $mode == full ]]; then
     done
 fi
 stage=framing-headers
-if HTTPS_SECURITY_FIXTURE="$private/fixture.json" bash scripts/go_test.sh \
-    -tags=e2e,transportsecurity,framingsecurity -count=1 -timeout=1m \
-    -run '^TestTransportFramingHeadersE2E$' ./internal/handler/api >"$private/framing.log" 2>&1; then
+if HTTPS_SECURITY_FIXTURE="$private/fixture.json" run_transport_tests 1m \
+    '^TestTransportFramingHeadersE2E$' >"$private/framing.log" 2>&1 &&
+    grep -q '^--- PASS: TestTransportFramingHeadersE2E ' "$private/framing.log"; then
     printf '{"passed":true}\n' >"$report/framing.json"
 else
     printf '{"passed":false,"check":"framing-headers"}\n' >"$report/framing.json"

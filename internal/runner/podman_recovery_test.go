@@ -2,15 +2,14 @@ package runner
 
 import (
 	"database/sql"
-	"durpdeploy/internal/testutil"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"durpdeploy/internal/db"
-	"durpdeploy/internal/migrate"
 	"durpdeploy/internal/repository"
+	"durpdeploy/internal/testutil/sqlitefixture"
 )
 
 func TestPodmanStartupRemovesNamespacedOrphans(t *testing.T) {
@@ -93,11 +92,7 @@ esac
 		"unix:///run/podman/podman.sock",
 	)
 	t.Setenv("DURPDEPLOY_CONTAINER_NAMESPACE", "test-suite")
-	conn, err := migrate.Run(":memory:?_pragma=foreign_keys(1)")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { testutil.Close(t, conn) })
+	conn := sqlitefixture.Memory(t)
 	conn.SetMaxOpenConns(1)
 	repo := repository.New(conn)
 	project, err := repo.Queries.CreateProject(
@@ -230,11 +225,7 @@ esac
 	t.Setenv("DURPDEPLOY_CONTAINER_URL",
 		"unix:///run/podman/podman.sock")
 	t.Setenv("DURPDEPLOY_CONTAINER_NAMESPACE", "new-namespace")
-	conn, err := migrate.Run(":memory:?_pragma=foreign_keys(1)")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { testutil.Close(t, conn) })
+	conn := sqlitefixture.Memory(t)
 	conn.SetMaxOpenConns(1)
 	repo := repository.New(conn)
 	project, err := repo.Queries.CreateProject(

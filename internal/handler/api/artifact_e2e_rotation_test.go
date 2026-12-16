@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/events"
@@ -220,6 +221,8 @@ func (f *artifactE2E) createArtifactRelease(
 	script string,
 ) (db.PackageRepository, db.Release) {
 	t.Helper()
+	// A pinned package needs both a staging container and a Bash workload.
+	f.completionTimeout = max(f.completionTimeout, time.Minute)
 	body := f.api(
 		t,
 		"PUT",

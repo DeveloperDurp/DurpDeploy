@@ -75,6 +75,7 @@ try {
   assert.equal(await page.locator('#runbook-version-form input[name="step_variable_names"]').nth(1).inputValue(), "REMOTE_TOKEN");
   await page.locator('#runbook-version-form button').filter({ hasText: /^Edit$/ }).nth(1).click();
   await editor.locator('select[name="step_target"]').selectOption("local");
+  await editor.locator('input[name="step_variable_names"]').fill("BARE_PATH_VAR");
   await editor.locator('input[name="step_image"]:not([type="hidden"])').fill(bashImage);
   await editor.getByRole("button", { name: "Save", exact: true }).click();
   await page.getByRole("button", { name: "Create new version", exact: true }).click();
@@ -137,11 +138,15 @@ try {
   await executeForm.locator('select[name="environment_id"]').selectOption(environmentID);
   await executeForm.getByRole("button", { name: "Run book" }).click();
   await page.waitForURL(/\/runbooks\/executions\/\d+$/);
-  await assert.doesNotReject(() => page.getByText("browser-runbook-step").first().waitFor({ timeout: 10000 }));
-  assert.equal(await page.getByRole("button", { name: "Retry" }).count(), 0);
-  await page.getByRole("button", { name: "Retry" }).waitFor({ timeout: 15000 });
-  await page.getByRole("button", { name: "Retry" }).click();
-  await page.waitForURL(/\/runbooks\/executions\/\d+$/);
+  const originalPath = new URL(page.url()).pathname;
+  const retry = page.getByRole("button", { name: "Retry" });
+  await page.getByText("browser-runbook-step", { exact: true }).waitFor({ timeout: 30000 });
+  assert.equal(await retry.count(), 0);
+  await retry.waitFor({ timeout: 60000 });
+  assert.equal(await page.locator("#status-badge").getAttribute("data-deployment-status"), "succeeded");
+  page.once("dialog", (dialog) => dialog.accept());
+  await retry.click();
+  await page.waitForURL(url => url.pathname !== originalPath && /\/runbooks\/executions\/\d+$/.test(url.pathname));
   await page.goto(`${base}/projects/${projectID}/runbooks?offset=1`);
   const savedBook = page.locator(`[data-resource-card] a[href="/projects/${projectID}/runbooks/${runbookID}"]`);
   assert.equal(await savedBook.isVisible(), true);

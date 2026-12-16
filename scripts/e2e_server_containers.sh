@@ -66,8 +66,7 @@ docker info >/dev/null
 cd "$root"
 bash scripts/npm_install.sh
 # Resolve the pinned staging and verification images before execution deadlines start.
-bash scripts/ci_fixture_images.sh staging docker
-bash scripts/ci_fixture_images.sh verification docker
+make -j2 ci-coverage-staging ci-coverage-verification
 dockerhub_prefix=${DURPDEPLOY_DOCKERHUB_MIRROR:-docker.io}
 dockerhub_prefix=${dockerhub_prefix%/}
 mcr_prefix=${DURPDEPLOY_MCR_MIRROR:-mcr.microsoft.com}
@@ -75,19 +74,17 @@ mcr_prefix=${mcr_prefix%/}
 bash_fixture=${DURPDEPLOY_E2E_BASH_IMAGE:-$dockerhub_prefix/library/bash:5.2}
 python_fixture=${DURPDEPLOY_E2E_PYTHON_IMAGE:-$dockerhub_prefix/library/python:3.12-alpine}
 pwsh_fixture=${DURPDEPLOY_E2E_PWSH_IMAGE:-$mcr_prefix/powershell:latest}
-# Client-only scenarios must not depend on a previous host scenario's pulls.
-for fixture_image in \
-	"$bash_fixture" \
-	"$python_fixture" \
-	"$pwsh_fixture"; do
-	bash scripts/ensure_fixture_image.sh "$fixture_image" docker
-done
+# Start the largest image first and bound concurrent pulls per private daemon.
+fixtures=("$pwsh_fixture" "$python_fixture" "$bash_fixture")
+if [[ $scenario == all || $scenario == existing-server ]]; then
+	fixtures+=("${DURPDEPLOY_E2E_TERRAFORM_IMAGE:-$dockerhub_prefix/hashicorp/terraform:1.13.5}")
+fi
+printf '%s\0' "${fixtures[@]}" |
+	xargs -0 -P2 -I{} bash scripts/ensure_fixture_image.sh '{}' docker
 export DURPDEPLOY_SECRET_KEY
 DURPDEPLOY_SECRET_KEY=$(openssl rand -base64 32)
 
 if [[ $scenario == all || $scenario == existing-server ]]; then
-	terraform_fixture=${DURPDEPLOY_E2E_TERRAFORM_IMAGE:-$dockerhub_prefix/hashicorp/terraform:1.13.5}
-	bash scripts/ensure_fixture_image.sh "$terraform_fixture" docker
 	scenario_started=$SECONDS
 	bash scripts/e2e_build_server.sh "$tmp/durpdeploy"
 	# A disabled embedded agent must fail closed instead of running on the host.

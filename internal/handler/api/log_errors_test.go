@@ -24,7 +24,7 @@ func TestStructuredStreamStartupErrors(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			// Given: a missing deployment or an unavailable database.
-			h := newAPIHarness(t)
+			h := newHandlerHarness(t)
 			if test.brokenDB {
 				if err := h.repo.DB.Close(); err != nil {
 					t.Fatal(err)
@@ -59,7 +59,7 @@ func TestStructuredStreamStartupErrors(t *testing.T) {
 
 func TestStructuredStreamNonMemberWithHTMXHeader(t *testing.T) {
 	// Given: a non-member calling the API with an HTMX header.
-	h := newAPIHarness(t)
+	h := newHandlerHarness(t)
 	u := seedAPIUser(t, h.repo, "non-member@example.com", "deployer")
 	p := seedProject(t, h.repo)
 	e := seedEnv(t, h.repo)

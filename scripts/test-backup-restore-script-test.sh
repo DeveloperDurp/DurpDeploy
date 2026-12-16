@@ -171,6 +171,36 @@ if grep -Fxq -- '--remote' "$test_dir/engine"; then
 fi
 echo 'Cleanup runtime selection and SDK discovery: PASS'
 
+# Each concurrent check waits for its peer. Either failure must block CI.
+cat > "$test_dir/bin/bash" <<'BASH'
+#!/usr/bin/bash
+set -eu
+case "$1" in
+    */go_test.sh) job=restore; peer=cleanup ;;
+    scripts/test-backup-restore-cleanup.sh) job=cleanup; peer=restore ;;
+    *) exit 64 ;;
+esac
+touch "$RESTORE_TEST_DIR/$job"
+until [[ -e $RESTORE_TEST_DIR/$peer ]]; do sleep 0.02; done
+if [[ $job == "$RESTORE_TEST_FAIL" ]]; then exit 9; fi
+BASH
+for backend in postgres sqlite; do
+    for failure in none restore cleanup; do
+        mkdir "$test_dir/$backend-$failure"
+        status=0
+        RESTORE_TEST_OS=Linux RESTORE_TEST_ARCH=x86_64 RESTORE_TEST_FAIL=$failure \
+            RESTORE_TEST_DIR="$test_dir/$backend-$failure" PATH="$test_dir/bin:$PATH" \
+            DURPDEPLOY_RESTORE_BACKEND=$backend DURPDEPLOY_CONTAINER_RUNTIME=docker \
+            DURPDEPLOY_CI_API_TEST_BINARY="$test_dir/bin/go" \
+            DURPDEPLOY_RESTORE_SERVER_BINARY="$test_dir/bin/go" \
+            timeout 10s /usr/bin/bash "$root/scripts/test-backup-restore.sh" || status=$?
+        expected=9
+        if [[ $failure == none ]]; then expected=0; fi
+        [[ $status == "$expected" ]]
+    done
+    echo "Concurrent $backend recovery and cleanup failures: PASS"
+done
+
 cat > "$test_dir/bin/bash" <<'BASH'
 #!/usr/bin/bash
 set -eu

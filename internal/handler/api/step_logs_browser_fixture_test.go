@@ -7,6 +7,25 @@ import (
 	"testing"
 )
 
+// Each step has its own container. Fail if the browser never releases it.
+const waitForLogBrowser = `
+while [ ! -e /tmp/browser-ready ]; do
+    (( SECONDS < 60 )) || exit 1
+    sleep 0.1
+done
+`
+
+func (f *artifactE2E) resumeLogStep(
+	t *testing.T,
+	deploymentID int64,
+	name string,
+) {
+	t.Helper()
+	path := fmt.Sprintf("/api/v1/deployments/%d", deploymentID)
+	id := waitDeploymentStepContainer(t, f, path, name)
+	stagingRuntime(t, "exec", "--detach", id, "touch", "/tmp/browser-ready")
+}
+
 func (b *packageBrowser) setStepLogSession(
 	t *testing.T,
 	address, session string,

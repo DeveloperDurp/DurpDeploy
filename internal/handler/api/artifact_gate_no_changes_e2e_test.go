@@ -451,6 +451,8 @@ func addPlanApplySteps(
 	skipNoChanges bool,
 ) {
 	t.Helper()
+	// Match the gate fixture's budget for container startup and cleanup.
+	f.completionTimeout = max(f.completionTimeout, time.Minute)
 	f.api(t, "POST", f.base()+"/steps", map[string]any{
 		"name":                          "Terraform plan",
 		"container_image":               e2eBashImage(),
@@ -640,7 +642,11 @@ func testNoChangeManualFallbacks(t *testing.T) {
 		{
 			name: "failed producer script",
 			planScript: fmt.Sprintf(
-				`printf plan > "$DURPDEPLOY_STAGE_DIR/tfplan" && printf '%%s' '%s' > "$DURPDEPLOY_STAGE_DIR/review.json" && exit 1`,
+				`set -eu
+printf plan > "$DURPDEPLOY_STAGE_DIR/tfplan"
+printf '%%s' '%s' > "$DURPDEPLOY_STAGE_DIR/review.json"
+echo producer-wrote-plan
+exit 1`,
 				tfNoChangePlanJSON,
 			),
 			wantEvent: events.DeploymentFailed,
@@ -663,6 +669,14 @@ func testNoChangeManualFallbacks(t *testing.T) {
 				t.Fatal(err)
 			}
 			if sc.wantEvent == events.DeploymentFailed {
+				path := fmt.Sprintf(
+					"/api/v1/deployments/%d/logs.txt",
+					deployment.ID,
+				)
+				logs := string(f.api(t, "GET", path, nil, 200))
+				if !strings.Contains(logs, "producer-wrote-plan") {
+					t.Fatal("producer did not write its plan")
+				}
 				if len(gates) != 0 {
 					t.Fatalf("failed producer created gate: %+v", gates)
 				}

@@ -5,8 +5,11 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"errors"
+	"flag"
+	"fmt"
 	"net/netip"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -36,6 +39,31 @@ type Server struct {
 	templateErr  error
 }
 
+// Run starts both engines during the first tests in coverage shards that
+// require them. Each test still waits for its server through Server.Start.
+func Run(postgres, sqlServer *Server, run func() int) int {
+	var startup sync.WaitGroup
+	var pgErr, sqlErr error
+	switch os.Getenv("COVERAGE_SHARD") {
+	case "api-3", "core", "handlers", "migrations", "repository":
+		// Shard selection lists the tests in a separate process.
+		flag.Parse()
+		if flag.Lookup("test.list").Value.String() == "" &&
+			os.Getenv("DURPDEPLOY_RESILIENCE_PROFILE") != "controlled" {
+			startup.Go(func() { pgErr = postgres.Start("PostgreSQL") })
+			startup.Go(func() { sqlErr = sqlServer.Start("SQLServer") })
+		}
+	}
+	status := run()
+	startup.Wait()
+	err := errors.Join(pgErr, sqlErr, postgres.Close(), sqlServer.Close())
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "database fixture setup or cleanup:", err)
+		return 1
+	}
+	return status
+}
+
 func (server *Server) Close() error {
 	var err error
 	if server.admin != nil {
@@ -56,6 +84,7 @@ func (server *Server) start(name string) error {
 			postgres.WithDatabase("postgres"),
 			postgres.WithUsername("fixture"),
 			postgres.WithPassword(rand.Text()),
+			testutil.PostgresStorage(),
 			postgres.BasicWaitStrategies(),
 		}
 		if server.LoopbackOnly {
@@ -80,6 +109,7 @@ func (server *Server) start(name string) error {
 	} else {
 		_, server.dsn, err = testutil.StartSQLServer(ctx,
 			"harbor.durp.info/microsoft/mssql/server:2022-latest",
+			testutil.SQLServerTmpfs(),
 			func(c testcontainers.Container) { server.container = c },
 		)
 	}
@@ -90,8 +120,13 @@ func (server *Server) start(name string) error {
 	if err != nil {
 		return err
 	}
-	// Serialize database administration without limiting test connections.
-	server.admin.SetMaxOpenConns(1)
+	// Let both repository workers restore and drop independent SQL Server
+	// databases. Keep other fixtures on one administration connection.
+	if name == "SQLServer" && os.Getenv("COVERAGE_SHARD") == "repository" {
+		server.admin.SetMaxOpenConns(2)
+	} else {
+		server.admin.SetMaxOpenConns(1)
+	}
 	return server.admin.PingContext(ctx)
 }
 
@@ -105,13 +140,18 @@ func (server *Server) DSN(t *testing.T, engine string) string {
 
 func (server *Server) startForTest(t *testing.T, engine string) {
 	t.Helper()
+	if err := server.Start(engine); err != nil {
+		t.Fatalf("start shared %s fixture: %v", engine, err)
+	}
+}
+
+// Start lets TestMain start a fixture before the first database request.
+func (server *Server) Start(engine string) error {
 	if engine != "PostgreSQL" && engine != "SQLServer" {
-		t.Fatalf("unknown shared database engine %q", engine)
+		return fmt.Errorf("unknown shared database engine %q", engine)
 	}
 	server.once.Do(func() { server.err = server.start(engine) })
-	if server.err != nil {
-		t.Fatalf("start shared %s fixture: %v", engine, server.err)
-	}
+	return server.err
 }
 
 func (server *Server) createForTest(

@@ -441,13 +441,7 @@ func TestVerificationRollbackBrowserE2E(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	browser.wait(
-		t,
-		"location.pathname !== "+fmt.Sprintf(
-			"%q",
-			rollbackPath,
-		)+" && location.pathname.startsWith('/deployments/') && document.body.innerText.includes('browser-rollback-verified')",
-	)
+	browser.wait(t, `/^\/deployments\/[0-9]+$/.test(location.pathname)`)
 	var latest db.Deployment
 	var currentPath string
 	if err := json.Unmarshal(
@@ -462,7 +456,12 @@ func TestVerificationRollbackBrowserE2E(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
+	// The rollback runs real containers. Give it the same deadline as v1 and v2.
 	f.completion(t, latest.ID, events.DeploymentSucceeded)
+	browser.wait(t, fmt.Sprintf(
+		`location.pathname === '/deployments/%d' && document.body.innerText.includes('browser-rollback-verified')`,
+		latest.ID,
+	))
 	rollbackLogs := string(
 		f.api(t, "GET", "/api/v1"+currentPath+"/logs", nil, 200),
 	)

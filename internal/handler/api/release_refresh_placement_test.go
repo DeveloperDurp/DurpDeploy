@@ -12,7 +12,7 @@ import (
 )
 
 func TestRefreshReleasePreservesAgentPlacement(t *testing.T) {
-	h := newAPIHarness(t)
+	h := newHandlerHarness(t)
 	user := seedAPIUser(t, h.repo, "admin@example.com", "admin")
 	project := seedProject(t, h.repo)
 	release := seedRelease(t, h.repo, project.ID)

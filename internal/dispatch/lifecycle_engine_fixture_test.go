@@ -3,7 +3,6 @@ package dispatch
 import (
 	"bytes"
 	"database/sql"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,21 +15,13 @@ import (
 	"durpdeploy/internal/repository"
 	"durpdeploy/internal/testutil"
 	"durpdeploy/internal/testutil/dbfixture"
+	"durpdeploy/internal/testutil/sqlitefixture"
 )
 
 var lifecyclePostgres, lifecycleSQLServer dbfixture.Server
 
 func TestMain(m *testing.M) {
-	status := m.Run()
-	for _, server := range []*dbfixture.Server{
-		&lifecyclePostgres, &lifecycleSQLServer,
-	} {
-		if err := server.Close(); err != nil {
-			fmt.Fprintln(os.Stderr, "remove dispatch fixture server:", err)
-			status = 1
-		}
-	}
-	os.Exit(status)
+	os.Exit(dbfixture.Run(&lifecyclePostgres, &lifecycleSQLServer, m.Run))
 }
 
 type lifecycleEngine struct {
@@ -43,11 +34,12 @@ func provisionLifecycleEngine(t *testing.T, name string) lifecycleEngine {
 	t.Helper()
 	switch name {
 	case "SQLite":
+		path := filepath.Join(t.TempDir(), "lifecycle.db")
 		return lifecycleEngine{
 			name: name,
-			dsn: "file:" + filepath.Join(t.TempDir(), "lifecycle.db") +
-				"?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)" +
-				"&_pragma=journal_mode(WAL)",
+			dsn: sqlitefixture.DSN(t, path,
+				"_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)"+
+					"&_pragma=journal_mode(WAL)"),
 			driver: "sqlite",
 		}
 	case "PostgreSQL":

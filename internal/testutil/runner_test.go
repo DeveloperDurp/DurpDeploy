@@ -40,9 +40,12 @@ func TestGoTestRunnerRemovesContainerAfterTimeout(t *testing.T) {
 			require.NoError(t, err)
 		}
 	})
+	// Start a fresh runner session without rebuilding this package.
+	binary, err := os.Executable()
+	require.NoError(t, err)
 	command := exec.CommandContext(ctx, "bash", "scripts/go_test.sh",
-		"-count=1", "-timeout=30s", "-run=^TestGoTestRunnerTimeoutFixture$",
-		"./internal/testutil")
+		"--binary", binary, "-test.count=1", "-test.timeout=30s",
+		"-test.run=^TestGoTestRunnerTimeoutFixture$")
 	command.Dir = root
 	command.Env = append(os.Environ(),
 		"DURPDEPLOY_TEST_TIMEOUT_CONTAINER_ID="+idPath,

@@ -1,5 +1,6 @@
 Third-party license notices for Helm v4.3.2 on Linux (amd64 and arm64).
-Module versions come from the release executable's Go build info.
+DurpDeploy rebuilds the upstream source with Go 1.26.12 and updated Go modules.
+Module versions come from the rebuilt executable's Go build info.
 
 ========================================================================
 dario.cat/mergo v1.0.1 (LICENSE)
@@ -5544,20 +5545,20 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ========================================================================
-golang.org/x/crypto v0.58.0 (LICENSE)
-Source: https://proxy.golang.org/golang.org/x/crypto/@v/v0.58.0.zip
-golang.org/x/net v0.62.0 (LICENSE)
-Source: https://proxy.golang.org/golang.org/x/net/@v/v0.62.0.zip
+golang.org/x/crypto v0.60.0 (LICENSE)
+Source: https://proxy.golang.org/golang.org/x/crypto/@v/v0.60.0.zip
+golang.org/x/net v0.64.0 (LICENSE)
+Source: https://proxy.golang.org/golang.org/x/net/@v/v0.64.0.zip
 golang.org/x/oauth2 v0.36.0 (LICENSE)
 Source: https://proxy.golang.org/golang.org/x/oauth2/@v/v0.36.0.zip
 golang.org/x/sync v0.24.0 (LICENSE)
 Source: https://proxy.golang.org/golang.org/x/sync/@v/v0.24.0.zip
-golang.org/x/sys v0.49.0 (LICENSE)
-Source: https://proxy.golang.org/golang.org/x/sys/@v/v0.49.0.zip
-golang.org/x/term v0.47.0 (LICENSE)
-Source: https://proxy.golang.org/golang.org/x/term/@v/v0.47.0.zip
-golang.org/x/text v0.43.0 (LICENSE)
-Source: https://proxy.golang.org/golang.org/x/text/@v/v0.43.0.zip
+golang.org/x/sys v0.50.0 (LICENSE)
+Source: https://proxy.golang.org/golang.org/x/sys/@v/v0.50.0.zip
+golang.org/x/term v0.48.0 (LICENSE)
+Source: https://proxy.golang.org/golang.org/x/term/@v/v0.48.0.zip
+golang.org/x/text v0.44.0 (LICENSE)
+Source: https://proxy.golang.org/golang.org/x/text/@v/v0.44.0.zip
 golang.org/x/time v0.15.0 (LICENSE)
 Source: https://proxy.golang.org/golang.org/x/time/@v/v0.15.0.zip
 

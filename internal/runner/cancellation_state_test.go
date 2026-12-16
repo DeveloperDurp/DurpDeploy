@@ -2,23 +2,18 @@ package runner
 
 import (
 	"context"
-	"durpdeploy/internal/testutil"
 	"errors"
 	"sync"
 	"testing"
 	"time"
 
 	"durpdeploy/internal/db"
-	"durpdeploy/internal/migrate"
 	"durpdeploy/internal/repository"
+	"durpdeploy/internal/testutil/sqlitefixture"
 )
 
 func TestSetupFailureAfterCancellationFinalizesCancelled(t *testing.T) {
-	connection, err := migrate.Run(":memory:?_pragma=foreign_keys(1)")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { testutil.Close(t, connection) })
+	connection := sqlitefixture.Memory(t)
 	connection.SetMaxOpenConns(1)
 	repo := repository.New(connection)
 	project, err := repo.Queries.CreateProject(
@@ -95,11 +90,7 @@ func TestRemoteStepDoesNotQueueWhenAlreadyCancelled(t *testing.T) {
 }
 
 func TestAcceptedCancelCannotRaceTerminalSuccess(t *testing.T) {
-	connection, err := migrate.Run(":memory:?_pragma=foreign_keys(1)")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { testutil.Close(t, connection) })
+	connection := sqlitefixture.Memory(t)
 	repo := repository.New(connection)
 	project, err := repo.Queries.CreateProject(
 		t.Context(), db.CreateProjectParams{Name: "cancel-race"},
@@ -182,11 +173,7 @@ func TestTerminalPersistenceFailureRetriesDurably(t *testing.T) {
 }
 
 func testTerminalPersistenceFailure(t *testing.T, terminalStatus string) {
-	connection, err := migrate.Run(":memory:?_pragma=foreign_keys(1)")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { testutil.Close(t, connection) })
+	connection := sqlitefixture.Memory(t)
 	connection.SetMaxOpenConns(1)
 	repo := repository.New(connection)
 	project, err := repo.Queries.CreateProject(

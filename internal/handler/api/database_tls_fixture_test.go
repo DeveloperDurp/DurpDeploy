@@ -37,25 +37,28 @@ func databaseTLSContainer(
 	// Guarantee SQL Server's password character classes even without digits
 	// in the random suffix.
 	password := "TLS-fixture1!" + rand.Text()
-	request := testcontainers.ContainerRequest{
-		Files: []testcontainers.ContainerFile{
-			{
-				HostFilePath:      certificates.cert,
-				ContainerFilePath: "/tmp/dbtls/server.pem",
-				FileMode:          0644,
-			},
-			{
-				HostFilePath:      certificates.key,
-				ContainerFilePath: "/tmp/dbtls/server.key",
-				FileMode:          0600,
-			},
+	request := testcontainers.GenericContainerRequest{Started: true}
+	request.Files = []testcontainers.ContainerFile{
+		{
+			HostFilePath:      certificates.cert,
+			ContainerFilePath: "/tmp/dbtls/server.pem",
+			FileMode:          0644,
+		},
+		{
+			HostFilePath:      certificates.key,
+			ContainerFilePath: "/tmp/dbtls/server.key",
+			FileMode:          0600,
 		},
 	}
-	var port, scheme, user, query string
+	var port, scheme, user, path, query string
 	switch backend {
 	case "postgres":
-		port, scheme, user, query = "5432/tcp", "postgres", "postgres", "sslmode=disable"
+		port, scheme, user = "5432/tcp", "postgres", "postgres"
+		path, query = "/durpdeploy", "sslmode=disable"
 		request.Image = databaseTLSPostgresImage
+		if err := testutil.PostgresStorage().Customize(&request); err != nil {
+			t.Fatal(err)
+		}
 		request.Env = map[string]string{
 			"POSTGRES_PASSWORD": password,
 			"POSTGRES_DB":       "durpdeploy",
@@ -71,6 +74,7 @@ func databaseTLSContainer(
 	case "mssql":
 		port, scheme, user, query = "1433/tcp", "sqlserver", "sa", "database=master&encrypt=false&trustservercertificate=true"
 		request.Image = databaseTLSMSSQLImage
+		request.Tmpfs = testutil.SQLServerTmpfs()
 		request.Env = map[string]string{
 			"ACCEPT_EULA":       "Y",
 			"MSSQL_SA_PASSWORD": password,
@@ -102,12 +106,7 @@ func databaseTLSContainer(
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
 	defer cancel()
-	c, err := testcontainers.GenericContainer(
-		ctx,
-		testcontainers.GenericContainerRequest{
-			ContainerRequest: request, Started: true,
-		},
-	)
+	c, err := testcontainers.GenericContainer(ctx, request)
 	testutil.CleanupContainer(t, c)
 	if err != nil {
 		t.Fatalf("start database TLS fixture: %v", err)
@@ -126,10 +125,6 @@ func databaseTLSContainer(
 	mapped, err := c.MappedPort(ctx, port)
 	if err != nil {
 		t.Fatal(err)
-	}
-	path := ""
-	if backend == "postgres" {
-		path = "/durpdeploy"
 	}
 	dsn := (&url.URL{Scheme: scheme, User: url.UserPassword(user, password),
 		Host: net.JoinHostPort("localhost", mapped.Port()), Path: path, RawQuery: query}).String()

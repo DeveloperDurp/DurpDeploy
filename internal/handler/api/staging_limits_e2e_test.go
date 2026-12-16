@@ -125,11 +125,14 @@ trap 'exit 0' USR1
 echo configured-stage-ready
 while :; do sleep 0.1; done`, capacity, 2*(limits.Entries+1)),
 			}, 201)
+			const handoff = "Staging handoff"
 			f.api(t, "POST", f.base()+"/steps", map[string]any{
-				"name": "Staging handoff", "container_image": image,
+				"name": handoff, "container_image": image,
 				"script_body": `set -eu
 test "$(cat "$DURPDEPLOY_STAGE_DIR/file")" = staged
-echo configured-stage-retained`,
+trap 'exit 0' USR1
+echo configured-stage-retained
+while :; do sleep 0.1; done`,
 			}, 201)
 			d := verificationDeploy(t, f, verificationRelease(t, f, "capacity"))
 			path := fmt.Sprintf("/api/v1/deployments/%d", d.ID)
@@ -139,7 +142,7 @@ echo configured-stage-retained`,
 			)
 			engine := os.Getenv("DURPDEPLOY_CONTAINER_RUNTIME")
 			filter := "--filter=label=io.durpdeploy.namespace=" + engine + ":" + namespace
-			ids := waitStagingPolicyContainers(t, engine, filter)
+			ids := waitStagingPolicyContainers(t, engine, filter, 2)
 			keeper, workload := "", ""
 			for _, id := range ids {
 				name := stagingRuntime(t, "inspect", "--format={{.Name}}", id)
@@ -156,6 +159,11 @@ echo configured-stage-retained`,
 				t, "inspect", "--format={{.HostConfig.Memory}}", keeper,
 			))
 			stagingRuntime(t, "kill", "--signal=USR1", workload)
+			// Keep the handoff alive until the API exposes its output.
+			// Verify the same evidence again after the runtime cleans up.
+			waitVerificationLog(t, f, path, "configured-stage-retained")
+			consumer := waitDeploymentStepContainer(t, f, path, handoff)
+			stagingRuntime(t, "kill", "--signal=USR1", consumer)
 			waitVerificationStatus(t, f, d.ID, "succeeded")
 			require.Contains(t, string(f.api(t, "GET", path+"/logs", nil, 200)),
 				"configured-stage-retained")
@@ -171,17 +179,18 @@ echo configured-stage-retained`,
 	}
 }
 
-func waitStagingPolicyContainers(t *testing.T, engine, filter string) []string {
+func waitStagingPolicyContainers(
+	t *testing.T, engine, filter string, want int, extraFilters ...string,
+) []string {
 	t.Helper()
 	// Workload output can arrive before the runtime publishes its state.
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	var ids []string
+	args := append([]string{"ps", "--quiet", filter}, extraFilters...)
 	for ctx.Err() == nil {
-		ids = strings.Fields(stagingRuntimeCommand(
-			t, ctx, engine, "ps", "--quiet", filter,
-		))
-		if len(ids) >= 2 {
+		ids = strings.Fields(stagingRuntimeCommand(t, ctx, engine, args...))
+		if len(ids) >= want {
 			break
 		}
 		select {
@@ -189,10 +198,10 @@ func waitStagingPolicyContainers(t *testing.T, engine, filter string) []string {
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
-	if len(ids) != 2 {
+	if len(ids) != want {
 		t.Fatalf(
-			"expected two running containers, got %d; scoped containers:\n%s",
-			len(ids), stagingRuntime(t, "ps", "--all", filter),
+			"expected %d running containers, got %d; scoped containers:\n%s",
+			want, len(ids), stagingRuntime(t, "ps", "--all", filter),
 		)
 	}
 	return ids

@@ -5,9 +5,9 @@ import (
 	"testing"
 
 	"durpdeploy/internal/db"
-	"durpdeploy/internal/migrate"
 	"durpdeploy/internal/repository"
 	"durpdeploy/internal/secret"
+	"durpdeploy/internal/testutil/sqlitefixture"
 )
 
 type verificationKeyFixture struct {
@@ -20,15 +20,9 @@ const verificationKeyTarget = "https://example.test/health?token=key-proof"
 
 func newVerificationKeyFixture(t *testing.T) verificationKeyFixture {
 	t.Helper()
-	conn, err := migrate.Run(filepath.Join(t.TempDir(), "verification-key.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := conn.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	conn := sqlitefixture.Open(
+		t, filepath.Join(t.TempDir(), "verification-key.db"), "",
+	)
 	repo := repository.New(conn)
 	oldBox, err := secret.NewBox(make([]byte, 32))
 	if err != nil {

@@ -91,6 +91,19 @@ func TestProjectEditPageBrowserE2E(t *testing.T) {
 		t.Fatal("validation lost the submitted project fields")
 	}
 	// Membership changes return to the edit page and persist through the API.
+	// After the redirect, the new row can appear before HTMX binds Remove.
+	remove := fmt.Sprintf(
+		`#project-settings-panel button[hx-delete="%s/members/%d"]`,
+		path, member.ID,
+	)
+	b.call(t, "Page.addScriptToEvaluateOnNewDocument", map[string]any{
+		"source": fmt.Sprintf(
+			`document.addEventListener('htmx:afterProcessNode', event => {
+ if (event.target.matches?.(%q)) window.memberRemoveButton = event.target;
+});`,
+			remove,
+		),
+	}, &struct{}{})
 	b.wait(t, `!document.querySelector('.htmx-settling, .htmx-request')`)
 	b.evaluate(
 		t,
@@ -112,16 +125,14 @@ func TestProjectEditPageBrowserE2E(t *testing.T) {
 	if len(members.Items) != 1 || members.Items[0].UserID != member.ID {
 		t.Fatal("membership change did not persist")
 	}
-	b.wait(t, `!document.querySelector('.htmx-settling, .htmx-request')`)
-	b.evaluate(
+	b.wait(
 		t,
-		fmt.Sprintf(
-			`window.memberHistoryLength = history.length;
-window.confirm = () => true;
-document.querySelector('#project-settings-panel button[hx-delete=%q]').click(); true`,
-			path+"/members/"+fmt.Sprint(member.ID),
-		),
+		fmt.Sprintf(`window.memberRemoveButton === document.querySelector(%q) &&
+ !document.querySelector('.htmx-settling, .htmx-request')`, remove),
 	)
+	b.evaluate(t, `window.memberHistoryLength = history.length;
+window.confirm = () => true;
+window.memberRemoveButton.click(); true`)
 	b.wait(
 		t,
 		`!document.querySelector('#project-settings-panel tbody').textContent.includes('edit-page-member@example.test')`,

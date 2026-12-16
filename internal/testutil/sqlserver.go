@@ -27,9 +27,10 @@ const sqlServerPort = "1433/tcp"
 // Only this container is terminated when the test completes.
 func SQLServerDSN(t *testing.T) string {
 	t.Helper()
-	_, dsn := SQLServerContainer(
+	_, dsn := sqlServerContainer(
 		t,
 		"harbor.durp.info/microsoft/mssql/server:2022-latest",
+		SQLServerTmpfs(),
 	)
 	return dsn
 }
@@ -40,9 +41,16 @@ func SQLServerContainer(
 	image string,
 ) (testcontainers.Container, string) {
 	t.Helper()
+	return sqlServerContainer(t, image, nil)
+}
+
+func sqlServerContainer(
+	t *testing.T, image string, tmpfs map[string]string,
+) (testcontainers.Container, string) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
 	defer cancel()
-	c, dsn, err := StartSQLServer(ctx, image,
+	c, dsn, err := StartSQLServer(ctx, image, tmpfs,
 		func(c testcontainers.Container) { CleanupContainer(t, c) })
 	if err != nil {
 		t.Fatalf("start required SQL Server backend: %v", err)
@@ -54,6 +62,7 @@ func SQLServerContainer(
 // The caller must bound ctx and remove the registered container on every exit.
 func StartSQLServer(
 	ctx context.Context, image string,
+	tmpfs map[string]string,
 	onCreated func(testcontainers.Container),
 ) (_ testcontainers.Container, _ string, result error) {
 	password := "Fixture!" + rand.Text()
@@ -61,6 +70,7 @@ func StartSQLServer(
 		testcontainers.GenericContainerRequest{
 			ContainerRequest: testcontainers.ContainerRequest{
 				Image:        image,
+				Tmpfs:        tmpfs,
 				ExposedPorts: []string{sqlServerPort},
 				Env: map[string]string{
 					"ACCEPT_EULA": "Y", "MSSQL_SA_PASSWORD": password,
@@ -94,7 +104,9 @@ func StartSQLServer(
 		Scheme: "sqlserver", User: url.UserPassword("sa", password),
 		Host: net.JoinHostPort(host, port.Port()),
 	}).String() + "?database=master&encrypt=false&trustservercertificate=true"
-	probe, err := sql.Open("sqlserver", dsn)
+	// The driver can block on a prelogin read past PingContext's deadline.
+	// Bound each readiness attempt without changing the test connection.
+	probe, err := sql.Open("sqlserver", dsn+"&connection+timeout=5")
 	if err != nil {
 		return c, "", err
 	}

@@ -19,6 +19,7 @@ import (
 	"durpdeploy/internal/migrate"
 	"durpdeploy/internal/repository"
 	"durpdeploy/internal/secret"
+	"durpdeploy/internal/testutil/sqlitefixture"
 	"github.com/google/uuid"
 )
 
@@ -86,10 +87,11 @@ func newRestoreFixture(t *testing.T) *restoreFixture {
 			t.Fatal(err)
 		}
 	}
-	f.database = filepath.Join(f.root, "source", "app.db")
-	f.dsn = restoreSQLiteDSN(f.database)
 	switch backend {
 	case restoreSQLiteBackend:
+		// Only seed the source. Recovery must recreate the file from the replica.
+		f.database = filepath.Join(f.root, "source", "app.db")
+		f.dsn = restoreSQLiteDSN(sqlitefixture.DSN(t, f.database, ""))
 	case restorePostgresBackend:
 		f.native = restorePostgres(t)
 		f.dsn = f.native.appDSN

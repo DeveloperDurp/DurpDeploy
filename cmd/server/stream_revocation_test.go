@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -23,6 +24,7 @@ func TestOpenLogStreamsStopAfterMembershipRevocation(t *testing.T) {
 			t.Run(
 				fmt.Sprintf("route%d/structured=%v", routeIndex, structured),
 				func(t *testing.T) {
+					t.Parallel()
 					checkStreamMembershipRevocation(t, routeIndex, structured)
 				},
 			)
@@ -58,34 +60,7 @@ func checkStreamMembershipRevocation(
 			},
 		),
 	)
-	srv := httptest.NewServer(f.router)
-	defer srv.Close()
-	req, err := http.NewRequestWithContext(
-		t.Context(),
-		"GET",
-		srv.URL+route.path,
-		nil,
-	)
-	require.NoError(t, err)
-	req.Header.Set(
-		"Authorization",
-		"Bearer "+streamTestToken("timeout"),
-	)
-	req.AddCookie(
-		&http.Cookie{Name: "session", Value: "timeout-session"},
-	)
-	response, err := srv.Client().Do(req)
-	require.NoError(t, err)
-	defer response.Body.Close()
-	require.Equal(t, http.StatusOK, response.StatusCode)
-	scanner := bufio.NewScanner(response.Body)
-	for scanner.Scan() {
-		if strings.Contains(scanner.Text(), "historical") {
-			break
-		}
-	}
-	// When: the public membership mutation removes access from the open stream.
-	// Use an administrator's separate request through the full API router.
+	// Finish the fixture writes before the stream starts checking membership.
 	admin, err := f.repo.Queries.CreateUser(
 		t.Context(),
 		db.CreateUserParams{
@@ -109,8 +84,46 @@ func checkStreamMembershipRevocation(
 		},
 	)
 	require.NoError(t, err)
+	srv := httptest.NewServer(f.router)
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(
+		ctx,
+		"GET",
+		srv.URL+route.path,
+		nil,
+	)
+	require.NoError(t, err)
+	req.Header.Set(
+		"Authorization",
+		"Bearer "+streamTestToken("timeout"),
+	)
+	req.AddCookie(
+		&http.Cookie{Name: "session", Value: "timeout-session"},
+	)
+	response, err := srv.Client().Do(req)
+	require.NoError(t, err)
+	defer response.Body.Close()
+	require.Equal(t, http.StatusOK, response.StatusCode)
+	scanner := bufio.NewScanner(response.Body)
+	for scanner.Scan() {
+		if strings.Contains(scanner.Text(), "historical") {
+			break
+		}
+	}
+	require.NoError(t, scanner.Err())
+	require.Contains(t, scanner.Text(), "historical")
+	ended := make(chan error, 1)
+	go func() {
+		for scanner.Scan() {
+		}
+		ended <- scanner.Err()
+	}()
+
+	// When: an administrator removes access through the full API router.
 	remove, err := http.NewRequestWithContext(
-		t.Context(),
+		ctx,
 		"DELETE",
 		srv.URL+"/api/v1/projects/1/members/1",
 		nil,
@@ -125,14 +138,9 @@ func checkStreamMembershipRevocation(
 	removed.Body.Close()
 	require.Equal(t, http.StatusNoContent, removed.StatusCode)
 	// Then: the stream closes promptly, and output appended after closure cannot leak.
-	ended := make(chan struct{})
-	go func() {
-		for scanner.Scan() {
-		}
-		close(ended)
-	}()
 	select {
-	case <-ended:
+	case err := <-ended:
+		require.NoError(t, err)
 	case <-time.After(3 * time.Second):
 		t.Fatal("membership revocation did not close stream")
 	}
@@ -148,5 +156,5 @@ func checkStreamMembershipRevocation(
 	denied, err := srv.Client().Do(req)
 	require.NoError(t, err)
 	denied.Body.Close()
-	require.NotEqual(t, http.StatusOK, denied.StatusCode)
+	require.Equal(t, http.StatusForbidden, denied.StatusCode)
 }

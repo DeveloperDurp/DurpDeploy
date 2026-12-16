@@ -3,12 +3,11 @@ package db_test
 import (
 	"context"
 	"database/sql"
-	"durpdeploy/internal/testutil"
 	"errors"
 	"testing"
 
 	"durpdeploy/internal/db"
-	"durpdeploy/internal/migrate"
+	"durpdeploy/internal/testutil/sqlitefixture"
 )
 
 // ponytail: returns (*db.Queries, *sql.DB) so most callers can drop the raw
@@ -16,11 +15,7 @@ import (
 // (we don't expose DeleteUser yet — that lands with the admin CLI in P0-6).
 func newAuthTestDB(t *testing.T) (*db.Queries, *sql.DB) {
 	t.Helper()
-	conn, err := migrate.Run(":memory:?_pragma=foreign_keys(1)")
-	if err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
-	t.Cleanup(func() { testutil.Close(t, conn) })
+	conn := sqlitefixture.Memory(t)
 	return db.New(conn), conn
 }
 

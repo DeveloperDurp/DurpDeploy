@@ -43,7 +43,12 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 # Discover once through the same SDK used by the runner, including its defaults.
-provider_host=$(go run scripts/go_test_cleanup.go --host)
+if [[ ${GITLAB_CI:-} == true && ${DURPDEPLOY_CI_API_TEST_BINARY:-} == /* &&
+      -x ${DURPDEPLOY_CI_API_TEST_BINARY%/*}/go-test-cleanup ]]; then
+    provider_host=$("${DURPDEPLOY_CI_API_TEST_BINARY%/*}/go-test-cleanup" --host)
+else
+    provider_host=$(go run scripts/go_test_cleanup.go --host)
+fi
 export DOCKER_HOST=$provider_host DURPDEPLOY_CONTAINER_URL=$provider_host
 runtime_args=("--host=$provider_host")
 if [[ $runtime == podman ]]; then
@@ -57,7 +62,7 @@ unrelated=$(engine run --detach --network=none \
 test_timeout=$timeout_limit
 term_only=${DURPDEPLOY_RESTORE_CLEANUP_TERM_ONLY:-0}
 test_dir=$PWD
-runner=(bash "$PWD/scripts/go_test.sh" -tags=e2e,backuprestore -race -count=1)
+runner=(bash "$PWD/scripts/go_test.sh" "-tags=e2e,backuprestore" -race -count=1)
 package=(./internal/handler/api)
 prefix=-
 if [[ -n ${DURPDEPLOY_CI_API_TEST_BINARY:-} ]]; then

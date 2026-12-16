@@ -65,7 +65,7 @@ dev-server:
 dev-secret-key-test:
 	bash scripts/dev_secret_key_test.sh
 
-.PHONY: dev-stack dev-stack-thread dev-stack-test
+.PHONY: dev-stack dev-stack-thread dev-stack-test e2e-parallel-test
 # Keep STATE outside the source worktree. Each up creates a new private stack.
 dev-stack:
 	@test -n "$(STATE)" || { echo 'Set STATE to a new absolute state directory.' >&2; exit 1; }
@@ -76,6 +76,9 @@ dev-stack-thread:
 
 dev-stack-test:
 	timeout --signal=TERM --kill-after=60s 20m node scripts/dev_stack_test.mjs
+
+e2e-parallel-test:
+	bash scripts/e2e_parallel_test.sh
 
 .PHONY: dev-agent dev-agent-down dev-agent-reset dev-agent-test
 .PHONY: demo demo-stop demo-refresh demo-refresh-full demo-test
@@ -282,7 +285,42 @@ swagger-ui-copy: npm-install
 npm-install:
 	bash scripts/npm_install.sh
 
-.PHONY: ci-browser-prepare
+.PHONY: ci-coverage-database ci-coverage-reaper ci-coverage-workloads ci-coverage-ansible
+.PHONY: ci-coverage-staging ci-coverage-verification ci-coverage-bash
+ci-coverage-database ci-coverage-reaper:
+	bash scripts/ci_fixture_images.sh $(@:ci-coverage-%=%) docker
+
+ci-coverage-staging ci-coverage-verification:
+	bash scripts/ci_fixture_images.sh $(@:ci-coverage-%=%) "$${DURPDEPLOY_CONTAINER_RUNTIME:-docker}"
+
+ci-coverage-workloads: ci-coverage-staging ci-coverage-bash ci-coverage-verification
+
+ci-coverage-bash:
+	bash scripts/ensure_fixture_image.sh harbor.durp.info/dockerhub/library/bash:5.2 "$${DURPDEPLOY_CONTAINER_RUNTIME:-docker}"
+
+ci-coverage-ansible:
+	cd artifacts/ansible-test-image && sha256sum -c image.sha256
+	docker load --input artifacts/ansible-test-image/image.tar
+ifeq ($(GITLAB_CI),true)
+	rm -- artifacts/ansible-test-image/image.tar
+endif
+
+.PHONY: ci-browser-prepare ci-browser-images ci-browser-caddy
+ci-browser-caddy:
+	bash scripts/ci_fixture_images.sh caddy "$${DURPDEPLOY_CONTAINER_RUNTIME:-docker}"
+
+# Share the job's make -j limit across Chromium and all required images.
+ifeq ($(BROWSER_SHARD),execution)
+ci-browser-images: ci-coverage-workloads
+else ifeq ($(BROWSER_SHARD),navigation)
+ci-browser-images: ci-coverage-bash ci-browser-caddy
+else ifneq ($(filter permissions resources settings,$(BROWSER_SHARD)),)
+ci-browser-images: ci-coverage-bash ci-coverage-staging
+else ifneq ($(BROWSER_SHARD),argocd)
+ci-browser-images:
+	@echo 'Unknown or missing BROWSER_SHARD.' >&2; exit 2
+endif
+
 ci-browser-prepare: npm-install
 	@if ! test -x "$$(node -p 'require("playwright").chromium.executablePath()')"; then \
 		node node_modules/playwright/cli.js install chromium; \
@@ -298,7 +336,7 @@ js-build: npm-install
 	cat node_modules/chart.js/LICENSE.md node_modules/@kurkle/color/LICENSE > static/js/charts.licenses.txt
 
 # Reformat Go source to 80-char width. Skips sqlc- and templ-generated files.
-.PHONY: install-hooks pre-commit-test
+.PHONY: install-hooks pre-commit-test release-images-test
 install-hooks:
 	mkdir -p "$$(git rev-parse --git-common-dir)/hooks"
 	install -m 755 scripts/pre-commit "$$(git rev-parse --git-common-dir)/hooks/pre-commit"
@@ -306,15 +344,25 @@ install-hooks:
 pre-commit-test:
 	bash scripts/pre-commit_test.sh
 
+release-images-test:
+	bash scripts/release_images_test.sh
+
 golines:
 	go tool golines --max-len=80 --ignore-generated -w .
 
-.PHONY: lint-tools lint
+.PHONY: lint-tools lint vet gofmt-check
 lint-tools:
 	bash scripts/install_golangci_lint.sh
 
 lint: lint-tools templ-generate swagger-ui-copy
 	./bin/lint/golangci-lint run ./...
+
+vet: templ-generate swagger-ui-copy
+	go vet ./...
+
+gofmt-check:
+	@files=$$(bash -o pipefail -c 'git ls-files -z "*.go" | xargs -0 gofmt -l') || exit 1; \
+	if [ -n "$$files" ]; then printf '%s\n' "$$files"; exit 1; fi
 
 # Fail if any Go file the branch or working tree touches needs the
 # 80-col reformat (same tool the pre-commit hook uses). Scoped to the
@@ -457,11 +505,20 @@ auth-mfa-e2e-go-prepare: check-openssl
 	@test -f static/swagger-ui/swagger-ui.css -a -f static/swagger-ui/swagger-ui-bundle.js || { echo "ERROR: generated Swagger UI is required; run make swagger-ui-copy first." >&2; exit 1; }
 	go tool templ generate
 
-auth-mfa-e2e-browser-prepare: auth-mfa-e2e-go-prepare
+# Both SQLite suites copy the same server. The parity tests always compile Go.
+.PHONY: auth-mfa-e2e-sqlite-prepare
+ifdef DURPDEPLOY_E2E_BINARY
+auth-mfa-e2e-sqlite-prepare: check-openssl
+	@test -f "$$DURPDEPLOY_E2E_BINARY" && test -x "$$DURPDEPLOY_E2E_BINARY" || { echo "ERROR: DURPDEPLOY_E2E_BINARY must be an executable file." >&2; exit 1; }
+else
+auth-mfa-e2e-sqlite-prepare: auth-mfa-e2e-go-prepare
+endif
+
+auth-mfa-e2e-browser-prepare: auth-mfa-e2e-sqlite-prepare
 	@command -v node >/dev/null 2>&1 || { echo "ERROR: node is required for auth/MFA browser E2E." >&2; exit 1; }
 	@node -e 'require.resolve("playwright")' >/dev/null 2>&1 || { echo "ERROR: Playwright is required for auth/MFA browser E2E." >&2; exit 1; }
 
-auth-mfa-e2e-sqlite-http: auth-mfa-e2e-go-prepare
+auth-mfa-e2e-sqlite-http: auth-mfa-e2e-sqlite-prepare
 	@printf '%s\n' '{"engine":"sqlite","suite":"auth-mfa-http","result":"start"}'
 	DURPDEPLOY_AUTH_MFA_HTTP_MATRIX=1 ./scripts/e2e_test.sh
 	DURPDEPLOY_AUTH_MFA_HTTP_MATRIX=1 DURPDEPLOY_AUTH_MFA_HTTP_MATRIX_SCRIPT=./scripts/auth_mfa_sqlite_authz_matrix.sh ./scripts/e2e_test.sh
@@ -473,9 +530,8 @@ auth-mfa-e2e-sqlite-browser: auth-mfa-e2e-browser-prepare
 	node scripts/auth_mfa_authz_browser_matrix.mjs
 	@printf '%s\n' '{"engine":"sqlite","suite":"auth-mfa-browser","result":"pass"}'
 
-auth-mfa-e2e-sqlite:
-	+$(MAKE) --no-print-directory auth-mfa-e2e-sqlite-http
-	+$(MAKE) --no-print-directory auth-mfa-e2e-sqlite-browser
+.PHONY: auth-mfa-e2e-sqlite
+auth-mfa-e2e-sqlite: auth-mfa-e2e-sqlite-http auth-mfa-e2e-sqlite-browser
 
 auth-mfa-e2e-postgres: auth-mfa-e2e-go-prepare
 	./scripts/auth_mfa_db_parity.sh postgres

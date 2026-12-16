@@ -4,16 +4,15 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"database/sql"
-	"durpdeploy/internal/testutil"
 	"encoding/hex"
 	"path/filepath"
 	"testing"
 
 	"durpdeploy/internal/db"
-	"durpdeploy/internal/migrate"
 	"durpdeploy/internal/repository"
 	"durpdeploy/internal/runner"
 	"durpdeploy/internal/secret"
+	"durpdeploy/internal/testutil/sqlitefixture"
 )
 
 func seedRotationGate(
@@ -68,11 +67,7 @@ func seedRotationGate(
 }
 
 func TestRecoverPendingDeploymentsCancelsPublishedGate(t *testing.T) {
-	conn, err := migrate.Run(filepath.Join(t.TempDir(), "orphan.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer testutil.Close(t, conn)
+	conn := sqlitefixture.Open(t, filepath.Join(t.TempDir(), "orphan.db"), "")
 	repo := repository.New(conn)
 	box, err := secret.NewBox(make([]byte, 32))
 	if err != nil {
@@ -132,11 +127,9 @@ func TestRecoverPendingDeploymentsCancelsPublishedGate(t *testing.T) {
 func TestArtifactGateKeyRotationFailureIsAtomic(t *testing.T) {
 	for _, failure := range []string{"plaintext", "corrupt"} {
 		t.Run(failure, func(t *testing.T) {
-			conn, err := migrate.Run(filepath.Join(t.TempDir(), "gate.db"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer testutil.Close(t, conn)
+			conn := sqlitefixture.Open(
+				t, filepath.Join(t.TempDir(), "gate.db"), "",
+			)
 			repo := repository.New(conn)
 			oldBox, err := secret.NewBox(make([]byte, 32))
 			if err != nil {

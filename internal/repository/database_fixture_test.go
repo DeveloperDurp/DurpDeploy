@@ -2,11 +2,13 @@ package repository
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -33,16 +35,8 @@ func TestMain(m *testing.M) {
 		}
 		repositoryPostgres.LoopbackOnly = true
 	}
-	status := testenv.Run(m)
-	for _, server := range []*dbfixture.Server{
-		&repositoryPostgres, &repositorySQLServer,
-	} {
-		if err := server.Close(); err != nil {
-			fmt.Fprintln(os.Stderr, "remove repository fixture server:", err)
-			status = 1
-		}
-	}
-	os.Exit(status)
+	os.Exit(dbfixture.Run(&repositoryPostgres, &repositorySQLServer,
+		func() int { return testenv.Run(m) }))
 }
 
 func requireResilienceDockerEndpoint() error {
@@ -80,14 +74,30 @@ func requireResilienceDockerEndpoint() error {
 	return nil
 }
 
-// RepositoryDatabaseDSN returns a migrated database for repository tests.
-func RepositoryDatabaseDSN(t *testing.T, engine string) string {
+// Goose sets the dialect and migration filesystem globally. Serialize template
+// migrations, but let each server create and use its own test databases.
+var repositoryMigration sync.Mutex
+
+// OpenRepositoryDatabase opens a private copy of the migrated template.
+func OpenRepositoryDatabase(t *testing.T, engine string) *sql.DB {
+	t.Helper()
+	return newDeploymentCreationEngine(t, engine).open(t)
+}
+
+func repositoryDatabaseDSN(t *testing.T, engine string) string {
 	t.Helper()
 	if engine == "SQLite" {
+		repositoryMigration.Lock()
+		defer repositoryMigration.Unlock()
 		return sqlitefixture.DSN(t, filepath.Join(t.TempDir(), "repository.db"),
 			repositoryFixturePragmas)
 	}
-	return repositoryDatabaseServer(engine).MigratedDSN(t, engine, migrate.Run)
+	return repositoryDatabaseServer(engine).MigratedDSN(t, engine,
+		func(dsn string) (*sql.DB, error) {
+			repositoryMigration.Lock()
+			defer repositoryMigration.Unlock()
+			return migrate.Run(dsn)
+		})
 }
 
 func blankRepositoryDatabaseDSN(t *testing.T, engine string) string {

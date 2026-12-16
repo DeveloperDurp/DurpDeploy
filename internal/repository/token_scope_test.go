@@ -6,18 +6,12 @@ import (
 	"testing"
 
 	"durpdeploy/internal/db"
-	"durpdeploy/internal/migrate"
-	"durpdeploy/internal/testutil"
+	"durpdeploy/internal/testutil/sqlitefixture"
 )
 
 func openTokenScopeTestRepo(t *testing.T) (*Repository, db.User, db.Project) {
 	t.Helper()
-	conn, err := migrate.Run(":memory:?_pragma=foreign_keys(1)")
-	if err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
-	t.Cleanup(func() { testutil.Close(t, conn) })
-	repo := New(conn)
+	repo := New(sqlitefixture.Memory(t))
 	user, err := repo.Queries.CreateUser(t.Context(), db.CreateUserParams{
 		Email:        "token-scope@example.test",
 		PasswordHash: "unused",

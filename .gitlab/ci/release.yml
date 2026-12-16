@@ -13,55 +13,166 @@ version:
     reports:
       dotenv: artifacts/build.env
 
-coverage-test-binaries:
+test-assets:
+  extends: .test
   stage: prepare
   needs: []
   timeout: 20 minutes
-  variables:
+  variables: &coverage_build_variables
     CI_RUNTIME: none
-  rules:
+    KUBERNETES_CPU_REQUEST: "2"
+    KUBERNETES_CPU_LIMIT: "4"
+    GOMAXPROCS: "4"
+    GOFLAGS: -mod=readonly -p=4
+  rules: &coverage_build_rules
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true" && $CI_PROJECT_PATH == "durfy/apps/durpdeploy"'
     - if: '$CI_FULL_TESTS == "true" && ($CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "schedule")'
   script:
-    - make templ-generate swagger-ui-copy
-    - mkdir -p artifacts/coverage-bin
-    - >-
-      go test -c -tags=e2e -covermode=set -coverpkg=./...
-      -o artifacts/coverage-bin/ ./internal/handler/api ./internal/repository
+    - make -j2 templ-generate swagger-ui-copy
+    - go build -ldflags=-w -o bin/ci/go-test-cleanup scripts/go_test_cleanup.go
   artifacts:
     when: on_success
     expire_in: 4 hours
-    paths: [artifacts/coverage-bin/api.test, artifacts/coverage-bin/repository.test]
+    paths:
+      # Templates also live beside their Go handlers.
+      - "**/*_templ.go"
+      - static/swagger-ui/
+      - bin/ci/go-test-cleanup
+
+coverage-test-binaries:
+  extends: .test
+  stage: prepare
+  needs: [test-assets]
+  timeout: 20 minutes
+  variables:
+    <<: *coverage_build_variables
+    CACHE_COMPRESSION_FORMAT: tarzstd
+    CACHE_COMPRESSION_LEVEL: fast
+  cache:
+    key:
+      prefix: coverage-build-v2-$GOTOOLCHAIN-$CI_PROJECT_ID-source-$CI_MERGE_REQUEST_SOURCE_PROJECT_ID-mr-$CI_MERGE_REQUEST_IID-ref-$CI_COMMIT_REF_SLUG-protected-$CI_COMMIT_REF_PROTECTED
+      files: [go.mod, go.sum]
+    paths: [.cache/go-test-build.tar]
+    policy: pull-push
+    when: on_success
+  rules: *coverage_build_rules
+  script:
+    - install -D bin/ci/go-test-cleanup artifacts/coverage-bin/go-test-cleanup
+    - >-
+      bash scripts/ci_go_build_cache.sh
+      go test -c -ldflags=-w -tags=e2e -covermode=set -coverpkg=./...
+      -o artifacts/coverage-bin/ ./internal/handler/api
+  artifacts:
+    when: on_success
+    expire_in: 4 hours
+    paths:
+      - artifacts/coverage-bin/api.test
+      - artifacts/coverage-bin/go-test-cleanup
 
 lint:
   stage: lint
   needs: []
   variables:
+    CI_RUNTIME: none
+    KUBERNETES_CPU_REQUEST: "2"
+    KUBERNETES_CPU_LIMIT: "4"
+    GOMAXPROCS: "4"
+    GOFLAGS: -mod=readonly -p=4
+    GOLANGCI_LINT_CACHE: $CI_PROJECT_DIR/.cache/golangci-lint
+    CACHE_COMPRESSION_FORMAT: tarzstd
+  cache:
+    - key:
+        prefix: lint-v2-$GOTOOLCHAIN-$CI_PROJECT_ID-source-$CI_MERGE_REQUEST_SOURCE_PROJECT_ID-mr-$CI_MERGE_REQUEST_IID-ref-$CI_COMMIT_REF_SLUG-protected-$CI_COMMIT_REF_PROTECTED
+        files: [scripts/install_golangci_lint.sh, .golangci.yml]
+      paths: [.cache/golangci-lint.tar]
+      policy: pull-push
+      when: on_success
+    # Reuse Go export data from an earlier run without waiting for vet.
+    - key: !reference [vet, cache, key]
+      paths: !reference [vet, cache, paths]
+      policy: pull
+  before_script:
+    - !reference [default, before_script]
+    - bash scripts/ci_go_build_cache.sh
+  script:
+    # Give the runner one immutable file to check after a warm lint run.
+    - |-
+      mkdir -p "$GOLANGCI_LINT_CACHE"
+      if [[ -f $GOLANGCI_LINT_CACHE.tar ]]; then
+        tar -xf "$GOLANGCI_LINT_CACHE.tar" -C "$GOLANGCI_LINT_CACHE"
+      fi
+    - make -j3 lint
+    - hadolint --failure-threshold warning Dockerfile
+    - |-
+      if [[ ! -f $GOLANGCI_LINT_CACHE.tar ]]; then
+        tar -cf "$GOLANGCI_LINT_CACHE.tar" -C "$GOLANGCI_LINT_CACHE" .
+      fi
+
+vet:
+  stage: lint
+  needs: []
+  variables:
+    # golines-check compares the branch with the merge base on origin/main.
     GIT_DEPTH: "0"
     CI_RUNTIME: none
-    GOLANGCI_LINT_CACHE: $CI_PROJECT_DIR/.cache/golangci-lint
+    KUBERNETES_CPU_REQUEST: "1"
+    CACHE_COMPRESSION_FORMAT: tarzstd
+    CACHE_COMPRESSION_LEVEL: fast
   cache:
     key:
-      prefix: lint-v1-$GOTOOLCHAIN-$CI_PROJECT_ID-source-$CI_MERGE_REQUEST_SOURCE_PROJECT_ID-mr-$CI_MERGE_REQUEST_IID-ref-$CI_COMMIT_REF_SLUG-protected-$CI_COMMIT_REF_PROTECTED
-      files: [scripts/install_golangci_lint.sh, .golangci.yml]
-    paths: [.cache/golangci-lint/]
+      prefix: vet-build-v2-$GOTOOLCHAIN-$CI_PROJECT_ID-source-$CI_MERGE_REQUEST_SOURCE_PROJECT_ID-mr-$CI_MERGE_REQUEST_IID-ref-$CI_COMMIT_REF_SLUG-protected-$CI_COMMIT_REF_PROTECTED
+      files: [go.mod, go.sum]
+    paths: [.cache/go-test-build.tar]
     policy: pull-push
     when: on_success
   script:
-    - make lint
-    - go vet ./...
-    - test -z "$(git ls-files -z '*.go' | xargs -0 gofmt -l)"
-    - make golines-check
-    - hadolint --failure-threshold warning Dockerfile
+    - bash scripts/ci_go_build_cache.sh make -j4 vet golines-check gofmt-check
+    # Both non-race tests use the assets and Go packages already loaded by vet.
+    - mkdir -p artifacts/browser-bin
+    - |-
+      if [[ ,${CI_MERGE_REQUEST_LABELS:-}, == *,full-ci,* || ${CI_FULL_TESTS:-} == true ]]; then
+        go test -c -ldflags=-w -tags=mobilebrowser -o artifacts/browser-bin/mobile.test ./internal/handler
+        go test -c -ldflags=-w -tags=e2e,artifactstress -o artifacts/browser-bin/bundle.test ./internal/handler/api
+      fi
+  artifacts:
+    when: on_success
+    expire_in: 4 hours
+    paths: [artifacts/browser-bin/]
+
+helm-renderer:
+  stage: prepare
+  needs: []
+  variables:
+    <<: *coverage_build_variables
+    CACHE_COMPRESSION_FORMAT: tarzstd
+    CACHE_COMPRESSION_LEVEL: fast
+  cache:
+    key:
+      prefix: helm-renderer-$GOTOOLCHAIN-$CI_PROJECT_ID-source-$CI_MERGE_REQUEST_SOURCE_PROJECT_ID-mr-$CI_MERGE_REQUEST_IID-ref-$CI_COMMIT_REF_SLUG-protected-$CI_COMMIT_REF_PROTECTED
+      files: [scripts/install_helm_renderer.sh]
+    paths: [.cache/helm-renderer/]
+    policy: pull-push
+    when: on_success
+  script:
+    - bash scripts/install_helm_renderer.sh .cache/helm-renderer
+    - .cache/helm-renderer/helm template durpdeploy charts/durpdeploy > /dev/null
+  artifacts:
+    when: on_success
+    expire_in: 4 hours
+    paths: [.cache/helm-renderer/helm, .cache/helm-renderer/helm-LICENSE]
 
 images:
   stage: prepare
-  needs: []
+  needs: [helm-renderer]
+  cache:
+    key: !reference [native-server, cache, key]
+    paths: !reference [native-server, cache, paths]
+    policy: pull
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - when: on_success
-      needs: [version]
+      needs: [version, helm-renderer]
   timeout: 30 minutes
   variables:
     GIT_DEPTH: "0"
@@ -102,6 +213,8 @@ publish-images:
     - version
     - job: lint
       artifacts: false
+    - job: vet
+      artifacts: false
     - job: security-scan
       artifacts: false
     - job: container-security
@@ -116,6 +229,8 @@ publish-chart:
   needs:
     - version
     - job: lint
+      artifacts: false
+    - job: vet
       artifacts: false
     - job: security-scan
       artifacts: false

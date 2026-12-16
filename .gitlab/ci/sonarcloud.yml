@@ -1,84 +1,151 @@
-# Queue the longest coverage prerequisites before the API matrix.
-coverage-repository:
+.coverage-test:
   extends: .test
   stage: validate
+  variables:
+    KUBERNETES_CPU_REQUEST: "1"
+
+coverage-repository:
+  extends: .coverage-test
   rules: &coverage_rules
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_LABELS =~ /(^|,)full-ci(,|$)/'
+    - &full_coverage_mr
+      if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_LABELS =~ /(^|,)full-ci(,|$)/'
       variables: { CI_COVERAGE_FULL: "true" }
-    - if: '$CI_FULL_TESTS == "true" && ($CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "schedule")'
+    - &full_coverage_manual
+      if: '$CI_FULL_TESTS == "true" && ($CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "schedule")'
       variables: { CI_COVERAGE_FULL: "true" }
-    - if: '$COVERAGE_SHARD =~ /^(api-[3-6]|handlers-2|repository-2|core-server)$/'
+    - if: '$COVERAGE_SHARD == "handlers-2"'
       when: never
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true" && $CI_PROJECT_PATH == "durfy/apps/durpdeploy"'
-  needs:
-    - job: coverage-test-binaries
-      artifacts: true
+  variables:
+    KUBERNETES_CPU_REQUEST: "2"
+  needs: &coverage_source
+    - test-assets
     - job: lint
       artifacts: false
-  cache: []
+  cache: &coverage_build_cache
+    key: !reference [coverage-test-binaries, cache, key]
+    paths: !reference [coverage-test-binaries, cache, paths]
+    policy: pull
+  before_script: &restore_coverage_build
+    - !reference [default, before_script]
+    - bash scripts/ci_go_build_cache.sh
   timeout: 45 minutes
   parallel:
     matrix:
-      - COVERAGE_SHARD: [repository, repository-2]
+      - COVERAGE_SHARD: [repository]
   script:
-    - &coverage_database_fixtures bash scripts/ci_fixture_images.sh database docker
+    - &build_with_databases |-
+      build_with_databases() {
+        local output=$1 fixtures status=0
+        shift
+        install -D bin/ci/go-test-cleanup "$output/go-test-cleanup" || return
+        make ci-coverage-database &
+        fixtures=$!
+        go test -c -ldflags=-w -tags=e2e -covermode=set -coverpkg=./... \
+          -o "$output/" "$@" || status=$?
+        wait "$fixtures" || status=$?
+        return "$status"
+      }
+    # Separate PostgreSQL/SQLite and SQL Server workers keep one container per engine.
+    - build_with_databases artifacts/coverage-bin ./internal/repository
+    - &paired_coverage |-
+      # The other process can print thousands of request logs after a failure.
+      set -o pipefail
+      trace=$(mktemp)
+      trap 'rm -f -- "$trace"' EXIT
+      bash scripts/ci_paired_coverage.sh "$COVERAGE_SHARD" 2>&1 | tee "$trace" || {
+        status=$?
+        grep -E -- '--- FAIL:|_test\.go:[0-9]+:|^panic:|^fatal error:' "$trace" | tail -c 16000 || true
+        exit "$status"
+      }
+  after_script: &coverage_diagnostics
+    - !reference [default, after_script]
     - |-
-      mkdir -p artifacts/coverage
-      binary="$CI_PROJECT_DIR/artifacts/coverage-bin/repository.test"
-      report="$CI_PROJECT_DIR/artifacts/coverage/$COVERAGE_SHARD.out"
-      chmod u+x "$binary"
-      shard_index=1
-      shard_total=
-      if [[ ${CI_COVERAGE_FULL:-} == true ]]; then
-        shard_total=2
-        if [[ $COVERAGE_SHARD == repository-2 ]]; then shard_index=2; fi
-      fi
-      cd "$CI_PROJECT_DIR/internal/repository"
-      CI_COVERAGE_SHARD_INDEX=$shard_index CI_COVERAGE_SHARD_TOTAL=$shard_total \
-        timeout --signal=TERM --kill-after=2m 33m \
-          bash "$CI_PROJECT_DIR/scripts/go_test.sh" --binary "$binary" \
-          -test.paniconexit0 -test.count=1 -test.timeout=30m \
-          -test.coverprofile="$report"
-      test -s "$report"
-  after_script: &coverage_failure_diagnostics
-    - |-
-      if [[ ${CI_JOB_STATUS:-} == failed ]]; then
-        if ! timeout --kill-after=2s 8s bash scripts/ci_build_diagnostics.sh failure; then
-          echo 'CI build diagnostics unavailable' >&2
-        fi
+      phase=failure
+      if [[ ${CI_JOB_STATUS:-} == success ]]; then phase=success; fi
+      if ! timeout --kill-after=2s 8s bash scripts/ci_build_diagnostics.sh "$phase"; then
+        echo 'CI build diagnostics unavailable' >&2
       fi
   artifacts: &coverage_evidence
     when: always
     expire_in: 4 hours
     paths: [artifacts/coverage/, artifacts/ci-build-diagnostics/]
 
+# Queue the 2 GiB jobs before the smaller API jobs fill the runner nodes.
+coverage-server:
+  extends: coverage-handlers
+  cache: *coverage_build_cache
+  before_script: *restore_coverage_build
+  rules: [*full_coverage_mr, *full_coverage_manual]
+  needs: *coverage_source
+  variables:
+    KUBERNETES_MEMORY_REQUEST: 2Gi
+    KUBERNETES_CPU_REQUEST: "2"
+  parallel:
+    matrix:
+      - COVERAGE_SHARD: [core-server]
+  script:
+    - *build_with_databases
+    - build_with_databases artifacts/handler-coverage-bin ./cmd/server ./internal/runner
+    - *paired_coverage
+  artifacts: *coverage_evidence
+
 coverage:
-  extends: .test
-  stage: validate
+  extends: .coverage-test
+  cache: *coverage_build_cache
+  before_script: *restore_coverage_build
+  needs: *coverage_source
+  # This job compiles packages and runs database containers in the same pod.
+  variables:
+    KUBERNETES_CPU_REQUEST: "2"
+    KUBERNETES_MEMORY_REQUEST: 2Gi
   rules: *coverage_rules
   timeout: 45 minutes
   parallel:
     matrix:
-      - COVERAGE_SHARD: [core, core-server]
+      - COVERAGE_SHARD: [core]
   script:
-    - *coverage_database_fixtures
-    - make templ-generate swagger-ui-copy
+    # Pull database and Bash images concurrently before running the core suite.
+    - make -j2 ci-coverage-database ci-coverage-bash
     - |-
       mkdir -p artifacts/coverage
       package_list=$(bash scripts/ci_coverage_packages.sh "$COVERAGE_SHARD")
       test -n "$package_list"
       mapfile -t packages <<< "$package_list"
-      bash scripts/go_test.sh -tags=e2e -count=1 -timeout=30m \
+      report="artifacts/coverage/$COVERAGE_SHARD.out"
+      bash scripts/go_test.sh -ldflags=-w -tags=e2e -count=1 -timeout=30m \
           -covermode=set -coverpkg=./... \
-          -coverprofile="artifacts/coverage/$COVERAGE_SHARD.out" "${packages[@]}"
+          -coverprofile="$report" "${packages[@]}"
+      # Combine repeated blocks from each package before the runner archives them.
+      LC_ALL=C awk -f scripts/ci_merge_coverage.awk "$report" > "$report.tmp"
+      mv "$report.tmp" "$report"
     - if [[ $COVERAGE_SHARD == core && $CI_PIPELINE_SOURCE == push ]]; then bash scripts/build_version_test.sh; fi
-  after_script: *coverage_failure_diagnostics
+  after_script: *coverage_diagnostics
+  artifacts: *coverage_evidence
+
+coverage-migrations:
+  extends: .coverage-test
+  cache: *coverage_build_cache
+  before_script: *restore_coverage_build
+  variables:
+    KUBERNETES_MEMORY_REQUEST: 2Gi
+    KUBERNETES_CPU_REQUEST: "2"
+  rules: *coverage_rules
+  needs: *coverage_source
+  timeout: 45 minutes
+  parallel:
+    matrix:
+      - COVERAGE_SHARD: [migrations]
+  script:
+    - *build_with_databases
+    - build_with_databases artifacts/handler-coverage-bin ./internal/migrate
+    - *paired_coverage
+  after_script: *coverage_diagnostics
   artifacts: *coverage_evidence
 
 coverage-api:
-  extends: .test
-  stage: validate
+  extends: .coverage-test
   rules: *coverage_rules
   needs:
     - job: coverage-test-binaries
@@ -89,44 +156,47 @@ coverage-api:
   cache: []
   timeout: 45 minutes
   variables:
-    CI_COVERAGE_SHARD_PROFILE: api
+    KUBERNETES_CPU_REQUEST: 750m
   parallel:
     matrix:
-      - COVERAGE_SHARD: [api-1, api-2, api-3, api-4, api-5, api-6]
+      - COVERAGE_SHARD: [api-4]
+        KUBERNETES_MEMORY_REQUEST: [896Mi]
+      - COVERAGE_SHARD: [api-2, api-6]
+        KUBERNETES_MEMORY_REQUEST: [640Mi]
   script:
-    - bash scripts/ci_fixture_images.sh staging docker
-    - bash scripts/ci_fixture_images.sh verification docker
-    - |-
-      if [[ ${CI_COVERAGE_FULL:-} == true && $COVERAGE_SHARD == api-3 ]]; then
-        bash scripts/ci_fixture_images.sh database docker
-      else
-        bash scripts/ci_fixture_images.sh reaper docker
-      fi
-    - (cd artifacts/ansible-test-image && sha256sum -c image.sha256)
-    - docker load --input artifacts/ansible-test-image/image.tar
+    - make -j2 ci-coverage-ansible ci-coverage-workloads ci-coverage-reaper
     - export DURPDEPLOY_TEST_ANSIBLE_IMAGE="localhost:5000/durpdeploy-ansible-e2e:gitlab-$CI_PIPELINE_ID"
+    - *paired_coverage
+  after_script: *coverage_diagnostics
+  artifacts: *coverage_evidence
+
+# Only download the Ansible image in jobs that run Ansible workloads.
+coverage-api-no-ansible:
+  extends: coverage-api
+  needs:
+    - coverage-test-binaries
+    - job: lint
+      artifacts: false
+  parallel:
+    matrix:
+      # Keep the database shard on the runner's default memory request.
+      - COVERAGE_SHARD: [api-3]
+      - COVERAGE_SHARD: [api-1, api-5]
+        KUBERNETES_MEMORY_REQUEST: [896Mi]
+  script:
     - |-
-      mkdir -p artifacts/coverage
-      binary="$CI_PROJECT_DIR/artifacts/coverage-bin/api.test"
-      report="$CI_PROJECT_DIR/artifacts/coverage/$COVERAGE_SHARD.out"
-      chmod u+x "$binary"
-      shard_total=2
-      test_flags=()
-      if [[ ${CI_COVERAGE_FULL:-} == true ]]; then
-        shard_total=6
-        test_flags+=(-test.v)
+      if [[ $COVERAGE_SHARD == api-3 ]]; then
+        # Database setup already pulls two images in parallel.
+        make -j2 ci-coverage-workloads
+        make ci-coverage-database
+      else
+        make -j2 ci-coverage-workloads ci-coverage-reaper
       fi
-      cd "$CI_PROJECT_DIR/internal/handler/api"
-      CI_COVERAGE_SHARD_INDEX=${COVERAGE_SHARD#api-} CI_COVERAGE_SHARD_TOTAL=$shard_total \
-        timeout --signal=TERM --kill-after=2m 33m \
-          bash "$CI_PROJECT_DIR/scripts/go_test.sh" --binary "$binary" \
-          -test.paniconexit0 -test.count=1 -test.timeout=30m \
-          -test.coverprofile="$report" "${test_flags[@]}"
-      test -s "$report"
-  after_script: *coverage_failure_diagnostics
+    - *paired_coverage
   artifacts: *coverage_evidence
 
 ansible-test-image:
+  extends: .test
   stage: prepare
   needs: []
   rules: *coverage_rules
@@ -142,25 +212,33 @@ ansible-test-image:
     paths: [artifacts/ansible-test-image/]
 
 coverage-handler-binaries:
+  extends: .test
   stage: prepare
-  needs: []
+  cache: *coverage_build_cache
+  before_script: *restore_coverage_build
+  needs: [test-assets]
   rules: *coverage_rules
   variables:
     CI_RUNTIME: none
+    KUBERNETES_CPU_REQUEST: "2"
+    KUBERNETES_CPU_LIMIT: "4"
+    GOMAXPROCS: "4"
+    GOFLAGS: -mod=readonly -p=4
   script:
-    - make templ-generate swagger-ui-copy
-    - mkdir -p artifacts/handler-coverage-bin
+    - install -D bin/ci/go-test-cleanup artifacts/handler-coverage-bin/go-test-cleanup
     - >-
-      go test -c -tags=e2e -covermode=set -coverpkg=./...
-      -o artifacts/handler-coverage-bin/ ./internal/handler ./internal/agentserver ./internal/migrate
+      go test -c -ldflags=-w -tags=e2e -covermode=set -coverpkg=./...
+      -o artifacts/handler-coverage-bin/ ./internal/handler ./internal/agentserver
   artifacts:
     when: on_success
     expire_in: 4 hours
-    paths: [artifacts/handler-coverage-bin/]
+    paths:
+      - artifacts/handler-coverage-bin/handler.test
+      - artifacts/handler-coverage-bin/agentserver.test
+      - artifacts/handler-coverage-bin/go-test-cleanup
 
 coverage-handlers:
-  extends: .test
-  stage: validate
+  extends: .coverage-test
   rules: *coverage_rules
   needs:
     - coverage-handler-binaries
@@ -171,36 +249,9 @@ coverage-handlers:
     matrix:
       - COVERAGE_SHARD: [handlers, handlers-2]
   script:
-    - *coverage_database_fixtures
-    - bash scripts/ci_handler_coverage.sh "$COVERAGE_SHARD"
-  after_script: *coverage_failure_diagnostics
-  artifacts: *coverage_evidence
-
-coverage-migrations:
-  extends: .test
-  stage: validate
-  rules: *coverage_rules
-  needs:
-    - coverage-handler-binaries
-    - job: lint
-      artifacts: false
-  timeout: 45 minutes
-  parallel:
-    matrix:
-      - COVERAGE_SHARD: [migrations]
-  script:
-    - *coverage_database_fixtures
-    - |-
-      mkdir -p artifacts/coverage
-      binary="$CI_PROJECT_DIR/artifacts/handler-coverage-bin/migrate.test"
-      report="$CI_PROJECT_DIR/artifacts/coverage/migrations.out"
-      chmod u+x "$binary"
-      cd "$CI_PROJECT_DIR/internal/migrate"
-      timeout --signal=TERM --kill-after=2m 33m \
-        bash "$CI_PROJECT_DIR/scripts/go_test.sh" --binary "$binary" \
-        -test.paniconexit0 -test.count=1 -test.timeout=30m -test.coverprofile="$report"
-      test -s "$report"
-  after_script: *coverage_failure_diagnostics
+    - if [[ $COVERAGE_SHARD != handlers-2 ]]; then make ci-coverage-database; fi
+    - *paired_coverage
+  after_script: *coverage_diagnostics
   artifacts: *coverage_evidence
 
 sonarcloud:
@@ -209,6 +260,7 @@ sonarcloud:
     GIT_DEPTH: "0"
     FF_USE_FASTZIP: "true"
     CACHE_COMPRESSION_LEVEL: fast
+    KUBERNETES_CPU_REQUEST: "2"
     KUBERNETES_MEMORY_REQUEST: "2Gi"
     KUBERNETES_MEMORY_LIMIT: "6Gi"
     SONAR_USER_HOME: $CI_PROJECT_DIR/.cache/sonar
@@ -223,9 +275,13 @@ sonarcloud:
       optional: true
     - job: coverage-handlers
       optional: true
+    - job: coverage-server
+      optional: true
     - job: coverage-migrations
       optional: true
     - job: coverage-api
+      optional: true
+    - job: coverage-api-no-ansible
       optional: true
     - job: coverage-repository
       optional: true
@@ -251,9 +307,9 @@ sonarcloud:
   script:
     - test -n "$SONAR_TOKEN"
     - |-
-      shards=(api-1 api-2 handlers repository migrations core)
+      shards=(api-1 api-2 api-3 api-4 api-5 api-6 handlers repository migrations core)
       if [[ ${CI_COVERAGE_FULL:-} == true ]]; then
-        shards+=(api-3 api-4 api-5 api-6 handlers-2 repository-2 core-server)
+        shards+=(handlers-2 core-server)
       fi
       reports=()
       for shard in "${shards[@]}"; do

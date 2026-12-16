@@ -752,8 +752,9 @@ templ ArgoDeploymentInfo(projectID int64, record repository.ArgoSyncRecord) {
 		class="card bg-base-200"
 		if record.State != "finished" && !isTerminalStatus(record.Status) {
 			hx-get={ fmt.Sprintf("/projects/%d/argocd/syncs/%d", projectID, record.DeploymentID) }
-			hx-swap="outerHTML"
 			hx-trigger="every 15s, argocd-deployment-complete from:body"
+			hx-sync="this:replace"
+			hx-swap="outerHTML settle:0ms"
 		}
 	>
 		<div class="card-body">

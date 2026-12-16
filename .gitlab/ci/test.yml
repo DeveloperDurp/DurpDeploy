@@ -4,49 +4,162 @@
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_LABELS =~ /(^|,)full-ci(,|$)/'
     - if: '$CI_FULL_TESTS == "true" && ($CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "schedule")'
 
-agent-test-binaries:
+# Queue the shared server and browser builds before the agent-only builds.
+native-server:
+  extends: .test
+  stage: prepare
+  needs: [test-assets]
+  variables:
+    GIT_DEPTH: "0"
+    CI_RUNTIME: none
+    # Static -trimpath builds need a separate set of compiler objects.
+    GOCACHE: $CI_PROJECT_DIR/.cache/go-native-build
+    CACHE_COMPRESSION_FORMAT: tarzstd
+    CACHE_COMPRESSION_LEVEL: fast
+  cache:
+    key:
+      prefix: native-build-v2-$GOTOOLCHAIN-$CI_PROJECT_ID-source-$CI_MERGE_REQUEST_SOURCE_PROJECT_ID-mr-$CI_MERGE_REQUEST_IID-ref-$CI_COMMIT_REF_SLUG-protected-$CI_COMMIT_REF_PROTECTED
+      files: [go.mod, go.sum]
+    paths: [.cache/go-native-build.tar]
+    policy: pull-push
+    when: on_success
+  script:
+    # As in lint, give the runner one immutable file to check on cache hits.
+    - &restore_build_archive |-
+      if [[ -f $GOCACHE.tar ]]; then
+        mkdir -p "$GOCACHE"
+        tar -xf "$GOCACHE.tar" -C "$GOCACHE"
+      fi
+    - mkdir -p artifacts/native-server-bin
+    - CGO_ENABLED=0 BUILD_MODIFIED=false bash scripts/build_server.sh -trimpath -o artifacts/native-server-bin/durpdeploy
+    - CGO_ENABLED=0 bash scripts/build_version_test.sh artifacts/native-server-bin/durpdeploy
+    # Only hexadecimal object directories belong in the archive. Exclude fuzz/.
+    - &save_build_archive |-
+      if [[ ! -f $GOCACHE.tar ]]; then
+        (cd "$GOCACHE" && tar -cf "$GOCACHE.tar" [0-9a-f][0-9a-f])
+      fi
+  artifacts:
+    when: on_success
+    expire_in: 4 hours
+    paths: [artifacts/native-server-bin/durpdeploy]
+
+# Migrate once while the race binaries build. The rollout gate also runs
+# packages from source and must not wait for the browser binary.
+sqlite-test-template:
+  extends: .extended-test
   stage: prepare
   needs: []
-  rules: *extended_rules
   variables:
     CI_RUNTIME: none
   script:
-    - make templ-generate swagger-ui-copy
-    - mkdir -p artifacts/native-test-bin
-    - go test -c -tags=e2e,agentstaging -o artifacts/native-test-bin/agentserver.test ./internal/agentserver
-    - go test -c -tags=e2e,agentcontainer -race -o artifacts/native-test-bin/agent-container.test ./internal/agentserver
+    - mkdir -p artifacts/browser-bin
+    - go run -race scripts/ci_sqlite_template.go
+  artifacts:
+    when: on_success
+    expire_in: 4 hours
+    paths: [artifacts/browser-bin/api.test.db]
+
+browser-test-binary:
+  extends: .extended-test
+  stage: prepare
+  needs: [test-assets]
+  variables:
+    CI_RUNTIME: none
+    CACHE_COMPRESSION_FORMAT: tarzstd
+    CACHE_COMPRESSION_LEVEL: fast
+  cache:
+    key:
+      prefix: race-build-v2-$GOTOOLCHAIN-$CI_PROJECT_ID-source-$CI_MERGE_REQUEST_SOURCE_PROJECT_ID-mr-$CI_MERGE_REQUEST_IID-ref-$CI_COMMIT_REF_SLUG-protected-$CI_COMMIT_REF_PROTECTED
+      files: [go.mod, go.sum]
+    paths: [.cache/go-test-build.tar]
+    policy: pull-push
+    when: on_success
+  script:
+    - &browser_cleanup install -D bin/ci/go-test-cleanup artifacts/browser-bin/go-test-cleanup
+    - >-
+      bash scripts/ci_go_build_cache.sh
+      go test -c -ldflags=-w -tags=e2e,packagebrowser,artifactstress,backuprestore,dbtls -race
+      -o artifacts/browser-bin/api.test ./internal/handler/api
+  artifacts:
+    when: on_success
+    expire_in: 4 hours
+    paths:
+      - artifacts/browser-bin/api.test
+      - artifacts/browser-bin/go-test-cleanup
+
+agent-test-binaries:
+  extends: .extended-test
+  stage: prepare
+  cache: &vet_build_cache
+    key: !reference [vet, cache, key]
+    paths: !reference [vet, cache, paths]
+    policy: pull
+  before_script:
+    - !reference [default, before_script]
+    - bash scripts/ci_go_build_cache.sh
+  # Leave startup slots for both pipelines' coverage and shared browser builds.
+  needs: &after_lint_build
+    - test-assets
+    - job: lint
+      artifacts: false
+  variables:
+    CI_RUNTIME: none
+  script:
+    - &native_cleanup install -D bin/ci/go-test-cleanup artifacts/native-test-bin/go-test-cleanup
+    - go test -c -ldflags=-w -tags=e2e,agentstaging -o artifacts/native-test-bin/agentserver.test ./internal/agentserver
   artifacts:
     when: on_success
     expire_in: 4 hours
     paths:
       - artifacts/native-test-bin/agentserver.test
-      - artifacts/native-test-bin/agent-container.test
+      - artifacts/native-test-bin/go-test-cleanup
 
-browser-test-binary:
+agent-container-binary:
+  extends: agent-test-binaries
+  cache: &race_build_cache
+    key: !reference [browser-test-binary, cache, key]
+    paths: !reference [browser-test-binary, cache, paths]
+    policy: pull
+  before_script: &restore_race_build
+    - !reference [default, before_script]
+    - bash scripts/ci_go_build_cache.sh
+  script:
+    - *native_cleanup
+    - go test -c -ldflags=-w -tags=e2e,agentcontainer -race -o artifacts/native-test-bin/agent-container.test ./internal/agentserver
+  artifacts:
+    paths:
+      - artifacts/native-test-bin/agent-container.test
+      - artifacts/native-test-bin/go-test-cleanup
+
+agent-browser-binaries:
+  extends: .extended-test
   stage: prepare
-  needs: []
-  rules: *extended_rules
+  cache: *race_build_cache
+  before_script: *restore_race_build
+  # Leave the first runner slots for lint and coverage builds.
+  needs:
+    - test-assets
+    - job: ansible-test-image
+      artifacts: false
   variables:
     CI_RUNTIME: none
   script:
-    - make templ-generate swagger-ui-copy
-    - mkdir -p artifacts/browser-bin
-    - >-
-      go test -c -tags=e2e,packagebrowser,artifactstress,backuprestore,dbtls -race
-      -o artifacts/browser-bin/api.test ./internal/handler/api
+    - *browser_cleanup
+    - bash scripts/ci_test_shard.sh build-browser-agents
   artifacts:
     when: on_success
     expire_in: 4 hours
-    paths: [artifacts/browser-bin/api.test]
+    paths: [artifacts/browser-bin/agents-*.test, artifacts/browser-bin/go-test-cleanup]
 
 backup-restore-server:
+  extends: .extended-test
   stage: prepare
-  needs: []
-  rules: *extended_rules
+  cache: *race_build_cache
+  before_script: *restore_race_build
+  needs: *after_lint_build
   variables:
     CI_RUNTIME: none
   script:
-    - make templ-generate swagger-ui-copy
     - mkdir -p artifacts/backup-restore-bin
     - go build -race -o artifacts/backup-restore-bin/durpdeploy ./cmd/server
   artifacts:
@@ -54,37 +167,54 @@ backup-restore-server:
     expire_in: 4 hours
     paths: [artifacts/backup-restore-bin/durpdeploy]
 
-mobile-browser:
-  extends: .test
-  rules: *extended_rules
+# Keep fuzzing behind coverage and ahead of short jobs when runners are busy.
+fuzz:
   stage: validate
-  timeout: 30 minutes
+  needs:
+    - job: version
+      artifacts: false
+    - job: test-assets
+      optional: true
+  timeout: 20 minutes
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_LABELS =~ /(^|,)full-ci(,|$)/'
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+    - if: '$CI_PIPELINE_SOURCE == "web" && ($CI_FUZZ == "true" || $CI_FULL_TESTS == "true")'
   variables:
     CI_RUNTIME: none
-    MOBILE_BROWSER_NODE_MODULES: $CI_PROJECT_DIR/node_modules
-  script:
-  - make ci-browser-prepare
-  - |-
-    trap 'status=$?; if ((status)); then find artifacts/mobile -name "mobile-readability-*.json" -size -33k -exec cat {} \; | head -c 32768; fi; exit "$status"' EXIT
-    MOBILE_RUN_ID="gitlab-$CI_JOB_ID" MOBILE_ARTIFACT_DIR="$CI_PROJECT_DIR/artifacts/mobile" \
-      bash scripts/mobile-browser-container.sh
-
-native-server:
-  extends: .test
-  stage: prepare
-  needs: []
-  variables:
-    GIT_DEPTH: "0"
-    CI_RUNTIME: none
-  script:
-    - make templ-generate swagger-ui-copy
-    - mkdir -p artifacts/native-server-bin
-    - CGO_ENABLED=0 BUILD_MODIFIED=false bash scripts/build_server.sh -trimpath -o artifacts/native-server-bin/durpdeploy
-    - CGO_ENABLED=0 bash scripts/build_version_test.sh artifacts/native-server-bin/durpdeploy
-  artifacts:
+    # Go 1.27 includes the fuzz coordinator deadline fix from go.dev/issue/75804.
+    GOTOOLCHAIN: go1.27.4
+    GOCACHE: $CI_PROJECT_DIR/.cache/go-fuzz-build
+    CACHE_COMPRESSION_FORMAT: tarzstd
+    CACHE_COMPRESSION_LEVEL: fast
+    KUBERNETES_CPU_REQUEST: "1"
+    KUBERNETES_CPU_LIMIT: "2"
+    KUBERNETES_MEMORY_REQUEST: 2Gi
+    KUBERNETES_MEMORY_LIMIT: 4Gi
+    GOMEMLIMIT: 1GiB
+  cache:
+    key:
+      prefix: fuzz-build-v2-$GOTOOLCHAIN-$CI_PROJECT_ID-source-$CI_MERGE_REQUEST_SOURCE_PROJECT_ID-mr-$CI_MERGE_REQUEST_IID-ref-$CI_COMMIT_REF_SLUG-protected-$CI_COMMIT_REF_PROTECTED
+      files: [go.mod, go.sum]
+    paths: [.cache/go-fuzz-build.tar]
+    policy: pull-push
     when: on_success
-    expire_in: 4 hours
-    paths: [artifacts/native-server-bin/durpdeploy]
+  script:
+    # Standalone schedules and manual fuzz runs can omit the coverage builds.
+    - |-
+      if [[ ! -s bin/ci/go-test-cleanup ]]; then
+        GOTOOLCHAIN=auto GOCACHE=/opt/go-build make -j2 templ-generate swagger-ui-copy
+        GOTOOLCHAIN=auto GOCACHE=/opt/go-build go build -ldflags=-w -o bin/ci/go-test-cleanup scripts/go_test_cleanup.go
+      fi
+    - *restore_build_archive
+    # Compile the first instrumented package before its exploration deadline.
+    - go test -c -fuzz '^FuzzReadJSON$' -o /dev/null ./internal/handler
+    - bash scripts/ci_fuzz.sh
+    - *save_build_archive
+  artifacts:
+    when: always
+    expire_in: 7 days
+    paths: [artifacts/fuzz/]
 
 .built-app-test:
   extends: .test
@@ -108,43 +238,6 @@ e2e:
   - make ci-browser-prepare
   - DURPDEPLOY_RUNBOOK_BROWSER_E2E=1 bash scripts/e2e_server_containers.sh container
 
-# Queue the longer rollout checks before the other extended validation jobs.
-agent-rollout:
-  extends: .test
-  rules: *extended_rules
-  stage: validate
-  timeout: 45 minutes
-  needs:
-    - job: lint
-      artifacts: false
-    - browser-test-binary
-  parallel:
-    matrix:
-      - ROLLOUT_SHARD: [contracts-2, contracts-3, artifacts, verification]
-  variables:
-    CI_JOB_TEMP: /tmp/durpdeploy-ci
-    DURPDEPLOY_CONTAINER_RUNTIME: docker
-    DURPDEPLOY_ROLLOUT_API_TEST_BINARY: $CI_PROJECT_DIR/artifacts/browser-bin/api.test
-  script:
-    - if [[ $ROLLOUT_SHARD == contracts-2 ]]; then make templ-generate swagger-ui-copy; fi
-    - |
-      if [[ $ROLLOUT_SHARD == artifacts || $ROLLOUT_SHARD == contracts-3 ]]; then
-        bash scripts/ci_fixture_images.sh staging docker
-        bash scripts/ensure_fixture_image.sh harbor.durp.info/dockerhub/library/bash:5.2 docker
-      fi
-    - if [[ $ROLLOUT_SHARD == verification ]]; then bash scripts/ci_fixture_images.sh verification docker; fi
-    - chmod u+x "$DURPDEPLOY_ROLLOUT_API_TEST_BINARY"
-    - bash scripts/ci_test_shard.sh "rollout-$ROLLOUT_SHARD"
-
-agent-rollout-gate:
-  extends: .test
-  rules: *extended_rules
-  stage: validate
-  timeout: 45 minutes
-  script:
-    - make templ-generate swagger-ui-copy
-    - bash scripts/ci_test_shard.sh rollout-contracts-1
-
 .native-app-test:
   extends: .test
   stage: validate
@@ -163,7 +256,20 @@ argocd-stock:
   extends: .native-app-test
   timeout: 35 minutes
   variables:
+    # Account for the Kind control plane and both Argo CD installations.
+    KUBERNETES_CPU_REQUEST: "2"
+    KUBERNETES_MEMORY_REQUEST: 2Gi
     DURPDEPLOY_CONTAINER_RUNTIME: docker
+    ARGOCD_STOCK_CACHE_DIR: .cache/argocd-stock
+    CACHE_COMPRESSION_FORMAT: tarzstd
+    CACHE_COMPRESSION_LEVEL: fast
+  cache:
+    key:
+      prefix: argocd-stock-tools-$GOTOOLCHAIN-$CI_PROJECT_ID-source-$CI_MERGE_REQUEST_SOURCE_PROJECT_ID-mr-$CI_MERGE_REQUEST_IID-ref-$CI_COMMIT_REF_SLUG-protected-$CI_COMMIT_REF_PROTECTED
+      files: [scripts/argocd_stock_e2e.sh]
+    paths: [.cache/argocd-stock/]
+    policy: pull-push
+    when: on_success
   script:
     - bash scripts/argocd_stock_e2e.sh
   artifacts:
@@ -173,6 +279,7 @@ argocd-stock:
 
 existing-server-e2e:
   extends: .native-app-test
+  after_script: !reference [coverage-repository, after_script]
   rules: *extended_rules
   timeout: 20 minutes
   needs:
@@ -180,6 +287,7 @@ existing-server-e2e:
       artifacts: false
     - native-server
     - browser-test-binary
+    - sqlite-test-template
   variables:
     DURPDEPLOY_PACKAGE_UI_EVIDENCE: $CI_PROJECT_DIR/artifacts/package-ui/existing-server
     DURPDEPLOY_E2E_BROWSER_BINARY: $CI_PROJECT_DIR/artifacts/browser-bin/api.test
@@ -187,11 +295,362 @@ existing-server-e2e:
   artifacts:
     when: always
     expire_in: 1 day
-    paths: [artifacts/package-ui/]
+    paths: [artifacts/package-ui/, artifacts/ci-build-diagnostics/]
   script:
   - make ci-browser-prepare
   - chmod u+x "$DURPDEPLOY_E2E_BROWSER_BINARY"
   - bash scripts/e2e_server_containers.sh existing-server
+
+# Start the race build before the rollout matrix occupies the remaining slots.
+agent-rollout-gate:
+  extends: .test
+  cache: *race_build_cache
+  before_script: *restore_race_build
+  rules: *extended_rules
+  stage: validate
+  needs:
+    - job: lint
+      artifacts: false
+    - test-assets
+    - sqlite-test-template
+  variables:
+    CI_USE_SQLITE_TEMPLATE: "true"
+  timeout: 45 minutes
+  script:
+    - make ci-coverage-database
+    - bash scripts/ci_test_shard.sh rollout-contracts-1
+
+# Queue the longest rootless cases before the remaining integration jobs.
+agent-container-podman:
+  extends: .test
+  after_script: !reference [coverage-repository, after_script]
+  rules: *extended_rules
+  stage: validate
+  needs:
+    - job: lint
+      artifacts: false
+    - agent-image
+    - agent-test-binaries
+  parallel:
+    matrix:
+      - PODMAN_SHARD: [staging, capacity]
+  timeout: 45 minutes
+  # Temporary exception for the runner's disabled user namespaces.
+  allow_failure:
+    exit_codes: 77
+  variables:
+    CI_RUNTIME: podman
+    DURPDEPLOY_CONTAINER_RUNTIME: podman
+  script:
+  - |-
+    bash scripts/ci_rootless.sh <<'ROOTLESS'
+    export AGENT_TEST_SOCKET=$DOCKER_HOST
+
+    prepare_staging_images() {
+      local status=0 pid1 pid2
+      bash scripts/ci_fixture_images.sh staging podman --remote --url "$DOCKER_HOST" &
+      pid1=$!
+      bash scripts/ensure_fixture_image.sh harbor.durp.info/dockerhub/library/bash:5.2 \
+        podman --remote --url "$DOCKER_HOST" &
+      pid2=$!
+      wait "$pid1" || status=1
+      wait "$pid2" || status=1
+      return "$status"
+    }
+
+    run_staging() {
+      local binary="$CI_PROJECT_DIR/artifacts/native-test-bin/agentserver.test"
+      (
+        cd internal/agentserver
+        DURPDEPLOY_AGENT_E2E_BINARY="$CI_PROJECT_DIR/artifacts/agent-build/agent" \
+          bash "$CI_PROJECT_DIR/scripts/go_test.sh" --binary "$binary" \
+          -test.paniconexit0 -test.count=1 -test.timeout=30m -test.v "$@"
+      )
+    }
+
+    run_staging_pair() {
+      local first_pid second_pid status=0
+      prepare_staging_images
+      chmod u+x "$CI_PROJECT_DIR/artifacts/native-test-bin/agentserver.test"
+      run_staging "${first_args[@]}" &
+      first_pid=$!
+      run_staging "${second_args[@]}" &
+      second_pid=$!
+      wait "$first_pid" || status=1
+      wait "$second_pid" || status=1
+      return "$status"
+    }
+
+    case "$PODMAN_SHARD" in
+      contracts)
+        bash scripts/ci_agent_image.sh test-container
+        first_args=(-test.run '^(TestConfiguredSharedPolicyRemoteAPIE2E|TestIndependentAgentLimitsAPIE2E)$')
+        second_args=(-test.run '^(TestConfiguredStagingMergeAPIE2E|TestDeploymentStagingPackageAPIE2E)$')
+        run_staging_pair
+        ;;
+      capacity)
+        bash scripts/ci_agent_image.sh verify
+        first_args=(-test.run '^TestDeploymentStagingTransferAPIE2E$/^capacity$')
+        second_args=(-test.run '^TestDeploymentStagingTransferAPIE2E$' -test.skip '^TestDeploymentStagingTransferAPIE2E$/^capacity$')
+        run_staging_pair
+        ;;
+      staging)
+        bash scripts/ci_agent_image.sh verify
+        # Use the PowerShell container image as the host interpreter fixture.
+        pwsh_image=harbor.durp.info/microsoft/powershell@sha256:810c4f1e0c9d23022c3ec18c50a6205ee4b60766f1739d329b2948df1fd7d5b0
+        # Resolve both workload tags before the identity deployment starts.
+        printf '%s\0' "$pwsh_image" harbor.durp.info/dockerhub/library/python:3.12-alpine |
+          xargs -0 -P2 -I{} bash scripts/ensure_fixture_image.sh '{}' podman --remote --url "$DOCKER_HOST"
+        bash scripts/ensure_fixture_image.sh harbor.durp.info/microsoft/powershell:latest \
+          podman --remote --url "$DOCKER_HOST"
+        identity_pwsh=$(mktemp -d)
+        identity_fixture="durpdeploy-identity-pwsh-$CI_JOB_ID"
+        trap 'podman rm "$identity_fixture" >/dev/null; rm -rf -- "$identity_pwsh"' EXIT
+        podman create --name "$identity_fixture" "$pwsh_image" >/dev/null
+        podman cp "$identity_fixture:/opt/microsoft/powershell/7" "$identity_pwsh/"
+        export PATH="$identity_pwsh/7:$PATH"
+        pwsh -NoLogo -NoProfile -NonInteractive -Command '$PSVersionTable.PSVersion'
+        first_args=(-test.run '^(TestDeploymentStaging(MergeBudget|ArtifactGate|EncryptionCancellation|Admission|ImportFailure)APIE2E|TestDeploymentPackageAdmissionAPIE2E|TestConfiguredLogsRemoteAPIE2E|TestLegacyAgentWithoutResourcePolicyAPIE2E)$')
+        second_args=(-test.run '^(TestDeploymentEnvironment(Preflight|Identity)APIE2E|TestDeploymentStaging(TransferPausesStepTimeout|Audit|PackageAgentOnly|PackageLegacyAgent)APIE2E|TestExecutionLocationAPIWebE2E|TestLegacyExecutionLocationAPIWebE2E)$')
+        run_staging_pair
+        ;;
+      *) printf 'Unknown rootless Podman test shard: %s\n' "$PODMAN_SHARD" >&2; exit 2 ;;
+    esac
+    ROOTLESS
+
+agent-container-podman-contracts:
+  extends: agent-container-podman
+  variables:
+    # Only test-container compares the agent locks with the MR base.
+    GIT_DEPTH: "0"
+    CI_USE_SQLITE_TEMPLATE: "true"
+  needs:
+    - job: lint
+      artifacts: false
+    - agent-image
+    - agent-test-binaries
+    - agent-container-binary
+    - sqlite-test-template
+  parallel:
+    matrix:
+      - PODMAN_SHARD: [contracts]
+
+# Let coverage enter the queue before the large browser-binary matrices.
+# Only the coverage jobs download the coverage binaries.
+# Start both database servers before rollout. SQLite needs no server.
+backup-restore-native:
+  extends: backup-restore
+  parallel:
+    matrix:
+      - DURPDEPLOY_RESTORE_BACKEND: [mssql, postgres]
+
+.package-browser:
+  extends: .test
+  after_script: !reference [coverage-repository, after_script]
+  rules: *extended_rules
+  stage: validate
+  timeout: 45 minutes
+  # Let restore and rollout jobs queue before the browser, stress, and TLS
+  # matrices. Wait for the browser builds without serializing test runs.
+  needs: &browser_matrix_needs
+    - job: lint
+      artifacts: false
+    - &api_build {job: coverage-test-binaries, artifacts: false}
+    - &handler_build {job: coverage-handler-binaries, artifacts: false}
+    - browser-test-binary
+    - sqlite-test-template
+    - job: agent-browser-binaries
+      artifacts: false
+  cache: []
+  variables:
+    CI_JOB_TEMP: /tmp/durpdeploy-ci
+    DURPDEPLOY_CONTAINER_RUNTIME: docker
+    DURPDEPLOY_PACKAGE_UI_EVIDENCE: $CI_PROJECT_DIR/artifacts/package-ui/$BROWSER_SHARD
+  script:
+    - make -j2 ci-browser-prepare ci-browser-images
+    - bash scripts/ci_browser_shard.sh "browser-$BROWSER_SHARD"
+  artifacts:
+    when: always
+    expire_in: 1 day
+    paths: [artifacts/]
+    exclude: [artifacts/browser-bin/**/*, artifacts/ansible-test-image/**/*]
+
+# Start the Ansible browser shard before rollout and the shorter SQLite jobs.
+package-browser-resources:
+  extends: .package-browser
+  needs:
+    - job: lint
+      artifacts: false
+    - *api_build
+    - *handler_build
+    - browser-test-binary
+    - sqlite-test-template
+    - ansible-test-image
+  variables:
+    BROWSER_SHARD: resources
+  script:
+  - make -j3 ci-coverage-ansible ci-browser-prepare ci-browser-images
+  - export DURPDEPLOY_TEST_ANSIBLE_IMAGE="localhost:5000/durpdeploy-ansible-e2e:gitlab-$CI_PIPELINE_ID"
+  - bash scripts/ci_browser_shard.sh browser-resources
+
+agent-rollout:
+  extends: .test
+  after_script: !reference [coverage-repository, after_script]
+  rules: *extended_rules
+  stage: validate
+  timeout: 45 minutes
+  needs:
+    - job: lint
+      artifacts: false
+    - *api_build
+    - *handler_build
+    - browser-test-binary
+    - sqlite-test-template
+  parallel:
+    matrix:
+      - ROLLOUT_SHARD: [contracts-3, artifacts, verification]
+  variables:
+    CI_USE_SQLITE_TEMPLATE: "true"
+    CI_JOB_TEMP: /tmp/durpdeploy-ci
+    DURPDEPLOY_CONTAINER_RUNTIME: docker
+    DURPDEPLOY_ROLLOUT_API_TEST_BINARY: $CI_PROJECT_DIR/artifacts/browser-bin/api.test
+  script:
+    - |
+      case "$ROLLOUT_SHARD" in
+        artifacts) make -j2 ci-coverage-staging ci-coverage-bash ;;
+        contracts-3|verification) make -j2 ci-coverage-workloads ;;
+      esac
+    - chmod u+x "$DURPDEPLOY_ROLLOUT_API_TEST_BINARY"
+    - bash scripts/ci_test_shard.sh "rollout-$ROLLOUT_SHARD"
+
+# Only this shard compiles additional race tests from source.
+agent-rollout-handler:
+  extends: agent-rollout
+  cache: *race_build_cache
+  before_script: *restore_race_build
+  needs:
+    - job: lint
+      artifacts: false
+    - *api_build
+    - *handler_build
+    - browser-test-binary
+    - sqlite-test-template
+    - test-assets
+  parallel:
+    matrix:
+      - ROLLOUT_SHARD: [contracts-2]
+
+# Give the stack tests a queue position before the five browser shards.
+dev-stacks:
+  extends: .built-app-test
+  cache: *vet_build_cache
+  before_script:
+    - !reference [.built-app-test, before_script]
+    - bash scripts/ci_go_build_cache.sh
+  rules: *extended_rules
+  stage: validate
+  timeout: 30 minutes
+  variables:
+    DURPDEPLOY_E2E_STAGING_MIB: "1"
+  script:
+  - bash -n scripts/dev_stack.sh scripts/dev_stack_thread.sh
+  - shellcheck -S error scripts/dev_stack.sh scripts/dev_stack_thread.sh
+  - node --check scripts/dev_stack_test.mjs
+  - make -j3 ci-browser-prepare templ-generate swagger-ui-copy ci-coverage-staging ci-coverage-bash
+  - |-
+    export DEV_STACK_RUNTIME=docker DEV_STACK_SOCKET=/var/run/docker.sock
+    export DEV_STACK_IMAGE="$DURPDEPLOY_E2E_IMAGE"
+    export DEV_STACK_EVIDENCE_DIR="$CI_PROJECT_DIR/artifacts/dev-stacks"
+    make -j2 dev-stack-test e2e-parallel-test
+
+package-browser:
+  extends: .package-browser
+  parallel:
+    matrix:
+      # Queue the longer browser runs first when runner slots open in batches.
+      - BROWSER_SHARD: [execution, navigation, settings, permissions]
+
+# Only this shard needs the renderer packaged in the application image.
+package-browser-argocd:
+  extends: .package-browser
+  variables:
+    BROWSER_SHARD: argocd
+  needs:
+    - job: lint
+      artifacts: false
+    - *api_build
+    - *handler_build
+    - browser-test-binary
+    - sqlite-test-template
+    - job: agent-browser-binaries
+      artifacts: false
+    - helm-renderer
+
+backup-restore:
+  extends: .test
+  rules: *extended_rules
+  stage: validate
+  needs:
+    - job: lint
+      artifacts: false
+    - *api_build
+    - *handler_build
+    - browser-test-binary
+    - sqlite-test-template
+    - backup-restore-server
+  timeout: 90 minutes
+  # Recovery diagnostics use the job log. This job creates no artifact files.
+  artifacts:
+    paths: []
+  variables:
+    CI_JOB_TEMP: /tmp/durpdeploy-ci
+    DURPDEPLOY_CONTAINER_RUNTIME: docker
+    DURPDEPLOY_CI_API_TEST_BINARY: $CI_PROJECT_DIR/artifacts/browser-bin/api.test
+    DURPDEPLOY_RESTORE_SERVER_BINARY: $CI_PROJECT_DIR/artifacts/backup-restore-bin/durpdeploy
+  parallel:
+    matrix:
+      - DURPDEPLOY_RESTORE_BACKEND: [sqlite]
+  script:
+  - docker info >/dev/null
+  - bash scripts/ensure_fixture_image.sh harbor.durp.info/dockerhub/library/bash:5.2 docker
+  - chmod u+x "$DURPDEPLOY_CI_API_TEST_BINARY" "$DURPDEPLOY_RESTORE_SERVER_BINARY"
+  - |-
+    export DURPDEPLOY_RESTORE_CLEANUP_TERM_ONLY=1
+    if [[ $DURPDEPLOY_RESTORE_BACKEND == postgres ]]; then
+      export DURPDEPLOY_RESTORE_CLEANUP_TERM_ONLY=0
+    fi
+    make backup-restore-test
+
+auth-mfa-sqlite:
+  extends: .native-app-test
+  rules: *extended_rules
+  timeout: 30 minutes
+  variables:
+    CI_RUNTIME: none
+    DURPDEPLOY_EMBEDDED_AGENT_ENABLED: "false"
+  script:
+  - make ci-browser-prepare
+  - make -j2 auth-mfa-e2e-sqlite
+
+# Keep short checks together after the longer validation jobs.
+mobile-browser:
+  extends: .test
+  rules: *extended_rules
+  stage: validate
+  needs:
+    - job: lint
+      artifacts: false
+    - vet
+  timeout: 30 minutes
+  variables:
+    CI_RUNTIME: none
+    MOBILE_BROWSER_NODE_MODULES: $CI_PROJECT_DIR/node_modules
+  script:
+  - make ci-browser-prepare
+  - |-
+    trap 'status=$?; if ((status)); then find artifacts/mobile -name "mobile-readability-*.json" -size -33k -exec cat {} \; | head -c 32768; fi; exit "$status"' EXIT
+    MOBILE_RUN_ID="gitlab-$CI_JOB_ID" MOBILE_ARTIFACT_DIR="$CI_PROJECT_DIR/artifacts/mobile" \
+      bash scripts/mobile-browser-container.sh
 
 agent-smoke:
   extends: .native-app-test
@@ -212,242 +671,32 @@ agent-smoke:
     AGENT_E2E_EVIDENCE_DIR="$CI_PROJECT_DIR/artifacts/agent-smoke" \
       bash scripts/agent_smoke_container.sh
 
-# Queue the longest rootless cases before the remaining integration jobs.
-agent-container-podman:
-  extends: .test
-  rules: *extended_rules
-  stage: validate
-  needs:
-    - job: lint
-      artifacts: false
-    - agent-image
-    - agent-test-binaries
-  parallel:
-    matrix:
-      - PODMAN_SHARD: [staging, contracts, capacity]
-  timeout: 45 minutes
-  # Temporary exception for the runner's disabled user namespaces.
-  allow_failure:
-    exit_codes: 77
-  variables:
-    GIT_DEPTH: "0"
-    CI_RUNTIME: podman
-    DURPDEPLOY_CONTAINER_RUNTIME: podman
-  script:
-  - |-
-    bash scripts/ci_rootless.sh <<'ROOTLESS'
-    export AGENT_TEST_SOCKET=$DOCKER_HOST
-
-    run_staging() {
-      local binary="$CI_PROJECT_DIR/artifacts/native-test-bin/agentserver.test"
-      bash scripts/ci_fixture_images.sh staging podman --remote --url "$DOCKER_HOST"
-      bash scripts/ensure_fixture_image.sh harbor.durp.info/dockerhub/library/bash:5.2 \
-        podman --remote --url "$DOCKER_HOST"
-      chmod u+x "$binary"
-      (
-        cd internal/agentserver
-        DURPDEPLOY_AGENT_E2E_BINARY="$CI_PROJECT_DIR/artifacts/agent-build/agent" \
-          bash "$CI_PROJECT_DIR/scripts/go_test.sh" --binary "$binary" \
-          -test.paniconexit0 -test.count=1 -test.timeout=30m -test.v "$@"
-      )
-    }
-
-    case "$PODMAN_SHARD" in
-      contracts)
-        bash scripts/ci_agent_image.sh test-container
-        run_staging -test.run '^(TestConfiguredSharedPolicyRemoteAPIE2E|TestConfiguredStagingMergeAPIE2E|TestIndependentAgentLimitsAPIE2E|TestDeploymentStagingPackageAPIE2E)$'
-        ;;
-      capacity)
-        bash scripts/ci_agent_image.sh verify
-        run_staging -test.run '^TestDeploymentStagingTransferAPIE2E$'
-        ;;
-      staging)
-        bash scripts/ci_agent_image.sh verify
-        # Use the PowerShell container image as the host interpreter fixture.
-        pwsh_image=harbor.durp.info/microsoft/powershell@sha256:810c4f1e0c9d23022c3ec18c50a6205ee4b60766f1739d329b2948df1fd7d5b0
-        bash scripts/ensure_fixture_image.sh "$pwsh_image" \
-          podman --remote --url "$DOCKER_HOST"
-        identity_pwsh=$(mktemp -d)
-        identity_fixture="durpdeploy-identity-pwsh-$CI_JOB_ID"
-        trap 'podman rm "$identity_fixture" >/dev/null; rm -rf -- "$identity_pwsh"' EXIT
-        podman create --name "$identity_fixture" "$pwsh_image" >/dev/null
-        podman cp "$identity_fixture:/opt/microsoft/powershell/7" "$identity_pwsh/"
-        export PATH="$identity_pwsh/7:$PATH"
-        pwsh -NoLogo -NoProfile -NonInteractive -Command '$PSVersionTable.PSVersion'
-        run_staging \
-          -test.run '^(TestDeploymentPackageAdmissionAPIE2E|TestDeploymentStaging(Admission|MergeBudget|EncryptionCancellation|ImportFailure|TransferPausesStepTimeout|Audit|ArtifactGate|PackageAgentOnly|PackageLegacyAgent)APIE2E|TestConfiguredLogsRemoteAPIE2E|TestLegacyAgentWithoutResourcePolicyAPIE2E|TestDeploymentEnvironment(Preflight|Identity)APIE2E|TestExecutionLocationAPIWebE2E|TestLegacyExecutionLocationAPIWebE2E)$'
-        ;;
-      *) printf 'Unknown rootless Podman test shard: %s\n' "$PODMAN_SHARD" >&2; exit 2 ;;
-    esac
-    ROOTLESS
-
-dev-stacks:
-  extends: .built-app-test
-  rules: *extended_rules
-  stage: validate
-  timeout: 30 minutes
-  variables:
-    DURPDEPLOY_E2E_STAGING_MIB: "1"
-  script:
-  - bash -n scripts/dev_stack.sh scripts/dev_stack_thread.sh
-  - shellcheck -S error scripts/dev_stack.sh scripts/dev_stack_thread.sh
-  - node --check scripts/dev_stack_test.mjs
-  - make ci-browser-prepare
-  - |-
-    export DEV_STACK_RUNTIME=docker DEV_STACK_SOCKET=/var/run/docker.sock
-    export DEV_STACK_IMAGE="$DURPDEPLOY_E2E_IMAGE"
-    export DEV_STACK_EVIDENCE_DIR="$CI_PROJECT_DIR/artifacts/dev-stacks"
-    make dev-stack-test
-  - make templ-generate swagger-ui-copy
-  - bash scripts/e2e_parallel_test.sh
-
-backup-restore:
-  extends: .test
-  rules: *extended_rules
-  stage: validate
-  needs:
-    - job: lint
-      artifacts: false
-    - browser-test-binary
-    - backup-restore-server
-  timeout: 90 minutes
-  # Recovery diagnostics use the job log. This job creates no artifact files.
-  artifacts:
-    paths: []
-  variables:
-    CI_JOB_TEMP: /tmp/durpdeploy-ci
-    DURPDEPLOY_CONTAINER_RUNTIME: docker
-    DURPDEPLOY_CI_API_TEST_BINARY: $CI_PROJECT_DIR/artifacts/browser-bin/api.test
-    DURPDEPLOY_RESTORE_SERVER_BINARY: $CI_PROJECT_DIR/artifacts/backup-restore-bin/durpdeploy
-  parallel:
-    matrix:
-    - DURPDEPLOY_RESTORE_BACKEND:
-      - mssql
-      - postgres
-      - sqlite
-  script:
-  - docker info >/dev/null
-  - bash scripts/ensure_fixture_image.sh harbor.durp.info/dockerhub/library/bash:5.2 docker
-  - chmod u+x "$DURPDEPLOY_CI_API_TEST_BINARY" "$DURPDEPLOY_RESTORE_SERVER_BINARY"
-  - |-
-    export DURPDEPLOY_RESTORE_CLEANUP_TERM_ONLY=1
-    if [[ $DURPDEPLOY_RESTORE_BACKEND == postgres ]]; then
-      export DURPDEPLOY_RESTORE_CLEANUP_TERM_ONLY=0
-    fi
-    make backup-restore-test
-
-.package-browser:
-  extends: .test
-  rules: *extended_rules
-  stage: validate
-  timeout: 45 minutes
-  needs:
-    - job: browser-test-binary
-      artifacts: true
-    - job: lint
-      artifacts: false
-  cache: []
-  variables:
-    CI_JOB_TEMP: /tmp/durpdeploy-ci
-    DURPDEPLOY_CONTAINER_RUNTIME: docker
-    DURPDEPLOY_PACKAGE_UI_EVIDENCE: $CI_PROJECT_DIR/artifacts/package-ui/$BROWSER_SHARD
-  script:
-    - make ci-browser-prepare
-    - bash scripts/ci_browser_shard.sh "browser-$BROWSER_SHARD"
-  artifacts:
-    when: always
-    expire_in: 1 day
-    paths: [artifacts/]
-    exclude: [artifacts/browser-bin/**/*, artifacts/ansible-test-image/**/*]
-
-# Queue the resources shard before the other packaged browser jobs.
-package-browser-resources:
-  extends: .package-browser
-  needs:
-    - job: browser-test-binary
-      artifacts: true
-    - job: lint
-      artifacts: false
-    - ansible-test-image
-  variables:
-    BROWSER_SHARD: resources
-  script:
-  - (cd artifacts/ansible-test-image && sha256sum -c image.sha256)
-  - docker load --input artifacts/ansible-test-image/image.tar
-  - export DURPDEPLOY_TEST_ANSIBLE_IMAGE="localhost:5000/durpdeploy-ansible-e2e:gitlab-$CI_PIPELINE_ID"
-  - make ci-browser-prepare
-  - bash scripts/ci_browser_shard.sh browser-resources
-
-package-browser:
-  extends: .package-browser
-  parallel:
-    matrix:
-      - BROWSER_SHARD: [permissions, navigation, execution, settings, argocd]
-
 package-browser-agents:
   extends: .test
   rules: *extended_rules
   stage: validate
   timeout: 45 minutes
+  needs:
+    - job: lint
+      artifacts: false
+    - agent-browser-binaries
+    - sqlite-test-template
   variables:
+    CI_USE_SQLITE_TEMPLATE: "true"
     CI_JOB_TEMP: /tmp/durpdeploy-ci
     DURPDEPLOY_CONTAINER_RUNTIME: docker
     DURPDEPLOY_PACKAGE_UI_EVIDENCE: $CI_PROJECT_DIR/artifacts/package-ui/agents
   script:
-    - make templ-generate swagger-ui-copy ci-browser-prepare
+    - make ci-browser-prepare
     - bash scripts/ci_browser_shard.sh browser-agents
-
-auth-mfa-sqlite:
-  extends: .native-app-test
-  rules: *extended_rules
-  timeout: 30 minutes
-  variables:
-    CI_RUNTIME: none
-    DURPDEPLOY_EMBEDDED_AGENT_ENABLED: "false"
-  script:
-  - make ci-browser-prepare swagger-ui-copy
-  - make auth-mfa-e2e-sqlite
-
-fuzz:
-  stage: test
-  needs: []
-  timeout: 20 minutes
-  rules:
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_LABELS =~ /(^|,)full-ci(,|$)/'
-    - if: '$CI_PIPELINE_SOURCE == "schedule"'
-    - if: '$CI_PIPELINE_SOURCE == "web" && ($CI_FUZZ == "true" || $CI_FULL_TESTS == "true")'
-  variables:
-    CI_RUNTIME: none
-    # Go 1.27 includes the fuzz coordinator deadline fix from go.dev/issue/75804.
-    GOTOOLCHAIN: go1.27.4
-    GOCACHE: $CI_PROJECT_DIR/.cache/go-fuzz-build
-    FF_USE_FASTZIP: "true"
-    CACHE_COMPRESSION_LEVEL: fast
-    KUBERNETES_CPU_REQUEST: "1"
-    KUBERNETES_CPU_LIMIT: "2"
-    KUBERNETES_MEMORY_REQUEST: 2Gi
-    KUBERNETES_MEMORY_LIMIT: 4Gi
-    GOMEMLIMIT: 1GiB
-  cache:
-    key:
-      prefix: fuzz-build-v1-$GOTOOLCHAIN-$CI_PROJECT_ID-source-$CI_MERGE_REQUEST_SOURCE_PROJECT_ID-mr-$CI_MERGE_REQUEST_IID-ref-$CI_COMMIT_REF_SLUG-protected-$CI_COMMIT_REF_PROTECTED
-      files: [go.mod, go.sum]
-    # Go build objects use hexadecimal directories. Fuzz discoveries live in fuzz/.
-    paths: [".cache/go-fuzz-build/[0-9a-f][0-9a-f]/"]
-    policy: pull-push
-    when: on_success
-  script:
-    - go tool templ generate
-    - make swagger-ui-copy
-    - bash scripts/ci_fuzz.sh
-  artifacts:
-    when: always
-    expire_in: 7 days
-    paths: [artifacts/fuzz/]
 
 pre-commit:
   extends: .test
   stage: validate
+  needs:
+    - job: lint
+      artifacts: false
+    - test-assets
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_LABELS =~ /(^|,)full-ci(,|$)/'
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
@@ -458,25 +707,17 @@ pre-commit:
         - scripts/**/*
     - if: '$CI_FULL_TESTS == "true" && ($CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "schedule")'
   timeout: 30 minutes
-  retry:
-    max: 1
-    when: runner_system_failure
   variables:
     CI_JOB_TEMP: /tmp/durpdeploy-ci
   script:
-  - |-
-    (
-    export GOFLAGS=-mod=readonly
-    make pre-commit-test
-    )
-  - make dev-agent-test
-  - make dev-secret-key-test
-  - make demo-test
+  # Start the private registry early. Keep signal handling for cleanup tests.
+  - >-
+    env --default-signal=INT,TERM,HUP make -j2 --output-sync=target
+    release-images-test go-test-cleanup-test pre-commit-test demo-test
+    dev-agent-test dev-secret-key-test backup-restore-script-test
   - node --test scripts/ci_cache_cleanup.test.mjs
   - node --test scripts/ci_release.test.mjs
-  - env --default-signal=INT,TERM,HUP make go-test-cleanup-test
   - python3 -m unittest discover -s scripts -p ci_rootless_cgroup_test.py
-  - make backup-restore-script-test
   - bash scripts/check-dev-database-contract.sh
   - |-
     for script in scripts/ci_build_diagnostics.sh scripts/ci_build_diagnostics_test.sh scripts/ci_prepare.sh scripts/ci_prepare_test.sh; do
@@ -485,14 +726,15 @@ pre-commit:
   - shellcheck -S error scripts/ci_build_diagnostics.sh scripts/ci_build_diagnostics_test.sh scripts/ci_prepare.sh scripts/ci_prepare_test.sh
   - bash scripts/ci_build_diagnostics_test.sh
   - bash scripts/ci_prepare_test.sh
+  - shellcheck scripts/ci_go_build_cache.sh scripts/ci_go_build_cache_test.sh
+  - bash scripts/ci_go_build_cache_test.sh
   - shellcheck -S error scripts/release_images_test.sh scripts/ci_publish.sh scripts/publish_release_images.sh scripts/publish_release_chart.sh scripts/release_publish_test.sh
-  - bash scripts/release_images_test.sh
   - bash scripts/e2e_build_server_test.sh
   - |-
-    for script in scripts/e2e_test.sh scripts/e2e_lifecycle.sh scripts/e2e_wait.sh scripts/e2e_wait_test.sh scripts/e2e_parallel_test.sh scripts/e2e_db_test.sh scripts/e2e_fixture_reset.sh scripts/e2e_fixture_reset_test.sh scripts/terraform_approval_e2e.sh scripts/e2e_server_containers.sh scripts/check_e2e_containers.sh scripts/check_e2e_containers_test.sh; do
+    for script in scripts/e2e_test.sh scripts/e2e_lifecycle.sh scripts/e2e_api_deployments.sh scripts/e2e_wait.sh scripts/e2e_wait_test.sh scripts/e2e_parallel_test.sh scripts/e2e_db_test.sh scripts/e2e_fixture_reset.sh scripts/e2e_fixture_reset_test.sh scripts/terraform_approval_e2e.sh scripts/e2e_server_containers.sh scripts/check_e2e_containers.sh scripts/check_e2e_containers_test.sh; do
       bash -n "$script"
     done
-    shellcheck -S error scripts/e2e_test.sh scripts/e2e_lifecycle.sh scripts/e2e_wait.sh scripts/e2e_wait_test.sh scripts/e2e_parallel_test.sh scripts/e2e_db_test.sh scripts/e2e_fixture_reset.sh scripts/e2e_fixture_reset_test.sh scripts/terraform_approval_e2e.sh scripts/e2e_server_containers.sh scripts/check_e2e_containers.sh scripts/check_e2e_containers_test.sh
+    shellcheck -S error scripts/e2e_test.sh scripts/e2e_lifecycle.sh scripts/e2e_api_deployments.sh scripts/e2e_wait.sh scripts/e2e_wait_test.sh scripts/e2e_parallel_test.sh scripts/e2e_db_test.sh scripts/e2e_fixture_reset.sh scripts/e2e_fixture_reset_test.sh scripts/terraform_approval_e2e.sh scripts/e2e_server_containers.sh scripts/check_e2e_containers.sh scripts/check_e2e_containers_test.sh
     bash scripts/e2e_wait_test.sh
     bash scripts/e2e_fixture_reset_test.sh
     bash scripts/check_e2e_containers_test.sh
@@ -510,10 +752,7 @@ artifact-stress:
   extends: .test
   rules: *extended_rules
   stage: validate
-  needs:
-    - job: lint
-      artifacts: false
-    - browser-test-binary
+  needs: *browser_matrix_needs
   timeout: 25 minutes
   parallel:
     matrix:
@@ -522,12 +761,11 @@ artifact-stress:
     CI_JOB_TEMP: /tmp/durpdeploy-ci
     DURPDEPLOY_CONTAINER_RUNTIME: docker
   script:
-  - &artifact_stress_storage |-
+  - &artifact_stress_setup |-
     docker info >/dev/null
     available=$(df -Pk "$CI_JOB_TEMP" | awk 'NR == 2 {print $4}')
     test "$available" -ge 3145728
-  - bash scripts/ensure_fixture_image.sh harbor.durp.info/dockerhub/library/bash:5.2 docker
-  - bash scripts/ci_fixture_images.sh staging docker
+    make -j2 ci-coverage-staging ci-coverage-bash
   - |-
     case "$STRESS_CASE" in
       capacity) required=TestArtifactCapacityE2E ;;
@@ -546,10 +784,7 @@ artifact-stress:
 database-tls:
   extends: .test
   rules: *extended_rules
-  needs:
-    - job: lint
-      artifacts: false
-    - browser-test-binary
+  needs: *browser_matrix_needs
   timeout: 20 minutes
   variables:
     CI_JOB_TEMP: /tmp/durpdeploy-ci
@@ -557,8 +792,8 @@ database-tls:
   parallel:
     matrix:
     - DURPDEPLOY_TLS_BACKEND:
-      - postgres
       - mssql
+      - postgres
   script:
   - docker info >/dev/null
   - chmod u+x "$DURPDEPLOY_CI_API_TEST_BINARY"
@@ -581,9 +816,11 @@ agent-container-docker:
     - job: lint
       artifacts: false
     - agent-image
-    - agent-test-binaries
+    - agent-container-binary
+    - sqlite-test-template
   timeout: 30 minutes
   variables:
+    CI_USE_SQLITE_TEMPLATE: "true"
     GIT_DEPTH: "0"
     CI_RUNTIME: docker
     DURPDEPLOY_CONTAINER_RUNTIME: docker
@@ -594,22 +831,33 @@ artifact-stress-large-bundle:
   extends: .extended-test
   stage: validate
   timeout: 25 minutes
+  needs:
+    - job: lint
+      artifacts: false
+    - vet
+    - test-assets
   variables:
     CI_JOB_TEMP: /tmp/durpdeploy-ci
     DURPDEPLOY_CONTAINER_RUNTIME: docker
   script:
-  - *artifact_stress_storage
-  - make templ-generate swagger-ui-copy
+  - *artifact_stress_setup
+  - *browser_cleanup
   - |-
     # The separate artifact race shard covers concurrent publication paths.
     required=TestArtifactLargeTerraformBundleE2E
+    binary="$CI_PROJECT_DIR/artifacts/browser-bin/bundle.test"
+    chmod u+x "$binary"
     bash scripts/run_named_go_tests.sh --tags e2e,artifactstress --timeout 20m \
-      --packages ./internal/handler/api --tests "$required" --require "$required"
+      --binary "$binary" --packages ./internal/handler/api --tests "$required" --require "$required"
+
 agent-image:
+  extends: .extended-test
   stage: prepare
-  needs: []
+  # Avoid starting both fixture image builds at once on every full pipeline.
+  needs:
+    - job: ansible-test-image
+      artifacts: false
   timeout: 30 minutes
-  rules: *extended_rules
   script:
     - bash scripts/ci_agent_image.sh build
   artifacts:

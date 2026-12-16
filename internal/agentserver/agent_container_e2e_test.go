@@ -29,6 +29,15 @@ import (
 	"github.com/robfig/cron/v3"
 )
 
+const (
+	bashImage = "harbor.durp.info/dockerhub/library/bash@" +
+		"sha256:b8d61f2a2e6424fb50ebd5f4f2bfe24943dbf4bf139ef49c709ea7798090c94f"
+	pythonImage = "harbor.durp.info/dockerhub/library/python@" +
+		"sha256:f78d4aeebc7903c6a445e7480e2d765dc0f67e6d235564e66f1f556172e60612"
+	powerShellImage = "harbor.durp.info/microsoft/powershell@" +
+		"sha256:810c4f1e0c9d23022c3ec18c50a6205ee4b60766f1739d329b2948df1fd7d5b0"
+)
+
 func TestAgentContainerAPIE2E(t *testing.T) {
 	// Real public API, mTLS polling, pinned agent image, and mounted local engine socket.
 	runtime := os.Getenv("AGENT_TEST_RUNTIME")
@@ -193,14 +202,6 @@ func TestAgentContainerAPIE2E(t *testing.T) {
 	request("POST", base+"/variables", map[string]any{
 		"name": "REDACTION_CANARY", "value": canary, "secret": true,
 	}, 201)
-	const (
-		bashImage = "harbor.durp.info/dockerhub/library/bash@" +
-			"sha256:b8d61f2a2e6424fb50ebd5f4f2bfe24943dbf4bf139ef49c709ea7798090c94f"
-		pythonImage = "harbor.durp.info/dockerhub/library/python@" +
-			"sha256:f78d4aeebc7903c6a445e7480e2d765dc0f67e6d235564e66f1f556172e60612"
-		powerShellImage = "harbor.durp.info/microsoft/powershell@" +
-			"sha256:810c4f1e0c9d23022c3ec18c50a6205ee4b60766f1739d329b2948df1fd7d5b0"
-	)
 	selected := []string{"SELECTED", "REDACTION_CANARY"}
 	for _, step := range []struct {
 		interpreter, image, script string
@@ -256,7 +257,7 @@ if (!$canary) { exit 1 }
 	); err != nil {
 		t.Fatal(err)
 	}
-	assertAgentContainerDeploymentLogs(t, request, deployment.ID)
+	assertAgentContainerDeploymentLogs(t, f, request, deployment.ID)
 	// A later edit cannot change the release/deployment's execution mode.
 	request(
 		"PUT",
@@ -290,6 +291,20 @@ func startAgentContainerAndWait(
 	clientArgs := []string{"--host=" + socket.String()}
 	if runtime == "podman" {
 		clientArgs = []string{"--remote", "--url=" + socket.String()}
+	}
+	if os.Getenv("GITLAB_CI") == "true" {
+		fixtures := []string{bashImage, pythonImage, powerShellImage}
+		for _, fixture := range fixtures {
+			args := []string{
+				"../../scripts/ensure_fixture_image.sh", fixture, runtime,
+			}
+			cmd := exec.CommandContext(t.Context(), "bash",
+				append(args, clientArgs...)...)
+			cmd.Stderr = os.Stderr
+			if err := cmd.Run(); err != nil {
+				t.Fatalf("prepare %s: %v", fixture, err)
+			}
+		}
 	}
 	args := append(
 		clientArgs,
@@ -356,6 +371,7 @@ func startAgentContainerAndWait(
 
 func assertAgentContainerDeploymentLogs(
 	t *testing.T,
+	f agentFixture,
 	request func(method, path string, body any, status int) []byte,
 	deploymentID int64,
 ) {
@@ -380,6 +396,15 @@ func assertAgentContainerDeploymentLogs(
 		if result.Status == "failed" ||
 			result.Status == "cleanup_unconfirmed" ||
 			time.Now().After(deadline) {
+			runs, err := f.repo.Queries.ListRemoteStepRunsByDeployment(
+				t.Context(), deploymentID,
+			)
+			if err != nil {
+				t.Logf("read remote step states: %v", err)
+			}
+			for _, run := range runs {
+				t.Logf("remote step[%d] state=%s", run.StepIndex, run.State)
+			}
 			t.Fatalf("container deployment status=%s", result.Status)
 		}
 		time.Sleep(100 * time.Millisecond)

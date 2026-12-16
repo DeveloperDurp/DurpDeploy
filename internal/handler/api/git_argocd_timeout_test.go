@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"sync/atomic"
 	"testing"
 
 	"durpdeploy/internal/db"
@@ -83,6 +84,7 @@ func TestFetchGitCandidatePreservesPendingPreviewOnReadTimeout(
 			cred,
 			func(_ string, reader *gitsteps.CommitReader) error {
 				close(childCtx.done)
+				childCtx.propagate()
 				_, readErr := reader.ListTree("workloads", 10)
 				return readErr
 			},
@@ -119,10 +121,23 @@ func TestFetchGitCandidatePreservesPendingPreviewOnReadTimeout(
 
 type triggerDeadlineContext struct {
 	context.Context
-	done chan struct{}
+	done      chan struct{}
+	propagate func()
 }
 
 func (c *triggerDeadlineContext) Done() <-chan struct{} { return c.done }
+
+// FetchCommit derives one timeout context. Run its cancellation callback
+// synchronously so ListTree cannot race a background cancellation goroutine.
+func (c *triggerDeadlineContext) AfterFunc(f func()) func() bool {
+	var stopped atomic.Bool
+	c.propagate = func() {
+		if !stopped.Swap(true) {
+			f()
+		}
+	}
+	return func() bool { return !stopped.Swap(true) }
+}
 
 func (c *triggerDeadlineContext) Err() error {
 	select {

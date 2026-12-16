@@ -11,7 +11,10 @@ This version matches Playwright 1.66.0 in `package-lock.json`.
 It copies Go 1.26.12 and supplies the templ build cache.
 It installs Node dependencies with `npm ci --ignore-scripts`.
 It supplies the locked Chromium and its OS dependencies.
-In CI, the job uses the checkout's Go and npm locks to prepare the browser and assets.
+In extended pipelines, `vet` compiles the tagged mobile test after it generates the assets and checks the Go packages.
+The `mobile-browser` job runs that binary without a second Go module download.
+It requires a receipt for all three roles.
+The local container still builds the test from the checkout.
 If the shared image lacks the locked Chromium, `make ci-browser-prepare` downloads it.
 When you change Playwright, keep the image and lockfile versions aligned.
 Run the local container path below to test changes to the bundled browser before the image refresh.

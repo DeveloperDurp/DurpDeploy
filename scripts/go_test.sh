@@ -77,7 +77,24 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-go build -o "$session_dir/cleanup" "$script_dir/go_test_cleanup.go"
+# CI ships the helper with compiled suites and shared inputs. Keep a private copy
+# so cleanup still works if the test changes or removes its build directory.
+if [[ ${GITLAB_CI:-} == true && ${1:-} == --binary && ${2:-} == /* &&
+      -f ${2%/*}/go-test-cleanup ]]; then
+    install -m 700 "${2%/*}/go-test-cleanup" "$session_dir/cleanup"
+elif [[ ${GITLAB_CI:-} == true &&
+        ${CI_PROJECT_DIR:-} == /* && -f $CI_PROJECT_DIR/bin/ci/go-test-cleanup ]]; then
+    install -m 700 "$CI_PROJECT_DIR/bin/ci/go-test-cleanup" "$session_dir/cleanup"
+else
+    go build -o "$session_dir/cleanup" "$script_dir/go_test_cleanup.go"
+fi
+unset DURPDEPLOY_TEST_SQLITE_TEMPLATE
+if [[ ${GITLAB_CI:-} == true && ( ${CI_USE_SQLITE_TEMPLATE:-} == true ||
+      ( ${1:-} == --binary && ${2:-} == "${CI_PROJECT_DIR:-}/artifacts/browser-bin/api.test" ) ) ]]; then
+    [[ -s ${CI_PROJECT_DIR:?}/artifacts/browser-bin/api.test.db ]] ||
+        { echo 'Missing SQLite test database template.' >&2; exit 1; }
+    export DURPDEPLOY_TEST_SQLITE_TEMPLATE=true
+fi
 if provider_host=$("$session_dir/cleanup" --host); then
     if [[ -n $required_host && $required_host != "$provider_host" ]]; then
         cleanup_provider=0

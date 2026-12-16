@@ -420,7 +420,11 @@ func TestArgoGitBrowserE2E(t *testing.T) {
 		t,
 		`document.querySelector('#refresh-git-status').click(); true`,
 	)
-	browser.wait(t, `!!document.querySelector('[data-git-argocd-drift]')`)
+	// Let the release review's queued Git check finish before the export
+	// starts a second Git operation against the same fixture.
+	browser.wait(t, `!!document.querySelector('[data-git-argocd-drift]') &&
+		!!document.querySelector('#git-status-panel:not([hx-trigger])') &&
+		!document.querySelector('.htmx-settling, .htmx-request, .htmx-added')`)
 	browser.screenshot(t, "argocd-git-drift-warning")
 
 	// Open Export dropdown -> Push to Git repository modal -> push branch with auto-MR.
@@ -444,9 +448,17 @@ func TestArgoGitBrowserE2E(t *testing.T) {
 	browser.evaluate(t, `(() => {
 		const form = document.querySelector('#git-export-push-form');
 		form.elements.branch.value = 'durpdeploy/browser-argo-export';
+		form.addEventListener('htmx:afterRequest', event => {
+			window.gitExportStatus = event.detail.xhr.status;
+		}, {once: true});
 		form.querySelector('button[type="submit"]').click();
 		return true;
 	})()`)
+	browser.wait(t, `window.gitExportStatus !== undefined`)
+	status := string(browser.evaluate(t, `window.gitExportStatus`))
+	if status != "200" {
+		t.Fatalf("Git export returned HTTP %s, want 200", status)
+	}
 	browser.wait(
 		t,
 		fmt.Sprintf(

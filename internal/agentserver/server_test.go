@@ -62,12 +62,9 @@ func newAgentFixtureWithDSN(
 	t *testing.T,
 	dsn string,
 	requestStarted func(*http.Request),
-	settings ...config.Config,
 ) agentFixture {
 	t.Helper()
-	return newAgentFixtureWithDSNAndPollInterval(
-		t, dsn, 0, requestStarted, settings...,
-	)
+	return newAgentFixtureWithDSNAndPollInterval(t, dsn, 0, requestStarted)
 }
 
 func newAgentFixtureWithDSNAndPollInterval(
@@ -75,7 +72,6 @@ func newAgentFixtureWithDSNAndPollInterval(
 	dsn string,
 	interval time.Duration,
 	requestStarted func(*http.Request),
-	settings ...config.Config,
 ) agentFixture {
 	t.Helper()
 	conn, err := migrate.Run(dsn)
@@ -83,7 +79,7 @@ func newAgentFixtureWithDSNAndPollInterval(
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { testutil.Close(t, conn) })
-	return buildAgentFixture(t, conn, interval, requestStarted, settings...)
+	return buildAgentFixture(t, conn, interval, requestStarted)
 }
 
 func buildAgentFixture(

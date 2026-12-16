@@ -20,16 +20,18 @@ func TestDefaultPrefixesPreserveStreamingRedaction(t *testing.T) {
 		for _, leading := range []string{"", " ", ".", "0", "a", "Z", "_", "é"} {
 			for _, ending := range []string{"", "\n", " done\n"} {
 				text := leading + credential + ending
+				want := leading + "[REDACTED]" + ending
 				t.Run(fmt.Sprintf("pattern-%d/%q/%q", index, leading, ending),
 					func(t *testing.T) {
 						for split := 1; split < len(text); split++ {
 							assertDefaultPatternStream(
 								t,
 								text,
+								want,
 								[]byte{byte(split)},
 							)
 						}
-						assertDefaultPatternStream(t, text, []byte{1})
+						assertDefaultPatternStream(t, text, want, []byte{1})
 					})
 			}
 		}
@@ -72,15 +74,17 @@ func FuzzDefaultPatternStreaming(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, kind, adjacent byte, sizes []byte) {
 		leading := []string{"", " ", ".", "0", "a", "Z", "_", "é"}
-		text := leading[int(adjacent)%len(leading)] +
-			defaultCredentials[int(kind)%len(defaultCredentials)] + "\n"
-		assertDefaultPatternStream(t, text, sizes[:min(len(sizes), 64)])
+		prefix := leading[int(adjacent)%len(leading)]
+		text := prefix + defaultCredentials[int(kind)%len(defaultCredentials)] + "\n"
+		assertDefaultPatternStream(
+			t, text, prefix+"[REDACTED]\n", sizes[:min(len(sizes), 64)],
+		)
 	})
 }
 
-func assertDefaultPatternStream(t testing.TB, text string, sizes []byte) {
+func assertDefaultPatternStream(t testing.TB, text, want string, sizes []byte) {
 	t.Helper()
-	scrubber := New(nil)
+	scrubber := NewConfigured(nil, "")
 	var emitted, pending string
 	for index, offset := 0, 0; offset < len(text); index++ {
 		size := len(text)
@@ -94,10 +98,10 @@ func assertDefaultPatternStream(t testing.TB, text string, sizes []byte) {
 		pending = pending[safeEnd:]
 		offset = end
 	}
-	if emitted+scrubber.Scrub(pending) != scrubber.Scrub(text) {
-		t.Fatalf(
-			"streamed and whole-input redaction differ for chunk sizes %v",
-			sizes,
-		)
+	if whole := scrubber.Scrub(text); whole != want {
+		t.Fatalf("whole output = %q, want %q", whole, want)
+	}
+	if got := emitted + scrubber.Scrub(pending); got != want {
+		t.Fatalf("chunks %v: output = %q, want %q", sizes, got, want)
 	}
 }

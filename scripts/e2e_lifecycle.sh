@@ -102,7 +102,13 @@ else
                 e2e_engine+=("--host=$DURPDEPLOY_CONTAINER_URL")
             fi
         fi
-        for e2e_image in "$BASH_IMAGE" "$PYTHON_IMAGE" "$PWSH_IMAGE"; do
+        # Staging and workload isolation use Bash. The running suite takes precedence.
+        e2e_images=("$BASH_IMAGE")
+        if [[ ${DURPDEPLOY_STAGING_E2E_ONLY:-0} != 1 ||
+              ${DURPDEPLOY_E2E_RUNNING_SUITE:-0} == 1 ]]; then
+            e2e_images+=("$PYTHON_IMAGE" "$PWSH_IMAGE")
+        fi
+        for e2e_image in "${e2e_images[@]}"; do
             bash "$ROOT_DIR/scripts/ensure_fixture_image.sh" "$e2e_image" "${e2e_engine[@]}"
         done
     fi

@@ -8,7 +8,7 @@ authz_scenario_init() {
 
 authz_db_query() {
     local query=$1
-    sqlite3 "$DURPDEPLOY_AUTH_MFA_DB" "$query"
+    sqlite3 -cmd '.timeout 5000' "$DURPDEPLOY_AUTH_MFA_DB" "$query"
 }
 
 authz_json_error() {

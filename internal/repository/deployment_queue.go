@@ -8,6 +8,7 @@ import (
 
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/mssqldriver"
+	"modernc.org/sqlite"
 )
 
 var ErrDeploymentQueueConflict = errors.New("deployment queue state changed")
@@ -24,6 +25,12 @@ func (r *Repository) WithQueueMaintenanceTx(
 		return r.withQueueTx(
 			ctx,
 			func(ctx context.Context, q *db.Queries) error {
+				// Even an empty queue needs a writer for maintenance.
+				if _, ok := r.DB.Driver().(*sqlite.Driver); ok {
+					if err := q.ReserveSQLiteWriter(ctx); err != nil {
+						return err
+					}
+				}
 				environments, err := q.ListDeploymentQueueEnvironments(ctx)
 				if err != nil {
 					return err

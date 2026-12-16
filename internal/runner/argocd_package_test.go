@@ -61,6 +61,7 @@ func argoWaitDatabaseDSN(t *testing.T, engine string) string {
 		postgres.WithDatabase("argo_wait"),
 		postgres.WithUsername("fixture"),
 		postgres.WithPassword(rand.Text()),
+		testutil.PostgresStorage(),
 		postgres.BasicWaitStrategies(),
 	)
 	testutil.CleanupContainer(t, container)

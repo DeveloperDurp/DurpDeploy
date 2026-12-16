@@ -24,6 +24,7 @@ func TestPostgres_ChallengeGuardedConsume(t *testing.T) {
 		postgres.WithDatabase("durpdeploy"),
 		postgres.WithUsername("durpdeploy"),
 		postgres.WithPassword("postgres"),
+		testutil.PostgresStorage(),
 		postgres.BasicWaitStrategies(),
 	)
 	testutil.CleanupContainer(t, container)

@@ -100,8 +100,10 @@ func newStagingE2EConfigured(
 		t.Fatal(err)
 	}
 	f.repo.SetSecretBox(box)
-	r := runner.New(f.repo, f.broker)
-	if config.runtimeBinary != "" {
+	var r *runner.DeploymentRunner
+	if config.runtimeBinary == "" {
+		r = runner.New(f.repo, f.broker)
+	} else {
 		r = runner.NewWithPodmanBinaryForTest(
 			f.repo,
 			f.broker,

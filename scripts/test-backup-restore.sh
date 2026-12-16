@@ -31,6 +31,14 @@ fi
 if [[ -n ${DURPDEPLOY_CI_API_TEST_BINARY:-} ]]; then
     test -x "${DURPDEPLOY_RESTORE_SERVER_BINARY:?}"
     export DURPDEPLOY_RESTORE_SERVER_BINARY
+    # Each drill owns its session, database and namespace. Keep SQL Server
+    # serial so the cleanup fixture does not start another server under load.
+    cleanup_pid=
+    if [[ $DURPDEPLOY_RESTORE_BACKEND == postgres || $DURPDEPLOY_RESTORE_BACKEND == sqlite ]]; then
+        bash scripts/test-backup-restore-cleanup.sh &
+        cleanup_pid=$!
+        trap 'kill -TERM "$cleanup_pid" 2>/dev/null || true; wait "$cleanup_pid" || true' EXIT
+    fi
     (
         wrapper=$PWD/scripts/go_test.sh
         cd internal/handler/api
@@ -38,6 +46,12 @@ if [[ -n ${DURPDEPLOY_CI_API_TEST_BINARY:-} ]]; then
             -test.paniconexit0 -test.count=1 -test.timeout="$test_timeout" \
             -test.v -test.run '^TestBackupRestoreAPIWebE2E$'
     )
+    if [[ -n $cleanup_pid ]]; then
+        status=0
+        wait "$cleanup_pid" || status=$?
+        trap - EXIT
+        exit "$status"
+    fi
 else
     make templ-generate swagger-ui-copy
 
@@ -47,7 +61,7 @@ else
     trap 'exit 129' HUP
     trap 'exit 130' INT
     trap 'exit 143' TERM
-    DURPDEPLOY_RESTORE_SERVER_BINARY=$(CDPATH= cd -- "$build_dir" && pwd)/durpdeploy
+    DURPDEPLOY_RESTORE_SERVER_BINARY=$(CDPATH='' cd -- "$build_dir" && pwd)/durpdeploy
     export DURPDEPLOY_RESTORE_SERVER_BINARY
     go build -race -o "$DURPDEPLOY_RESTORE_SERVER_BINARY" ./cmd/server
 

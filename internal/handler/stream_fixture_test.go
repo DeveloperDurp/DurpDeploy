@@ -2,7 +2,6 @@ package handler
 
 import (
 	"net/http"
-	"path/filepath"
 	"testing"
 
 	"durpdeploy/internal/auth"
@@ -11,13 +10,11 @@ import (
 	"durpdeploy/internal/testutil/sqlitefixture"
 )
 
-// setupTestRepo uses real migrations and waits for SQLite connections to
-// close before TempDir removes their files.
 func setupTestRepo(t *testing.T) *repository.Repository {
 	t.Helper()
-	sqlDB := sqlitefixture.Open(t, filepath.Join(t.TempDir(), "test.db"),
-		"_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)",
-	)
+	// Keep replay and token telemetry on the same migrated in-memory database.
+	sqlDB := sqlitefixture.Memory(t)
+	sqlDB.SetMaxOpenConns(1)
 	return repository.New(sqlDB)
 }
 
@@ -63,7 +60,7 @@ func streamTestAuth(
 	}
 }
 
-func seedStreamTestDeployment(t *testing.T, repo *repository.Repository) {
+func seedStreamTestDeployment(t *testing.T, repo *repository.Repository) int64 {
 	t.Helper()
 	project, err := repo.Queries.CreateProject(
 		t.Context(),
@@ -90,14 +87,16 @@ func seedStreamTestDeployment(t *testing.T, repo *repository.Repository) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := repo.Queries.CreateDeployment(
+	deployment, err := repo.Queries.CreateDeployment(
 		t.Context(),
 		db.CreateDeploymentParams{
 			ReleaseID:     release.ID,
 			EnvironmentID: env.ID,
 			Status:        "running",
 		},
-	); err != nil {
+	)
+	if err != nil {
 		t.Fatal(err)
 	}
+	return deployment.ID
 }

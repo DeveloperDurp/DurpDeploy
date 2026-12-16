@@ -18,30 +18,37 @@ func TestPrepareRemoteLogEventsRedactsAdjacentSplitPrefixes(t *testing.T) {
 			for _, flush := range []bool{false, true} {
 				t.Run(fmt.Sprintf("%s/%s/flush=%t",
 					credential[:4], leading, flush), func(t *testing.T) {
-					assertRemotePrefixSplits(t, leading+credential, flush)
+					assertRemotePrefixSplits(t, leading, credential, flush)
 				})
 			}
 		}
 	}
 }
 
-func assertRemotePrefixSplits(t *testing.T, text string, flush bool) {
+func assertRemotePrefixSplits(
+	t *testing.T,
+	leading, credential string,
+	flush bool,
+) {
 	t.Helper()
+	text := leading + credential
+	want := leading + "[REDACTED]"
 	if !flush {
 		text += "\n"
+		want += "\n"
 	}
 	for split := 1; split < len(text); split++ {
 		t.Run(fmt.Sprint(split), func(t *testing.T) {
-			assertRemotePrefixSplit(t, text, split, flush)
+			assertRemotePrefixSplit(t, text, want, split, flush)
 		})
 	}
 }
 
 func assertRemotePrefixSplit(
-	t *testing.T, text string, split int, flush bool,
+	t *testing.T, text, want string, split int, flush bool,
 ) {
 	t.Helper()
-	scrubber := logscrub.New(nil)
+	scrubber := logscrub.NewConfigured(nil, "")
 	var pending *remoteLogBuffer
 	var emitted string
 	last := int64(-1)
@@ -83,7 +90,7 @@ func assertRemotePrefixSplit(
 	if pendingEventCount(pending) != 0 {
 		t.Fatal("terminated credential did not drain")
 	}
-	if want := scrubber.Scrub(text); emitted != want {
-		t.Fatalf("emitted=%q whole=%q", emitted, want)
+	if emitted != want {
+		t.Fatalf("emitted=%q want=%q", emitted, want)
 	}
 }

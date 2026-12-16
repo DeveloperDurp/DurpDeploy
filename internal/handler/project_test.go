@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -22,7 +21,6 @@ import (
 	"durpdeploy/internal/repository"
 	"durpdeploy/internal/runner"
 	"durpdeploy/internal/server"
-	"durpdeploy/internal/testutil/sqlitefixture"
 
 	"github.com/robfig/cron/v3"
 )
@@ -40,11 +38,7 @@ type projectHarness struct {
 func newProjectHarness(t *testing.T) *projectHarness {
 	t.Helper()
 	binary := setupTestPodman(t)
-	conn := sqlitefixture.Open(t, filepath.Join(t.TempDir(), "test.db"),
-		"_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)",
-	)
-
-	repo := repository.New(conn)
+	repo := repository.New(newHandlerDatabase(t))
 	broker := runner.NewLogBroker()
 	rnr := runner.NewWithPodmanBinaryForTest(repo, broker, binary)
 	t.Cleanup(rnr.KillAll)

@@ -4,8 +4,7 @@ prepare_transport_zap() {
     local role
     stage=passive-zap-setup
     HTTPS_SECURITY_FIXTURE="$private/fixture.json" HTTPS_SECURITY_ZAP_PROVISION="$private/zap-projects.json" \
-        bash scripts/go_test.sh -tags=e2e,transportsecurity -count=1 -timeout=90s -v \
-        -run '^TestTransportZapProvisionRoles$' ./internal/handler/api >"$private/zap-setup.log" 2>&1
+        run_transport_tests 90s '^TestTransportZapProvisionRoles$' >"$private/zap-setup.log" 2>&1
     grep -Eq '^--- PASS: TestTransportZapProvisionRoles \(' "$private/zap-setup.log"
     for role in viewer deployer maintainer; do
         engine exec --user=10001 "$app" sh -c '

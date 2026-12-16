@@ -17,13 +17,8 @@ import (
 	"durpdeploy/internal/testutil/sqlitefixture"
 )
 
-// WAL with NORMAL sync preserves isolation and process-crash recovery.
-const apiFixturePragmas = "_pragma=foreign_keys(1)&" +
-	"_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&" +
-	"_pragma=synchronous(NORMAL)"
-
 func apiFixtureDSN(path string) string {
-	return "file:" + path + "?" + apiFixturePragmas
+	return "file:" + path + "?" + sqlitefixture.WebPragmas
 }
 
 func newAPITestDatabase(t *testing.T) *sql.DB {
@@ -38,7 +33,7 @@ func newAPITestDatabase(t *testing.T) *sql.DB {
 		}
 	})
 	return sqlitefixture.Open(t, filepath.Join(directory, "test.db"),
-		apiFixturePragmas,
+		sqlitefixture.WebPragmas,
 	)
 }
 

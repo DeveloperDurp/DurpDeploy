@@ -32,6 +32,8 @@ func TestAgentPairingDeletionConflictE2E(t *testing.T) {
 func TestAgentPairingDeletionAfterAcknowledgementDeadlineE2E(t *testing.T) {
 	for _, surface := range []string{"api", "web"} {
 		t.Run(surface, func(t *testing.T) {
+			// Each surface owns its database and TLS peers. Overlap the waits.
+			t.Parallel()
 			testAgentPairingDeletionConflict(t, surface, true)
 		})
 	}
@@ -113,19 +115,7 @@ func testAgentPairingDeletionConflict(
 	if expireAck {
 		handler := admin.Config.Handler
 		admin.Close()
-		admin = httptest.NewServer(
-			http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.Method == "POST" && strings.Contains(r.URL.Path, "pair") {
-					ctx, cancel := context.WithTimeout(
-						r.Context(),
-						100*time.Millisecond,
-					)
-					defer cancel()
-					r = r.WithContext(ctx)
-				}
-				handler.ServeHTTP(w, r)
-			}),
-		)
+		admin = httptest.NewServer(withPairingDeadline(t, handler))
 		t.Cleanup(admin.Close)
 	}
 
@@ -150,6 +140,31 @@ func testAgentPairingDeletionConflict(
 	// Then: neither surface reports success for the deleted registration.
 	fleetRequest(t, admin, "GET", "/api/v1/admin/agents/test-agent",
 		"admin", "", http.StatusNotFound)
+}
+
+func withPairingDeadline(t *testing.T, handler http.Handler) http.HandlerFunc {
+	t.Helper()
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" || !strings.Contains(r.URL.Path, "pair") {
+			handler.ServeHTTP(w, r)
+			return
+		}
+		// TLS setup and the nested DELETE share the ACK deadline. The DELETE
+		// alone can take more than a second on a busy runner.
+		deadline := time.Now().Add(3 * time.Second)
+		ctx, cancel := context.WithDeadline(r.Context(), deadline)
+		defer cancel()
+		handler.ServeHTTP(w, r.WithContext(ctx))
+		// The socket can time out before the context timer runs.
+		if time.Now().Before(deadline) {
+			t.Error("pairing returned before the ACK deadline")
+			return
+		}
+		<-ctx.Done()
+		if ctx.Err() != context.DeadlineExceeded {
+			t.Errorf("expected ACK deadline, got %v", ctx.Err())
+		}
+	}
 }
 
 func deleteAgentOnPairingAck(

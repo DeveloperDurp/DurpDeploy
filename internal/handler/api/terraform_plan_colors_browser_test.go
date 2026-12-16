@@ -19,7 +19,7 @@ func TestTerraformPlanColorsBrowserE2E(t *testing.T) {
 		"approval_artifact_path": "tfplan",
 		"approval_review_path":   "review.json",
 		"approval_review_format": "terraform",
-		"script_body": `sleep 3
+		"script_body": "echo terraform-plan-ready\n" + waitForLogBrowser + `
 printf '\033[1;32m+ added\033[0m neutral\n\033[31m- removed\033[0m\n\033[33m~ modified\033[0m\n'
 printf '  + plain-add\n  - plain-remove\n  ~ plain-modify\n  -/+ replacement\n'
 printf '\033[32m<img src=x onerror=alert(1)>\033[0m\n'
@@ -36,6 +36,12 @@ printf '%s' '{"format_version":"1.2","resource_changes":[{"address":"example.add
 	deployment := verificationDeploy(t, f, release)
 	address := fmt.Sprintf("%s/deployments/%d", f.baseURL, deployment.ID)
 	b.openStepLogPage(t, address)
+	b.wait(
+		t,
+		`Alpine.$data(document.querySelector('[x-data^="deploymentStepLogs"]')).source?.readyState === 1 &&
+ document.querySelector('[data-step-index="0"]')?.textContent.includes('terraform-plan-ready')`,
+	)
+	f.resumeLogStep(t, deployment.ID, "Terraform plan")
 	const colors = `(() => {
  const logs = document.querySelector('[data-step-index="0"]');
  const has = (cls, text) => [...logs.querySelectorAll('.'+cls)].some(s => s.textContent.includes(text));
@@ -50,7 +56,7 @@ printf '%s' '{"format_version":"1.2","resource_changes":[{"address":"example.add
 	if string(
 		b.evaluate(
 			t,
-			`Alpine.$data(document.querySelector('[x-data^="deploymentStepLogs"]')).panels[0].live.length > 0`,
+			`Alpine.$data(document.querySelector('[x-data^="deploymentStepLogs"]')).panels[0].live.some(entry => entry.line.includes('+ added'))`,
 		),
 	) != "true" {
 		t.Fatal("color check did not exercise live streamed output")

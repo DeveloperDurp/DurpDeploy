@@ -35,8 +35,32 @@ type harness struct {
 	broker *runner.LogBroker
 }
 
+// Direct handler tests only need the repository and log broker.
+func newHandlerHarness(t *testing.T) *harness {
+	t.Helper()
+	return &harness{
+		repo:   repository.New(newAPITestDatabase(t)),
+		broker: runner.NewLogBroker(),
+	}
+}
+
 func newAPIHarness(t *testing.T, binary ...string) *harness {
 	return newConfiguredAPIHarness(t, nil, binary...)
+}
+
+func configWithoutEmbeddedAgent(t *testing.T) config.Config {
+	t.Helper()
+	// The runner reads explicit startup values through Config.LookupEnv.
+	settings, err := config.LoadWithLookup(func(key string) (string, bool) {
+		if key == "DURPDEPLOY_EMBEDDED_AGENT_ENABLED" {
+			return "false", true
+		}
+		return "", false
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return settings
 }
 
 func newConfiguredAPIHarness(
@@ -46,9 +70,11 @@ func newConfiguredAPIHarness(
 ) *harness {
 	conn := newAPITestDatabase(t)
 
-	repo := repository.New(conn)
+	var repo *repository.Repository
 	if settings != nil {
 		repo = repository.NewConfigured(conn, *settings)
+	} else {
+		repo = repository.New(conn)
 	}
 	broker := runner.NewLogBroker()
 	var rnr *runner.DeploymentRunner
@@ -209,7 +235,7 @@ func mustParseCron(t *testing.T, parser cron.Parser, expr string) time.Time {
 }
 
 func TestListReleases(t *testing.T) {
-	h := newAPIHarness(t)
+	h := newHandlerHarness(t)
 	u := seedAPIUser(t, h.repo, "admin@example.com", "admin")
 	p := seedProject(t, h.repo)
 	seedRelease(t, h.repo, p.ID)
@@ -234,7 +260,7 @@ func TestListReleases(t *testing.T) {
 }
 
 func TestCreateRelease(t *testing.T) {
-	h := newAPIHarness(t)
+	h := newHandlerHarness(t)
 	u := seedAPIUser(t, h.repo, "admin@example.com", "admin")
 	p := seedProject(t, h.repo)
 	if _, err := h.repo.Queries.CreateStep(
@@ -271,7 +297,7 @@ func TestCreateRelease(t *testing.T) {
 }
 
 func TestCreateRelease_MissingVersion(t *testing.T) {
-	h := newAPIHarness(t)
+	h := newHandlerHarness(t)
 	u := seedAPIUser(t, h.repo, "admin@example.com", "admin")
 	p := seedProject(t, h.repo)
 
@@ -292,7 +318,7 @@ func TestCreateRelease_MissingVersion(t *testing.T) {
 }
 
 func TestGetRelease(t *testing.T) {
-	h := newAPIHarness(t)
+	h := newHandlerHarness(t)
 	u := seedAPIUser(t, h.repo, "admin@example.com", "admin")
 	p := seedProject(t, h.repo)
 	r := seedRelease(t, h.repo, p.ID)
@@ -319,7 +345,7 @@ func TestGetRelease(t *testing.T) {
 }
 
 func TestGetRelease_NotFound(t *testing.T) {
-	h := newAPIHarness(t)
+	h := newHandlerHarness(t)
 	u := seedAPIUser(t, h.repo, "admin@example.com", "admin")
 	p := seedProject(t, h.repo)
 
@@ -340,7 +366,7 @@ func TestGetRelease_NotFound(t *testing.T) {
 }
 
 func TestRefreshRelease(t *testing.T) {
-	h := newAPIHarness(t)
+	h := newHandlerHarness(t)
 	u := seedAPIUser(t, h.repo, "admin@example.com", "admin")
 	p := seedProject(t, h.repo)
 	r := seedRelease(t, h.repo, p.ID)
@@ -659,7 +685,7 @@ func TestRedeployDeployment_EnforcesLifecycleGate(t *testing.T) {
 }
 
 func TestListSchedules(t *testing.T) {
-	h := newAPIHarness(t)
+	h := newHandlerHarness(t)
 	u := seedAPIUser(t, h.repo, "admin@example.com", "admin")
 	p := seedProject(t, h.repo)
 	e := seedEnv(t, h.repo)
@@ -705,7 +731,7 @@ func TestListSchedules(t *testing.T) {
 }
 
 func TestCreateSchedule(t *testing.T) {
-	h := newAPIHarness(t)
+	h := newHandlerHarness(t)
 	u := seedAPIUser(t, h.repo, "admin@example.com", "admin")
 	p := seedProject(t, h.repo)
 	e := seedEnv(t, h.repo)
@@ -742,7 +768,7 @@ func TestCreateSchedule(t *testing.T) {
 }
 
 func TestCreateScheduleRejectsForeignRelease(t *testing.T) {
-	h := newAPIHarness(t)
+	h := newHandlerHarness(t)
 	project := seedProject(t, h.repo)
 	foreignProject := seedProject(t, h.repo)
 	env := seedEnv(t, h.repo)
@@ -816,7 +842,7 @@ func TestCreateDeploymentRequiresApproval(t *testing.T) {
 }
 
 func TestCreateSchedule_InvalidCron(t *testing.T) {
-	h := newAPIHarness(t)
+	h := newHandlerHarness(t)
 	u := seedAPIUser(t, h.repo, "admin@example.com", "admin")
 	p := seedProject(t, h.repo)
 	e := seedEnv(t, h.repo)
@@ -848,7 +874,7 @@ func TestCreateSchedule_InvalidCron(t *testing.T) {
 }
 
 func TestGetSchedule(t *testing.T) {
-	h := newAPIHarness(t)
+	h := newHandlerHarness(t)
 	u := seedAPIUser(t, h.repo, "admin@example.com", "admin")
 	p := seedProject(t, h.repo)
 	e := seedEnv(t, h.repo)
@@ -893,7 +919,7 @@ func TestGetSchedule(t *testing.T) {
 }
 
 func TestUpdateSchedule(t *testing.T) {
-	h := newAPIHarness(t)
+	h := newHandlerHarness(t)
 	u := seedAPIUser(t, h.repo, "admin@example.com", "admin")
 	p := seedProject(t, h.repo)
 	e := seedEnv(t, h.repo)
@@ -953,7 +979,7 @@ func TestUpdateSchedule(t *testing.T) {
 }
 
 func TestUpdateScheduleRejectsForeignRelease(t *testing.T) {
-	h := newAPIHarness(t)
+	h := newHandlerHarness(t)
 	project := seedProject(t, h.repo)
 	foreignProject := seedProject(t, h.repo)
 	env := seedEnv(t, h.repo)
@@ -986,7 +1012,7 @@ func TestUpdateScheduleRejectsForeignRelease(t *testing.T) {
 }
 
 func TestDeleteSchedule(t *testing.T) {
-	h := newAPIHarness(t)
+	h := newHandlerHarness(t)
 	u := seedAPIUser(t, h.repo, "admin@example.com", "admin")
 	p := seedProject(t, h.repo)
 	e := seedEnv(t, h.repo)
@@ -1031,7 +1057,7 @@ func TestDeleteSchedule(t *testing.T) {
 }
 
 func TestToggleSchedule(t *testing.T) {
-	h := newAPIHarness(t)
+	h := newHandlerHarness(t)
 	u := seedAPIUser(t, h.repo, "admin@example.com", "admin")
 	p := seedProject(t, h.repo)
 	e := seedEnv(t, h.repo)
@@ -1109,7 +1135,7 @@ func (h *harness) authenticatedStreamRequest(
 }
 
 func TestStreamLogs_SSE(t *testing.T) {
-	h := newAPIHarness(t)
+	h := newHandlerHarness(t)
 	u := seedAPIUser(t, h.repo, "admin@example.com", "admin")
 	p := seedProject(t, h.repo)
 	e := seedEnv(t, h.repo)
@@ -1170,7 +1196,7 @@ func TestStreamLogs_SSE(t *testing.T) {
 }
 
 func TestStreamLogs_StructuredReplayAcrossBatchBoundary(t *testing.T) {
-	h := newAPIHarness(t)
+	h := newHandlerHarness(t)
 	u := seedAPIUser(t, h.repo, "stream@example.com", "admin")
 	p := seedProject(t, h.repo)
 	e := seedEnv(t, h.repo)
@@ -1279,7 +1305,7 @@ func verifyStructuredReplay(t *testing.T, body []byte, ids []int64, start int) {
 }
 
 func TestStreamLogs_NDJSON(t *testing.T) {
-	h := newAPIHarness(t)
+	h := newHandlerHarness(t)
 	u := seedAPIUser(t, h.repo, "admin@example.com", "admin")
 	p := seedProject(t, h.repo)
 	e := seedEnv(t, h.repo)
@@ -1343,7 +1369,7 @@ func TestStreamLogs_NDJSON(t *testing.T) {
 }
 
 func TestStreamLogs_BadFormat(t *testing.T) {
-	h := newAPIHarness(t)
+	h := newHandlerHarness(t)
 	u := seedAPIUser(t, h.repo, "admin@example.com", "admin")
 	p := seedProject(t, h.repo)
 	e := seedEnv(t, h.repo)
@@ -1432,7 +1458,7 @@ func TestExportLogs_CompletesAcrossBatchBoundary(t *testing.T) {
 }
 
 func TestExportLogs_NotFound(t *testing.T) {
-	h := newAPIHarness(t)
+	h := newHandlerHarness(t)
 	u := seedAPIUser(t, h.repo, "admin@example.com", "admin")
 
 	req := httptest.NewRequest(

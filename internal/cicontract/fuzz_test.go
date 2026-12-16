@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -26,7 +27,12 @@ func TestFuzzJobIsBoundedAndRestricted(t *testing.T) {
 		t.Fatal(err)
 	}
 	j := pipeline(t)["fuzz"]
-	if j.Stage != "test" || config.Fuzz.Timeout != "20 minutes" ||
+	if !slices.ContainsFunc(j.Needs, func(n need) bool {
+		return n.Job == "test-assets" && n.Optional
+	}) {
+		t.Fatal("standalone fuzz runs must work without coverage builds")
+	}
+	if j.Stage != "validate" || config.Fuzz.Timeout != "20 minutes" ||
 		j.allowsFailure() ||
 		j.Environment.Name != "" || j.When != "" || len(j.Rules) != 3 ||
 		len(config.Fuzz.Rules[0]) != 1 ||
@@ -54,31 +60,86 @@ func TestFuzzJobIsBoundedAndRestricted(t *testing.T) {
 		!strings.Contains(strings.Join(j.Script, "\n"), "ci_fuzz.sh") {
 		t.Fatal("fuzz failures do not retain bounded evidence")
 	}
-	var cache struct {
-		Key struct {
-			Prefix string   `yaml:"prefix"`
-			Files  []string `yaml:"files"`
-		} `yaml:"key"`
-		Paths  []string `yaml:"paths"`
-		Policy string   `yaml:"policy"`
-	}
-	if err := j.Cache.Decode(&cache); err != nil {
-		t.Fatal(err)
-	}
-	for _, scope := range []string{
-		"$GOTOOLCHAIN", "$CI_PROJECT_ID", "$CI_MERGE_REQUEST_SOURCE_PROJECT_ID",
-		"$CI_MERGE_REQUEST_IID", "$CI_COMMIT_REF_SLUG", "$CI_COMMIT_REF_PROTECTED",
-	} {
-		if !strings.Contains(cache.Key.Prefix, scope) {
-			t.Errorf("fuzz build cache key does not isolate %s", scope)
-		}
-	}
-	cachePath := ".cache/go-fuzz-build"
-	if cache.Policy != "pull-push" ||
-		strings.Join(cache.Key.Files, " ") != "go.mod go.sum" ||
-		strings.Join(cache.Paths, " ") != cachePath+"/[0-9a-f][0-9a-f]/" ||
-		config.Fuzz.Variables["GOCACHE"] != "$CI_PROJECT_DIR/"+cachePath {
+	const cachePath = ".cache/go-fuzz-build"
+	checkIsolatedCache(t, j, "fuzz-build-v2-",
+		cachePath+".tar", "go.mod", "go.sum")
+	if config.Fuzz.Variables["GOCACHE"] != "$CI_PROJECT_DIR/"+cachePath {
 		t.Fatal("fuzz job must cache build objects without the fuzz corpus")
+	}
+}
+
+func TestBuildCacheOnColdAndWarmRuns(t *testing.T) {
+	jobs := pipeline(t)
+	for _, name := range []string{"native-server", "fuzz"} {
+		t.Run(name, func(t *testing.T) {
+			checkBuildCacheRuns(t, jobs[name])
+		})
+	}
+}
+
+func checkBuildCacheRuns(t *testing.T, j job) {
+	script := strings.Join(j.Script, "\n")
+	cmd := exec.Command("bash", "-euc", `
+make() {
+  [[ $run == cold ]]
+  touch generated
+}
+compile() {
+  mkdir -p "$GOCACHE/00"
+  if [[ $run == cold ]]; then
+    echo compiled > "$GOCACHE/00/object"
+    touch "$GOCACHE/trim.txt"
+  else
+    grep -qx compiled "$GOCACHE/00/object"
+    echo changed > "$GOCACHE/00/object"
+    touch "$GOCACHE/00/new"
+  fi
+}
+go() {
+  if [[ $1 == build ]]; then
+    [[ $run == cold ]]
+    mkdir -p bin/ci
+    echo helper > bin/ci/go-test-cleanup
+  else
+    compile
+  fi
+}
+bash() {
+  case "$1" in
+    scripts/build_server.sh) compile; echo "$run" > "$4"; return ;;
+    scripts/build_version_test.sh) grep -qx "$run" "$2" ;;
+    scripts/ci_fuzz.sh)
+      [[ -f generated ]]
+      grep -qx helper bin/ci/go-test-cleanup
+      [[ ! -e $GOCACHE/fuzz ]]
+      mkdir -p "$GOCACHE/fuzz"
+      touch "$GOCACHE/fuzz/discovery"
+      ;;
+    *) return 1 ;;
+  esac
+  echo "$run" > checked
+}
+export CI_PROJECT_DIR=$PWD
+saved=`+j.Variables["GOCACHE"]+`
+for run in cold warm; do
+  export GOCACHE=$saved
+  `+script+`
+  grep -qx "$run" checked
+  [[ $(tar -tf "$saved.tar") == $'00/\n00/object' ]]
+  tar -xOf "$saved.tar" 00/object | grep -qx compiled
+  if [[ $run == cold ]]; then
+    cp -p "$saved.tar" original.tar
+    rm -r "$saved"
+  else
+    [[ ! $saved.tar -nt original.tar ]]
+    grep -qx changed "$saved/00/object"
+    [[ -f $saved/00/new ]]
+  fi
+done
+`)
+	cmd.Dir = t.TempDir()
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build cache: %v: %s", err, out)
 	}
 }
 
@@ -111,6 +172,7 @@ exec "$@"
 `)
 	bin += ":" + fixtureCommand(t, "bash", `
 [ -z "${SONAR_TOKEN+x}${DURPDEPLOY_SECRET_KEY+x}${DOCKER_HOST+x}" ] || exit 91
+[ "$GITLAB_CI" = true ] && [ "$CI_PROJECT_DIR" = "$PWD" ] || exit 92
 printf '%s\n' "$*" >> "$HOME/commands"
 printf 'private-input-should-not-be-retained\nfuzz: elapsed: 0s, execs: 1\n'
 case "$*" in *FuzzReadJSON*)
@@ -128,6 +190,7 @@ esac
 	}
 	cmd := exec.Command("bash", path)
 	cmd.Env = append(os.Environ(), "HOME="+dir,
+		"GITLAB_CI=true",
 		"PATH="+bin+":"+os.Getenv("PATH"), "SONAR_TOKEN=synthetic",
 		"DURPDEPLOY_SECRET_KEY=synthetic", "DOCKER_HOST=synthetic")
 	output, runErr := cmd.CombinedOutput()

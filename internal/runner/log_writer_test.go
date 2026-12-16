@@ -7,9 +7,8 @@ import (
 	"testing"
 
 	"durpdeploy/internal/db"
-	"durpdeploy/internal/migrate"
 	"durpdeploy/internal/repository"
-	"durpdeploy/internal/testutil"
+	"durpdeploy/internal/testutil/sqlitefixture"
 )
 
 func TestBroadcastWriterHoldsMultilineSecretPrefixAcrossWrites(t *testing.T) {
@@ -48,11 +47,7 @@ func TestBroadcastWriterHoldsMultilineSecretPrefixAcrossWrites(t *testing.T) {
 	for index, test := range tests {
 		chunks := test.chunks
 		t.Run(strconv.Itoa(index), func(t *testing.T) {
-			connection, err := migrate.Run(":memory:?_pragma=foreign_keys(1)")
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { testutil.Close(t, connection) })
+			connection := sqlitefixture.Memory(t)
 			repo := repository.New(connection)
 			project, err := repo.Queries.CreateProject(
 				t.Context(), db.CreateProjectParams{Name: "logs"},

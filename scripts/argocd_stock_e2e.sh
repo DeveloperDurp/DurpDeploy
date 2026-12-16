@@ -17,14 +17,26 @@ redis=harbor.durp.info/dockerhub/library/redis:8.6.4-alpine@sha256:2cc044fc5a07c
 argo_tag=${argo%@*}
 redis_tag=${redis%@*}
 cluster=
+first_install=
+download_pids=()
+cache_dir=${ARGOCD_STOCK_CACHE_DIR:-$work}
 
 cleanup() {
   local status=$?
   trap - EXIT
-  if [[ -n $cluster ]]; then
-    if ! "$kind" delete cluster --name "$cluster" --kubeconfig "$work/$cluster.conf"; then
-      status=1
-    fi
+  if ((${#download_pids[@]})); then
+    kill -TERM "${download_pids[@]}" 2>/dev/null || true
+    wait "${download_pids[@]}" 2>/dev/null || true
+    rm -f -- "$cache_dir"/.download.* 2>/dev/null || true
+  fi
+  if [[ -n $first_install ]]; then
+    kill -TERM "$first_install" 2>/dev/null || true
+    wait "$first_install" 2>/dev/null || true
+  fi
+  if [[ -n $cluster ]] &&
+    ! bash "$root/scripts/argocd_stock_cleanup.sh" "$kind" "$cluster" "$work/$cluster.conf" &&
+    ((status == 0)); then
+    status=1
   fi
   rm -rf -- "$work"
   exit "$status"
@@ -34,31 +46,48 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 download() {
-  local url=$1 digest=$2 destination=$3
-  curl --fail --silent --show-error --location --retry 2 --max-time 180 "$url" -o "$destination"
-  printf '%s  %s\n' "$digest" "$destination" | sha256sum --check --status
+  local url=$1 digest=$2 destination=$3 dir tmp
+  if [[ -f $destination ]] &&
+    printf '%s  %s\n' "$digest" "$destination" | sha256sum --check --status; then
+    return 0
+  fi
+  dir=$(dirname -- "$destination")
+  mkdir -p -- "$dir"
+  tmp=$(mktemp "$dir/.download.XXXXXX")
+  if ! curl --fail --silent --show-error --location --retry 2 --max-time 180 "$url" -o "$tmp" ||
+    ! printf '%s  %s\n' "$digest" "$tmp" | sha256sum --check --status; then
+    rm -f -- "$tmp"
+    return 1
+  fi
+  mv -f -- "$tmp" "$destination"
 }
 
 if [[ -z ${ARGOCD_STOCK_KIND:-} ]]; then
-  ARGOCD_STOCK_KIND=$work/kind
-  download "$release/kind-linux-amd64" "$kind_digest" "$ARGOCD_STOCK_KIND"
-  chmod +x "$ARGOCD_STOCK_KIND"
+  ARGOCD_STOCK_KIND=$cache_dir/kind
+  download "$release/kind-linux-amd64" "$kind_digest" "$ARGOCD_STOCK_KIND" &
+  download_pids+=("$!")
 fi
-kind=$ARGOCD_STOCK_KIND
-printf '%s  %s\n' "$kind_digest" "$kind" | sha256sum --check --status
-
 if [[ -z ${ARGOCD_STOCK_KUBECTL:-} ]]; then
-  ARGOCD_STOCK_KUBECTL=$work/kubectl
-  download https://dl.k8s.io/release/v1.37.0/bin/linux/amd64/kubectl "$kubectl_digest" "$ARGOCD_STOCK_KUBECTL"
-  chmod +x "$ARGOCD_STOCK_KUBECTL"
+  ARGOCD_STOCK_KUBECTL=$cache_dir/kubectl
+  download https://dl.k8s.io/release/v1.37.0/bin/linux/amd64/kubectl "$kubectl_digest" "$ARGOCD_STOCK_KUBECTL" &
+  download_pids+=("$!")
 fi
-kubectl=$ARGOCD_STOCK_KUBECTL
-
-chart=${ARGOCD_STOCK_CHART:-$work/argo-cd.tgz}
 if [[ -z ${ARGOCD_STOCK_CHART:-} ]]; then
-  download https://github.com/argoproj/argo-helm/releases/download/argo-cd-10.18.0/argo-cd-10.18.0.tgz "$chart_digest" "$chart"
+  ARGOCD_STOCK_CHART=$cache_dir/argo-cd.tgz
+  download https://github.com/argoproj/argo-helm/releases/download/argo-cd-10.18.0/argo-cd-10.18.0.tgz "$chart_digest" "$ARGOCD_STOCK_CHART" &
+  download_pids+=("$!")
 fi
-printf '%s  %s\n' "$chart_digest" "$chart" | sha256sum --check --status
+for pid in "${download_pids[@]}"; do
+  wait "$pid"
+done
+download_pids=()
+kind=$ARGOCD_STOCK_KIND
+kubectl=$ARGOCD_STOCK_KUBECTL
+chart=$ARGOCD_STOCK_CHART
+[[ -x $kind ]] || chmod +x "$kind"
+[[ -x $kubectl ]] || chmod +x "$kubectl"
+printf '%s  %s\n' "$kind_digest" "$kind" "$kubectl_digest" "$kubectl" "$chart_digest" "$chart" |
+  sha256sum --check --status
 
 test -x "$binary"
 mkdir -p -- "$(dirname -- "$report")"
@@ -107,12 +136,10 @@ timeout 30s openssl req -new -x509 -newkey rsa:2048 -nodes -days 1 \
 tls_host=${gateway//./\\.}
 printf 'CI_TIMING stock_phase=cluster seconds=%d\n' "$((SECONDS - phase_started))"
 
-# Each release has its own API and credentials. They share the CRDs and node image cache.
-install_crds=true
-for instance in a b; do
-  phase_started=$SECONDS
-  namespace=argocd-$instance
-  helm upgrade --install "$namespace" "$chart" --namespace "$namespace" --create-namespace \
+# Run Helm in its own process so cleanup can stop it before deleting the cluster.
+install_instance() {
+  local namespace=argocd-$1 install_crds=$2
+  exec helm upgrade --install "$namespace" "$chart" --namespace "$namespace" --create-namespace \
     --kubeconfig "$kubeconfig" --wait --timeout 5m \
     --set "crds.install=$install_crds" \
     --set-string "global.image.repository=${argo_tag%:*}" \
@@ -127,9 +154,22 @@ for instance in a b; do
     --set-file "server.certificateSecret.crt=$work/fixture.pem" \
     --set-file "server.certificateSecret.key=$work/fixture.key" \
     --set dex.enabled=false --set notifications.enabled=false
-  install_crds=false
-  printf 'CI_TIMING stock_phase=instance-%s seconds=%d\n' "$instance" "$((SECONDS - phase_started))"
+}
+
+phase_started=$SECONDS
+install_instance a true &
+first_install=$!
+# The naming controller sets acceptedNames and the initial conditions together.
+# Before that update, kubectl cannot evaluate a null conditions list.
+for resource in applications appprojects applicationsets; do
+  "$kubectl" --kubeconfig "$kubeconfig" wait --timeout=5m --for=create \
+    --for=jsonpath='{.status.acceptedNames.plural}'="$resource" \
+    --for=condition=Established "crd/$resource.argoproj.io"
 done
+(install_instance b false)
+wait "$first_install"
+first_install=
+printf 'CI_TIMING stock_phase=instances seconds=%d\n' "$((SECONDS - phase_started))"
 
 phase_started=$SECONDS
 "${driver[@]}" "$work" "$binary" "$kubectl" "$cluster" 2>&1 | tee "$report"

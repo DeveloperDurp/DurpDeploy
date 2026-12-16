@@ -21,6 +21,8 @@ func TestGoCoverageMergePreservesBlocksAndHits(t *testing.T) {
 	}{
 		{"merge", prefix + first + "1\n" + third + "0\n",
 			prefix + first + "1\n" + second + "1\n" + third + "0\n"},
+		{"repeated package blocks", prefix + third + "1\n" + third + "0\n",
+			prefix + first + "0\n" + second + "1\n" + third + "1\n"},
 		{"wrong mode", "mode: count\n" + first + "1\n", ""},
 		{"different size", prefix + "app/first.go:10.1,12.2 1 1\n", ""},
 	} {
@@ -109,39 +111,180 @@ func TestCoverageShardsSelectEveryCompiledEntryOnce(t *testing.T) {
 	}
 }
 
+func TestHandlerShardsKeepDatabaseFixturesTogether(t *testing.T) {
+	database := []string{
+		"TestLifecycleStageOrderAPIWebE2E",
+		"TestLocalAdministrationAPIWebE2E",
+		"TestPasswordLoginRevocationParity",
+		"TestProjectUpdateLifecyclePermissionRace",
+		"TestReleaseAtomicGitImportBackendParityE2E",
+		"TestReleaseCaptureConsistentAPIWebE2E",
+		"TestRoleChangeRevocationAPIWebE2E",
+		"TestSecurityRecoveryBackendParity",
+		"TestUserUpdateAtomicAPIWebE2E",
+		"TestSQLServerConcurrentPollCapacityThroughAPI",
+		"TestSQLServerPollRecoversRolledBackClaimThroughAPI",
+	}
+	// Without the database rule, the Git import test must land on shard 2.
+	names := append(slices.Clone(database),
+		"TestAlpha", "TestBravo", "TestCharlie", "Example", "FuzzHandler")
+	inventory := strings.Join(names, "\n")
+	var got []string
+	for _, shard := range []string{"1", "2"} {
+		cmd := inventoryShardCommand(t, shard, "2", inventory, "handlers")
+		output, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("handler shard %s: %v: %s", shard, err, output)
+		}
+		for _, name := range strings.Fields(string(output)) {
+			if shard == "2" && slices.Contains(database, name) {
+				t.Errorf("second shard runs %s", name)
+			}
+			got = append(got, name)
+		}
+	}
+	slices.Sort(got)
+	slices.Sort(names)
+	if !slices.Equal(got, names) {
+		t.Fatalf("got %v, want %v", got, names)
+	}
+}
+
+func TestMigrationShardsSeparateEngineSpecificSuites(t *testing.T) {
+	pgOnly := []string{
+		"TestPostgres_MigrationsRun",
+		"TestSQLite_OIDCMigrationRollsBackAndReapplies",
+	}
+	mssqlOnly := []string{
+		"TestSQLServer_MigrationsAndQueries",
+		"TestMSSQL_MFASchemaParity",
+	}
+	shared := []string{
+		"TestArgoCDInstanceMigration",
+		"TestRemoteAgentMSSQLSchema",
+	}
+	names := slices.Concat(pgOnly, mssqlOnly, shared)
+	inventory := strings.Join(names, "\n")
+	want := [][]string{
+		slices.Concat(pgOnly, shared),
+		slices.Concat(mssqlOnly, shared),
+	}
+	for index, shard := range []string{"1", "2"} {
+		cmd := inventoryShardCommand(t, shard, "2", inventory, "migrations")
+		output, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("migration shard %s: %v: %s", shard, err, output)
+		}
+		got := strings.Fields(string(output))
+		slices.Sort(got)
+		slices.Sort(want[index])
+		if !slices.Equal(got, want[index]) {
+			t.Fatalf("shard %s: got %v, want %v", shard, got, want[index])
+		}
+	}
+}
+
+func TestRepositoryShardsSeparateEngineSpecificSuites(t *testing.T) {
+	pgOnly := []string{
+		"TestPostgres_RepositoryWithTx",
+		"TestSQLiteQueueMaintenanceReservesWriterOnEmptyQueue",
+	}
+	mssqlOnly := []string{
+		"TestPollRetriesRolledBackSQLServerClaims",
+		"TestEnvironmentQueueSQLServerPayloadRevocationLocks",
+	}
+	shared := []string{
+		"TestRepositoryDatabaseIsolation",
+		"TestSecretExportDatabaseParity",
+	}
+	names := slices.Concat(pgOnly, mssqlOnly, shared)
+	inventory := strings.Join(names, "\n")
+	want := [][]string{
+		slices.Concat(pgOnly, shared),
+		slices.Concat(mssqlOnly, shared),
+	}
+	for index, shard := range []string{"1", "2"} {
+		cmd := inventoryShardCommand(t, shard, "2", inventory, "repository")
+		output, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("repository shard %s: %v: %s", shard, err, output)
+		}
+		got := strings.Fields(string(output))
+		slices.Sort(got)
+		slices.Sort(want[index])
+		if !slices.Equal(got, want[index]) {
+			t.Fatalf("shard %s: got %v, want %v", shard, got, want[index])
+		}
+	}
+}
+
 func TestFullAPICoverageMovesOnlyTheLongCases(t *testing.T) {
 	pinned := map[string]int{
-		"TestArtifactGateEnvironmentQueueE2E":           1,
-		"TestArtifactSourceReplacementE2E":              1,
-		"TestStalledSMTPDeliveryAPIWebE2E":              1,
-		"TestAnsibleCompositionAPIE2E":                  2,
-		"TestConfiguredDefaultTimeoutAPIE2E":            2,
-		"TestProjectTokensStreamReauthorizationAPIE2E":  2,
-		"TestAdminStatsCountsAPIE2E":                    3,
-		"TestAnsibleRunbookCheckModeAPIE2E":             3,
-		"TestProjectTokensPostgresSerializationAPIE2E":  3,
-		"TestReleaseProvenanceIdempotencyAPIWebE2E":     3,
-		"TestReleaseProvenanceProjectDefaultAPIE2E":     3,
-		"TestTemplateLibrarySQLServerCaseConflictE2E":   3,
-		"TestAnsibleCancellationAPIE2E":                 4,
-		"TestAnsibleLocalAPIE2E":                        4,
-		"TestAnsibleLocalRetryAPIE2E":                   4,
-		"TestArtifactGateApproveExactBytesE2E":          4,
-		"TestArtifactGateImagePruneRetentionE2E":        4,
-		"TestArtifactGateScanAllowsConcurrentWritesE2E": 4,
-		"TestConfiguredArtifactDownloadAPIWebE2E":       4,
-		"TestConfiguredContainerPIDsAPIE2E":             4,
-		"TestConfiguredStagingApprovalResumeAPIE2E":     4,
-		"TestAnsibleLegacyCheckModeAPIE2E":              5,
-		"TestArtifactGateRestartConcurrentApprovalE2E":  5,
-		"TestOpenLogStreamRevocationAPIWebE2E":          5,
-		"TestAnsibleAPIE2E":                             6,
-		"TestArtifactGateMultipleReviewsE2E":            6,
-		"TestArtifactGateTerraformNetworkE2E":           6,
+		"TestArtifactGateEnvironmentQueueE2E":                  1,
+		"TestArtifactGateHistoricalIdentitySecretRedactionE2E": 1,
+		"TestArtifactGateTerminalVerificationAndRerunE2E":      1,
+		"TestArtifactSourceReplacementE2E":                     1,
+		"TestCredentialRotationAllReleasesAPIE2E":              1,
+		"TestSecretCanaryInterpretersAPIWebE2E":                1,
+		"TestStalledSMTPDeliveryAPIWebE2E":                     1,
+		"TestTemplateLibraryLanguageContainerE2E":              1,
+		"TestAnsibleCancellationAPIE2E":                        2,
+		"TestAnsibleCompositionAPIE2E":                         2,
+		"TestAnsibleLegacyCheckModeAPIE2E":                     2,
+		"TestAnsibleLocalAPIE2E":                               2,
+		"TestAnsibleLocalPackageHandoffAPIE2E":                 2,
+		"TestAnsibleLocalRetryAPIE2E":                          2,
+		"TestAnsibleLocalURICheckModeAPIE2E":                   2,
+		"TestConfiguredStagingApprovalResumeAPIE2E":            2,
+		"TestAdminMetricsParityAcrossBackendsAPIE2E":           3,
+		"TestAdminStatsCountsAPIE2E":                           3,
+		"TestGitStepCheckInFlightCoalescesAPIE2E":              3,
+		"TestLifecycleReorderApprovalAPIWebE2E":                3,
+		"TestNotificationDiagnosticsAPIWebE2E":                 3,
+		"TestOpenLogStreamRevocationAPIWebE2E":                 3,
+		"TestProjectTokensExecutionAPIE2E":                     3,
+		"TestProjectTokensPostgresSerializationAPIE2E":         3,
+		"TestProjectTokensStreamReauthorizationAPIE2E":         3,
+		"TestReleaseDeferredPackageAPIWebE2E":                  3,
+		"TestReleaseProvenanceIdempotencyAPIWebE2E":            3,
+		"TestReleaseProvenanceProjectDefaultAPIE2E":            3,
+		"TestTemplateLibrarySQLServerCaseConflictE2E":          3,
+		"TestArtifactGateApproveExactBytesE2E":                 4,
+		"TestArtifactGateCaptureFailureLogsE2E":                4,
+		"TestArtifactGateImagePruneRetentionE2E":               4,
+		"TestArtifactGateLargeTerraformReviewE2E":              4,
+		"TestArtifactGateScanAllowsConcurrentWritesE2E":        4,
+		"TestConfiguredArtifactDownloadAPIWebE2E":              4,
+		"TestConfiguredContainerPIDsAPIE2E":                    4,
+		"TestConfiguredDefaultTimeoutAPIE2E":                   4,
+		"TestVerificationHTTPHostnameCredentialE2E":            4,
+		"TestVerificationHTTPMultilineQueryNameE2E":            4,
+		"TestArtifactGateNoChangesAPIWebE2E":                   5,
+		"TestArtifactGateRestartConcurrentApprovalE2E":         5,
+		"TestArtifactGateTerraformNetworkE2E":                  5,
+		"TestArtifactsAPIWebContainerE2E":                      5,
+		"TestConfiguredContainerResourcesAPIE2E":               5,
+		"TestDemoProxyHeadersAPIWebE2E":                        5,
+		"TestLoginCrossOriginAPIWebE2E":                        5,
+		"TestProxyBodyAPIWebE2E":                               5,
+		"TestTemplateLibraryDownloadDirectoryE2E":              5,
+		"TestTemplateLibraryTerraformE2E":                      5,
+		"TestAnsibleAPIE2E":                                    6,
+		"TestAnsibleRunbookCheckModeAPIE2E":                    6,
+		"TestArgoPackagePreflightDeadlineReleasesQueueAPIE2E":  6,
+		"TestArtifactGateMultipleReviewsE2E":                   6,
+		"TestConfiguredArtifactApprovalResumeAPIE2E":           6,
+		"TestConfiguredArtifactTimeoutsAPIWebE2E":              6,
+		"TestVerificationAPIWebContainerE2E":                   6,
 	}
 	names := []string{
 		"ExampleAPI", "FuzzAPI", "TestAPIA", "TestAPIB", "TestAPIC",
 		"TestAPID", "TestAPIE", "TestAPIF", "TestAPIG", "TestAPIH",
+		"TestLifecycleVariablesAPIWebE2E", "TestRollbackAPIWebContainerE2E",
+		// These cases use round-robin assignment even with six shards.
+		"TestConfiguredStagingCapacityAPIE2E",
+		"TestDeploymentStepResourcesE2E",
+		"TestVerificationEncryptedTargetsE2E",
 	}
 	for name := range pinned {
 		names = append(names, name)
@@ -160,18 +303,33 @@ func TestFullAPICoverageMovesOnlyTheLongCases(t *testing.T) {
 					want = append(want, name)
 				}
 			}
-			cmd := inventoryShardCommand(
-				t, strconv.Itoa(shard), strconv.Itoa(total), inventory, "api",
-			)
-			output, err := cmd.CombinedOutput()
-			if err != nil ||
-				!slices.Equal(strings.Fields(string(output)), want) {
+			profiles := []string{"api"}
+			if total == 6 {
+				profiles = []string{"api-pinned", "api-rest"}
+			}
+			var got []string
+			for _, profile := range profiles {
+				cmd := inventoryShardCommand(t, strconv.Itoa(shard),
+					strconv.Itoa(total), inventory, profile)
+				output, err := cmd.CombinedOutput()
+				if err != nil {
+					t.Fatalf("%s: %v: %s", profile, err, output)
+				}
+				for _, name := range strings.Fields(string(output)) {
+					_, fixed := pinned[name]
+					if total == 6 && fixed != (profile == "api-pinned") {
+						t.Fatalf("%s ran in %s", name, profile)
+					}
+					got = append(got, name)
+				}
+			}
+			slices.Sort(got)
+			if !slices.Equal(got, want) {
 				t.Fatalf(
-					"%d of %d: got %q (%v), want %v",
+					"%d of %d: got %v, want %v",
 					shard,
 					total,
-					output,
-					err,
+					got,
 					want,
 				)
 			}
@@ -202,34 +360,49 @@ func TestCoverageShardsRejectFailedOrEmptyInventories(t *testing.T) {
 
 func TestEveryPackageAndArtifactShardIsScheduled(t *testing.T) {
 	jobs := pipeline(t)
+	argo := jobs["package-browser-argocd"]
+	if argo.Variables["BROWSER_SHARD"] != "argocd" ||
+		len(argo.Parallel.Matrix) != 0 {
+		t.Fatal("run the ArgoCD browser shard once in its own job")
+	}
 	for _, fixture := range []struct {
 		job, variable string
 		want          []string
 	}{
 		{"coverage-api", "COVERAGE_SHARD", []string{
-			"api-1", "api-2", "api-3", "api-4", "api-5", "api-6",
+			"api-2", "api-4", "api-6",
 		}},
-		{"coverage", "COVERAGE_SHARD", []string{
-			"core", "core-server",
+		{"coverage-api-no-ansible", "COVERAGE_SHARD", []string{
+			"api-1", "api-3", "api-5",
 		}},
+		{"coverage", "COVERAGE_SHARD", []string{"core"}},
+		{"backup-restore-native", "DURPDEPLOY_RESTORE_BACKEND", []string{
+			"mssql", "postgres",
+		}},
+		{"backup-restore", "DURPDEPLOY_RESTORE_BACKEND", []string{
+			"sqlite",
+		}},
+		{"coverage-server", "COVERAGE_SHARD", []string{"core-server"}},
 		{"coverage-migrations", "COVERAGE_SHARD", []string{"migrations"}},
 		{"coverage-handlers", "COVERAGE_SHARD", []string{
 			"handlers", "handlers-2",
 		}},
-		{"coverage-repository", "COVERAGE_SHARD", []string{
-			"repository", "repository-2",
-		}},
+		{"coverage-repository", "COVERAGE_SHARD", []string{"repository"}},
 		{"package-browser", "BROWSER_SHARD", []string{
-			"argocd", "execution", "navigation", "permissions", "settings",
+			"execution", "navigation", "permissions", "settings",
 		}},
 		{"agent-rollout", "ROLLOUT_SHARD", []string{
-			"contracts-2", "contracts-3", "artifacts", "verification",
+			"contracts-3", "artifacts", "verification",
 		}},
+		{"agent-rollout-handler", "ROLLOUT_SHARD", []string{"contracts-2"}},
 		{"artifact-stress", "STRESS_CASE", []string{
 			"capacity", "crash-recovery",
 		}},
 		{"agent-container-podman", "PODMAN_SHARD", []string{
-			"contracts", "capacity", "staging",
+			"capacity", "staging",
+		}},
+		{"agent-container-podman-contracts", "PODMAN_SHARD", []string{
+			"contracts",
 		}},
 	} {
 		var actual []string

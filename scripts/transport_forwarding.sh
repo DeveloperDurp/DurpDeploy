@@ -60,9 +60,9 @@ check_forwarding_peers() {
         jq --arg url "$forward_url" --arg expected "$expected" --arg mode "$phase" \
             '. + {forward_url:$url,expected_ip:$expected,forward_mode:$mode}' \
             "$private/fixture.json" >"$private/forwarding.json"
-        HTTPS_SECURITY_FIXTURE="$private/forwarding.json" bash scripts/go_test.sh \
-            -tags=e2e,transportsecurity,forwardingsecurity -count=1 -timeout=1m \
-            -run '^TestTransportForwardingPeerE2E$' ./internal/handler/api >"$private/forward-$phase.log" 2>&1
+        HTTPS_SECURITY_FIXTURE="$private/forwarding.json" run_transport_tests 1m \
+            '^TestTransportForwardingPeerE2E$' >"$private/forward-$phase.log" 2>&1
+        grep -q '^--- PASS: TestTransportForwardingPeerE2E ' "$private/forward-$phase.log"
     done
     engine exec "$proxy" caddy reload --force --config /config/security.json >"$private/restore.log" 2>&1
     engine rm -f "$hop" >/dev/null

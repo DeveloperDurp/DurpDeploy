@@ -13,6 +13,7 @@ import (
 func TestPollRetriesRolledBackSQLServerClaims(t *testing.T) {
 	for _, kind := range []string{"deployment", "step"} {
 		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
 			testRolledBackPollClaim(t, kind)
 		})
 	}

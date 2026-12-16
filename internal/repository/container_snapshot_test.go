@@ -4,18 +4,13 @@ import (
 	"testing"
 
 	"durpdeploy/internal/db"
-	"durpdeploy/internal/migrate"
 	"durpdeploy/internal/repository"
+	"durpdeploy/internal/testutil/sqlitefixture"
 )
 
 func newContainerSnapshotRepo(t *testing.T) *repository.Repository {
 	t.Helper()
-	conn, err := migrate.Run(":memory:?_pragma=foreign_keys(1)")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
-	return repository.New(conn)
+	return repository.New(sqlitefixture.Memory(t))
 }
 
 func TestCreateDeploymentMaterializesContainerFields(t *testing.T) {

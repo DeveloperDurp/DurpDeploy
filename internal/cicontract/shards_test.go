@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -52,7 +53,8 @@ func TestCoveragePartitionsEveryPackageOnce(t *testing.T) {
 func TestCoverageIncludesEveryDefaultTestFile(t *testing.T) {
 	files := func(tags string) map[string]bool {
 		t.Helper()
-		cmd := exec.Command("go", "list", "-json", "-tags="+tags, "./...")
+		cmd := exec.Command("go", "list",
+			"-json=ImportPath,TestGoFiles,XTestGoFiles", "-tags="+tags, "./...")
 		cmd.Dir = "../.."
 		output, err := cmd.Output()
 		if err != nil {
@@ -186,12 +188,18 @@ func TestBrowserShardRunsCompiledBinaryInPackageDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := fixtureCommand(t, "timeout", "printf '%s\n' \"$PWD\" \"$@\"\n")
+	path := fixtureCommand(
+		t,
+		"timeout",
+		`printf '%s\n' "$PWD" "$@" > "$STATE/$$"`,
+	)
+	state := t.TempDir()
 	run := func() ([]byte, error) {
 		cmd := exec.Command("bash", script, "browser-settings")
 		cmd.Dir = dir
 		cmd.Env = append(os.Environ(),
-			"PATH="+path+":"+os.Getenv("PATH"), "GITLAB_CI=true")
+			"PATH="+path+":"+os.Getenv("PATH"), "GITLAB_CI=true",
+			"STATE="+state)
 		return cmd.CombinedOutput()
 	}
 	if output, err := run(); err == nil ||
@@ -212,17 +220,83 @@ func TestBrowserShardRunsCompiledBinaryInPackageDirectory(t *testing.T) {
 	if err != nil || info.Mode().Perm()&0o100 == 0 {
 		t.Fatalf("binary is not executable: %v", err)
 	}
-	args := strings.Split(strings.TrimSpace(string(output)), "\n")
 	prefix := []string{
 		pkg, "--signal=TERM", "--kill-after=2m", "22m", "bash",
 		filepath.Join(dir, "scripts", "go_test.sh"), "--binary", binary,
 		"-test.paniconexit0", "-test.count=1", "-test.timeout=20m",
 		"-test.v", "-test.run",
 	}
-	if len(args) != len(prefix)+2 ||
-		!slices.Equal(args[:len(prefix)], prefix) ||
-		!strings.Contains(args[len(prefix)], "^TestSelfPasswordChange") {
-		t.Fatalf("unexpected compiled-browser invocation: %q", args)
+	checkSettingsShardCalls(t, state, prefix)
+}
+
+func checkSettingsShardCalls(t *testing.T, state string, prefix []string) {
+	t.Helper()
+	calls, err := os.ReadDir(state)
+	if err != nil || len(calls) != 2 {
+		t.Fatalf("want two test processes, got %d: %v", len(calls), err)
+	}
+	var selected []string
+	for _, call := range calls {
+		data, err := os.ReadFile(filepath.Join(state, call.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		args := strings.Split(strings.TrimSpace(string(data)), "\n")
+		if len(args) != len(prefix)+1 ||
+			!slices.Equal(args[:len(prefix)], prefix) {
+			t.Fatalf("unexpected compiled-browser invocation: %q", args)
+		}
+		filter := regexp.MustCompile(args[len(prefix)])
+		const recovery = "TestSecurityRecoveryRegeneration"
+		browser := filter.MatchString(recovery + "BrowserE2E")
+		api := filter.MatchString(recovery + "APIWebE2E")
+		switch {
+		case browser && !api &&
+			filter.MatchString("TestSelfPasswordChangeBrowserE2E"):
+			selected = append(selected, "browser")
+		case api && !browser &&
+			filter.MatchString("TestStalledSMTPDeliveryAPIWebE2E"):
+			selected = append(selected, "api")
+		}
+	}
+	slices.Sort(selected)
+	if !slices.Equal(selected, []string{"api", "browser"}) {
+		t.Fatalf("unexpected settings groups: %q", selected)
+	}
+}
+
+func TestRolloutContractsWaitForBothGroups(t *testing.T) {
+	path := fixtureCommand(t, "timeout", `
+set -eu
+case "$*" in
+  *" --require TestLifecycleReorderApprovalAPIWebE2E|"*) name=api; other=docker ;;
+  *" -test.run "*"TestConfiguredStaging"*) name=docker; other=api ;;
+  *) exit 8 ;;
+esac
+touch "$STATE/$name"
+for _ in $(seq 1 200); do
+  [ ! -e "$STATE/$other" ] || break
+  sleep .01
+done
+[ -e "$STATE/$other" ] || exit 8
+if [ "$name" = "$FAULT" ]; then exit 9; fi
+`)
+	for _, fault := range []string{"none", "api", "docker"} {
+		cmd := exec.Command(
+			"bash", "scripts/ci_test_shard.sh", "rollout-contracts-3",
+		)
+		cmd.Dir = "../.."
+		cmd.Env = append(os.Environ(), "PATH="+path+":"+os.Getenv("PATH"),
+			"STATE="+t.TempDir(), "FAULT="+fault, "GITLAB_CI=true",
+			"DURPDEPLOY_ROLLOUT_API_TEST_BINARY=/bin/true")
+		out, err := cmd.CombinedOutput()
+		want := 9
+		if fault == "none" {
+			want = 0
+		}
+		if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != want {
+			t.Fatalf("fault=%s: %v: %s", fault, err, out)
+		}
 	}
 }
 
@@ -263,13 +337,24 @@ func TestRolloutContractsPreserveEveryCommandAndFlag(t *testing.T) {
 	commands := filepath.Join(t.TempDir(), "commands")
 	jobs := pipeline(t)
 	gate := jobs["agent-rollout-gate"]
-	if gate.allowsFailure() || !gate.needs("lint") ||
-		gate.needs("browser-test-binary") || !slices.Contains(gate.Script,
-		"bash scripts/ci_test_shard.sh rollout-contracts-1") {
-		t.Fatal("rollout gate must run independently after lint")
+	gateCommands := []string{
+		"make ci-coverage-database",
+		"bash scripts/ci_test_shard.sh rollout-contracts-1",
 	}
-	shards := append([]string{"contracts-1"},
-		jobs["agent-rollout"].Parallel.Matrix[0]["ROLLOUT_SHARD"]...)
+	if gate.allowsFailure() || !gate.needs("lint") ||
+		gate.needs("browser-test-binary") ||
+		!slices.Equal(gate.Script, gateCommands) {
+		t.Fatal("prepare database images before running the rollout gate")
+	}
+	shards := []string{"contracts-1"}
+	for _, name := range []string{"agent-rollout-handler", "agent-rollout"} {
+		j := jobs[name]
+		if j.allowsFailure() || !j.needs("lint") ||
+			!slices.Equal(j.Script, jobs["agent-rollout"].Script) {
+			t.Fatalf("%s must run the blocking rollout commands", name)
+		}
+		shards = append(shards, j.Parallel.Matrix[0]["ROLLOUT_SHARD"]...)
+	}
 	count := 0
 	for _, shard := range shards {
 		if !strings.HasPrefix(shard, "contracts-") {
@@ -299,6 +384,43 @@ func TestRolloutContractsPreserveEveryCommandAndFlag(t *testing.T) {
 	slices.Sort(got)
 	if !slices.Equal(got, want) {
 		t.Fatalf("contract commands changed:\ngot %q\nwant %q", got, want)
+	}
+}
+
+func TestRolloutHandlerRequiresSetupAndRaceChecks(t *testing.T) {
+	const worker = `
+case "$*" in
+  "ci-coverage-database") name=setup ;;
+  *" ./internal/artifact") name=artifact ;;
+  *" ./internal/handler/api "*) name=api ;;
+  *" ./internal/handler "*) name=handler ;;
+  *) exit 8 ;;
+esac
+echo "$name"
+if [ "$name" = "$FAULT" ]; then exit 9; fi
+`
+	path := fixtureCommand(t, "make", worker) + ":" +
+		fixtureCommand(t, "bash", worker)
+	for _, fault := range []string{"none", "setup", "artifact", "api"} {
+		cmd := exec.Command("bash", "../../scripts/ci_test_shard.sh",
+			"rollout-contracts-2")
+		cmd.Env = append(os.Environ(), "GITLAB_CI=true", "FAULT="+fault,
+			"PATH="+path+":"+os.Getenv("PATH"),
+			"DURPDEPLOY_ROLLOUT_API_TEST_BINARY=/bin/true")
+		out, err := cmd.CombinedOutput()
+		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+		want := 9
+		if fault == "none" {
+			want = 0
+		}
+		if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != want ||
+			len(lines) < 3 || slices.Contains(lines, "handler") != (want == 0) {
+			t.Fatalf("fault=%s: %v: %s", fault, err, out)
+		}
+		slices.Sort(lines[:3])
+		if strings.Join(lines[:3], " ") != "api artifact setup" {
+			t.Fatalf("fault=%s: unexpected rollout order: %s", fault, out)
+		}
 	}
 }
 

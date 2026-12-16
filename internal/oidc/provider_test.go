@@ -190,7 +190,8 @@ func TestProviderExchangeRejectsUnverifiedTokens(t *testing.T) {
 func TestProviderAuthorizationURLStopsAtHTTPClientTimeout(t *testing.T) {
 	// Given
 	fixture := newProviderFixture(t)
-	fixture.client.Timeout = 25 * time.Millisecond
+	// The client timeout also covers the TLS handshake. Keep the fixture's
+	// full timeout so the request can reach the blocked discovery handler.
 	discoveryCanceled := fixture.BlockDiscovery()
 	provider := fixture.newProvider(t)
 
@@ -205,7 +206,8 @@ func TestProviderAuthorizationURLStopsAtHTTPClientTimeout(t *testing.T) {
 	select {
 	case <-discoveryCanceled:
 	case <-time.After(time.Second):
-		t.Fatal("slow TLS discovery request was not canceled")
+		t.Fatalf("discovery cancellation missing after %d requests",
+			fixture.Counters().Discovery)
 	}
 }
 

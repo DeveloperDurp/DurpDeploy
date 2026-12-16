@@ -4,6 +4,7 @@ package api_test
 
 import (
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -252,9 +253,11 @@ func TestConfiguredPendingLogsAPIE2E(t *testing.T) {
 func testConfiguredPendingLogs(t *testing.T, accepted bool) {
 	t.Helper()
 	limits := configuredLogLimits(accepted)
-	script := "printf 'configured-producer-started\\n'\nsleep 0.1\n"
+	script := "printf 'configured-producer-started\\n'\n"
 	if !accepted {
 		limits.PendingBytes = 4096
+		// Keep the marker out of the write that exceeds the pending limit.
+		script += "until test -f /tmp/emit-output; do sleep 0.05; done\n"
 		script += "sleep 60 &\n"
 	}
 	script += "head -c 8192 /dev/zero | tr '\\000' X\n"
@@ -270,18 +273,20 @@ func testConfiguredPendingLogs(t *testing.T, accepted bool) {
 	}, 201)
 	release := verificationRelease(t, f, "configured-pending")
 	deployment := verificationDeploy(t, f, release)
+	path := fmt.Sprintf("/api/v1/deployments/%d", deployment.ID)
 	status := "failed"
 	if accepted {
 		status = "succeeded"
+	} else {
+		waitVerificationLog(t, f, path, "configured-producer-started")
+		engine := os.Getenv("DURPDEPLOY_CONTAINER_RUNTIME")
+		filter := "--filter=label=io.durpdeploy.namespace=" + engine + ":" +
+			os.Getenv("DURPDEPLOY_CONTAINER_NAMESPACE")
+		ids := waitStagingPolicyContainers(t, engine, filter, 1,
+			"--filter=label=io.durpdeploy.attempt")
+		stagingRuntime(t, "exec", ids[0], "touch", "/tmp/emit-output")
 	}
-	logs := string(
-		awaitStagingTerminal(
-			t,
-			f,
-			fmt.Sprintf("/api/v1/deployments/%d", deployment.ID),
-			status,
-		),
-	)
+	logs := string(awaitStagingTerminal(t, f, path, status))
 	require.Contains(
 		t,
 		logs,

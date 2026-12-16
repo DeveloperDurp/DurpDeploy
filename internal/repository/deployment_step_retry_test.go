@@ -13,7 +13,6 @@ import (
 	"testing"
 
 	"durpdeploy/internal/db"
-	"durpdeploy/internal/migrate"
 	"durpdeploy/internal/secret"
 	"durpdeploy/internal/stepdefinition"
 )
@@ -22,13 +21,7 @@ const testPinnedContainerImage = "docker.io/library/alpine@sha256:ce64758a109eb4
 
 func TestDeploymentStepRetryAcrossDatabases(t *testing.T) {
 	forEachDeploymentCreationEngine(t, func(t *testing.T, name string) {
-		engine := newDeploymentCreationEngine(t, name)
-		conn, err := migrate.Run(engine.dsn)
-		if err != nil {
-			t.Fatalf("migrate %s: %v", name, err)
-		}
-		t.Cleanup(func() { _ = conn.Close() })
-
+		conn := OpenRepositoryDatabase(t, name)
 		repo := New(conn)
 		box, err := secret.NewBox(testSecretKey(t))
 		if err != nil {
@@ -167,11 +160,12 @@ func TestDeploymentStepRetryAcrossDatabases(t *testing.T) {
 		); err != nil {
 			t.Fatalf("insert stuck create intent: %v", err)
 		}
-		_, err = repo.CreateDeploymentStepRetry(ctx, DeploymentStepRetryRequest{
+		retry := DeploymentStepRetryRequest{
 			SourceDeploymentID: sourceID,
 			StepIndex:          2,
 			ActorUserID:        sql.NullInt64{Int64: actor.ID, Valid: true},
-		})
+		}
+		_, err = repo.CreateDeploymentStepRetry(ctx, retry)
 		if !errors.Is(err, ErrStepRetryCleanupUnconfirmed) {
 			t.Fatalf(
 				"stuck intent err = %v, want ErrStepRetryCleanupUnconfirmed",
@@ -184,6 +178,25 @@ func TestDeploymentStepRetryAcrossDatabases(t *testing.T) {
 			sourceID,
 		); err != nil {
 			t.Fatalf("clear stuck create intent: %v", err)
+		}
+
+		// The race below does not guarantee a failure at the environment lock.
+		if name == "SQLite" {
+			if _, err := conn.ExecContext(ctx, `CREATE TRIGGER reject_retry_lock
+BEFORE UPDATE ON environments
+BEGIN SELECT RAISE(ABORT, 'retry lock rejected'); END`); err != nil {
+				t.Fatal(err)
+			}
+			_, err := repo.CreateDeploymentStepRetry(ctx, retry)
+			if err == nil ||
+				!strings.Contains(err.Error(), "retry lock rejected") {
+				t.Fatalf("expected environment lock error, got %v", err)
+			}
+			if _, err := conn.ExecContext(
+				ctx, "DROP TRIGGER reject_retry_lock",
+			); err != nil {
+				t.Fatal(err)
+			}
 		}
 
 		// 2. Concurrent duplicate retry race: exactly 1 succeeds, others get ErrStepRetryActiveConflict.
@@ -199,14 +212,7 @@ func TestDeploymentStepRetryAcrossDatabases(t *testing.T) {
 				<-start
 				results[idx], errs[idx] = repo.CreateDeploymentStepRetry(
 					ctx,
-					DeploymentStepRetryRequest{
-						SourceDeploymentID: sourceID,
-						StepIndex:          2,
-						ActorUserID: sql.NullInt64{
-							Int64: actor.ID,
-							Valid: true,
-						},
-					},
+					retry,
 				)
 			}(i)
 		}
@@ -286,11 +292,7 @@ func TestDeploymentStepRetryAcrossDatabases(t *testing.T) {
 		}
 		markStepState(t, repo, child.Deployment.ID, 2, "Step C", "failed")
 		// Retrying source while child's cleanup is unconfirmed must still hit active slot conflict!
-		_, err = repo.CreateDeploymentStepRetry(ctx, DeploymentStepRetryRequest{
-			SourceDeploymentID: sourceID,
-			StepIndex:          2,
-			ActorUserID:        sql.NullInt64{Int64: actor.ID, Valid: true},
-		})
+		_, err = repo.CreateDeploymentStepRetry(ctx, retry)
 		if !errors.Is(err, ErrStepRetryActiveConflict) {
 			t.Fatalf(
 				"source retry during child unconfirmed cleanup err = %v, want ErrStepRetryActiveConflict",

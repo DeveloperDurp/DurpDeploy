@@ -10,13 +10,7 @@ for RB_DELETE_TRANSPORT in api web; do
     RB_DELETE_EXECUTION=$(api_post "{\"environment_id\":$API_ENV_ID}" \
         "$BASE/api/v1$RB_DELETE_PATH/executions")
     RB_DELETE_EXECUTION_ID=$(echo "$RB_DELETE_EXECUTION" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
-    for i in {1..200}; do
-        RB_DELETE_STATUS=$(api_get "$BASE/api/v1/projects/$API_PROJECT_ID/runbook-executions/$RB_DELETE_EXECUTION_ID" \
-            | python3 -c 'import json,sys; print(json.load(sys.stdin)["status"])')
-        [[ "$RB_DELETE_STATUS" =~ ^(succeeded|failed|cancelled|cleanup_unconfirmed)$ ]] && break
-        sleep 0.1
-    done
-    [[ "$RB_DELETE_STATUS" == succeeded ]] || { echo "FAIL: deletion fixture execution=$RB_DELETE_STATUS"; exit 1; }
+    wait_runbook_execution "$RB_DELETE_EXECUTION_ID" "delete-$RB_DELETE_TRANSPORT-$E2E_RUN_ID"
     RB_DELETE_HISTORY="/projects/$API_PROJECT_ID/runbooks/executions/$RB_DELETE_EXECUTION_ID"
     api_post "{\"environment_id\":$API_ENV_ID,\"cron\":\"0 3 * * *\"}" \
         "$BASE/api/v1$RB_DELETE_PATH/schedules" >/dev/null

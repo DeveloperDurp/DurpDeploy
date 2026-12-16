@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"durpdeploy/internal/config"
+	"durpdeploy/internal/testutil/sqlitefixture"
 	"github.com/DeveloperDurp/durpdeploy-agent/resourcepolicy"
 	"github.com/stretchr/testify/require"
 )
@@ -19,11 +20,8 @@ func TestPollCustomPolicyClaims(t *testing.T) {
 				settings.Limits.Container.PIDs = 96
 				settings.Limits.Staging.PayloadBytes = 4096
 				settings.Limits.Artifact.DownloadBytes++
-				f := newAgentFixtureWithDSN(
-					t,
-					":memory:?_pragma=foreign_keys(1)",
-					nil,
-					settings,
+				f := buildAgentFixture(
+					t, sqlitefixture.Memory(t), 0, nil, settings,
 				)
 				id := seedPollPayload(t, f, "pending", "test-agent")
 				_, err := f.repo.DB.ExecContext(

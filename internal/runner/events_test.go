@@ -3,7 +3,6 @@ package runner_test
 import (
 	"context"
 	"database/sql"
-	"durpdeploy/internal/testutil"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,10 +10,11 @@ import (
 
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/events"
-	"durpdeploy/internal/migrate"
 	"durpdeploy/internal/repository"
 	"durpdeploy/internal/runner"
 	"durpdeploy/internal/secret"
+	"durpdeploy/internal/testutil"
+	"durpdeploy/internal/testutil/sqlitefixture"
 )
 
 type recordingNotifier struct {
@@ -74,11 +74,7 @@ esac
 		"unix:///run/podman/podman.sock",
 	)
 	t.Setenv("DURPDEPLOY_CONTAINER_NAMESPACE", "runner-tests")
-	dbConn, err := migrate.Run(":memory:?_pragma=foreign_keys(1)")
-	if err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
-	t.Cleanup(func() { testutil.Close(t, dbConn) })
+	dbConn := sqlitefixture.Memory(t)
 
 	repo := repository.New(dbConn)
 	box, err := secret.NewBox(make([]byte, 32))

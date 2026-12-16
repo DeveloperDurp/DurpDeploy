@@ -3,7 +3,6 @@ package gitsteps
 import (
 	"archive/zip"
 	"bytes"
-	"encoding/json"
 	"io"
 	"strings"
 	"testing"
@@ -32,47 +31,14 @@ func TestStepsRevisionLegacyCompatibilityAndAutoSkipDrift(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Exact pre-change JSON encoding (without skip_approval_when_no_changes).
-	legacyJSON, err := json.Marshal([]struct {
-		Kind                 string                  `json:"kind"`
-		Ansible              *stepdefinition.Ansible `json:"ansible,omitempty"`
-		Name                 string                  `json:"name"`
-		ScriptBody           string                  `json:"script_body"`
-		Interpreter          string                  `json:"interpreter"`
-		SortOrder            int64                   `json:"sort_order"`
-		TimeoutSeconds       int64                   `json:"timeout_seconds"`
-		MaxRetries           int64                   `json:"max_retries"`
-		ExecutionTarget      string                  `json:"execution_target"`
-		AgentExecutionMode   string                  `json:"agent_execution_mode"`
-		AgentSelectors       []string                `json:"agent_selectors"`
-		ContainerImage       string                  `json:"container_image"`
-		NetworkMode          string                  `json:"network_mode"`
-		ApprovalArtifactPath string                  `json:"approval_artifact_path"`
-		ApprovalReviewPath   string                  `json:"approval_review_path"`
-		ApprovalReviewFormat string                  `json:"approval_review_format"`
-		VariableNames        []string                `json:"variable_names"`
-	}{{
-		Kind:                 legacyStep.Kind,
-		Name:                 legacyStep.Name,
-		ScriptBody:           legacyStep.ScriptBody,
-		Interpreter:          legacyStep.Interpreter,
-		ExecutionTarget:      legacyStep.ExecutionTarget,
-		AgentExecutionMode:   legacyStep.AgentExecutionMode,
-		AgentSelectors:       legacyStep.AgentSelectors,
-		ContainerImage:       legacyStep.ContainerImage,
-		NetworkMode:          legacyStep.NetworkMode,
-		ApprovalArtifactPath: legacyStep.ApprovalArtifactPath,
-		ApprovalReviewPath:   legacyStep.ApprovalReviewPath,
-		ApprovalReviewFormat: legacyStep.ApprovalReviewFormat,
-		VariableNames:        legacyStep.VariableNames,
-	}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := Revision(legacyJSON); gotDisabled != want {
+	// SHA-256 of the legacy JSON, before either optional flag was added.
+	// Pin the wire format and digest independently of Revision.
+	const legacyRevision = "72c3389cfe6083d2bfd6e9766d8f481a" +
+		"e68dc38e3bac61782dc9dec830739529"
+	if gotDisabled != legacyRevision {
 		t.Fatalf(
 			"disabled revision drifted from legacy hash: got=%s want=%s",
-			gotDisabled, want,
+			gotDisabled, legacyRevision,
 		)
 	}
 

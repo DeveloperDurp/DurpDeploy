@@ -135,7 +135,8 @@ func TestArtifactGateNoChangesBrowserE2E(t *testing.T) {
 	)
 	browser.wait(
 		t,
-		`document.body.innerText.includes('Terraform plan')`,
+		`!document.querySelector('#step-edit-dialog').open &&
+			document.querySelector('#step-list')?.textContent.includes('Terraform plan')`,
 	)
 
 	// Add the continuation apply step via API, create a release, and deploy.

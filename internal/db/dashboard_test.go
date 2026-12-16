@@ -7,8 +7,7 @@ import (
 	"testing"
 
 	"durpdeploy/internal/db"
-	"durpdeploy/internal/migrate"
-	"durpdeploy/internal/testutil"
+	"durpdeploy/internal/testutil/sqlitefixture"
 )
 
 // The dashboard attention rule: failed and expired deployments surface only
@@ -21,11 +20,7 @@ import (
 // section; succeeded, cancelled and rejected never appear.
 func TestListDashboardDeployments(t *testing.T) {
 	ctx := context.Background()
-	dbConn, err := migrate.Run(":memory:?_pragma=foreign_keys(1)")
-	if err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
-	defer testutil.Close(t, dbConn)
+	dbConn := sqlitefixture.Memory(t)
 	q := db.New(dbConn)
 
 	proj, err := q.CreateProject(ctx, db.CreateProjectParams{Name: "rules"})

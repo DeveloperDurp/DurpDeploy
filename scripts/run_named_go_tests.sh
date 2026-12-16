@@ -103,7 +103,9 @@ events=$(mktemp "${TMPDIR:-/tmp}/durpdeploy-go-test-events.XXXXXX")
 trap 'rm -f "$events"' EXIT
 
 if [[ -n $binary ]]; then
-	package=$(go list "${race_flag[@]}" "${tags_flag[@]}" \
+	# The producer already compiled the imports. Resolve only the local
+	# package directory and name, even when the module proxy is unavailable.
+	package=$(GOPROXY=off GONOPROXY=none go list -find "${race_flag[@]}" "${tags_flag[@]}" \
 		-f '{{.ImportPath}} {{.Dir}}' "${packages[0]}")
 	if [[ -z $package || $package == *$'\n'* ]]; then
 		printf 'A compiled Go test binary requires one package\n' >&2

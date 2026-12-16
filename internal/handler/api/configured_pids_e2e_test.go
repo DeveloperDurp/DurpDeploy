@@ -104,12 +104,11 @@ func testConfiguredContainerPIDBudget(
 	deployment := verificationDeploy(t, f, release)
 	path := fmt.Sprintf("/api/v1/deployments/%d", deployment.ID)
 	waitVerificationLog(t, f, path, "pid-budget-ready")
-	ids := strings.Fields(stagingRuntime(t, "ps", "--quiet",
-		"--filter=label=io.durpdeploy.namespace="+
-			os.Getenv("DURPDEPLOY_CONTAINER_RUNTIME")+":"+
-			os.Getenv("DURPDEPLOY_CONTAINER_NAMESPACE")))
+	engine := os.Getenv("DURPDEPLOY_CONTAINER_RUNTIME")
+	filter := "--filter=label=io.durpdeploy.namespace=" + engine + ":" +
+		os.Getenv("DURPDEPLOY_CONTAINER_NAMESPACE")
 	want := 1
-	if retries || os.Getenv("DURPDEPLOY_CONTAINER_RUNTIME") != "podman" {
+	if retries || engine != "podman" {
 		want = 2
 	} else if os.Getenv("DURPDEPLOY_CONTAINER_URL") != "" {
 		version := stagingRuntime(
@@ -126,9 +125,7 @@ func testConfiguredContainerPIDBudget(
 			want = 2
 		}
 	}
-	if len(ids) != want {
-		t.Fatalf("expected %d running containers, got %v", want, ids)
-	}
+	ids := waitStagingPolicyContainers(t, engine, filter, want)
 	inspectConfiguredPIDContainers(t, ids, limits)
 	f.completion(t, deployment.ID, events.DeploymentSucceeded)
 	logs := string(f.api(t, "GET", path+"/logs", nil, 200))
@@ -137,12 +134,8 @@ func testConfiguredContainerPIDBudget(
 			t.Fatalf("missing %s: %s", marker, logs)
 		}
 	}
-	if remaining := strings.TrimSpace(
-		stagingRuntime(t, "ps", "--all", "--quiet",
-			"--filter=label=io.durpdeploy.namespace="+
-				os.Getenv("DURPDEPLOY_CONTAINER_RUNTIME")+":"+
-				os.Getenv("DURPDEPLOY_CONTAINER_NAMESPACE")),
-	); remaining != "" {
+	remaining := stagingRuntime(t, "ps", "--all", "--quiet", filter)
+	if remaining != "" {
 		t.Fatalf(
 			"containers remain after confirmed completion: %s",
 			remaining,

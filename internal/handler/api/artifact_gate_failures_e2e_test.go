@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/events"
@@ -169,6 +170,8 @@ func TestArtifactGateRestartConcurrentApprovalE2E(t *testing.T) {
 	if accepted != 1 {
 		t.Fatalf("accepted=%d", accepted)
 	}
+	// Both the resumed apply and the queued review launch fresh containers.
+	f.completionTimeout = time.Minute
 	f.completion(t, deployment.ID, events.DeploymentSucceeded)
 	f.completion(t, queued.ID, events.ArtifactAwaitingApproval)
 	f.api(

@@ -23,11 +23,11 @@ build_volume=$(realpath -e -- "${CI_BUILDS_DIR:?}")
 [[ -d $build_volume && $build_volume != / ]]
 graphroot=$(mktemp -d "$build_volume/.durpdeploy-ci-podman.XXXXXXXX")
 chown pwuser:pwuser "$graphroot"
-# Keep VFS layer copies on the ephemeral build volume outside the checkout.
+# Prefer copy-on-write layers on the private build volume.
 graphroot_toml=$(python3 -c 'import json, sys; print(json.dumps(sys.argv[1]))' "$graphroot")
 cat > "$CONTAINERS_STORAGE_CONF" <<'TOML'
 [storage]
-driver = "vfs"
+driver_priority = ["overlay", "vfs"]
 runroot = "/tmp/durpdeploy-ci-podman/runroot"
 TOML
 printf 'graphroot = %s\n' "$graphroot_toml" >> "$CONTAINERS_STORAGE_CONF"

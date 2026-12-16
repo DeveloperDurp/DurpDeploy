@@ -8,6 +8,7 @@ require() {
 }
 for token in 'security-scan:' 'container-security:' 'timeout: 30 minutes' \
   'when: always' 'expire_in: 7 days' 'make security-scan-test' \
+  'scripts/run_named_go_tests.sh --race' '--require TestAPITokenTelemetryE2E' \
   'for scanner in govulncheck gosec gitleaks' 'exit "$result"' \
   'artifacts/security/' 'artifacts/container/'; do
   require "$workflow" "$token"

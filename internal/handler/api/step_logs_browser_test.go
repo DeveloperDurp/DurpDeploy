@@ -25,11 +25,11 @@ func TestDeploymentStepLogsBrowserE2E(t *testing.T) {
 		"0xoxa-synthetic-proof\n0xoxp-synthetic-proof\n"
 	for _, script := range []string{
 		"printf '<img src=x onerror=alert(1)>\\nfirst-only\\n0Bea'; sleep 1; " +
-			"printf '%s' '" + credentialOutput[4:] + "'; sleep 7",
-		"printf 'second-only\\n'; sleep 8",
+			"printf '%s' '" + credentialOutput[4:] + "'",
+		"printf 'second-only\\n'",
 	} {
 		f.api(t, "POST", f.base()+"/steps", map[string]any{
-			"name": "Same step name", "script_body": script,
+			"name": "Same step name", "script_body": script + waitForLogBrowser,
 			"container_image": "harbor.durp.info/dockerhub/library/bash:5.2",
 		}, 201)
 	}
@@ -97,6 +97,7 @@ func TestDeploymentStepLogsBrowserE2E(t *testing.T) {
 		t,
 		`Alpine.$data(document.querySelector('[x-data^="deploymentStepLogs"]')).source.readyState === 1`,
 	)
+	f.resumeLogStep(t, deployment.ID, "first step")
 	browser.wait(
 		t,
 		`document.querySelector('[data-step-index="1"] .badge').textContent === 'Running' && document.querySelector('[role="status"]').textContent.includes('Step 2')`,
@@ -128,6 +129,7 @@ func TestDeploymentStepLogsBrowserE2E(t *testing.T) {
 	}
 	browser.wait(t, `!document.querySelector('[data-step-index="1"]').open`)
 	browser.captureStepLogs(t, "keyboard-collapsed")
+	f.resumeLogStep(t, deployment.ID, "second step")
 	f.completion(t, deployment.ID, events.DeploymentSucceeded)
 	browser.wait(
 		t,

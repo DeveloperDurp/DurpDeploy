@@ -1,30 +1,24 @@
 #!/usr/bin/env bash
 # Share one Chromium process while each test owns an isolated browser context.
 set -euo pipefail
+: "${1:?browser shard is required}"
 if [[ ${GITLAB_CI:-} == true ]]; then
   export DURPDEPLOY_TEST_BROWSER_SCREENSHOTS=${DURPDEPLOY_TEST_BROWSER_SCREENSHOTS:-off}
 fi
 engine=${DURPDEPLOY_CONTAINER_RUNTIME:-docker}
-case ${1:?browser shard is required} in
-  browser-navigation)
-    if [[ ${GITLAB_CI:-} == true ]]; then
-      dockerhub_prefix=${DURPDEPLOY_DOCKERHUB_MIRROR:-docker.io}
-      caddy_image=${DURPDEPLOY_E2E_CADDY_IMAGE:-${dockerhub_prefix%/}/library/caddy:2-alpine}
-      bash scripts/ensure_fixture_image.sh "$caddy_image" "$engine"
-    fi
-    ;;
-  browser-execution)
-    if [[ ${GITLAB_CI:-} == true ]]; then
-      bash scripts/ci_fixture_images.sh staging "$engine"
-    fi
-    ;;
-  *) : ;;
-esac
 name="durpdeploy-browser-${CI_JOB_ID:-local}-$$"
 # Chromium creates Unix sockets under TMPDIR. Keep its private paths short.
 directory=$(mktemp -d /tmp/durpdeploy-browser.XXXXXXXX)
 browser_pid=
 container_started=0
+wait_for_browser_group() {
+  for _ in {1..30}; do
+    kill -0 -- "-$browser_pid" 2>/dev/null || return 0
+    sleep 0.1
+  done
+  ! kill -0 -- "-$browser_pid" 2>/dev/null
+}
+
 cleanup() {
   local status=$? cleanup_status=0
   trap - EXIT HUP INT TERM PIPE
@@ -32,13 +26,15 @@ cleanup() {
     # Also stop the child if startup failed before setsid created its group.
     kill -TERM "$browser_pid" 2>/dev/null || true
     kill -TERM -- "-$browser_pid" 2>/dev/null || true
-    for _ in {1..30}; do
-      kill -0 -- "-$browser_pid" 2>/dev/null || break
-      sleep 0.1
-    done
-    kill -KILL -- "-$browser_pid" 2>/dev/null || true
+    if ! wait_for_browser_group; then
+      kill -KILL -- "-$browser_pid" 2>/dev/null || true
+      # The leader can exit before the kernel reaps its remaining children.
+      if ! wait_for_browser_group; then
+        echo "Chromium process group $browser_pid still exists after SIGKILL" >&2
+        cleanup_status=1
+      fi
+    fi
     wait "$browser_pid" 2>/dev/null || true
-    if kill -0 -- "-$browser_pid" 2>/dev/null; then cleanup_status=1; fi
   fi
   if ((container_started)); then
     "$engine" rm --force "$name" >/dev/null || cleanup_status=1
@@ -51,8 +47,10 @@ trap cleanup EXIT
 trap 'exit 143' HUP INT TERM
 trap 'exit 141' PIPE
 if [[ $1 == browser-argocd ]]; then
-  bash scripts/install_helm_renderer.sh "$directory/helm"
-  export PATH="$directory/helm:$PATH"
+  renderer=$directory/helm
+  if [[ ${GITLAB_CI:-} == true ]]; then renderer=${CI_PROJECT_DIR:?}/.cache/helm-renderer; fi
+  bash scripts/install_helm_renderer.sh "$renderer"
+  export PATH="$renderer:$PATH"
   export DURPDEPLOY_REQUIRE_HELM=1
 fi
 if [[ $1 == --private ]]; then

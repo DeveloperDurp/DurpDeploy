@@ -4,11 +4,12 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
-	"durpdeploy/internal/migrate"
 	"durpdeploy/internal/repository"
+	"durpdeploy/internal/testutil/sqlitefixture"
 )
 
 func TestMaintainRequeuesExpiredUnstartedClaim(t *testing.T) {
@@ -302,12 +303,8 @@ func lifecycleFixture(
 	startedAt sql.NullInt64,
 ) *repository.Repository {
 	t.Helper()
-	conn, err := migrate.Run("file:" + t.TempDir() +
-		"/lifecycle.db?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
+	conn := sqlitefixture.Open(t, filepath.Join(t.TempDir(), "lifecycle.db"),
+		"_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)")
 	repo := repository.New(conn)
 	hash := sha256.Sum256([]byte("claim"))
 	statements := []string{
@@ -332,7 +329,7 @@ func lifecycleFixture(
 			t.Fatal(err)
 		}
 	}
-	_, err = repo.DB.Exec(`INSERT INTO remote_deployment_claims
+	_, err := repo.DB.Exec(`INSERT INTO remote_deployment_claims
 		(deployment_id,agent_id,state,claim_token_hash,ciphertext,
 		 claim_expires_at,last_heartbeat_at,started_at,cancel_requested_at,
 		 updated_at) VALUES(1,'a',?,?,?,?,?,?,?,100)`, state, hash[:],

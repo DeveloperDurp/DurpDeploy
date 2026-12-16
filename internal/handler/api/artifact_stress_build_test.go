@@ -15,18 +15,20 @@ func buildArtifactServer(t *testing.T) string {
 	t.Helper()
 	directory := t.TempDir()
 	binary := filepath.Join(directory, "durpdeploy")
+	// A precompiled test can start with a cold module cache. Resolve the
+	// package so Go fetches the locked source before we copy it.
 	module := exec.CommandContext(
 		t.Context(),
 		"go",
 		"list",
-		"-m",
+		"-find",
 		"-f",
-		"{{.Dir}}",
-		"github.com/DeveloperDurp/durpdeploy-agent",
+		"{{.Module.Dir}}",
+		"github.com/DeveloperDurp/durpdeploy-agent/artifact",
 	)
 	moduleDirectory, err := module.Output()
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("locate agent artifact source: %v", err)
 	}
 	moduleCopy := filepath.Join(directory, "agent")
 	if err := os.CopyFS(

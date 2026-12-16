@@ -52,7 +52,14 @@ func newStreamFixture(t *testing.T) streamFixture {
 		"_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&"+
 			"_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)",
 	)
-	settings := config.Defaults()
+	// These streams read existing logs. They do not start containers.
+	settings, err := config.LoadWithLookup(func(key string) (string, bool) {
+		if key == "DURPDEPLOY_EMBEDDED_AGENT_ENABLED" {
+			return "false", true
+		}
+		return "", false
+	})
+	require.NoError(t, err)
 	settings.Limits.HTTP.StreamWriteTimeoutSeconds = 1
 	repo := repository.NewConfigured(conn, settings)
 	user, err := repo.Queries.CreateUser(ctx, db.CreateUserParams{

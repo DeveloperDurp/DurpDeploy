@@ -350,6 +350,11 @@ done
 }
 
 echo "=== F3.2: Cancel Path ==="
+# Release 1.0.0 retains Step1. Do not run it before unrelated steps.
+FIRST_STEP_ID=$(db_query "SELECT id FROM steps WHERE project_id=$PROJECT_ID AND name='Step1';")
+[[ "$FIRST_STEP_ID" =~ ^[0-9]+$ && $(do_delete "$BASE/projects/$PROJECT_ID/steps/$FIRST_STEP_ID") == 200 ]] || {
+  echo "FAIL: could not remove Step1 from the next release"; exit 1;
+}
 curl -s -b "$COOKIES" -o /dev/null -X POST -d "name=LongStep&script_body=sleep+10&container_image=$BASH_IMAGE&csrf_token=$CSRF" "$BASE/projects/$PROJECT_ID/steps"
 curl -s -b "$COOKIES" -o /dev/null -X POST -d "version=1.0.1&csrf_token=$CSRF" "$BASE/projects/$PROJECT_ID/releases"
 CANCEL_REL=$(curl_body "$BASE/projects/$PROJECT_ID/releases" | grep -oP "$PROJECT_LINK_PREFIX"$PROJECT_ID"$RELEASE_ID_SUFFIX" | sort -n | tail -1)
@@ -416,28 +421,6 @@ TIMEOUT_DEP=$(echo "$TIMEOUT_URL" | grep -oP "$DEPLOYMENT_ID_PATTERN")
 echo "Timeout Deployment ID: $TIMEOUT_DEP"
 
 TIMEOUT_SCRIPT_STARTED=false
-check_timeout_deployment() {
-  local id=$1 started=$SECONDS elapsed status logs i
-  local terminal="data-deployment-status=\"($TERMINAL_STATUS_PATTERN|cleanup_unconfirmed)\""
-  for i in {1..100}; do
-    status=$(curl_body --fail --show-error --max-time 5 "$BASE/deployments/$id/status")
-    if [[ $status =~ $terminal ]] || ((SECONDS - started >= 25)); then break; fi
-    sleep 0.2
-  done
-  elapsed=$((SECONDS - started))
-  logs=$(curl_body --fail --show-error --max-time 10 "$BASE/deployments/$id/logs.txt") ||
-      logs='Timeout deployment log export unavailable.'
-  if [[ $status != *'data-deployment-status="failed"'* || $elapsed -ge 25 ||
-        $logs != *'[TimeoutStep] step "TimeoutStep": attempt 1 timed out after 5s'* ]]; then
-    printf 'FAIL: deployment #%s did not confirm its step timeout (%ss)\n%s\n%s\n' \
-        "$id" "$elapsed" "$status" "$logs" >&2
-    exit 1
-  fi
-  if [[ $logs == *'[TimeoutStep] timeout-fixture-started'* ]]; then
-    TIMEOUT_SCRIPT_STARTED=true
-  fi
-  printf '  Per-step timeout confirmed: OK (deployment #%s failed in %ss)\n' "$id" "$elapsed"
-}
 check_timeout_deployment "$TIMEOUT_DEP"
 
 echo "=== F3.2c: Re-run ==="
@@ -1261,17 +1244,11 @@ assert len(matches) == 1 and matches[0]["interpreter"] == "pwsh", matches
 '
 echo "  Web template save/insert preserves interpreter: OK"
 
-# A5: Step CRUD.
-API_STEP=$(api_post "{\"name\":\"long-step\",\"script_body\":\"sleep 10\",\"container_image\":\"$BASH_IMAGE\"}" "$BASE/api/v1/projects/$API_PROJECT_ID/steps")
-API_STEP_ID=$(echo "$API_STEP" | python3 -c "$JSON_ID_EXPR")
-[[ -n "$API_STEP_ID" ]] || { echo "FAIL: create step did not return id: $API_STEP"; exit 1; }
-echo "  Step CRUD: OK ($API_STEP_ID)"
-
-# A6: Release CRUD.
-API_RELEASE=$(api_post '{"version":"v1"}' "$BASE/api/v1/projects/$API_PROJECT_ID/releases")
-API_RELEASE_ID=$(echo "$API_RELEASE" | python3 -c "$JSON_ID_EXPR")
-[[ -n "$API_RELEASE_ID" ]] || { echo "FAIL: create release did not return id: $API_RELEASE"; exit 1; }
-echo "  Release CRUD: OK ($API_RELEASE_ID)"
+source "$SCRIPT_DIR/e2e_api_deployments.sh"
+create_api_test_releases
+# Keep the editable long step for the retained queue example.
+api_put "$API_LONG_STEP" "$BASE/api/v1/projects/$API_PROJECT_ID/steps/$API_STEP_ID" |
+    python3 -c 'import json,sys; assert json.load(sys.stdin)["name"] == "long-step"'
 
 # A7: Deployment create + status + cancel.
 API_DEP=$(api_post "{\"release_id\":$API_RELEASE_ID,\"environment_id\":$API_ENV_ID}" \
@@ -1297,29 +1274,7 @@ done
 [[ "$API_DEP_STATUS" == "cancelled" ]] || { echo "FAIL: deployment did not cancel, status=$API_DEP_STATUS"; exit 1; }
 echo "  Deployment cancelled: OK"
 
-# A8: Log streaming (ndjson). Use a fresh step + release + deployment so we can
-# read at least one line from the live stream and then cancel it.
-API_LOG_STEP=$(api_post "{\"name\":\"streamer\",\"script_body\":\"for i in 1 2 3; do echo api-line-\$i; sleep 0.1; done\",\"container_image\":\"$BASH_IMAGE\"}" \
-    "$BASE/api/v1/projects/$API_PROJECT_ID/steps")
-API_LOG_RELEASE=$(api_post '{"version":"v2"}' "$BASE/api/v1/projects/$API_PROJECT_ID/releases")
-API_LOG_RELEASE_ID=$(echo "$API_LOG_RELEASE" | python3 -c "$JSON_ID_EXPR")
-API_LOG_DEP=$(api_post "{\"release_id\":$API_LOG_RELEASE_ID,\"environment_id\":$API_ENV_ID}" \
-    "$BASE/api/v1/projects/$API_PROJECT_ID/deployments")
-API_LOG_DEP_ID=$(echo "$API_LOG_DEP" | python3 -c "$JSON_ID_EXPR")
-
-for i in {1..100}; do
-    API_LOG_STATUS=$(api_get "$BASE/api/v1/deployments/$API_LOG_DEP_ID/status" | python3 -c "$JSON_STATUS_EXPR")
-    if [[ "$API_LOG_STATUS" =~ ^(failed|succeeded|cancelled)$ ]]; then break; fi
-    sleep 0.1
-done
-
-# Read the ndjson stream. The stream replays historical logs first, so we should
-# get a line almost immediately; cap the connection at 5s to avoid hanging.
-LOGS=$(curl -s -m 5 -H "Authorization: Bearer $API_TOKEN" \
-    "$BASE/api/v1/deployments/$API_LOG_DEP_ID/logs/stream?format=ndjson") || true
-LOG_LINE=$(echo "$LOGS" | head -1)
-echo "$LOG_LINE" | python3 -c "import sys,json; d=json.load(sys.stdin); assert 'line' in d; print('ndjson line OK')"
-echo "  Log streaming (ndjson): OK"
+check_api_log_replay
 
 # Runbooks: leave a real runbook and successful execution in the selected
 # dev database, just like the project/deployment fixtures above.
@@ -1339,13 +1294,7 @@ grep -q "$RUNBOOK_NAME" <<<"$RUNBOOK_PAGE" || { echo "FAIL: runbook missing from
 RUNBOOK_EXECUTION=$(api_post "{\"environment_id\":$API_ENV_ID,\"version_id\":$RUNBOOK_VERSION}" \
     "$BASE/api/v1/projects/$API_PROJECT_ID/runbooks/$RUNBOOK_ID/executions")
 RUNBOOK_EXECUTION_ID=$(echo "$RUNBOOK_EXECUTION" | python3 -c 'import sys,json; print(json.load(sys.stdin)["id"])')
-for i in {1..100}; do
-    RUNBOOK_STATUS=$(api_get "$BASE/api/v1/projects/$API_PROJECT_ID/runbook-executions/$RUNBOOK_EXECUTION_ID" \
-        | python3 -c 'import sys,json; print(json.load(sys.stdin)["status"])')
-    [[ "$RUNBOOK_STATUS" =~ ^(succeeded|failed|cancelled|cleanup_unconfirmed)$ ]] && break
-    sleep 0.1
-done
-[[ "$RUNBOOK_STATUS" == "$SUCCEEDED_STATUS" ]] || { echo "FAIL: runbook status=$RUNBOOK_STATUS"; exit 1; }
+wait_runbook_execution "$RUNBOOK_EXECUTION_ID" "$RUNBOOK_NAME"
 RUNBOOK_LOGS=$(api_get "$BASE/api/v1/projects/$API_PROJECT_ID/runbook-executions/$RUNBOOK_EXECUTION_ID/logs")
 grep -q "$RUNBOOK_MARKER" <<<"$RUNBOOK_LOGS" || { echo "FAIL: runbook log marker missing"; exit 1; }
 RUNBOOK_EXECUTION_PAGE=$(curl_body "$BASE/projects/$API_PROJECT_ID/runbooks/executions/$RUNBOOK_EXECUTION_ID")

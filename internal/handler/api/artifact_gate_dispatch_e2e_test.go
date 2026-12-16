@@ -11,7 +11,6 @@ import (
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/events"
@@ -54,11 +53,7 @@ func TestArtifactGateDispatchSurvivesDisconnectE2E(t *testing.T) {
 	f := newArtifactE2E(t)
 	disconnect := &disconnectAfterApprovalDB{DB: f.h.repo.DB}
 	f.h.repo.Queries = db.New(disconnect)
-	completionTimeout := f.completionTimeout
-	// Preparing the review includes a container launch and artifact capture.
-	f.completionTimeout = time.Minute
 	_, deployment, gate := createGateDeployment(t, f)
-	f.completionTimeout = completionTimeout
 	user := seedAPIUser(t, f.h.repo, "disconnect@gate.example", "admin")
 	data, err := json.Marshal(map[string]any{
 		"revision": gate.Revision, "sha256": gate.SHA256,

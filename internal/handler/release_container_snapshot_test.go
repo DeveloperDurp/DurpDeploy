@@ -6,17 +6,13 @@ import (
 	"testing"
 
 	"durpdeploy/internal/db"
-	"durpdeploy/internal/migrate"
 	"durpdeploy/internal/repository"
+	"durpdeploy/internal/testutil/sqlitefixture"
 )
 
 func TestCreateReleaseSnapshotFreezesContainerMetadata(t *testing.T) {
-	conn, err := migrate.Run(filepath.Join(t.TempDir(), "container.db") +
-		"?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
+	conn := sqlitefixture.Open(t, filepath.Join(t.TempDir(), "container.db"),
+		"_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)")
 	repo := repository.New(conn)
 	project, err := repo.Queries.CreateProject(
 		t.Context(), db.CreateProjectParams{Name: "container-release"},

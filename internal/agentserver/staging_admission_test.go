@@ -21,6 +21,7 @@ import (
 	"durpdeploy/internal/config"
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/staging"
+	"durpdeploy/internal/testutil/sqlitefixture"
 	agenttls "github.com/DeveloperDurp/durpdeploy-agent/transport"
 )
 
@@ -29,11 +30,7 @@ func startedStagingAdmission(
 	settings ...config.Config,
 ) (agentFixture, int64, string) {
 	t.Helper()
-	f := newAgentFixtureWithDSN(
-		t,
-		":memory:?_pragma=foreign_keys(1)",
-		nil,
-		settings...)
+	f := buildAgentFixture(t, sqlitefixture.Memory(t), 0, nil, settings...)
 	f.repo.DB.SetMaxOpenConns(1)
 	f.client.Timeout = 10 * time.Second
 	id, claim := claimedRemoteStep(t, f)

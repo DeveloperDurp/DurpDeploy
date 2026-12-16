@@ -15,8 +15,6 @@ import (
 	"durpdeploy/internal/config"
 	"durpdeploy/internal/handler"
 	"durpdeploy/internal/mfa"
-	"durpdeploy/internal/repository"
-	"durpdeploy/internal/runner"
 	"durpdeploy/internal/secret"
 	"durpdeploy/internal/server"
 	"github.com/robfig/cron/v3"
@@ -27,15 +25,12 @@ func newConfiguredBodyFixture(
 	limits config.HTTPLimits,
 ) *artifactE2E {
 	t.Helper()
-	settings := config.Defaults()
-	settings.Container.Enabled = "false"
+	settings := configWithoutEmbeddedAgent(t)
 	settings.Limits.HTTP = limits
 	if err := settings.Limits.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	h := newAPIHarness(t)
-	h.repo = repository.NewConfigured(h.repo.DB, settings)
-	h.runner = runner.New(h.repo, h.broker)
+	h := newConfiguredAPIHarness(t, &settings)
 	t.Cleanup(h.runner.KillAll)
 	box, err := secret.NewBox(make([]byte, 32))
 	if err != nil {

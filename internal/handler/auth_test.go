@@ -34,14 +34,19 @@ type authHarness struct {
 	authHandler *handler.AuthHandler
 }
 
+// Each handler test needs a private file shared by its server and workers.
+func newHandlerDatabase(t *testing.T) *sql.DB {
+	t.Helper()
+	return sqlitefixture.Open(t, filepath.Join(t.TempDir(), "test.db"),
+		sqlitefixture.WebPragmas,
+	)
+}
+
 func newAuthHarness(t *testing.T) *authHarness {
 	t.Helper()
-	conn := sqlitefixture.Open(t, filepath.Join(t.TempDir(), "test.db"),
-		"_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&"+
-			"_pragma=busy_timeout(5000)",
-	)
-
-	repo := repository.New(conn)
+	// Authentication uses the full router but never executes a deployment.
+	t.Setenv("DURPDEPLOY_EMBEDDED_AGENT_ENABLED", "false")
+	repo := repository.New(newHandlerDatabase(t))
 	broker := runner.NewLogBroker()
 	rnr := runner.New(repo, broker)
 	parser := cron.NewParser(

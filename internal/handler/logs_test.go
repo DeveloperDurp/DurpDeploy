@@ -17,164 +17,91 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-func TestStreamLogs_ReplaysHistoricalLogs(t *testing.T) {
-	broker := runner.NewLogBroker()
-	repo := setupTestRepo(t)
-	h := NewLogHandler(broker, repo)
-
-	project, err := repo.Queries.CreateProject(
-		context.Background(),
-		db.CreateProjectParams{
-			Name:        "test-project",
-			Description: sql.NullString{},
-		},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	env, err := repo.Queries.CreateEnvironment(
-		context.Background(),
-		db.CreateEnvironmentParams{
-			Name:        "test-env",
-			Description: sql.NullString{},
-			Tags:        sql.NullString{},
-		},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	release, err := repo.Queries.CreateRelease(
-		context.Background(),
-		db.CreateReleaseParams{
-			ProjectID: project.ID,
-			Version:   "1.0.0",
-			StepsJson: "[]",
-		},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	deployment, err := repo.Queries.CreateDeployment(
-		context.Background(),
-		db.CreateDeploymentParams{
-			ReleaseID:     release.ID,
-			EnvironmentID: env.ID,
-			Status:        "running",
-			StartedAt:     sql.NullInt64{Int64: time.Now().Unix(), Valid: true},
-			FinishedAt:    sql.NullInt64{},
-			Forced:        0,
-		},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	_, err = repo.Queries.CreateDeploymentLog(
-		context.Background(),
-		db.CreateDeploymentLogParams{
-			DeploymentID: deployment.ID,
-			StepName:     sql.NullString{String: "Step1", Valid: true},
-			Line:         "historical log 1",
-		},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	_, err = repo.Queries.CreateDeploymentLog(
-		context.Background(),
-		db.CreateDeploymentLogParams{
-			DeploymentID: deployment.ID,
-			StepName:     sql.NullString{String: "Step1", Valid: true},
-			Line:         "historical log 2",
-		},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-
+func openLogStream(
+	t *testing.T, h *LogHandler, deploymentID int64,
+) *bufio.Scanner {
+	t.Helper()
 	r := chi.NewRouter()
-	r.Use(streamTestAuth(t, repo))
+	r.Use(streamTestAuth(t, h.repo))
 	r.Get("/deployments/{id}/logs/stream", h.StreamLogs)
 	srv := httptest.NewServer(r)
-	defer srv.Close()
+	t.Cleanup(srv.Close)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-
-	req, err := http.NewRequestWithContext(
-		ctx,
-		http.MethodGet,
-		fmt.Sprintf("%s/deployments/%d/logs/stream", srv.URL, deployment.ID),
-		nil,
+	client := srv.Client()
+	client.Timeout = 2 * time.Second
+	resp, err := client.Get(
+		fmt.Sprintf("%s/deployments/%d/logs/stream", srv.URL, deploymentID),
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatalf("request failed: %v", err)
-	}
-	defer resp.Body.Close()
-
+	t.Cleanup(func() { resp.Body.Close() })
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("expected 200, got %d", resp.StatusCode)
 	}
+	if ct := resp.Header.Get("Content-Type"); ct != "text/event-stream" {
+		t.Errorf("expected text/event-stream, got %s", ct)
+	}
+	if cc := resp.Header.Get("Cache-Control"); cc != "no-cache" {
+		t.Errorf("expected no-cache, got %s", cc)
+	}
+	return bufio.NewScanner(resp.Body)
+}
 
-	scanner := bufio.NewScanner(resp.Body)
-	var lines []string
-	for scanner.Scan() {
-		line := scanner.Text()
-		if strings.HasPrefix(line, "data: ") {
-			lines = append(lines, line)
+func requireLogLines(t *testing.T, scanner *bufio.Scanner, want ...string) {
+	t.Helper()
+	for _, line := range want {
+		if !scanner.Scan() {
+			if err := scanner.Err(); err != nil {
+				t.Fatalf("reading %q: %v", line, err)
+			}
+			t.Fatalf("stream ended before %q", line)
 		}
-		if len(lines) >= 2 {
-			break
+		if got := scanner.Text(); got != line {
+			t.Fatalf("expected %q, got %q", line, got)
 		}
 	}
+}
 
-	if len(lines) < 2 {
-		t.Fatalf(
-			"expected at least 2 historical logs, got %d: %v",
-			len(lines),
-			lines,
-		)
-	}
-
-	if lines[0] != "data: historical log 1" {
-		t.Errorf("expected 'data: historical log 1', got %q", lines[0])
-	}
-	if lines[1] != "data: historical log 2" {
-		t.Errorf("expected 'data: historical log 2', got %q", lines[1])
-	}
-
-	go func() {
-		time.Sleep(50 * time.Millisecond)
-		if _, err := repo.Queries.CreateDeploymentLog(
+func TestStreamLogs_ReplaysHistoricalLogs(t *testing.T) {
+	broker := runner.NewLogBroker()
+	repo := setupTestRepo(t)
+	id := seedStreamTestDeployment(t, repo)
+	var lastID int64
+	for _, line := range []string{"historical log 1", "historical log 2"} {
+		row, err := repo.Queries.CreateDeploymentLog(
 			t.Context(),
 			db.CreateDeploymentLogParams{
-				DeploymentID: deployment.ID,
-				Line:         "live log",
+				DeploymentID: id,
+				StepName:     sql.NullString{String: "Step1", Valid: true},
+				Line:         line,
 			},
-		); err != nil {
-			t.Error(err)
-			return
+		)
+		if err != nil {
+			t.Fatal(err)
 		}
-		broker.Broadcast(deployment.ID, "live log")
-	}()
-
-	for scanner.Scan() {
-		line := scanner.Text()
-		if line == "data: live log" {
-			return
-		}
+		lastID = row.ID
 	}
 
-	t.Fatal("did not receive live log after historical logs")
+	stream := openLogStream(t, NewLogHandler(broker, repo), id)
+	requireLogLines(t, stream,
+		"data: historical log 1", "",
+		"data: historical log 2", "",
+		fmt.Sprintf("id: %d", lastID), "",
+	)
+
+	// The replay cursor marks the boundary before live events.
+	live, err := repo.Queries.CreateDeploymentLog(
+		t.Context(),
+		db.CreateDeploymentLogParams{DeploymentID: id, Line: "live log"},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	broker.Broadcast(id, "live log")
+	requireLogLines(t, stream,
+		fmt.Sprintf("id: %d", live.ID), "data: live log", "",
+	)
 }
 
 func TestStreamLogs_BadID(t *testing.T) {
@@ -196,74 +123,31 @@ func TestStreamLogs_BadID(t *testing.T) {
 }
 
 func TestStreamLogs_RealServer(t *testing.T) {
-	broker := runner.NewLogBroker()
 	repo := setupTestRepo(t)
-	seedStreamTestDeployment(t, repo)
-	if _, err := repo.Queries.CreateDeploymentLog(
+	id := seedStreamTestDeployment(t, repo)
+	row, err := repo.Queries.CreateDeploymentLog(
 		t.Context(),
-		db.CreateDeploymentLogParams{DeploymentID: 1, Line: "real server log"},
-	); err != nil {
-		t.Fatal(err)
-	}
-	h := NewLogHandler(broker, repo)
-
-	r := chi.NewRouter()
-	r.Use(streamTestAuth(t, repo))
-	r.Get("/deployments/{id}/logs/stream", h.StreamLogs)
-	srv := httptest.NewServer(r)
-	defer srv.Close()
-
-	go func() {
-		time.Sleep(50 * time.Millisecond)
-		broker.Broadcast(1, "real server log")
-	}()
-
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-
-	req, err := http.NewRequestWithContext(
-		ctx,
-		http.MethodGet,
-		fmt.Sprintf("%s/deployments/1/logs/stream", srv.URL),
-		nil,
+		db.CreateDeploymentLogParams{DeploymentID: id, Line: "real server log"},
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatalf("request failed: %v", err)
+	if err := repo.Queries.UpdateDeploymentStatus(
+		t.Context(),
+		db.UpdateDeploymentStatusParams{ID: id, Status: "succeeded"},
+	); err != nil {
+		t.Fatal(err)
 	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("expected 200, got %d", resp.StatusCode)
-	}
-	if ct := resp.Header.Get("Content-Type"); ct != "text/event-stream" {
-		t.Errorf("expected text/event-stream, got %s", ct)
-	}
-	if cc := resp.Header.Get("Cache-Control"); cc != "no-cache" {
-		t.Errorf("expected no-cache, got %s", cc)
-	}
-
-	scanner := bufio.NewScanner(resp.Body)
-	var lines []string
-	for scanner.Scan() {
-		lines = append(lines, scanner.Text())
-		if len(lines) >= 2 {
-			break
-		}
-	}
-
-	if len(lines) < 2 {
-		t.Fatalf("expected at least 2 lines, got %d: %v", len(lines), lines)
-	}
-	if lines[0] != "data: real server log" {
-		t.Errorf("expected 'data: real server log', got %q", lines[0])
-	}
-	if lines[1] != "" {
-		t.Errorf("expected empty line after data, got %q", lines[1])
+	h := NewLogHandler(runner.NewLogBroker(), repo)
+	stream := openLogStream(t, h, id)
+	requireLogLines(t, stream,
+		"data: real server log", "",
+		fmt.Sprintf("id: %d", row.ID), "",
+		"event: complete", `data: {"status":"succeeded"}`, "",
+	)
+	if stream.Scan() || stream.Err() != nil {
+		t.Fatalf("expected EOF after completion, got %q, %v",
+			stream.Text(), stream.Err())
 	}
 }
 

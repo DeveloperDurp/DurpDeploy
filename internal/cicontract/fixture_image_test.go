@@ -4,6 +4,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -82,7 +84,129 @@ esac
 	}
 }
 
-func TestDatabaseFixturePullWaitsForBothImages(t *testing.T) {
+func TestBrowserFixtureImages(t *testing.T) {
+	bin := fixtureCommand(t, "engine", `
+[ "$1" = pull ] || exit 1
+echo "${2%@*}" >&2
+`)
+	const bash = "harbor.durp.info/dockerhub/library/bash:5.2"
+	const staging = "mirror/library/alpine"
+	for shard, want := range map[string][]string{
+		"permissions": {bash, staging},
+		"settings":    {bash, staging},
+		"execution":   {bash, staging, "mirror/library/bash"},
+		"resources":   {bash, staging},
+		"navigation":  {bash, "mirror/library/caddy:2-alpine"},
+		"argocd":      {},
+	} {
+		cmd := exec.Command("make", "-j2", "-s", "--no-print-directory",
+			"ci-browser-images")
+		cmd.Dir = "../.."
+		cmd.Env = []string{
+			"PATH=" + os.Getenv("PATH"), "GITLAB_CI=true",
+			"BROWSER_SHARD=" + shard, "DURPDEPLOY_DOCKERHUB_MIRROR=mirror",
+			"DURPDEPLOY_CONTAINER_RUNTIME=" + filepath.Join(bin, "engine"),
+		}
+		out, err := cmd.CombinedOutput()
+		got := strings.Fields(string(out))
+		slices.Sort(got)
+		if err != nil || !slices.Equal(got, want) {
+			t.Errorf("%s: got %q (%v), want %q", shard, out, err, want)
+		}
+	}
+}
+
+func TestCoverageWorkloadsRequireAllImages(t *testing.T) {
+	checkWorkloadImages(t, "make -j2 ci-coverage-workloads")
+}
+
+func TestExecutionBrowserRequiresAllImages(t *testing.T) {
+	checkWorkloadImages(t, "make -j2 ci-browser-images BROWSER_SHARD=execution")
+}
+
+func TestRolloutVerificationRequiresAllImages(t *testing.T) {
+	checkWorkloadImages(t, pipeline(t)["agent-rollout"].Script[0])
+}
+
+func checkWorkloadImages(t *testing.T, setup string) {
+	t.Helper()
+	bin := fixtureCommand(t, "docker", `
+[ "$1" = pull ] || exit 1
+echo "${2%@*}" >&2
+[ "${2%@*}" != "$FAULT" ]
+`)
+	want := []string{
+		"harbor.durp.info/dockerhub/library/bash:5.2",
+		"mirror/library/alpine",
+		"mirror/library/bash",
+	}
+	for _, fault := range append([]string{""}, want...) {
+		cmd := exec.Command("bash", "-ec", setup)
+		cmd.Dir = "../.."
+		cmd.Env = []string{
+			"PATH=" + bin + ":" + os.Getenv("PATH"), "FAULT=" + fault,
+			"DURPDEPLOY_DOCKERHUB_MIRROR=mirror",
+			"ROLLOUT_SHARD=verification", "MAKEFLAGS=-s --no-print-directory",
+		}
+		out, err := cmd.CombinedOutput()
+		if (err == nil) != (fault == "") {
+			t.Fatalf("fault=%q: %v: %s", fault, err, out)
+		}
+		if fault == "" {
+			got := strings.Fields(string(out))
+			slices.Sort(got)
+			if !slices.Equal(got, want) {
+				t.Fatalf("got %q, want %q", got, want)
+			}
+		}
+	}
+}
+
+func TestCoverageBuildRequiresImagesAndCompiler(t *testing.T) {
+	jobs := pipeline(t)
+	const commands = `
+install() { return 0; }
+make() {
+  [[ $1 == ci-coverage-database ]] || return 41
+  echo images
+  return "$PULL_STATUS"
+}
+go() {
+  [[ $1 == test && $2 == -c ]] || return 42
+  echo compile
+  return "$BUILD_STATUS"
+}
+`
+	for _, name := range []string{
+		"coverage-repository", "coverage-server", "coverage-migrations",
+	} {
+		script := jobs[name].Script
+		if len(script) < 2 {
+			t.Fatalf("%s has no build step", name)
+		}
+		for _, tc := range []struct {
+			pull, build string
+			want        int
+		}{{"0", "0", 0}, {"7", "0", 7}, {"0", "8", 8}} {
+			cmd := exec.Command("bash", "-ec",
+				commands+strings.Join(script[:2], "\n"))
+			cmd.Dir = t.TempDir()
+			cmd.Env = []string{
+				"PULL_STATUS=" + tc.pull,
+				"BUILD_STATUS=" + tc.build,
+			}
+			out, err := cmd.CombinedOutput()
+			if cmd.ProcessState == nil ||
+				cmd.ProcessState.ExitCode() != tc.want ||
+				!strings.Contains(string(out), "images") ||
+				!strings.Contains(string(out), "compile") {
+				t.Fatalf("%s: want %d, got %v: %s", name, tc.want, err, out)
+			}
+		}
+	}
+}
+
+func TestDatabaseFixturePullWaitsForAllImages(t *testing.T) {
 	script, err := filepath.Abs("../../scripts/ci_fixture_images.sh")
 	if err != nil {
 		t.Fatal(err)
@@ -93,27 +217,48 @@ set -eu
 shift
 [ "$1" = pull ] || exit 1
 case "$2" in
-  */postgres:*) name=postgres; other=mssql ;;
-  */mssql/server:*) name=mssql; other=postgres ;;
+  */ryuk:*) name=ryuk; other=mssql ;;
+  */postgres:*)
+    name=postgres; other=mssql
+    [ "$TESTCONTAINERS_RYUK_DISABLED" = true ] || [ -e "$STATE/ryuk-finished" ] ;;
+  */mssql/server:*)
+    name=mssql; other=postgres
+    if [ "$FAULT" = ryuk ]; then other=ryuk; fi ;;
   *) exit 8 ;;
 esac
 touch "$STATE/$name-started"
-for _ in $(seq 1 200); do
+# The first pull can start before Go resolves the pinned Ryuk version.
+for _ in $(seq 1 1000); do
   [ ! -e "$STATE/$other-started" ] || break
   sleep .01
 done
 [ -e "$STATE/$other-started" ] || exit 8
-if [ "$name" = postgres ]; then sleep .2; fi
+if [ "$name" = mssql ]; then sleep .2; fi
 touch "$STATE/$name-finished"
 if [ "$FAULT" = "$name" ]; then exit 9; fi
 `)
-	for _, fault := range []string{"none", "postgres", "mssql"} {
-		t.Run(fault, func(t *testing.T) {
+	for _, tc := range []struct {
+		fault, skipped string
+		exit           int
+	}{
+		{"none", "", 0},
+		{"ryuk", "postgres", 9},
+		{"postgres", "", 9},
+		{"mssql", "", 9},
+		{"disabled", "ryuk", 0},
+	} {
+		t.Run(tc.fault, func(t *testing.T) {
 			state := t.TempDir()
 			cmd := exec.Command("bash", script, "database",
 				filepath.Join(bin, "engine"), "--host=private")
-			cmd.Env = append(os.Environ(), "STATE="+state, "FAULT="+fault,
-				"GITLAB_CI=false", "TESTCONTAINERS_RYUK_DISABLED=true")
+			disabled := tc.fault == "disabled"
+			cmd.Env = append(
+				os.Environ(),
+				"STATE="+state,
+				"FAULT="+tc.fault,
+				"GITLAB_CI=false",
+				"TESTCONTAINERS_RYUK_DISABLED="+strconv.FormatBool(disabled),
+			)
 			// A subprocess can keep a pipe open after its parent exits.
 			log, err := os.Create(filepath.Join(state, "pull.log"))
 			if err != nil {
@@ -128,21 +273,27 @@ if [ "$FAULT" = "$name" ]; then exit 9; fi
 			if err != nil {
 				t.Fatal(err)
 			}
-			if fault == "none" {
-				if runErr != nil {
-					t.Fatalf("database image setup: %v: %s", runErr, output)
-				}
-			} else if exit, ok := runErr.(*exec.ExitError); !ok ||
-				exit.ExitCode() != 9 {
-				t.Fatalf("want pull failure 9, got %v: %s", runErr, output)
+			if (runErr == nil) != (tc.exit == 0) || cmd.ProcessState == nil ||
+				cmd.ProcessState.ExitCode() != tc.exit {
+				t.Fatalf("want exit %d, got %v: %s", tc.exit, runErr, output)
 			}
-			for _, name := range []string{"postgres", "mssql"} {
-				if _, err := os.Stat(
-					filepath.Join(state, name+"-finished"),
-				); err != nil {
-					t.Fatalf("did not wait for %s: %v", name, err)
-				}
-			}
+			checkDatabasePulls(t, state, tc.skipped)
 		})
+	}
+}
+
+func checkDatabasePulls(t *testing.T, state, skipped string) {
+	t.Helper()
+	for _, name := range []string{"ryuk", "postgres", "mssql"} {
+		if name == skipped {
+			_, err := os.Stat(filepath.Join(state, name+"-started"))
+			if !os.IsNotExist(err) {
+				t.Fatalf("unexpected pull for %s: %v", name, err)
+			}
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(state, name+"-finished")); err != nil {
+			t.Fatalf("did not wait for %s: %v", name, err)
+		}
 	}
 }

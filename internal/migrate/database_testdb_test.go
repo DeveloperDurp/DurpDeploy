@@ -2,7 +2,6 @@ package migrate
 
 import (
 	"database/sql"
-	"fmt"
 	"io/fs"
 	"os"
 	"testing"
@@ -15,16 +14,7 @@ import (
 var migrationPostgres, migrationSQLServer dbfixture.Server
 
 func TestMain(m *testing.M) {
-	status := m.Run()
-	for _, server := range []*dbfixture.Server{
-		&migrationPostgres, &migrationSQLServer,
-	} {
-		if err := server.Close(); err != nil {
-			fmt.Fprintln(os.Stderr, "remove migration fixture server:", err)
-			status = 1
-		}
-	}
-	os.Exit(status)
+	os.Exit(dbfixture.Run(&migrationPostgres, &migrationSQLServer, m.Run))
 }
 
 func newPostgresTestDB(t *testing.T) *sql.DB {

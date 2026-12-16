@@ -13,8 +13,8 @@ import (
 	"durpdeploy/internal/artifact"
 	"durpdeploy/internal/containerenv"
 	"durpdeploy/internal/db"
-	"durpdeploy/internal/migrate"
 	"durpdeploy/internal/secret"
+	"durpdeploy/internal/testutil/sqlitefixture"
 )
 
 const testRunbookStepJSON = `[{"name":"check","script_body":"true",` +
@@ -346,15 +346,12 @@ func setTestSecretBox(t *testing.T, repo *Repository) {
 	repo.SetSecretBox(box)
 }
 
+const snapshotPragmas = "_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)"
+
 func newLocalSnapshotTestRepo(t *testing.T) *Repository {
 	t.Helper()
-	dsn := filepath.Join(t.TempDir(), "snapshot.db") +
-		"?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)"
-	conn, err := migrate.Run(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
+	conn := sqlitefixture.Open(t, filepath.Join(t.TempDir(), "snapshot.db"),
+		snapshotPragmas)
 	repo := New(conn)
 	setTestSecretBox(t, repo)
 	return repo
@@ -735,9 +732,9 @@ func openHookedSnapshotRepo(
 	hook *snapshotDriverHook,
 ) *Repository {
 	t.Helper()
-	dsn := filepath.Join(t.TempDir(), "hooked.db") +
-		"?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)"
-	base, err := migrate.Run(dsn)
+	dsn := sqlitefixture.DSN(t, filepath.Join(t.TempDir(), "hooked.db"),
+		snapshotPragmas)
+	base, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		t.Fatal(err)
 	}

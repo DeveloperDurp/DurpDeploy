@@ -81,6 +81,29 @@ PY
     return 1
 }
 
+check_timeout_deployment() {
+  local id=$1 started=$SECONDS elapsed status= logs remaining
+  local terminal="data-deployment-status=\"($TERMINAL_STATUS_PATTERN|cleanup_unconfirmed)\""
+  while (( (remaining = 25 - (SECONDS - started)) > 0 )); do
+    status=$(curl_body --fail --show-error --max-time "$((remaining < 5 ? remaining : 5))" "$BASE/deployments/$id/status")
+    [[ $status =~ $terminal ]] && break
+    sleep 0.2
+  done
+  elapsed=$((SECONDS - started))
+  logs=$(curl_body --fail --show-error --max-time 10 "$BASE/deployments/$id/logs.txt") ||
+      logs='Timeout deployment log export unavailable.'
+  if [[ $status != *'data-deployment-status="failed"'* || $elapsed -ge 25 ||
+        $logs != *'[TimeoutStep] step "TimeoutStep": attempt 1 timed out after 5s'* ]]; then
+    printf 'FAIL: deployment #%s did not confirm its step timeout (%ss)\n%s\n%s\n' \
+        "$id" "$elapsed" "$status" "$logs" >&2
+    exit 1
+  fi
+  if [[ $logs == *'[TimeoutStep] timeout-fixture-started'* ]]; then
+    TIMEOUT_SCRIPT_STARTED=true
+  fi
+  printf '  Per-step timeout confirmed: OK (deployment #%s failed in %ss)\n' "$id" "$elapsed"
+}
+
 # The harness supplies BASE and its authenticated api_get helper.
 wait_running_deployment() {
     local id=$1 wanted=$2 timeout=${3:-90} remaining status=
@@ -102,5 +125,27 @@ wait_running_deployment() {
     echo "=== Deployment #$id: redacted log export ===" >&2
     api_get --fail --show-error --max-time 10 "$url/logs.txt" >&2 ||
         echo "WARN: deployment log export unavailable" >&2
+    return 1
+}
+
+# A busy runner can spend most of the wait on container startup.
+wait_runbook_execution() {
+    local id=$1 name=$2 deadline=$((SECONDS + 90)) remaining status=
+    local url="$BASE/api/v1/projects/$API_PROJECT_ID/runbook-executions/$id"
+    while (( (remaining = deadline - SECONDS) > 0 )); do
+        status=$(api_get --fail --show-error --max-time "$remaining" "$url" |
+            python3 -c '
+import json, sys
+row = json.load(sys.stdin)
+if row["id"] != int(sys.argv[1]) or row["runbook_name"] != sys.argv[2]:
+    sys.exit("unexpected runbook execution")
+print(row["status"])' "$id" "$name") || return 1
+        case "$status" in
+            succeeded) return 0 ;;
+            queued|pending|running) sleep 0.25 ;;
+            *) break ;;
+        esac
+    done
+    printf 'FAIL: runbook execution %s=%s, want succeeded\n' "$id" "${status:-unknown}" >&2
     return 1
 }

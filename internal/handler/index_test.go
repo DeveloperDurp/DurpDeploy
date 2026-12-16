@@ -11,9 +11,8 @@ import (
 	"durpdeploy/internal/auth"
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/handler"
-	"durpdeploy/internal/migrate"
 	"durpdeploy/internal/repository"
-	"durpdeploy/internal/testutil"
+	"durpdeploy/internal/testutil/sqlitefixture"
 )
 
 // Seed one succeeded row (dashboard-invisible history), one unresolved
@@ -21,13 +20,7 @@ import (
 // row's place under the project+environment takeover rule, and one running
 // row (in-flight section).
 func TestIndex_DashboardSections(t *testing.T) {
-	dbConn, err := migrate.Run(":memory:?_pragma=foreign_keys(1)")
-	if err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
-	defer testutil.Close(t, dbConn)
-
-	repo := repository.New(dbConn)
+	repo := repository.New(sqlitefixture.Memory(t))
 	q := repo.Queries
 	ctx := context.Background()
 
@@ -150,13 +143,7 @@ func TestIndex_DashboardSections(t *testing.T) {
 }
 
 func TestStatisticsPage(t *testing.T) {
-	dbConn, err := migrate.Run(":memory:?_pragma=foreign_keys(1)")
-	if err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
-	defer testutil.Close(t, dbConn)
-
-	h := handler.NewIndexHandler(repository.New(dbConn))
+	h := handler.NewIndexHandler(repository.New(sqlitefixture.Memory(t)))
 	req := httptest.NewRequest(http.MethodGet, "/statistics", nil)
 	req = auth.SetUser(req, &db.User{ID: 1, Role: "admin"})
 	rec := httptest.NewRecorder()

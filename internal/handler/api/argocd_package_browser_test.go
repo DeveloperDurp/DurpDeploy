@@ -241,10 +241,21 @@ func TestArgoCancelActiveCreateBrowserE2E(t *testing.T) {
 
 	browser := startPackageBrowser(t)
 	browser.setBackTestSession(t, f.baseURL, f.session)
+	// Hold the initial operation response until cancellation supersedes it.
+	operation := fmt.Sprintf("%s/projects/%d/argocd/syncs/%d",
+		f.baseURL, f.project.ID, deployment.ID)
+	browser.call(t, "Fetch.enable", map[string]any{
+		"patterns": []map[string]string{{
+			"urlPattern": operation, "requestStage": "Response",
+		}},
+	}, &struct{}{})
 	browser.navigateBackTest(
 		t,
 		fmt.Sprintf("%s/deployments/%d", f.baseURL, deployment.ID),
 	)
+	if err := browser.wire.waitEvent("Fetch.requestPaused", browser.session); err != nil {
+		t.Fatalf("initial operation response: %v", err)
+	}
 	browser.wait(
 		t,
 		`document.querySelector('#deployment-cancel')?.getClientRects().length > 0`,
@@ -271,6 +282,10 @@ func TestArgoCancelActiveCreateBrowserE2E(t *testing.T) {
 		t.Fatal("Cancel did not interrupt the active Application create")
 	}
 	settleArgoPackage(t, f, deployment, "cancelled")
+	if err := browser.wire.waitEvent("Fetch.requestPaused", browser.session); err != nil {
+		t.Fatalf("cancellation did not refresh the operation: %v", err)
+	}
+	browser.call(t, "Fetch.disable", struct{}{}, &struct{}{})
 	browser.wait(
 		t,
 		`!!document.querySelector('[data-deployment-status="cancelled"]') &&

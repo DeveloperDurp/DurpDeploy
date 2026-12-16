@@ -6,17 +6,18 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/handler"
-	"durpdeploy/internal/migrate"
 	"durpdeploy/internal/oidc"
 	"durpdeploy/internal/oidc/oidctest"
 	"durpdeploy/internal/repository"
 	"durpdeploy/internal/runner"
 	"durpdeploy/internal/secret"
+	"durpdeploy/internal/testutil/sqlitefixture"
 
 	"github.com/robfig/cron/v3"
 )
@@ -30,16 +31,9 @@ type oidcRouterHarness struct {
 
 func newOIDCRouterHarness(t *testing.T) *oidcRouterHarness {
 	t.Helper()
-	conn, err := migrate.Run(":memory:?_pragma=foreign_keys(1)")
-	if err != nil {
-		t.Fatalf("migrate router database: %v", err)
-	}
+	conn := sqlitefixture.Open(t, filepath.Join(t.TempDir(), "router.db"),
+		"_pragma=foreign_keys(1)")
 	conn.SetMaxOpenConns(1)
-	t.Cleanup(func() {
-		if err := conn.Close(); err != nil {
-			t.Errorf("close router database: %v", err)
-		}
-	})
 
 	repo := repository.New(conn)
 	return &oidcRouterHarness{

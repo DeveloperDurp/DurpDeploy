@@ -1,6 +1,7 @@
 """Run approved package deployments in two stock ArgoCD installations."""
 
 import base64
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, closing
 import html
 import http.client
@@ -38,13 +39,13 @@ def run(*args):
     return subprocess.check_output(args, text=True, timeout=90)
 
 
-def eventually(check, message, timeout=90):
+def eventually(check, message, timeout=90, interval=0.5):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         result = check()
         if result:
             return result
-        time.sleep(2)
+        time.sleep(interval)
     raise AssertionError(message)
 
 
@@ -668,8 +669,14 @@ def main():
     gateway = argos[0].gateway
     cert, key = work / "fixture.pem", work / "fixture.key"
     with ExitStack() as cleanup:
-        for argo in argos:
-            argo.prepare(cert, cleanup)
+        # Each instance owns its namespaces and port-forward. Join both before teardown.
+        with ThreadPoolExecutor(max_workers=len(argos)) as pool:
+            preparations = [
+                pool.submit(argo.prepare, cert, cleanup.enter_context(ExitStack()))
+                for argo in argos
+            ]
+            for preparation in preparations:
+                preparation.result()
         assert argos[0].http.origin != argos[1].http.origin
         for argo, other in (argos, argos[::-1]):
             argo.http.json("GET", "/api/v1/clusters", token=other.token, expected=401)

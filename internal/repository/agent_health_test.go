@@ -2,13 +2,14 @@ package repository_test
 
 import (
 	"database/sql"
-	"durpdeploy/internal/testutil"
 	"path/filepath"
 	"testing"
 
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/migrate"
 	"durpdeploy/internal/repository"
+	"durpdeploy/internal/testutil"
+	"durpdeploy/internal/testutil/sqlitefixture"
 )
 
 func TestAgentHealthThresholds(t *testing.T) {
@@ -29,7 +30,7 @@ func TestAgentHealthThresholds(t *testing.T) {
 
 func TestAgentDrainAndHealthSurviveDatabaseRestart(t *testing.T) {
 	// Given: durable maintenance and offline transition state.
-	dsn := filepath.Join(t.TempDir(), "fleet.db")
+	dsn := sqlitefixture.DSN(t, filepath.Join(t.TempDir(), "fleet.db"), "")
 	conn, err := migrate.Run(dsn)
 	if err != nil {
 		t.Fatal(err)
@@ -94,11 +95,7 @@ func TestAgentHealthIncludesNeverReportedAndExcludesDisabled(t *testing.T) {
 
 func TestAgentHealthSkipsWritesForUnchangedAgents(t *testing.T) {
 	// Given: one offline agent and one agent that needs to become offline.
-	conn, err := migrate.Run(":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { testutil.Close(t, conn) })
+	conn := sqlitefixture.Memory(t)
 	repo := repository.New(conn)
 	seedRemoteFixture(t, repo)
 	if _, err := conn.Exec(`UPDATE agents SET health_state='offline'

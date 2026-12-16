@@ -11,6 +11,7 @@ import (
 func TestRepositoryDatabaseIsolation(t *testing.T) {
 	for _, engine := range []string{"PostgreSQL", "SQLServer"} {
 		t.Run(engine, func(t *testing.T) {
+			t.Parallel()
 			checkRepositoryDatabaseIsolation(t, engine)
 		})
 	}
@@ -18,7 +19,7 @@ func TestRepositoryDatabaseIsolation(t *testing.T) {
 
 func checkRepositoryDatabaseIsolation(t *testing.T, engine string) {
 	t.Helper()
-	first := RepositoryDatabaseDSN(t, engine)
+	first := repositoryDatabaseDSN(t, engine)
 	connection := openFixtureProbe(t, engine, first)
 	if _, err := connection.ExecContext(t.Context(),
 		"CREATE TABLE fixture_probe (value INT)"); err != nil {
@@ -62,7 +63,7 @@ func checkRepositoryDatabaseIsolation(t *testing.T, engine string) {
 		for i := range 2 {
 			t.Run(strconv.Itoa(i), func(t *testing.T) {
 				t.Parallel()
-				dsn := RepositoryDatabaseDSN(t, engine)
+				dsn := repositoryDatabaseDSN(t, engine)
 				probe := openFixtureProbe(t, engine, dsn)
 				if _, err := probe.ExecContext(t.Context(),
 					"CREATE TABLE fixture_probe (value INT)"); err != nil {
@@ -75,7 +76,7 @@ func checkRepositoryDatabaseIsolation(t *testing.T, engine string) {
 
 func checkIndependentFixture(t *testing.T, engine, first string) string {
 	t.Helper()
-	second := RepositoryDatabaseDSN(t, engine)
+	second := repositoryDatabaseDSN(t, engine)
 	left, err := url.Parse(first)
 	if err != nil {
 		t.Fatal(err)

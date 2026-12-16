@@ -21,13 +21,8 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, "create API fixture root:", err)
 		os.Exit(1)
 	}
-	status := testenv.Run(m)
-	for _, server := range []*dbfixture.Server{&apiPostgres, &apiSQLServer} {
-		if err := server.Close(); err != nil {
-			fmt.Fprintln(os.Stderr, "remove API fixture server:", err)
-			status = 1
-		}
-	}
+	status := dbfixture.Run(&apiPostgres, &apiSQLServer,
+		func() int { return testenv.Run(m) })
 	if err := os.RemoveAll(apiFixtureRoot); err != nil {
 		fmt.Fprintln(os.Stderr, "remove API fixture root:", err)
 		status = 1

@@ -428,9 +428,11 @@ func (b *packageBrowser) checkTokenPickerLayout(t *testing.T, width int) {
 	t.Helper()
 	b.evaluate(t, `document.querySelector('#new-token-projects').click(); true`)
 	b.wait(t, `document.querySelector('[data-token-project-dialog][open]')`)
+	// Chromium can round scale to 1 before Done reaches its full height.
 	b.wait(t, `(() => {
  const panel=document.querySelector('[data-token-project-dialog][open] .modal-box');
- return getComputedStyle(panel).scale==='1' && getComputedStyle(panel).opacity==='1';
+ return panel.getAnimations().every(a => a.playState === 'finished')
+   && getComputedStyle(panel).scale==='1' && getComputedStyle(panel).opacity==='1';
 })()`)
 	if string(b.evaluate(t, `(() => {
  const dialog=document.querySelector('[data-token-project-dialog][open]');

@@ -1,7 +1,6 @@
 package handler_test
 
 import (
-	"fmt"
 	"os"
 	"testing"
 
@@ -18,12 +17,6 @@ func TestMain(m *testing.M) {
 	); err != nil {
 		panic(err)
 	}
-	status := testenv.Run(m)
-	for _, server := range []*dbfixture.Server{&handlerPostgres, &handlerSQLServer} {
-		if err := server.Close(); err != nil {
-			fmt.Fprintln(os.Stderr, "remove handler fixture server:", err)
-			status = 1
-		}
-	}
-	os.Exit(status)
+	os.Exit(dbfixture.Run(&handlerPostgres, &handlerSQLServer,
+		func() int { return testenv.Run(m) }))
 }

@@ -28,6 +28,7 @@ for entry in "${targets[@]}"; do
   # The wrapper deadline also covers cold compilation and cleanup.
   timeout --signal=TERM --kill-after=10s 6m env -i \
     HOME="$HOME" PATH="$PATH" \
+    GITLAB_CI="${GITLAB_CI:-}" CI_PROJECT_DIR="$PWD" \
     GOTOOLCHAIN="${GOTOOLCHAIN:-go1.26.12}" GOFLAGS=-mod=readonly \
     GOPATH="$(go env GOPATH)" GOMODCACHE="$(go env GOMODCACHE)" \
     GOCACHE="$(go env GOCACHE)" GOMAXPROCS=2 GOMEMLIMIT=1GiB \

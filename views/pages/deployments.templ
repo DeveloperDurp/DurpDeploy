@@ -476,7 +476,14 @@ templ DeploymentDetail(project db.Project, release db.Release, environment db.En
 			@DeploymentStepSelectionSummary(release)
 		}
 		if deployment.Operation == "argocd_sync" {
-			<section id="argocd-operation" class="card bg-base-200" hx-get={ fmt.Sprintf("/projects/%d/argocd/syncs/%d", project.ID, deployment.ID) } hx-trigger="load" hx-swap="outerHTML">
+			<section
+				id="argocd-operation"
+				class="card bg-base-200"
+				hx-get={ fmt.Sprintf("/projects/%d/argocd/syncs/%d", project.ID, deployment.ID) }
+				hx-trigger="load, argocd-deployment-complete from:body"
+				hx-sync="this:replace"
+				hx-swap="outerHTML settle:0ms"
+			>
 				<div class="card-body"><h2 class="card-title">ArgoCD synchronization</h2><a class="link" href={ ArgoEnvironmentPath(fmt.Sprintf("/projects/%d/argocd", project.ID), deployment.EnvironmentID) } hx-boost="false">View Application</a></div>
 			</section>
 		}
