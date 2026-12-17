@@ -13,7 +13,7 @@ FROM scratch AS ci-go-cache
 FROM scratch AS ci-helm
 
 # Stage 1: Go 1.26.12 Alpine builder, pinned by digest.
-FROM harbor.durp.info/dockerhub/library/golang:1.26.12-alpine3.24@sha256:331a6c8bb44067c328e5bf9b1dece056b1583432ece8f14fd160166c12fc98ef AS builder
+FROM harbor.durp.info/dockerhub/library/golang:1.27.5-alpine3.24@sha256:73ccbb50bd7aee45389a12248d61e76f144a841429551fd6208201b535b09868 AS builder
 
 # Install build tooling (Node/npm for Tailwind/esbuild, make for the Makefile, git
 # and ca-certificates for Go module proxy / npm registry HTTPS fetches).
