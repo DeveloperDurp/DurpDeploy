@@ -336,6 +336,12 @@ func addRequestStateDetails(
 	if state.projectGroupChange != nil {
 		details["project_group_change"] = state.projectGroupChange
 	}
+	if state.lifecycleStagePolicy != nil {
+		details["lifecycle_stage"] = state.lifecycleStagePolicy
+	}
+	if state.projectAutoDeploy != nil {
+		details["project_auto_deploy"] = state.projectAutoDeploy
+	}
 	if state.stepRetry != nil {
 		details["step_retry"] = state.stepRetry
 	}

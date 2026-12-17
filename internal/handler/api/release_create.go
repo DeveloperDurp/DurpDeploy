@@ -143,5 +143,8 @@ func (h *ReleaseHandler) CreateRelease(w http.ResponseWriter, r *http.Request) {
 			gitImport.ConfirmReplacement,
 		)
 	}
+	handler.AutoDeployNewRelease(
+		r.Context(), h.repo, h.runner, projectID, release,
+	)
 	RespondJSON(w, http.StatusCreated, release)
 }

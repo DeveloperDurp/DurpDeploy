@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -76,6 +77,61 @@ func (r *Repository) CreateDeploymentIdempotent(
 	return r.CreateDeploymentIdempotentWithSelection(ctx, arg, request, nil)
 }
 
+type lockedLifecycleKey struct{}
+
+func (r *Repository) withReleaseLifecycleQueueTx(
+	ctx context.Context,
+	releaseID int64,
+	fn func(context.Context, *db.Queries) error,
+) error {
+	const maxLifecycleRetries = 5
+	for range maxLifecycleRetries {
+		candidateLC, err := r.releaseCandidateLifecycle(ctx, releaseID)
+		if err != nil {
+			return err
+		}
+		err = withSQLiteBusyRetry(ctx, func() error {
+			return r.withQueueTx(
+				ctx,
+				func(ctx context.Context, q *db.Queries) error {
+					if candidateLC.Valid {
+						lockedLC, err := q.LockLifecycle(ctx, candidateLC.Int64)
+						if err != nil {
+							return err
+						}
+						if lockedLC == 0 {
+							return errDeploymentLifecycleChanged
+						}
+					}
+					txCtx := context.WithValue(
+						ctx, lockedLifecycleKey{}, candidateLC,
+					)
+					return fn(txCtx, q)
+				},
+			)
+		})
+		if errors.Is(err, errDeploymentLifecycleChanged) {
+			continue
+		}
+		return err
+	}
+	return errors.New("project lifecycle changed concurrently")
+}
+
+func (r *Repository) releaseCandidateLifecycle(
+	ctx context.Context,
+	releaseID int64,
+) (sql.NullInt64, error) {
+	lifecycleID, err := r.Queries.GetReleaseProjectLifecycle(ctx, releaseID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return sql.NullInt64{}, nil
+	}
+	if err != nil {
+		return sql.NullInt64{}, err
+	}
+	return lifecycleID, nil
+}
+
 func (r *Repository) CreateDeploymentIdempotentWithSelection(
 	ctx context.Context, arg db.CreateDeploymentParams,
 	request IdempotencyRequest,
@@ -85,25 +141,24 @@ func (r *Repository) CreateDeploymentIdempotentWithSelection(
 		return DeploymentResult{}, err
 	}
 	var result DeploymentResult
-	err := withSQLiteBusyRetry(ctx, func() error {
-		result = DeploymentResult{}
-		return r.withQueueTx(
-			ctx,
-			func(ctx context.Context, q *db.Queries) error {
-				if err := request.Claim(ctx, q); err != nil {
-					return err
-				}
-				var createErr error
-				result, createErr = r.createDeploymentWithSelection(
-					ctx, q, arg, selection,
-				)
-				if createErr != nil {
-					return createErr
-				}
-				return request.Complete(ctx, q, result.APIResponse())
-			},
-		)
-	})
+	err := r.withReleaseLifecycleQueueTx(
+		ctx,
+		arg.ReleaseID,
+		func(ctx context.Context, q *db.Queries) error {
+			result = DeploymentResult{}
+			if err := request.Claim(ctx, q); err != nil {
+				return err
+			}
+			var createErr error
+			result, createErr = r.createDeploymentWithSelection(
+				ctx, q, arg, selection,
+			)
+			if createErr != nil {
+				return createErr
+			}
+			return request.Complete(ctx, q, result.APIResponse())
+		},
+	)
 	if err != nil {
 		return DeploymentResult{}, fmt.Errorf("create deployment: %w", err)
 	}
@@ -119,21 +174,22 @@ func (r *Repository) CreateDeploymentFromDeployment(
 		return DeploymentResult{}, err
 	}
 	var result DeploymentResult
-	err := withSQLiteBusyRetry(ctx, func() error {
-		result = DeploymentResult{}
-		return r.withQueueTx(
-			ctx,
-			func(ctx context.Context, q *db.Queries) error {
-				var err error
-				result, err = r.createDeploymentFromDeployment(ctx, q, arg,
-					sourceDeploymentID)
-				return err
-			},
-		)
-	})
+	err := r.withReleaseLifecycleQueueTx(
+		ctx,
+		arg.ReleaseID,
+		func(ctx context.Context, q *db.Queries) error {
+			result = DeploymentResult{}
+			var err error
+			result, err = r.createDeploymentFromDeployment(
+				ctx, q, arg, sourceDeploymentID,
+			)
+			return err
+		},
+	)
 	if err != nil {
 		return DeploymentResult{}, fmt.Errorf(
-			"create deployment from deployment: %w", err)
+			"create deployment from deployment: %w", err,
+		)
 	}
 	return result, nil
 }

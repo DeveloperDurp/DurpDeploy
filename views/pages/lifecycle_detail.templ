@@ -43,8 +43,9 @@ templ LifecycleStageList(lc db.Lifecycle, stages []LifecycleStageView, available
 					<tr>
 						<th class="w-16">Order</th>
 						<th class="w-auto whitespace-normal">Environment</th>
-						<th class="w-1/4 md:w-1/3 whitespace-normal">Requires approval</th>
-						<th class="w-1/3 md:w-96 whitespace-normal">Actions</th>
+						<th class="w-1/5 whitespace-normal">Requires approval</th>
+						<th class="w-1/5 whitespace-normal">Auto-deploy</th>
+						<th class="w-48 whitespace-normal">Actions</th>
 					</tr>
 				</thead>
 				<tbody>
@@ -83,6 +84,7 @@ templ LifecycleStageRow(lc db.Lifecycle, index int, total int, s LifecycleStageV
 						hx-patch={ templ.SafeURL("/lifecycles/" + strconv.FormatInt(lc.ID, 10) + "/stages/" + strconv.FormatInt(s.Stage.ID, 10)) }
 						hx-vals={ fmt.Sprintf(`{"requires_approval":%q}`, ternaryNext(s.Stage.RequiresApproval)) }
 						hx-target="closest tr"
+						hx-select="unset"
 						hx-swap="outerHTML"
 						checked?={ s.Stage.RequiresApproval != 0 }
 					/>
@@ -96,6 +98,36 @@ templ LifecycleStageRow(lc db.Lifecycle, index int, total int, s LifecycleStageV
 						Not required
 					}
 				</span>
+			}
+		</td>
+		<td>
+			if index == 0 {
+				if CanWrite(ctx) && CanManageLifecycleVariables(ctx) {
+					<label class="cursor-pointer flex flex-wrap items-center gap-1">
+						<input
+							type="checkbox"
+							class="checkbox checkbox-sm"
+							data-lifecycle-stage-action="auto-deploy"
+							hx-patch={ templ.SafeURL("/lifecycles/" + strconv.FormatInt(lc.ID, 10) + "/stages/" + strconv.FormatInt(s.Stage.ID, 10)) }
+							hx-vals={ fmt.Sprintf(`{"auto_deploy":%q}`, ternaryNext(s.Stage.AutoDeploy)) }
+							hx-target="closest tr"
+							hx-select="unset"
+							hx-swap="outerHTML"
+							checked?={ s.Stage.AutoDeploy != 0 }
+						/>
+						<span class="text-sm">On new release</span>
+					</label>
+				} else {
+					<span class="text-sm">
+						if s.Stage.AutoDeploy != 0 {
+							On new release
+						} else {
+							Manual
+						}
+					</span>
+				}
+			} else {
+				<span class="text-xs opacity-60">Stage 1 only</span>
 			}
 		</td>
 		<td class="flex flex-nowrap gap-2 whitespace-nowrap">
@@ -121,33 +153,62 @@ templ LifecycleStageMobileRecord(lc db.Lifecycle, index int, total int, s Lifecy
 		class="card bg-base-100 p-4 space-y-3"
 		data-mobile-lifecycle-stage={ strconv.FormatInt(s.Stage.ID, 10) }
 	>
-		<div class="flex items-start justify-between gap-3">
-			<div class="min-w-0">
-				<p class="text-sm text-gray-400">Stage { strconv.Itoa(index + 1) }</p>
-				<h3 class="font-medium break-words">{ s.Environment.Name }</h3>
+		<div
+			class="space-y-3"
+			if CanWrite(ctx) && CanManageLifecycleVariables(ctx) {
+				x-on:htmx:after-request="if ($event.detail.successful) $dispatch('mobile-stage-updated')"
+			}
+		>
+			<div class="flex items-start justify-between gap-3">
+				<div class="min-w-0">
+					<p class="text-sm text-gray-400">Stage { strconv.Itoa(index + 1) }</p>
+					<h3 class="font-medium break-words">{ s.Environment.Name }</h3>
+				</div>
+				<div>
+					if CanWrite(ctx) && CanManageLifecycleVariables(ctx) {
+						<label class="cursor-pointer flex items-center gap-1">
+							<input
+								type="checkbox"
+								class="checkbox checkbox-sm"
+								data-lifecycle-stage-action="approval"
+								hx-patch={ templ.SafeURL("/lifecycles/" + strconv.FormatInt(lc.ID, 10) + "/stages/" + strconv.FormatInt(s.Stage.ID, 10)) }
+								hx-vals={ fmt.Sprintf(`{"requires_approval":%q}`, ternaryNext(s.Stage.RequiresApproval)) }
+								hx-target="#lifecycle-stages"
+								hx-swap="none"
+								checked?={ s.Stage.RequiresApproval != 0 }
+							/>
+							<span class="text-sm">Approval</span>
+						</label>
+					} else if s.Stage.RequiresApproval != 0 {
+						<span class="badge badge-warning badge-sm shrink-0 whitespace-nowrap">Approval required</span>
+					} else {
+						<span class="badge badge-ghost badge-sm shrink-0 whitespace-nowrap">No approval</span>
+					}
+				</div>
 			</div>
-			<div>
-				if CanWrite(ctx) && CanManageLifecycleVariables(ctx) {
-					<label class="cursor-pointer flex items-center gap-1">
-						<input
-							type="checkbox"
-							class="checkbox checkbox-sm"
-							data-lifecycle-stage-action="approval"
-							hx-patch={ templ.SafeURL("/lifecycles/" + strconv.FormatInt(lc.ID, 10) + "/stages/" + strconv.FormatInt(s.Stage.ID, 10)) }
-							hx-vals={ fmt.Sprintf(`{"requires_approval":%q}`, ternaryNext(s.Stage.RequiresApproval)) }
-							hx-target="#lifecycle-stages"
-							hx-swap="none"
-							x-on:htmx:after-request="if ($event.detail.successful) $dispatch('mobile-stage-updated')"
-							checked?={ s.Stage.RequiresApproval != 0 }
-						/>
-						<span class="text-sm">Approval</span>
-					</label>
-				} else if s.Stage.RequiresApproval != 0 {
-					<span class="badge badge-warning badge-sm shrink-0 whitespace-nowrap">Approval required</span>
-				} else {
-					<span class="badge badge-ghost badge-sm shrink-0 whitespace-nowrap">No approval</span>
-				}
-			</div>
+			if index == 0 {
+				<div class="flex items-center justify-between gap-2">
+					if CanWrite(ctx) && CanManageLifecycleVariables(ctx) {
+						<label class="cursor-pointer flex items-center gap-1">
+							<input
+								type="checkbox"
+								class="checkbox checkbox-sm"
+								data-lifecycle-stage-action="auto-deploy"
+								hx-patch={ templ.SafeURL("/lifecycles/" + strconv.FormatInt(lc.ID, 10) + "/stages/" + strconv.FormatInt(s.Stage.ID, 10)) }
+								hx-vals={ fmt.Sprintf(`{"auto_deploy":%q}`, ternaryNext(s.Stage.AutoDeploy)) }
+								hx-target="#lifecycle-stages"
+								hx-swap="none"
+								checked?={ s.Stage.AutoDeploy != 0 }
+							/>
+							<span class="text-sm">Auto-deploy on new release</span>
+						</label>
+					} else if s.Stage.AutoDeploy != 0 {
+						<span class="badge badge-info badge-sm whitespace-nowrap">Auto-deploy on new release</span>
+					} else {
+						<span class="badge badge-ghost badge-sm whitespace-nowrap">Manual deploy</span>
+					}
+				</div>
+			}
 		</div>
 		if CanWrite(ctx) && CanManageLifecycleVariables(ctx) {
 			<div class="flex flex-nowrap justify-start gap-2 whitespace-nowrap">

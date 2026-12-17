@@ -26,10 +26,17 @@ func testArgoCDInstanceMigration(t *testing.T, fixture remoteClaimTestDB) {
 	q := db.New(conn)
 	ctx := t.Context()
 
-	project, err := q.CreateProject(ctx, db.CreateProjectParams{Name: "App"})
+	var projectID, otherID int64
+	err := conn.QueryRowContext(
+		ctx, "INSERT INTO projects(name) VALUES (?) RETURNING id", "App",
+	).Scan(&projectID)
 	requireNoError(t, err, "create project")
-	other, err := q.CreateProject(ctx, db.CreateProjectParams{Name: "Other"})
+	err = conn.QueryRowContext(
+		ctx, "INSERT INTO projects(name) VALUES (?) RETURNING id", "Other",
+	).Scan(&otherID)
 	requireNoError(t, err, "create other project")
+	project := db.Project{ID: projectID, Name: "App"}
+	other := db.Project{ID: otherID, Name: "Other"}
 	dev, err := q.CreateEnvironment(
 		ctx,
 		db.CreateEnvironmentParams{Name: "dev"},

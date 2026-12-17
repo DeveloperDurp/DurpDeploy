@@ -1,10 +1,12 @@
 package repository
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
 	"math"
+	"slices"
 
 	"durpdeploy/internal/db"
 )
@@ -22,8 +24,37 @@ var (
 	ErrLifecycleStageUnknown = errors.New(
 		"stage_ids contains an unknown stage",
 	)
-	ErrLifecycleStageDuplicate = errors.New("stage_ids contains duplicates")
+	ErrLifecycleStageDuplicate = errors.New(
+		"stage_ids contains duplicates",
+	)
+	ErrLifecycleAutoDeployStageNotFirst = errors.New(
+		"auto-deploy can only be enabled on stage 1; disable auto-deploy before moving it",
+	)
 )
+
+// LifecycleStageUpdate holds optional fields for an atomic stage update.
+type LifecycleStageUpdate struct {
+	EnvironmentID    *int64
+	SortOrder        *int64
+	RequiresApproval *int64
+	AutoDeploy       *int64
+}
+
+func validateLifecycleAutoDeployOrder(stages []db.LifecycleStage) error {
+	ordered := slices.Clone(stages)
+	slices.SortFunc(ordered, func(a, b db.LifecycleStage) int {
+		if c := cmp.Compare(a.SortOrder, b.SortOrder); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.ID, b.ID)
+	})
+	for i := 1; i < len(ordered); i++ {
+		if ordered[i].AutoDeploy != 0 {
+			return ErrLifecycleAutoDeployStageNotFirst
+		}
+	}
+	return nil
+}
 
 // CreateLifecycleStage preserves positive positions and appends otherwise.
 func (r *Repository) CreateLifecycleStage(
@@ -51,10 +82,113 @@ func (r *Repository) CreateLifecycleStage(
 			}
 			create := params
 			create.SortOrder = position
+			candidate := append(slices.Clone(stages), db.LifecycleStage{
+				ID:               math.MaxInt64,
+				LifecycleID:      create.LifecycleID,
+				EnvironmentID:    create.EnvironmentID,
+				SortOrder:        create.SortOrder,
+				RequiresApproval: create.RequiresApproval,
+				AutoDeploy:       create.AutoDeploy,
+			})
+			if err := validateLifecycleAutoDeployOrder(candidate); err != nil {
+				return err
+			}
 			stage, err = q.CreateLifecycleStage(ctx, create)
 			return err
 		})
 		return stage, err
+	})
+}
+
+// UpdateLifecycleStage atomically updates a lifecycle stage while enforcing
+// lifecycle membership and stage-1 auto-deploy invariants.
+func (r *Repository) UpdateLifecycleStage(
+	ctx context.Context,
+	lifecycleID, stageID int64,
+	update LifecycleStageUpdate,
+) (db.LifecycleStage, error) {
+	return withSQLiteBusyRetryValue(ctx, func() (db.LifecycleStage, error) {
+		var updated db.LifecycleStage
+		err := r.WithTx(ctx, func(q *db.Queries) error {
+			locked, err := q.LockLifecycle(ctx, lifecycleID)
+			if err != nil {
+				return err
+			}
+			if locked != 1 {
+				return sql.ErrNoRows
+			}
+			stages, err := q.ListLifecycleStages(ctx, lifecycleID)
+			if err != nil {
+				return err
+			}
+			idx := slices.IndexFunc(stages, func(s db.LifecycleStage) bool {
+				return s.ID == stageID
+			})
+			if idx < 0 {
+				return sql.ErrNoRows
+			}
+			next := stages[idx]
+			if update.EnvironmentID != nil && *update.EnvironmentID > 0 {
+				next.EnvironmentID = *update.EnvironmentID
+			}
+			if update.SortOrder != nil && *update.SortOrder > 0 {
+				next.SortOrder = *update.SortOrder
+			}
+			if update.RequiresApproval != nil {
+				next.RequiresApproval = *update.RequiresApproval
+			}
+			if update.AutoDeploy != nil {
+				next.AutoDeploy = *update.AutoDeploy
+			}
+			candidate := slices.Clone(stages)
+			candidate[idx] = next
+			if err := validateLifecycleAutoDeployOrder(candidate); err != nil {
+				return err
+			}
+			updated, err = q.UpdateLifecycleStage(
+				ctx,
+				db.UpdateLifecycleStageParams{
+					ID:               stageID,
+					EnvironmentID:    next.EnvironmentID,
+					SortOrder:        next.SortOrder,
+					RequiresApproval: next.RequiresApproval,
+					AutoDeploy:       next.AutoDeploy,
+				},
+			)
+			return err
+		})
+		return updated, err
+	})
+}
+
+// DeleteLifecycleStage deletes a lifecycle stage under the lifecycle lock so
+// concurrent auto-deploy admission and variable snapshots see a consistent
+// stage list.
+func (r *Repository) DeleteLifecycleStage(
+	ctx context.Context,
+	lifecycleID, stageID int64,
+) error {
+	return withSQLiteBusyRetry(ctx, func() error {
+		return r.WithTx(ctx, func(q *db.Queries) error {
+			locked, err := q.LockLifecycle(ctx, lifecycleID)
+			if err != nil {
+				return err
+			}
+			if locked != 1 {
+				return sql.ErrNoRows
+			}
+			stage, err := q.GetLifecycleStage(ctx, stageID)
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			if stage.LifecycleID != lifecycleID {
+				return sql.ErrNoRows
+			}
+			return q.DeleteLifecycleStage(ctx, stageID)
+		})
 	})
 }
 
@@ -104,6 +238,11 @@ func (r *Repository) MoveLifecycleStage(
 				}
 				other := stages[neighbor]
 				stage.SortOrder, other.SortOrder = other.SortOrder, stage.SortOrder
+				candidate := slices.Clone(stages)
+				candidate[i], candidate[neighbor] = stage, other
+				if err := validateLifecycleAutoDeployOrder(candidate); err != nil {
+					return nil, err
+				}
 				return []db.LifecycleStage{stage, other}, nil
 			}
 			return nil, sql.ErrNoRows
@@ -139,6 +278,9 @@ func (r *Repository) ReorderLifecycleStages(
 				seen[id] = true
 				stage.SortOrder = int64(i + 1)
 				ordered[i] = stage
+			}
+			if err := validateLifecycleAutoDeployOrder(ordered); err != nil {
+				return nil, err
 			}
 			return ordered, nil
 		})

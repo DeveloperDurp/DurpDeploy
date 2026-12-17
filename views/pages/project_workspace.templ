@@ -7,13 +7,14 @@ import (
 )
 
 type LifecyclePanel struct {
-	ArgoTargets []repository.ArgoTarget
-	Releases        repository.ProjectReleaseAvailability
+	ArgoTargets      []repository.ArgoTarget
+	Releases         repository.ProjectReleaseAvailability
+	AutoDeploy       repository.ProjectAutoDeployStatus
 	CredentialStatus repository.CredentialStatusSummary
-	Lifecycle       db.Lifecycle
-	Stages          []LifecyclePanelStage
-	Inheritance     repository.VariableInheritance
-	HasEnvironments bool
+	Lifecycle        db.Lifecycle
+	Stages           []LifecyclePanelStage
+	Inheritance      repository.VariableInheritance
+	HasEnvironments  bool
 }
 
 type LifecyclePanelStage struct {
@@ -56,7 +57,10 @@ templ ProjectDetail(project db.Project, panel LifecyclePanel, vars []db.Variable
 			}
 		</p>
 		if len(panel.ArgoTargets) == 0 {
-			@ProjectReleaseBadge(panel.Releases)
+			<div class="flex flex-wrap items-center gap-2">
+				@ProjectReleaseBadge(panel.Releases)
+				@ProjectAutoDeployBadge(panel.AutoDeploy)
+			</div>
 		}
 		@ProjectCredentialBanner(project.ID, panel.CredentialStatus)
 		@LifecyclePanelSection(project, panel)
@@ -71,6 +75,19 @@ templ ProjectReleaseBadge(state repository.ProjectReleaseAvailability) {
 	if state.UpdatesAvailable && state.LatestRelease != nil {
 
 		<span class="badge badge-info badge-sm mb-3" title={ "Latest release: " + state.LatestRelease.Version } data-release-update>New release</span>
+	}
+}
+
+templ ProjectAutoDeployBadge(status repository.ProjectAutoDeployStatus) {
+	if status.Enabled {
+		<span class="badge badge-success badge-outline badge-sm mb-3" data-project-auto-deploy="enabled">
+			Auto-deploy: { status.EnvironmentName }
+			if status.RequiresApproval {
+				{ " · Approval required" }
+			}
+		</span>
+	} else if status.LifecycleEnabled && status.ProjectDisabled {
+		<span class="badge badge-ghost badge-sm mb-3" data-project-auto-deploy="disabled" title={ status.Reason }>Auto-deploy disabled</span>
 	}
 }
 

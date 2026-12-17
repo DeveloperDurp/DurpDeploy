@@ -85,6 +85,15 @@ func lockRelease(ctx context.Context, q *db.Queries, releaseID int64) error {
 	if projectRows == 0 {
 		return sql.ErrNoRows
 	}
+	if lockedLC, ok := ctx.Value(lockedLifecycleKey{}).(sql.NullInt64); ok {
+		project, err := q.GetProject(ctx, release.ProjectID)
+		if err != nil {
+			return err
+		}
+		if project.LifecycleID != lockedLC {
+			return errDeploymentLifecycleChanged
+		}
+	}
 	rows, err := q.LockRelease(ctx, releaseID)
 	if err != nil {
 		return err

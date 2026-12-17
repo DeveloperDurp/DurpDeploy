@@ -48,17 +48,23 @@ func (q *Queries) CountProjects(ctx context.Context) (int64, error) {
 }
 
 const createProject = `-- name: CreateProject :one
-INSERT INTO projects (name, description, default_repository_url) VALUES (?, ?, ?) RETURNING id, name, description, created_at, lifecycle_id, slack_webhook_url, notify_emails, gotify_url, gotify_token, discord_webhook_url, group_id, default_repository_url
+INSERT INTO projects (name, description, default_repository_url, auto_deploy_disabled) VALUES (?, ?, ?, ?) RETURNING id, name, description, created_at, lifecycle_id, slack_webhook_url, notify_emails, gotify_url, gotify_token, discord_webhook_url, group_id, default_repository_url, auto_deploy_disabled
 `
 
 type CreateProjectParams struct {
 	Name                 string         `json:"name"`
 	Description          sql.NullString `json:"description"`
 	DefaultRepositoryUrl string         `json:"default_repository_url"`
+	AutoDeployDisabled   int64          `json:"auto_deploy_disabled"`
 }
 
 func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (Project, error) {
-	row := q.db.QueryRowContext(ctx, createProject, arg.Name, arg.Description, arg.DefaultRepositoryUrl)
+	row := q.db.QueryRowContext(ctx, createProject,
+		arg.Name,
+		arg.Description,
+		arg.DefaultRepositoryUrl,
+		arg.AutoDeployDisabled,
+	)
 	var i Project
 	err := row.Scan(
 		&i.ID,
@@ -73,6 +79,7 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (P
 		&i.DiscordWebhookUrl,
 		&i.GroupID,
 		&i.DefaultRepositoryUrl,
+		&i.AutoDeployDisabled,
 	)
 	return i, err
 }
@@ -87,7 +94,7 @@ func (q *Queries) DeleteProject(ctx context.Context, id int64) error {
 }
 
 const getProject = `-- name: GetProject :one
-SELECT id, name, description, created_at, lifecycle_id, slack_webhook_url, notify_emails, gotify_url, gotify_token, discord_webhook_url, group_id, default_repository_url FROM projects WHERE id = ?
+SELECT id, name, description, created_at, lifecycle_id, slack_webhook_url, notify_emails, gotify_url, gotify_token, discord_webhook_url, group_id, default_repository_url, auto_deploy_disabled FROM projects WHERE id = ?
 `
 
 func (q *Queries) GetProject(ctx context.Context, id int64) (Project, error) {
@@ -106,6 +113,7 @@ func (q *Queries) GetProject(ctx context.Context, id int64) (Project, error) {
 		&i.DiscordWebhookUrl,
 		&i.GroupID,
 		&i.DefaultRepositoryUrl,
+		&i.AutoDeployDisabled,
 	)
 	return i, err
 }
@@ -170,7 +178,7 @@ func (q *Queries) ListProjectDeploymentIDs(ctx context.Context, projectID int64)
 }
 
 const listProjects = `-- name: ListProjects :many
-SELECT id, name, description, created_at, lifecycle_id, slack_webhook_url, notify_emails, gotify_url, gotify_token, discord_webhook_url, group_id, default_repository_url FROM projects ORDER BY created_at DESC
+SELECT id, name, description, created_at, lifecycle_id, slack_webhook_url, notify_emails, gotify_url, gotify_token, discord_webhook_url, group_id, default_repository_url, auto_deploy_disabled FROM projects ORDER BY created_at DESC
 `
 
 func (q *Queries) ListProjects(ctx context.Context) ([]Project, error) {
@@ -195,6 +203,7 @@ func (q *Queries) ListProjects(ctx context.Context) ([]Project, error) {
 			&i.DiscordWebhookUrl,
 			&i.GroupID,
 			&i.DefaultRepositoryUrl,
+			&i.AutoDeployDisabled,
 		); err != nil {
 			return nil, err
 		}
@@ -210,7 +219,7 @@ func (q *Queries) ListProjects(ctx context.Context) ([]Project, error) {
 }
 
 const listProjectsPaginated = `-- name: ListProjectsPaginated :many
-SELECT id, name, description, created_at, lifecycle_id, slack_webhook_url, notify_emails, gotify_url, gotify_token, discord_webhook_url, group_id, default_repository_url FROM projects ORDER BY created_at DESC
+SELECT id, name, description, created_at, lifecycle_id, slack_webhook_url, notify_emails, gotify_url, gotify_token, discord_webhook_url, group_id, default_repository_url, auto_deploy_disabled FROM projects ORDER BY created_at DESC
 LIMIT ? OFFSET ?
 `
 
@@ -241,6 +250,7 @@ func (q *Queries) ListProjectsPaginated(ctx context.Context, arg ListProjectsPag
 			&i.DiscordWebhookUrl,
 			&i.GroupID,
 			&i.DefaultRepositoryUrl,
+			&i.AutoDeployDisabled,
 		); err != nil {
 			return nil, err
 		}
@@ -285,14 +295,16 @@ func (q *Queries) SetProjectLifecycle(ctx context.Context, arg SetProjectLifecyc
 
 const updateProject = `-- name: UpdateProject :one
 UPDATE projects SET name = ?1, description = ?2,
-    default_repository_url = COALESCE(CAST(?3 AS TEXT), default_repository_url)
-WHERE id = ?4 RETURNING id, name, description, created_at, lifecycle_id, slack_webhook_url, notify_emails, gotify_url, gotify_token, discord_webhook_url, group_id, default_repository_url
+    default_repository_url = COALESCE(CAST(?3 AS TEXT), default_repository_url),
+    auto_deploy_disabled = COALESCE(CAST(?4 AS INTEGER), auto_deploy_disabled)
+WHERE id = ?5 RETURNING id, name, description, created_at, lifecycle_id, slack_webhook_url, notify_emails, gotify_url, gotify_token, discord_webhook_url, group_id, default_repository_url, auto_deploy_disabled
 `
 
 type UpdateProjectParams struct {
 	Name                 string         `json:"name"`
 	Description          sql.NullString `json:"description"`
 	DefaultRepositoryUrl sql.NullString `json:"default_repository_url"`
+	AutoDeployDisabled   sql.NullInt64  `json:"auto_deploy_disabled"`
 	ID                   int64          `json:"id"`
 }
 
@@ -301,6 +313,7 @@ func (q *Queries) UpdateProject(ctx context.Context, arg UpdateProjectParams) (P
 		arg.Name,
 		arg.Description,
 		arg.DefaultRepositoryUrl,
+		arg.AutoDeployDisabled,
 		arg.ID,
 	)
 	var i Project
@@ -317,6 +330,7 @@ func (q *Queries) UpdateProject(ctx context.Context, arg UpdateProjectParams) (P
 		&i.DiscordWebhookUrl,
 		&i.GroupID,
 		&i.DefaultRepositoryUrl,
+		&i.AutoDeployDisabled,
 	)
 	return i, err
 }

@@ -451,7 +451,7 @@ func newRouter(
 		rh := handler.NewReleaseHandler(repo, handler.ReleaseGitHooks{
 			ReviewPanel: gitStepH.ReleaseGitReviewPanel,
 			ApplyImport: gitStepH.ApplyGitImportInTx,
-		})
+		}).SetRunner(rnr)
 
 		dh := handler.NewDeploymentHandler(repo, rnr)
 		artifactGateH := handler.NewArtifactGateHandler(repo, rnr)
@@ -1032,7 +1032,7 @@ func newRouter(
 		ar.Delete("/templates/{id}", api.EmptyBody(apiTplH.DeleteTemplate))
 		ar.Get("/templates/{id}/history", apiTplH.ListTemplateHistory)
 
-		apiRelH := api.NewReleaseHandler(repo)
+		apiRelH := api.NewReleaseHandler(repo).SetRunner(rnr)
 		apiDepH := api.NewDeploymentHandler(repo, rnr)
 		artifactGateH := handler.NewArtifactGateHandler(repo, rnr)
 		apiRunbookH := api.NewRunbookHandler(repo, rnr)

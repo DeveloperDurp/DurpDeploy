@@ -172,6 +172,15 @@
   },
   {
     "rule": "G118",
+    "file": "internal/handler/release_auto_deploy.go",
+    "line": "48",
+    "source_sha256": "072c560d217b091012c1f11f8e7e4ac2e1c5c0f18f4267c11e6a568f2c403c23",
+    "owner": "DeveloperDurp",
+    "expires": "2027-01-01",
+    "reason": "Detached persisted auto-deployment must outlive its release creation HTTP request. DeploymentRunner.Run owns cancel registration; Cancel and KillAll cancel/drain work. Evidence: runner_control.go, shutdown_test.go, release_auto_deploy_e2e_test.go."
+  },
+  {
+    "rule": "G118",
     "file": "internal/handler/api/runbook_retry.go",
     "line": "77",
     "source_sha256": "dc242dc507d18f8d5fdb9b5e607f39f1a890669b0cf634be50c5fee1723e6f13",
@@ -470,8 +479,8 @@
   {
     "rule": "G710",
     "file": "internal/handler/release.go",
-    "line": "225",
-    "source_sha256": "59c64d78a53ef818d5f6b4943f924375263352d22501ef22053be732aaaf0689",
+    "line": "233",
+    "source_sha256": "c7627270096a353c02c8178d14e428f54c7a3a0db6c3022e7a13f6e749f04a1c",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "Existing delete redirect retains a fixed /projects/ path prefix and an ID validated as int64 by parseProjectID. Extracting release creation moved this redirect without changing its destination. Evidence: release.go DeleteRelease, project.go parseProjectID, release deletion/E2E tests."
@@ -479,8 +488,8 @@
   {
     "rule": "G710",
     "file": "internal/handler/release_create.go",
-    "line": "167",
-    "source_sha256": "5b47a0eabe32c0b88daf45c75f68f913570c4c1841e7c7fb885f8adec4ad5068",
+    "line": "168",
+    "source_sha256": "83e29eb1e43b5e71716545098699a9760d4d7203ff3a0721ef9b6aa1cd685f4f",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "Release creation uses fixed same-origin release list and ArgoCD sync paths. The URLs contain only numeric project, release, and optional environment IDs. An arbitrary return_to value leaves the release list path in effect. See TestReleaseDeferredPackageAPIWebE2E, TestArgoReleaseReturnTargetIsFixedAPIWebE2E, and TestArgoOnboardingDeploymentAPIWebE2E."
@@ -515,8 +524,8 @@
   {
     "rule": "G710",
     "file": "internal/handler/project.go",
-    "line": "452",
-    "source_sha256": "648dcd2d3f7978c317082c77723da16c7474d5eeb7fe2325f59aa794bbd003c8",
+    "line": "481",
+    "source_sha256": "5b92e3d9926242fe85b467d8ccc5f589cb7ca6dc71226ad6bdbcb9ae0625ba58",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "The page navigation helper accepts only server-built destinations from project updates and member removal. Every destination is /projects or a fixed project path containing an int64 ID from parseProjectID."
@@ -524,8 +533,8 @@
   {
     "rule": "G710",
     "file": "internal/handler/project.go",
-    "line": "284",
-    "source_sha256": "648dcd2d3f7978c317082c77723da16c7474d5eeb7fe2325f59aa794bbd003c8",
+    "line": "294",
+    "source_sha256": "5b92e3d9926242fe85b467d8ccc5f589cb7ca6dc71226ad6bdbcb9ae0625ba58",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "The redirect uses a fixed /projects/ path prefix and an ID parsed as int64 by parseProjectID. The destination remains on the same origin. Evidence: ProjectHandler.UpdateProjectNotifications and parseProjectID."

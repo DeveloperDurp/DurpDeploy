@@ -13,17 +13,25 @@ import (
 	"durpdeploy/internal/handler"
 	"durpdeploy/internal/provenance"
 	"durpdeploy/internal/repository"
+	"durpdeploy/internal/runner"
 )
 
 const releaseNotFoundMessage = "Release not found"
 const invalidReleaseIDMessage = "Invalid release ID"
 
 type ReleaseHandler struct {
-	repo *repository.Repository
+	repo   *repository.Repository
+	runner *runner.DeploymentRunner
 }
 
 func NewReleaseHandler(repo *repository.Repository) *ReleaseHandler {
 	return &ReleaseHandler{repo: repo}
+}
+
+// SetRunner attaches the deployment runner used for stage-1 auto-deployments.
+func (h *ReleaseHandler) SetRunner(r *runner.DeploymentRunner) *ReleaseHandler {
+	h.runner = r
+	return h
 }
 
 // releaseWithVariables is the JSON shape returned by GetRelease.

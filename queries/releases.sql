@@ -41,6 +41,12 @@ ORDER BY created_at DESC;
 -- name: GetRelease :one
 SELECT * FROM releases WHERE id = ?;
 
+-- name: GetReleaseProjectLifecycle :one
+SELECT p.lifecycle_id
+FROM releases r
+JOIN projects p ON p.id = r.project_id
+WHERE r.id = ?;
+
 -- name: GetDeploymentRelease :one
 SELECT * FROM releases WHERE id = ? AND kind = 'deployment';
 

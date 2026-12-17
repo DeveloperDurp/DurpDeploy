@@ -2,6 +2,7 @@ package pages
 
 import (
 	"durpdeploy/internal/db"
+	"durpdeploy/internal/repository"
 	"durpdeploy/views/layouts"
 	"fmt"
 	"strconv"
@@ -28,7 +29,7 @@ templ ProjectSettingsSection(id string, title string, open bool) {
 	</details>
 }
 
-templ ProjectForm(project db.Project, isEdit bool, errorMsg string, lifecycles []db.Lifecycle, groups []db.ListAccessibleProjectGroupsRow, members []db.ListProjectMembersRow, availableUsers []db.ListUsersRow, canManage bool, gitSteps templ.Component) {
+templ ProjectForm(project db.Project, isEdit bool, errorMsg string, lifecycles []db.Lifecycle, groups []db.ListAccessibleProjectGroupsRow, members []db.ListProjectMembersRow, availableUsers []db.ListUsersRow, canManage bool, gitSteps templ.Component, autoDeploy repository.ProjectAutoDeployStatus) {
 	<div id="project-settings-panel" data-project-form class={ "w-full", templ.KV("max-w-2xl mx-auto", !isEdit) }>
 		<div class="page-header">
 			<h1 class="text-3xl font-bold">
@@ -53,7 +54,7 @@ templ ProjectForm(project db.Project, isEdit bool, errorMsg string, lifecycles [
 		if isEdit {
 			<div class="space-y-3">
 				@ProjectSettingsSection("project-details", "Project Details", true) {
-					@projectFields(project, isEdit, errorMsg, lifecycles, groups, canManage)
+					@projectFields(project, isEdit, errorMsg, lifecycles, groups, canManage, autoDeploy)
 				}
 				if gitSteps != nil {
 					@gitSteps
@@ -78,12 +79,12 @@ templ ProjectForm(project db.Project, isEdit bool, errorMsg string, lifecycles [
 				}
 			</div>
 		} else {
-			@projectFields(project, isEdit, errorMsg, lifecycles, groups, canManage)
+			@projectFields(project, isEdit, errorMsg, lifecycles, groups, canManage, autoDeploy)
 		}
 	</div>
 }
 
-templ projectFields(project db.Project, isEdit bool, errorMsg string, lifecycles []db.Lifecycle, groups []db.ListAccessibleProjectGroupsRow, canManage bool) {
+templ projectFields(project db.Project, isEdit bool, errorMsg string, lifecycles []db.Lifecycle, groups []db.ListAccessibleProjectGroupsRow, canManage bool, autoDeploy repository.ProjectAutoDeployStatus) {
 	<form
 		x-data="projectSaveFeedback"
 		x-on:make-toast.camel="notify"
@@ -204,6 +205,40 @@ templ projectFields(project db.Project, isEdit bool, errorMsg string, lifecycles
 				</label>
 				<textarea id="project-description" name="description" class="textarea textarea-bordered" rows="3">{ project.Description.String }</textarea>
 			</div>
+			<div class="form-control">
+				<span class="label">
+					<span class="label-text">Automatic deployments</span>
+				</span>
+				<input type="hidden" name="auto_deploy_disabled_present" value="1"/>
+				<label class="cursor-pointer flex items-center gap-2">
+					<input
+						id="project-auto-deploy-disabled"
+						type="checkbox"
+						name="auto_deploy_disabled"
+						value="true"
+						class="checkbox checkbox-sm"
+						checked?={ project.AutoDeployDisabled != 0 }
+						aria-describedby="project-auto-deploy-help"
+					/>
+					<span class="text-sm">Disable automatic deployments for this project</span>
+				</label>
+				<p id="project-auto-deploy-help" class="text-sm opacity-70 mt-1" data-project-auto-deploy-status>
+					if !isEdit {
+						Optional. Prevents lifecycle stage 1 from automatically deploying new releases for this project.
+					} else if autoDeploy.Enabled {
+						Enabled via lifecycle stage 1 ({ autoDeploy.EnvironmentName }).
+						if autoDeploy.RequiresApproval {
+							Approval required.
+						}
+					} else if autoDeploy.LifecycleEnabled && autoDeploy.ProjectDisabled {
+						Disabled for this project (lifecycle stage 1 enables { autoDeploy.EnvironmentName }).
+					} else if autoDeploy.Reason != "" {
+						{ autoDeploy.Reason }
+					} else {
+						Follows the assigned lifecycle stage 1 policy.
+					}
+				</p>
+			</div>
 		</div>
 	</form>
 }
@@ -221,7 +256,7 @@ templ resourceFormDialog(title string, selector string, width string) {
 	</dialog>
 }
 
-templ ProjectFormPage(project db.Project, isEdit bool, errorMsg string, lifecycles []db.Lifecycle, groups []db.ListAccessibleProjectGroupsRow, members []db.ListProjectMembersRow, availableUsers []db.ListUsersRow, canManage bool, currentPath string, gitSteps templ.Component) {
+templ ProjectFormPage(project db.Project, isEdit bool, errorMsg string, lifecycles []db.Lifecycle, groups []db.ListAccessibleProjectGroupsRow, members []db.ListProjectMembersRow, availableUsers []db.ListUsersRow, canManage bool, currentPath string, gitSteps templ.Component, autoDeploy repository.ProjectAutoDeployStatus) {
 	if !CanWrite(ctx) {
 		@ViewerForbiddenMessage(
 			projectFormTitle(isEdit),
@@ -243,7 +278,7 @@ templ ProjectFormPage(project db.Project, isEdit bool, errorMsg string, lifecycl
 		}
 	} else {
 		@layouts.Base("Project Form", currentPath) {
-			@ProjectForm(project, isEdit, errorMsg, lifecycles, groups, members, availableUsers, canManage, gitSteps)
+			@ProjectForm(project, isEdit, errorMsg, lifecycles, groups, members, availableUsers, canManage, gitSteps, autoDeploy)
 		}
 	}
 }

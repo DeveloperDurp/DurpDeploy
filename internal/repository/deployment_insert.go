@@ -110,6 +110,8 @@ func (r *Repository) createDeployment(
 	return r.createDeploymentWithSelection(ctx, q, arg, nil)
 }
 
+var errDeploymentLifecycleChanged = errors.New("deployment lifecycle changed")
+
 func (r *Repository) createDeploymentWithSelection(
 	ctx context.Context,
 	q *db.Queries,

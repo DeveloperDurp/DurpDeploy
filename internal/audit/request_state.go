@@ -21,6 +21,8 @@ type requestState struct {
 	gitImportSHA         string
 	gitImportConfirmed   bool
 	projectGroupChange   map[string]any
+	lifecycleStagePolicy map[string]any
+	projectAutoDeploy    map[string]any
 	stepRetry            map[string]any
 	deletedRunbook       db.Runbook
 	suppress             bool
@@ -102,6 +104,34 @@ func SetProjectGroupChange(
 			"id":       id,
 			"name":     name,
 			"group_id": groupID,
+		}
+	}
+}
+
+// SetLifecycleStagePolicy records persisted lifecycle stage policy fields in audit details.
+func SetLifecycleStagePolicy(r *http.Request, stage db.LifecycleStage) {
+	if state, ok := r.Context().Value(requestStateKey{}).(*requestState); ok {
+		state.lifecycleStagePolicy = map[string]any{
+			"stage_id":          stage.ID,
+			"lifecycle_id":      stage.LifecycleID,
+			"environment_id":    stage.EnvironmentID,
+			"sort_order":        stage.SortOrder,
+			"requires_approval": stage.RequiresApproval != 0,
+			"auto_deploy":       stage.AutoDeploy != 0,
+		}
+	}
+}
+
+// SetProjectAutoDeployDisabled records the persisted project auto-deploy opt-out flag.
+func SetProjectAutoDeployDisabled(
+	r *http.Request,
+	projectID int64,
+	disabled bool,
+) {
+	if state, ok := r.Context().Value(requestStateKey{}).(*requestState); ok {
+		state.projectAutoDeploy = map[string]any{
+			"project_id":           projectID,
+			"auto_deploy_disabled": disabled,
 		}
 	}
 }

@@ -2219,3 +2219,26 @@ Settings changes record an `update_metrics_settings` audit event.
 Operators can also bind a dedicated internal listener at startup with `DURPDEPLOY_METRICS_LISTEN_ADDR` or `metrics.listen_addr`.
 That listener serves `GET /metrics` and returns `404` if an administrator disables metrics through the API or `/admin/metrics`.
 The bind address is startup-only and cannot be changed through the API or web interface.
+
+## Stage 1 auto-deployment
+
+Global administrators can enable automatic stage 1 deployments on a lifecycle.
+Each lifecycle stage defaults to `auto_deploy` off (`0`).
+Each project defaults to `auto_deploy_disabled` set to `false` so it follows its lifecycle policy.
+
+- Set `auto_deploy: true` on stage 1 with `POST /api/v1/lifecycles/{id}/stages` or `PATCH /api/v1/lifecycles/{id}/stages/{stageId}`.
+- If you try to enable `auto_deploy` on stage 2 or higher, the API returns `422`.
+- If you try to reorder an `auto_deploy` stage out of stage 1, the API returns `422`.
+- Disable `auto_deploy` on stage 1 before you move that stage to another position.
+
+Project Maintainers and Administrators can disable automatic deployments for one project without changing its lifecycle.
+Send `auto_deploy_disabled: true` in `POST /api/v1/projects` or `PUT /api/v1/projects/{id}`.
+Omit `auto_deploy_disabled` or send `null` on `PUT` to keep the current project setting.
+Read `auto_deploy_disabled` and `auto_deploy` in `GET /api/v1/projects/{id}` to inspect the resolved state.
+
+When you create a release with `POST /api/v1/projects/{id}/releases`, DurpDeploy checks the resolved stage 1 policy.
+If stage 1 enables `auto_deploy`, `auto_deploy_disabled` is `false`, and the project has no ArgoCD targets, DurpDeploy creates a stage 1 deployment.
+If stage 1 also sets `requires_approval`, the deployment starts in `pending_approval` status.
+Idempotent release replays, release refreshes, and setting changes do not trigger deployments for older releases.
+If deployment creation fails, DurpDeploy keeps the created release snapshot and logs the error.
+Each auto-triggered deployment records an `auto_deploy_release` audit entry.

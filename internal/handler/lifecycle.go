@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"durpdeploy/internal/audit"
 	"durpdeploy/internal/auth"
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/repository"
@@ -290,14 +291,17 @@ func (h *LifecycleHandler) AddStage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if _, err := h.repo.CreateLifecycleStage(
+	stage, err := h.repo.CreateLifecycleStage(
 		r.Context(),
 		db.CreateLifecycleStageParams{
 			LifecycleID:   id,
 			EnvironmentID: envID,
 		},
-	); err != nil {
+	)
+	if err != nil {
 		switch {
+		case errors.Is(err, repository.ErrLifecycleAutoDeployStageNotFirst):
+			http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 		case errors.Is(err, repository.ErrLifecycleEnvironmentExists),
 			errors.Is(err, repository.ErrLifecycleSortOrderConflict),
 			IsUniqueViolation(err):
@@ -313,6 +317,7 @@ func (h *LifecycleHandler) AddStage(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	audit.SetLifecycleStagePolicy(r, stage)
 
 	http.Redirect(
 		w,
@@ -335,10 +340,15 @@ func (h *LifecycleHandler) DeleteStage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.repo.Queries.DeleteLifecycleStage(
+	if err := h.repo.DeleteLifecycleStage(
 		r.Context(),
+		id,
 		stageID,
 	); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "Stage not found", http.StatusNotFound)
+			return
+		}
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -380,9 +390,16 @@ func (h *LifecycleHandler) ReorderStage(
 	if err := h.repo.MoveLifecycleStage(
 		r.Context(), id, stageID, direction == "up",
 	); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
 			http.Error(w, "Stage not found", http.StatusNotFound)
-		} else {
+		case errors.Is(err, repository.ErrLifecycleAutoDeployStageNotFirst):
+			if r.Header.Get(hxRequestHeader) == "true" {
+				SetToastHeader(w, "error", err.Error())
+				w.Header().Set("HX-Reswap", "none")
+			}
+			http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+		default:
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 		}
 		return
@@ -399,6 +416,11 @@ func (h *LifecycleHandler) ReorderStage(
 func (h *LifecycleHandler) UpdateLifecycleStage(
 	w http.ResponseWriter, r *http.Request,
 ) {
+	lifecycleID, err := parseLifecycleID(r)
+	if err != nil {
+		http.Error(w, invalidLifecycleIDMessage, http.StatusBadRequest)
+		return
+	}
 	idStr := chi.URLParam(r, "stageId")
 	id, err := strconv.ParseInt(idStr, 10, 64)
 	if err != nil {
@@ -409,31 +431,35 @@ func (h *LifecycleHandler) UpdateLifecycleStage(
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	requires := isTruthy(r.FormValue("requires_approval"))
-	var reqApproval int64
-	if requires {
-		reqApproval = 1
+	var update repository.LifecycleStageUpdate
+	if r.Form.Has("requires_approval") {
+		v := boolToInt64(isTruthy(r.FormValue("requires_approval")))
+		update.RequiresApproval = &v
+	}
+	if r.Form.Has("auto_deploy") {
+		v := boolToInt64(isTruthy(r.FormValue("auto_deploy")))
+		update.AutoDeploy = &v
 	}
 
-	stage, err := h.repo.Queries.GetLifecycleStage(r.Context(), id)
+	stage, err := h.repo.UpdateLifecycleStage(
+		r.Context(), lifecycleID, id, update,
+	)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			http.Error(w, "Stage not found", http.StatusNotFound)
+		case errors.Is(err, repository.ErrLifecycleAutoDeployStageNotFirst):
+			if r.Header.Get(hxRequestHeader) == "true" {
+				SetToastHeader(w, "error", err.Error())
+				w.Header().Set("HX-Reswap", "none")
+			}
+			http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+		default:
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+		}
 		return
 	}
-
-	if _, err := h.repo.Queries.UpdateLifecycleStage(
-		r.Context(),
-		db.UpdateLifecycleStageParams{
-			ID:               id,
-			EnvironmentID:    stage.EnvironmentID,
-			SortOrder:        stage.SortOrder,
-			RequiresApproval: reqApproval,
-		},
-	); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	stage.RequiresApproval = reqApproval
+	audit.SetLifecycleStagePolicy(r, stage)
 
 	if r.Header.Get(hxRequestHeader) != "true" {
 		http.Redirect(
@@ -470,11 +496,24 @@ func (h *LifecycleHandler) UpdateLifecycleStage(
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	if r.Header.Get("HX-Target") != "lifecycle-stages" {
+		// Desktop row swaps update only <tr>; trigger the shared container
+		// refresh so the hidden mobile toggle list stays synchronized if the
+		// viewport is resized without reloading.
+		w.Header().Set("HX-Trigger-After-Swap", "mobile-stage-updated")
+	}
 	view := pages.LifecycleStageView{Stage: stage, Environment: env}
 	if err := pages.LifecycleStageRow(lc, idx, len(stages), view).
 		Render(r.Context(), w); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
+}
+
+func boolToInt64(v bool) int64 {
+	if v {
+		return 1
+	}
+	return 0
 }
 
 func parseLifecycleID(r *http.Request) (int64, error) {

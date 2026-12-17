@@ -5908,6 +5908,12 @@
               "$ref": "#/definitions/RequestEntityTooLargeError"
             }
           },
+          "422": {
+            "description": "Validation error response.",
+            "schema": {
+              "$ref": "#/definitions/ValidationError"
+            }
+          },
           "500": {
             "description": "Server error response.",
             "schema": {
@@ -5991,6 +5997,12 @@
             "description": "Request body exceeds the 4 MiB encoded byte ceiling.",
             "schema": {
               "$ref": "#/definitions/RequestEntityTooLargeError"
+            }
+          },
+          "422": {
+            "description": "Validation error response.",
+            "schema": {
+              "$ref": "#/definitions/ValidationError"
             }
           },
           "500": {
@@ -6092,6 +6104,12 @@
               "$ref": "#/definitions/RequestEntityTooLargeError"
             }
           },
+          "422": {
+            "description": "Validation error response.",
+            "schema": {
+              "$ref": "#/definitions/ValidationError"
+            }
+          },
           "500": {
             "description": "Server error response.",
             "schema": {
@@ -6156,6 +6174,12 @@
             "description": "Forbidden error response.",
             "schema": {
               "$ref": "#/definitions/ForbiddenError"
+            }
+          },
+          "404": {
+            "description": "Not found error response.",
+            "schema": {
+              "$ref": "#/definitions/NotFoundError"
             }
           },
           "413": {
@@ -17039,6 +17063,12 @@
       "type": "object",
       "title": "CreateProjectRequest is the body for project creation.",
       "properties": {
+        "auto_deploy_disabled": {
+          "description": "When true, prevents lifecycle stage 1 auto-deploy for this project.\nOmit or send null on update to preserve the current setting.",
+          "type": "boolean",
+          "x-go-name": "AutoDeployDisabled",
+          "x-nullable": true
+        },
         "default_repository_url": {
           "description": "Public HTTPS repository URL for future releases. Omit or send null to\npreserve the value on update. Send an empty string to clear it.",
           "type": "string",
@@ -19080,6 +19110,11 @@
       "type": "object",
       "title": "LifecycleStage is a single stage in a lifecycle.",
       "properties": {
+        "auto_deploy": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "AutoDeploy"
+        },
         "environment_id": {
           "type": "integer",
           "format": "int64",
@@ -19122,6 +19157,11 @@
       "type": "object",
       "title": "LifecycleStageRequest is the body for add/update lifecycle stage.",
       "properties": {
+        "auto_deploy": {
+          "description": "Enable automatic deployment on new release creation. Allowed on stage 1 only.",
+          "type": "boolean",
+          "x-go-name": "AutoDeploy"
+        },
         "environment_id": {
           "type": "integer",
           "format": "int64",
@@ -20111,6 +20151,12 @@
       "type": "object",
       "title": "ProjectRequest is the body for project updates.",
       "properties": {
+        "auto_deploy_disabled": {
+          "description": "When true, prevents lifecycle stage 1 auto-deploy for this project.\nOmit or send null on update to preserve the current setting.",
+          "type": "boolean",
+          "x-go-name": "AutoDeployDisabled",
+          "x-nullable": true
+        },
         "default_repository_url": {
           "description": "Public HTTPS repository URL for future releases. Omit or send null to\npreserve the value on update. Send an empty string to clear it.",
           "type": "string",
@@ -20135,10 +20181,53 @@
       "x-go-name": "swaggerProjectRequest",
       "x-go-package": "durpdeploy/internal/handler/api"
     },
+    "ProjectAutoDeployStatus": {
+      "type": "object",
+      "title": "ProjectAutoDeployStatus summarizes whether newly created releases for a\nproject automatically deploy to stage 1 of its lifecycle.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "x-go-name": "Enabled"
+        },
+        "environment_id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "EnvironmentID"
+        },
+        "environment_name": {
+          "type": "string",
+          "x-go-name": "EnvironmentName"
+        },
+        "lifecycle_enabled": {
+          "type": "boolean",
+          "x-go-name": "LifecycleEnabled"
+        },
+        "project_disabled": {
+          "type": "boolean",
+          "x-go-name": "ProjectDisabled"
+        },
+        "reason": {
+          "type": "string",
+          "x-go-name": "Reason"
+        },
+        "requires_approval": {
+          "type": "boolean",
+          "x-go-name": "RequiresApproval"
+        }
+      },
+      "x-go-package": "durpdeploy/internal/repository"
+    },
     "ProjectResponse": {
       "type": "object",
       "title": "ProjectResponse is the JSON shape for a project.",
       "properties": {
+        "auto_deploy": {
+          "$ref": "#/definitions/ProjectAutoDeployStatus"
+        },
+        "auto_deploy_disabled": {
+          "type": "boolean",
+          "x-go-name": "AutoDeployDisabled"
+        },
         "created_at": {
           "type": "integer",
           "format": "int64",

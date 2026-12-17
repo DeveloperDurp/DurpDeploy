@@ -13,6 +13,7 @@ import (
 
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/repository"
+	"durpdeploy/internal/runner"
 	"durpdeploy/views/pages"
 )
 
@@ -35,6 +36,7 @@ type ReleaseGitHooks struct {
 
 type ReleaseHandler struct {
 	repo     *repository.Repository
+	runner   *runner.DeploymentRunner
 	gitHooks ReleaseGitHooks
 }
 
@@ -47,6 +49,12 @@ func NewReleaseHandler(
 		gitHooks = hooks[0]
 	}
 	return &ReleaseHandler{repo: repo, gitHooks: gitHooks}
+}
+
+// SetRunner attaches the deployment runner used for stage-1 auto-deployments.
+func (h *ReleaseHandler) SetRunner(r *runner.DeploymentRunner) *ReleaseHandler {
+	h.runner = r
+	return h
 }
 
 func (h *ReleaseHandler) ListReleases(w http.ResponseWriter, r *http.Request) {

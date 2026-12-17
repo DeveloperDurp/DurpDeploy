@@ -75,6 +75,16 @@ func (h *ProjectHandler) GetProject(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Unable to load ArgoCD targets", 500)
 		return
 	}
+	envNames := make(map[int64]string, len(data.envsByID))
+	for envID, env := range data.envsByID {
+		envNames[envID] = env.Name
+	}
+	panel.AutoDeploy = repository.ResolveProjectAutoDeployStatus(
+		project,
+		data.stages[project.LifecycleID.Int64],
+		envNames,
+		len(panel.ArgoTargets) > 0,
+	)
 	for _, target := range panel.ArgoTargets {
 		if slices.ContainsFunc(
 			panel.Stages,

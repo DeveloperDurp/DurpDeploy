@@ -191,6 +191,7 @@ case ${1:?usage: ci_test_shard.sh SUITE} in
       '^TestSelfPasswordChange(MFAHandoff)?BrowserE2E$'
       '^TestSecurityRecoveryRegenerationBrowserE2E$'
       '^Test(LifecycleVariables|LifecycleLiveScope|LifecyclePageNavigation|LifecycleStageOrder|NotificationCredentialForms|NotificationCardsViewer|NotificationValidationPreservesForm|NotificationRecipientValidation|SMTPPlaintextWarning)BrowserE2E$'
+      '^TestReleaseAutoDeployBrowserE2E$'
       '^TestAdminMetricsBrowserE2E$'
     )
     api_checks=(

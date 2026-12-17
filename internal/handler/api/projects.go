@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 
+	"durpdeploy/internal/audit"
 	"durpdeploy/internal/auth"
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/handler"
@@ -29,6 +30,7 @@ type projectRequest struct {
 	Description          string  `json:"description"`
 	LifecycleID          int64   `json:"lifecycle_id"`
 	DefaultRepositoryURL *string `json:"default_repository_url"`
+	AutoDeployDisabled   *bool   `json:"auto_deploy_disabled"`
 }
 
 type createProjectRequest struct {
@@ -49,6 +51,8 @@ type projectNotificationsRequest struct {
 
 type projectResponse struct {
 	ReleaseAvailability         *repository.ProjectReleaseAvailability `json:"release_availability,omitempty"`
+	AutoDeploy                  *repository.ProjectAutoDeployStatus    `json:"auto_deploy,omitempty"`
+	AutoDeployDisabled          bool                                   `json:"auto_deploy_disabled"`
 	SlackWebhookURLConfigured   bool                                   `json:"slack_webhook_url_configured"`
 	GotifyTokenConfigured       bool                                   `json:"gotify_token_configured"`
 	DiscordWebhookURLConfigured bool                                   `json:"discord_webhook_url_configured"`
@@ -88,6 +92,7 @@ func toProjectResponse(
 		CreatedAt:                   p.CreatedAt,
 		LifecycleID:                 lcID,
 		GroupID:                     groupID,
+		AutoDeployDisabled:          p.AutoDeployDisabled != 0,
 		SlackWebhookURL:             "",
 		SlackWebhookURLConfigured:   p.SlackWebhookUrl.String != "",
 		NotifyEmails:                p.NotifyEmails.String,
@@ -250,6 +255,7 @@ func (h *ProjectHandler) CreateProject(w http.ResponseWriter, r *http.Request) {
 			String: req.Description,
 			Valid:  req.Description != "",
 		},
+		AutoDeployDisabled: lifecycleStageApproval(req.AutoDeployDisabled, 0),
 	}
 
 	created, err := h.repo.CreateProject(
@@ -292,11 +298,16 @@ func (h *ProjectHandler) CreateProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	RespondJSON(
-		w,
-		http.StatusCreated,
-		toProjectResponse(created, h.repo.NewScrubber(nil)),
+	audit.SetProjectAutoDeployDisabled(
+		r, created.ID, created.AutoDeployDisabled != 0,
 	)
+	item := toProjectResponse(created, h.repo.NewScrubber(nil))
+	if status, err := h.repo.ProjectAutoDeployStatus(
+		r.Context(), created,
+	); err == nil {
+		item.AutoDeploy = &status
+	}
+	RespondJSON(w, http.StatusCreated, item)
 }
 
 // swagger:route GET /projects/{id} projects getProject
@@ -347,6 +358,12 @@ func (h *ProjectHandler) GetProject(w http.ResponseWriter, r *http.Request) {
 	item := toProjectResponse(project, h.repo.NewScrubber(nil))
 	state := availability[project.ID]
 	item.ReleaseAvailability = &state
+	autoDeploy, err := h.repo.ProjectAutoDeployStatus(r.Context(), project)
+	if err != nil {
+		RespondError(w, 500, "could not load auto-deploy status")
+		return
+	}
+	item.AutoDeploy = &autoDeploy
 	RespondJSON(w, http.StatusOK, item)
 }
 
@@ -402,6 +419,14 @@ func (h *ProjectHandler) UpdateProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var autoDeployDisabled sql.NullInt64
+	if req.AutoDeployDisabled != nil {
+		autoDeployDisabled = sql.NullInt64{
+			Int64: lifecycleStageApproval(req.AutoDeployDisabled, 0),
+			Valid: true,
+		}
+	}
+
 	updated, err := handler.UpdateProjectWithLifecycle(
 		r.Context(),
 		h.repo,
@@ -413,6 +438,7 @@ func (h *ProjectHandler) UpdateProject(w http.ResponseWriter, r *http.Request) {
 				String: req.Description,
 				Valid:  req.Description != "",
 			},
+			AutoDeployDisabled: autoDeployDisabled,
 		},
 		req.LifecycleID,
 	)
@@ -438,11 +464,16 @@ func (h *ProjectHandler) UpdateProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	RespondJSON(
-		w,
-		http.StatusOK,
-		toProjectResponse(updated, h.repo.NewScrubber(nil)),
+	audit.SetProjectAutoDeployDisabled(
+		r, updated.ID, updated.AutoDeployDisabled != 0,
 	)
+	item := toProjectResponse(updated, h.repo.NewScrubber(nil))
+	if status, err := h.repo.ProjectAutoDeployStatus(
+		r.Context(), updated,
+	); err == nil {
+		item.AutoDeploy = &status
+	}
+	RespondJSON(w, http.StatusOK, item)
 }
 
 func (h *ProjectHandler) validateProjectRepositoryURL(

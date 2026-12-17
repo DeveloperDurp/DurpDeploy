@@ -526,6 +526,7 @@ type LifecycleStage struct {
 	EnvironmentID    int64 `json:"environment_id"`
 	SortOrder        int64 `json:"sort_order"`
 	RequiresApproval int64 `json:"requires_approval"`
+	AutoDeploy       int64 `json:"auto_deploy"`
 }
 
 type LifecycleVariable struct {
@@ -639,6 +640,7 @@ type Project struct {
 	DiscordWebhookUrl    sql.NullString `json:"discord_webhook_url"`
 	GroupID              sql.NullInt64  `json:"group_id"`
 	DefaultRepositoryUrl string         `json:"default_repository_url"`
+	AutoDeployDisabled   int64          `json:"auto_deploy_disabled"`
 }
 
 type ProjectArtifactRepository struct {

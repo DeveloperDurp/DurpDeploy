@@ -12,6 +12,7 @@ import (
 	"github.com/a-h/templ"
 	"github.com/go-chi/chi/v5"
 
+	"durpdeploy/internal/audit"
 	"durpdeploy/internal/auth"
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/provenance"
@@ -136,11 +137,13 @@ func (h *ProjectHandler) renderNewProjectForm(
 		return
 	}
 	page := pages.ProjectFormPage(project, false, errorMsg, lifecycles,
-		groups, nil, nil, false, r.URL.Path, nil)
+		groups, nil, nil, false, r.URL.Path, nil,
+		repository.ProjectAutoDeployStatus{})
 	if errorMsg != "" {
 		WriteFormError(w, r,
 			pages.ProjectForm(project, false, errorMsg, lifecycles,
-				groups, nil, nil, false, nil),
+				groups, nil, nil, false, nil,
+				repository.ProjectAutoDeployStatus{}),
 			page,
 		)
 		return
@@ -156,6 +159,9 @@ func (h *ProjectHandler) CreateProject(w http.ResponseWriter, r *http.Request) {
 	submitted := db.Project{
 		Name:        name,
 		Description: sql.NullString{String: desc, Valid: desc != ""},
+		AutoDeployDisabled: boolToInt64(
+			isTruthy(r.FormValue("auto_deploy_disabled")),
+		),
 	}
 	if lifecycleID, parseErr := strconv.ParseInt(
 		r.FormValue("lifecycle_id"),
@@ -195,6 +201,7 @@ func (h *ProjectHandler) CreateProject(w http.ResponseWriter, r *http.Request) {
 		Name:                 submitted.Name,
 		Description:          submitted.Description,
 		DefaultRepositoryUrl: submitted.DefaultRepositoryUrl,
+		AutoDeployDisabled:   submitted.AutoDeployDisabled,
 	}
 
 	created, err := h.repo.CreateProject(
@@ -222,6 +229,9 @@ func (h *ProjectHandler) CreateProject(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	audit.SetProjectAutoDeployDisabled(
+		r, created.ID, created.AutoDeployDisabled != 0,
+	)
 
 	destination := fmt.Sprintf("/projects/%d", created.ID)
 	if r.Header.Get(hxRequestHeader) == "true" {
@@ -352,9 +362,14 @@ func (h *ProjectHandler) EditProject(w http.ResponseWriter, r *http.Request) {
 	}
 
 	members, available, canManage := h.loadMembersContext(r, id)
+	autoDeploy, err := h.repo.ProjectAutoDeployStatus(r.Context(), project)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
 
 	w.Header().Set("Cache-Control", "no-store")
-	if err := pages.ProjectFormPage(project, true, "", lifecycles, nil, members, available, canManage, r.URL.Path, h.gitSteps(r.URL.Query().Get("section") == "git")).
+	if err := pages.ProjectFormPage(project, true, "", lifecycles, nil, members, available, canManage, r.URL.Path, h.gitSteps(r.URL.Query().Get("section") == "git"), autoDeploy).
 		Render(r.Context(), w); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
@@ -376,10 +391,16 @@ func (h *ProjectHandler) UpdateProject(w http.ResponseWriter, r *http.Request) {
 	}
 
 	desc := r.FormValue("description")
+	autoDeployDisabled := boolToInt64(
+		isTruthy(r.FormValue("auto_deploy_disabled")),
+	)
+	hasAutoDeployField := r.PostForm.Has("auto_deploy_disabled_present") ||
+		r.PostForm.Has("auto_deploy_disabled")
 	submitted := db.Project{
-		ID:          id,
-		Name:        strings.TrimSpace(r.FormValue("name")),
-		Description: sql.NullString{String: desc, Valid: desc != ""},
+		ID:                 id,
+		Name:               strings.TrimSpace(r.FormValue("name")),
+		Description:        sql.NullString{String: desc, Valid: desc != ""},
+		AutoDeployDisabled: autoDeployDisabled,
 	}
 	lifecycleID, err := projectLifecycleID(r)
 	submitted.LifecycleID = sql.NullInt64{
@@ -410,10 +431,15 @@ func (h *ProjectHandler) UpdateProject(w http.ResponseWriter, r *http.Request) {
 			String: submitted.DefaultRepositoryUrl,
 			Valid:  r.PostForm.Has("default_repository_url"),
 		},
+		AutoDeployDisabled: sql.NullInt64{
+			Int64: autoDeployDisabled,
+			Valid: hasAutoDeployField,
+		},
 	}
-	if _, err = UpdateProjectWithLifecycle(
+	updated, err := UpdateProjectWithLifecycle(
 		r.Context(), h.repo, params, lifecycleID,
-	); err != nil {
+	)
+	if err != nil {
 		if errors.Is(err, ErrLifecycleAssignmentForbidden) ||
 			errors.Is(err, ErrLifecycleRemovalForbidden) {
 			http.Error(w, err.Error(), http.StatusForbidden)
@@ -430,6 +456,9 @@ func (h *ProjectHandler) UpdateProject(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	audit.SetProjectAutoDeployDisabled(
+		r, updated.ID, updated.AutoDeployDisabled != 0,
+	)
 
 	navigateProjectPage(w, r, fmt.Sprintf("/projects/%d", id), true)
 }
@@ -461,12 +490,14 @@ func (h *ProjectHandler) renderEditProjectError(
 		return
 	}
 	members, available, canManage := h.loadMembersContext(r, project.ID)
+	autoDeploy, _ := h.repo.ProjectAutoDeployStatus(r.Context(), project)
 	w.Header().Set("Cache-Control", "no-store")
 	WriteFormError(w, r,
 		pages.ProjectForm(project, true, message, lifecycles, nil,
-			members, available, canManage, h.gitSteps(false)),
+			members, available, canManage, h.gitSteps(false), autoDeploy),
 		pages.ProjectFormPage(project, true, message, lifecycles, nil,
-			members, available, canManage, r.URL.Path, h.gitSteps(false)),
+			members, available, canManage, r.URL.Path, h.gitSteps(false),
+			autoDeploy),
 	)
 }
 

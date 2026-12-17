@@ -72,28 +72,27 @@ func (r *Repository) createArgoPackageSync(
 	}
 	reconnect := settings.ActiveBundleID == "" && before.UID != "" &&
 		definition.ReplacesUID == ""
-	err = withSQLiteBusyRetry(ctx, func() error {
-		return r.withQueueTx(
-			ctx,
-			func(ctx context.Context, q *db.Queries) error {
-				var err error
-				result, err = r.admitArgoPackageSync(
-					ctx,
-					q,
-					input,
-					request,
-					bundle,
-					argoPackageConfigKey(
-						config.Key(),
-						definition.PackageConfigScope(),
-					),
-					before,
-					reconnect,
-				)
-				return err
-			},
-		)
-	})
+	err = r.withReleaseLifecycleQueueTx(
+		ctx,
+		input.ReleaseID,
+		func(ctx context.Context, q *db.Queries) error {
+			var err error
+			result, err = r.admitArgoPackageSync(
+				ctx,
+				q,
+				input,
+				request,
+				bundle,
+				argoPackageConfigKey(
+					config.Key(),
+					definition.PackageConfigScope(),
+				),
+				before,
+				reconnect,
+			)
+			return err
+		},
+	)
 	return result, err
 }
 

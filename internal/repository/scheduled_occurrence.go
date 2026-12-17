@@ -62,27 +62,26 @@ func (r *Repository) CreateScheduledOccurrence(
 		return DeploymentResult{}, err
 	}
 	var result DeploymentResult
-	err := withSQLiteBusyRetry(ctx, func() error {
-		result = DeploymentResult{}
-		return r.withQueueTx(
-			ctx,
-			func(ctx context.Context, q *db.Queries) error {
-				updated := occurrence.Schedule
-				updated.NextRunAt = occurrence.NextRunAt
-				updated.LastFiredAt = sql.NullInt64{
-					Int64: occurrence.FiredAt, Valid: true,
-				}
-				if err := updateScheduledOccurrence(
-					ctx, q, occurrence.Schedule, updated,
-				); err != nil {
-					return err
-				}
-				var err error
-				result, err = r.createDeployment(ctx, q, arg)
+	err := r.withReleaseLifecycleQueueTx(
+		ctx,
+		arg.ReleaseID,
+		func(ctx context.Context, q *db.Queries) error {
+			result = DeploymentResult{}
+			updated := occurrence.Schedule
+			updated.NextRunAt = occurrence.NextRunAt
+			updated.LastFiredAt = sql.NullInt64{
+				Int64: occurrence.FiredAt, Valid: true,
+			}
+			if err := updateScheduledOccurrence(
+				ctx, q, occurrence.Schedule, updated,
+			); err != nil {
 				return err
-			},
-		)
-	})
+			}
+			var err error
+			result, err = r.createDeployment(ctx, q, arg)
+			return err
+		},
+	)
 	if err != nil {
 		return DeploymentResult{}, fmt.Errorf(
 			"create scheduled occurrence: %w",

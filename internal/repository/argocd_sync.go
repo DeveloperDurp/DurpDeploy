@@ -200,44 +200,44 @@ func (r *Repository) admitArgoSync(
 	syncRequest db.CreateArgoSyncRequestParams,
 ) (DeploymentResult, error) {
 	var result DeploymentResult
-	err := withSQLiteBusyRetry(ctx, func() error {
-		return r.withQueueTx(
-			ctx,
-			func(ctx context.Context, q *db.Queries) error {
-				status, err := argoSyncAdmission(
-					ctx,
-					q,
-					projectID,
-					input,
-					snapshot,
-					request,
-				)
-				if err != nil {
-					return err
-				}
-				result, err = r.createDeploymentWithSteps(
-					ctx,
-					q,
-					db.CreateDeploymentParams{
-						ReleaseID: input.ReleaseID, EnvironmentID: input.EnvironmentID, Status: status},
-					nil,
-					"[]",
-					"",
-					ArgoSyncOperation,
-				)
-				if err != nil {
-					return err
-				}
-				syncRequest.DeploymentID = result.Deployment.ID
-				syncRequest.OperationKey = uuid.NewString()
-				syncRequest.CreatedAt = time.Now().Unix()
-				if err := q.CreateArgoSyncRequest(ctx, syncRequest); err != nil {
-					return err
-				}
-				return request.Complete(ctx, q, result.Deployment)
-			},
-		)
-	})
+	err := r.withReleaseLifecycleQueueTx(
+		ctx,
+		input.ReleaseID,
+		func(ctx context.Context, q *db.Queries) error {
+			result = DeploymentResult{}
+			status, err := argoSyncAdmission(
+				ctx,
+				q,
+				projectID,
+				input,
+				snapshot,
+				request,
+			)
+			if err != nil {
+				return err
+			}
+			result, err = r.createDeploymentWithSteps(
+				ctx,
+				q,
+				db.CreateDeploymentParams{
+					ReleaseID: input.ReleaseID, EnvironmentID: input.EnvironmentID, Status: status},
+				nil,
+				"[]",
+				"",
+				ArgoSyncOperation,
+			)
+			if err != nil {
+				return err
+			}
+			syncRequest.DeploymentID = result.Deployment.ID
+			syncRequest.OperationKey = uuid.NewString()
+			syncRequest.CreatedAt = time.Now().Unix()
+			if err := q.CreateArgoSyncRequest(ctx, syncRequest); err != nil {
+				return err
+			}
+			return request.Complete(ctx, q, result.Deployment)
+		},
+	)
 	return result, err
 }
 

@@ -114,7 +114,7 @@ WITH successful_deployments AS (
     AND NOT EXISTS (SELECT 1 FROM deployment_step_retries sr
         WHERE sr.child_deployment_id = d.id)
 )
-SELECT p.id, p.name, p.description, p.created_at, p.lifecycle_id, p.slack_webhook_url, p.notify_emails, p.gotify_url, p.gotify_token, p.discord_webhook_url, p.group_id, p.default_repository_url, CAST(COUNT(*) OVER () AS BIGINT) AS total FROM projects p
+SELECT p.id, p.name, p.description, p.created_at, p.lifecycle_id, p.slack_webhook_url, p.notify_emails, p.gotify_url, p.gotify_token, p.discord_webhook_url, p.group_id, p.default_repository_url, p.auto_deploy_disabled, CAST(COUNT(*) OVER () AS BIGINT) AS total FROM projects p
 WHERE (CAST(?1 AS INTEGER) = 1 OR p.id IN (
     SELECT pm.project_id FROM project_members pm
     WHERE pm.user_id = ?2))
@@ -200,6 +200,7 @@ func (q *Queries) ListProjectCatalog(ctx context.Context, arg ListProjectCatalog
 			&i.Project.DiscordWebhookUrl,
 			&i.Project.GroupID,
 			&i.Project.DefaultRepositoryUrl,
+			&i.Project.AutoDeployDisabled,
 			&i.Total,
 		); err != nil {
 			return nil, err
@@ -216,7 +217,7 @@ func (q *Queries) ListProjectCatalog(ctx context.Context, arg ListProjectCatalog
 }
 
 const setProjectGroup = `-- name: SetProjectGroup :one
-UPDATE projects SET group_id = ? WHERE id = ? RETURNING id, name, description, created_at, lifecycle_id, slack_webhook_url, notify_emails, gotify_url, gotify_token, discord_webhook_url, group_id, default_repository_url
+UPDATE projects SET group_id = ? WHERE id = ? RETURNING id, name, description, created_at, lifecycle_id, slack_webhook_url, notify_emails, gotify_url, gotify_token, discord_webhook_url, group_id, default_repository_url, auto_deploy_disabled
 `
 
 type SetProjectGroupParams struct {
@@ -240,6 +241,7 @@ func (q *Queries) SetProjectGroup(ctx context.Context, arg SetProjectGroupParams
 		&i.DiscordWebhookUrl,
 		&i.GroupID,
 		&i.DefaultRepositoryUrl,
+		&i.AutoDeployDisabled,
 	)
 	return i, err
 }

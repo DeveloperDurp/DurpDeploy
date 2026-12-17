@@ -45,7 +45,7 @@ func (q *Queries) CreateLifecycle(ctx context.Context, arg CreateLifecycleParams
 }
 
 const createLifecycleStage = `-- name: CreateLifecycleStage :one
-INSERT INTO lifecycle_stages (lifecycle_id, environment_id, sort_order, requires_approval) VALUES (?, ?, ?, ?) RETURNING id, lifecycle_id, environment_id, sort_order, requires_approval
+INSERT INTO lifecycle_stages (lifecycle_id, environment_id, sort_order, requires_approval, auto_deploy) VALUES (?, ?, ?, ?, ?) RETURNING id, lifecycle_id, environment_id, sort_order, requires_approval, auto_deploy
 `
 
 type CreateLifecycleStageParams struct {
@@ -53,6 +53,7 @@ type CreateLifecycleStageParams struct {
 	EnvironmentID    int64 `json:"environment_id"`
 	SortOrder        int64 `json:"sort_order"`
 	RequiresApproval int64 `json:"requires_approval"`
+	AutoDeploy       int64 `json:"auto_deploy"`
 }
 
 func (q *Queries) CreateLifecycleStage(ctx context.Context, arg CreateLifecycleStageParams) (LifecycleStage, error) {
@@ -61,6 +62,7 @@ func (q *Queries) CreateLifecycleStage(ctx context.Context, arg CreateLifecycleS
 		arg.EnvironmentID,
 		arg.SortOrder,
 		arg.RequiresApproval,
+		arg.AutoDeploy,
 	)
 	var i LifecycleStage
 	err := row.Scan(
@@ -69,6 +71,7 @@ func (q *Queries) CreateLifecycleStage(ctx context.Context, arg CreateLifecycleS
 		&i.EnvironmentID,
 		&i.SortOrder,
 		&i.RequiresApproval,
+		&i.AutoDeploy,
 	)
 	return i, err
 }
@@ -117,7 +120,7 @@ func (q *Queries) GetLifecycle(ctx context.Context, id int64) (Lifecycle, error)
 }
 
 const getLifecycleStage = `-- name: GetLifecycleStage :one
-SELECT id, lifecycle_id, environment_id, sort_order, requires_approval FROM lifecycle_stages WHERE id = ?
+SELECT id, lifecycle_id, environment_id, sort_order, requires_approval, auto_deploy FROM lifecycle_stages WHERE id = ?
 `
 
 func (q *Queries) GetLifecycleStage(ctx context.Context, id int64) (LifecycleStage, error) {
@@ -129,6 +132,7 @@ func (q *Queries) GetLifecycleStage(ctx context.Context, id int64) (LifecycleSta
 		&i.EnvironmentID,
 		&i.SortOrder,
 		&i.RequiresApproval,
+		&i.AutoDeploy,
 	)
 	return i, err
 }
@@ -161,7 +165,7 @@ func (q *Queries) ListLifecycleStageEnvironmentIDs(ctx context.Context, lifecycl
 }
 
 const listLifecycleStages = `-- name: ListLifecycleStages :many
-SELECT id, lifecycle_id, environment_id, sort_order, requires_approval FROM lifecycle_stages WHERE lifecycle_id = ? ORDER BY sort_order
+SELECT id, lifecycle_id, environment_id, sort_order, requires_approval, auto_deploy FROM lifecycle_stages WHERE lifecycle_id = ? ORDER BY sort_order
 `
 
 func (q *Queries) ListLifecycleStages(ctx context.Context, lifecycleID int64) ([]LifecycleStage, error) {
@@ -179,6 +183,7 @@ func (q *Queries) ListLifecycleStages(ctx context.Context, lifecycleID int64) ([
 			&i.EnvironmentID,
 			&i.SortOrder,
 			&i.RequiresApproval,
+			&i.AutoDeploy,
 		); err != nil {
 			return nil, err
 		}
@@ -343,13 +348,14 @@ func (q *Queries) UpdateLifecycle(ctx context.Context, arg UpdateLifecycleParams
 }
 
 const updateLifecycleStage = `-- name: UpdateLifecycleStage :one
-UPDATE lifecycle_stages SET environment_id = ?, sort_order = ?, requires_approval = ? WHERE id = ? RETURNING id, lifecycle_id, environment_id, sort_order, requires_approval
+UPDATE lifecycle_stages SET environment_id = ?, sort_order = ?, requires_approval = ?, auto_deploy = ? WHERE id = ? RETURNING id, lifecycle_id, environment_id, sort_order, requires_approval, auto_deploy
 `
 
 type UpdateLifecycleStageParams struct {
 	EnvironmentID    int64 `json:"environment_id"`
 	SortOrder        int64 `json:"sort_order"`
 	RequiresApproval int64 `json:"requires_approval"`
+	AutoDeploy       int64 `json:"auto_deploy"`
 	ID               int64 `json:"id"`
 }
 
@@ -358,6 +364,7 @@ func (q *Queries) UpdateLifecycleStage(ctx context.Context, arg UpdateLifecycleS
 		arg.EnvironmentID,
 		arg.SortOrder,
 		arg.RequiresApproval,
+		arg.AutoDeploy,
 		arg.ID,
 	)
 	var i LifecycleStage
@@ -367,6 +374,7 @@ func (q *Queries) UpdateLifecycleStage(ctx context.Context, arg UpdateLifecycleS
 		&i.EnvironmentID,
 		&i.SortOrder,
 		&i.RequiresApproval,
+		&i.AutoDeploy,
 	)
 	return i, err
 }

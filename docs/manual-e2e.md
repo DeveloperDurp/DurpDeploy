@@ -4718,3 +4718,22 @@ Keep existing external ArgoCD Applications outside this workflow.
 22. Confirm that DurpDeploy pushes the branch and returns any auto-created merge request link.
 23. Sign in as a Viewer and confirm that **Git** hides all write controls and redacts workload diffs.
 24. As a Project Administrator, select **Disconnect Git** and confirm existing targets, releases, and history remain intact.
+
+## Stage 1 auto-deployment
+
+Use a lifecycle with at least two stages and two assigned scripted projects.
+
+1. Sign in as a global administrator and open the lifecycle detail page (`/lifecycles/{id}`).
+2. Confirm that stage 1 shows the **On new release** checkbox under **Auto-deploy** and stage 2 shows **Stage 1 only**.
+3. Select **On new release** on stage 1 and confirm the checkbox remains checked after reload.
+4. Try to move stage 1 down or stage 2 up and confirm the UI blocks the reorder with an error message.
+5. Open the first assigned project and confirm the **Auto-deploy** badge shows the stage 1 environment name.
+6. Create a new release from **Project menu → Releases → New Release** or `POST /api/v1/projects/{id}/releases`.
+7. Confirm that a deployment to stage 1 starts automatically with note `Auto-deployed on release creation`.
+8. Repeat the same `POST /api/v1/projects/{id}/releases` request with the same `Idempotency-Key` and confirm no second deployment appears.
+9. Enable **Requires approval** on stage 1, create another release, and confirm the auto-triggered deployment enters `pending_approval`.
+10. Open **Edit Project** (`/projects/{id}/edit`) on the second project and select **Disable automatic deployments for this project**.
+11. Save the project, confirm the project page shows **Auto-deploy disabled**, and create a new release.
+12. Confirm that no deployment starts automatically for the opted-out project.
+13. Open `/admin/audit` as an administrator and confirm `auto_deploy_release` entries appear for the auto-triggered deployments.
+14. Sign in as a Viewer and confirm lifecycle and project pages hide the write controls and reject writes.

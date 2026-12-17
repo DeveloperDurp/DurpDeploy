@@ -2,6 +2,7 @@ package api
 
 import (
 	"database/sql"
+	"durpdeploy/internal/audit"
 	"durpdeploy/internal/auth"
 	"errors"
 	"net/http"
@@ -66,6 +67,7 @@ type lifecycleStageRequest struct {
 	EnvironmentID    *int64 `json:"environment_id"`
 	SortOrder        *int64 `json:"sort_order"`
 	RequiresApproval *bool  `json:"requires_approval"`
+	AutoDeploy       *bool  `json:"auto_deploy"`
 }
 
 type reorderStagesRequest struct {
@@ -374,6 +376,7 @@ func (h *LifecycleHandler) SaveLifecycle(
 //	  401: body:UnauthorizedError
 //	  409: body:ConflictError
 //	  404: body:NotFoundError
+//	  422: body:ValidationError
 //	  500: body:ServerError
 func (h *LifecycleHandler) AddStage(w http.ResponseWriter, r *http.Request) {
 	id, err := parseParamInt(r, "id")
@@ -398,6 +401,7 @@ func (h *LifecycleHandler) AddStage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	requiresApproval := lifecycleStageApproval(req.RequiresApproval, 0)
+	autoDeploy := lifecycleStageApproval(req.AutoDeploy, 0)
 
 	stage, err := h.repo.CreateLifecycleStage(
 		r.Context(),
@@ -406,10 +410,13 @@ func (h *LifecycleHandler) AddStage(w http.ResponseWriter, r *http.Request) {
 			EnvironmentID:    *req.EnvironmentID,
 			SortOrder:        sortOrder,
 			RequiresApproval: requiresApproval,
+			AutoDeploy:       autoDeploy,
 		},
 	)
 	if err != nil {
 		switch {
+		case errors.Is(err, repository.ErrLifecycleAutoDeployStageNotFirst):
+			RespondError(w, http.StatusUnprocessableEntity, err.Error())
 		case errors.Is(err, repository.ErrLifecycleEnvironmentExists),
 			errors.Is(err, repository.ErrLifecycleSortOrderConflict):
 			RespondError(w, http.StatusConflict, err.Error())
@@ -427,6 +434,7 @@ func (h *LifecycleHandler) AddStage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	audit.SetLifecycleStagePolicy(r, stage)
 	RespondJSON(w, http.StatusCreated, stage)
 }
 
@@ -452,6 +460,7 @@ func (h *LifecycleHandler) AddStage(w http.ResponseWriter, r *http.Request) {
 //	  400: body:BadRequestError
 //	  401: body:UnauthorizedError
 //	  404: body:NotFoundError
+//	  422: body:ValidationError
 //	  500: body:ServerError
 func (h *LifecycleHandler) ReorderStages(
 	w http.ResponseWriter,
@@ -473,6 +482,8 @@ func (h *LifecycleHandler) ReorderStages(
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 			RespondError(w, http.StatusNotFound, lifecycleNotFoundMessage)
+		case errors.Is(err, repository.ErrLifecycleAutoDeployStageNotFirst):
+			RespondError(w, http.StatusUnprocessableEntity, err.Error())
 		case errors.Is(err, repository.ErrLifecycleStageIDsIncomplete),
 			errors.Is(err, repository.ErrLifecycleStageUnknown),
 			errors.Is(err, repository.ErrLifecycleStageDuplicate):
@@ -507,8 +518,14 @@ func (h *LifecycleHandler) ReorderStages(
 //	  403: body:ForbiddenError
 //	  404: body:NotFoundError
 //	  409: body:ConflictError
+//	  422: body:ValidationError
 //	  500: body:ServerError
 func (h *LifecycleHandler) UpdateStage(w http.ResponseWriter, r *http.Request) {
+	lifecycleID, err := parseParamInt(r, "id")
+	if err != nil {
+		RespondError(w, http.StatusBadRequest, invalidLifecycleIDMessage)
+		return
+	}
 	stageID, err := parseParamInt(r, "stageId")
 	if err != nil {
 		RespondError(w, http.StatusBadRequest, "Invalid stage ID")
@@ -520,50 +537,41 @@ func (h *LifecycleHandler) UpdateStage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	stage, err := h.repo.Queries.GetLifecycleStage(r.Context(), stageID)
+	update := repository.LifecycleStageUpdate{
+		EnvironmentID: req.EnvironmentID,
+		SortOrder:     req.SortOrder,
+	}
+	if req.RequiresApproval != nil {
+		v := lifecycleStageApproval(req.RequiresApproval, 0)
+		update.RequiresApproval = &v
+	}
+	if req.AutoDeploy != nil {
+		v := lifecycleStageApproval(req.AutoDeploy, 0)
+		update.AutoDeploy = &v
+	}
+
+	updated, err := h.repo.UpdateLifecycleStage(
+		r.Context(), lifecycleID, stageID, update,
+	)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
 			RespondError(w, http.StatusNotFound, "Stage not found")
-			return
-		}
-		RespondError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-
-	environmentID := stage.EnvironmentID
-	if req.EnvironmentID != nil && *req.EnvironmentID > 0 {
-		environmentID = *req.EnvironmentID
-	}
-	sortOrder := stage.SortOrder
-	if req.SortOrder != nil && *req.SortOrder > 0 {
-		sortOrder = *req.SortOrder
-	}
-	requiresApproval := lifecycleStageApproval(
-		req.RequiresApproval, stage.RequiresApproval,
-	)
-
-	updated, err := h.repo.Queries.UpdateLifecycleStage(
-		r.Context(),
-		db.UpdateLifecycleStageParams{
-			ID:               stageID,
-			EnvironmentID:    environmentID,
-			SortOrder:        sortOrder,
-			RequiresApproval: requiresApproval,
-		},
-	)
-	if err != nil {
-		if handler.IsUniqueViolation(err) {
+		case errors.Is(err, repository.ErrLifecycleAutoDeployStageNotFirst):
+			RespondError(w, http.StatusUnprocessableEntity, err.Error())
+		case handler.IsUniqueViolation(err):
 			RespondError(
 				w,
 				http.StatusConflict,
 				"environment_id or sort_order is already in this lifecycle",
 			)
-		} else {
+		default:
 			RespondError(w, http.StatusInternalServerError, err.Error())
 		}
 		return
 	}
 
+	audit.SetLifecycleStagePolicy(r, updated)
 	RespondJSON(w, http.StatusOK, updated)
 }
 
@@ -590,18 +598,30 @@ func lifecycleStageApproval(value *bool, fallback int64) int64 {
 //	  400: body:BadRequestError
 //	  401: body:UnauthorizedError
 //	  403: body:ForbiddenError
+//	  404: body:NotFoundError
 //	  500: body:ServerError
 func (h *LifecycleHandler) DeleteStage(w http.ResponseWriter, r *http.Request) {
+	lifecycleID, err := parseParamInt(r, "id")
+	if err != nil {
+		RespondError(w, http.StatusBadRequest, "Invalid lifecycle ID")
+		return
+	}
+
 	stageID, err := parseParamInt(r, "stageId")
 	if err != nil {
 		RespondError(w, http.StatusBadRequest, "Invalid stage ID")
 		return
 	}
 
-	if err := h.repo.Queries.DeleteLifecycleStage(
+	if err := h.repo.DeleteLifecycleStage(
 		r.Context(),
+		lifecycleID,
 		stageID,
 	); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			RespondError(w, http.StatusNotFound, "Stage not found")
+			return
+		}
 		RespondError(w, http.StatusInternalServerError, err.Error())
 		return
 	}

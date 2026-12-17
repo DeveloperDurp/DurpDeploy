@@ -45,6 +45,7 @@ type swaggerLifecycleStage struct {
 	EnvironmentID    int64 `json:"environment_id"`
 	SortOrder        int64 `json:"sort_order"`
 	RequiresApproval int64 `json:"requires_approval"`
+	AutoDeploy       int64 `json:"auto_deploy"`
 }
 
 // Step is an executable script step within a project.
@@ -543,6 +544,8 @@ type swaggerProjectListResponse struct {
 //nolint:unused // Used by Swagger specification generation.
 type swaggerProjectResponse struct {
 	ReleaseAvailability         *repository.ProjectReleaseAvailability `json:"release_availability,omitempty"`
+	AutoDeploy                  *repository.ProjectAutoDeployStatus    `json:"auto_deploy,omitempty"`
+	AutoDeployDisabled          bool                                   `json:"auto_deploy_disabled"`
 	SlackWebhookURLConfigured   bool                                   `json:"slack_webhook_url_configured"`
 	GotifyTokenConfigured       bool                                   `json:"gotify_token_configured"`
 	DiscordWebhookURLConfigured bool                                   `json:"discord_webhook_url_configured"`
@@ -628,6 +631,12 @@ type swaggerProjectRequest struct {
 	// ---
 	// x-nullable: true
 	DefaultRepositoryURL *string `json:"default_repository_url"`
+	// When true, prevents lifecycle stage 1 auto-deploy for this project.
+	// Omit or send null on update to preserve the current setting.
+	// Extensions:
+	// ---
+	// x-nullable: true
+	AutoDeployDisabled *bool `json:"auto_deploy_disabled"`
 }
 
 // EnvironmentRequest is the body for create/update environment.
@@ -669,6 +678,8 @@ type swaggerLifecycleStageRequest struct {
 	EnvironmentID    *int64 `json:"environment_id"`
 	SortOrder        *int64 `json:"sort_order"`
 	RequiresApproval *bool  `json:"requires_approval"`
+	// Enable automatic deployment on new release creation. Allowed on stage 1 only.
+	AutoDeploy *bool `json:"auto_deploy"`
 }
 
 // ReorderStagesRequest reorders lifecycle stages.
