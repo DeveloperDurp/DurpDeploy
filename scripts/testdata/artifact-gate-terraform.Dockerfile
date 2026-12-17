@@ -1,5 +1,5 @@
 ARG TERRAFORM_IMAGE=harbor.durp.info/dockerhub/hashicorp/terraform:1.17.3
-ARG BASH_IMAGE=harbor.durp.info/dockerhub/library/bash:5.2
+ARG BASH_IMAGE=harbor.durp.info/dockerhub/library/bash:5.3
 FROM ${TERRAFORM_IMAGE} AS terraform
 ADD --checksum=sha256:7b8434212eef0f8c83f5a90c6d76feaf850f6502b61b53c329e85b3b281cba34 \
     --chmod=0644 \
