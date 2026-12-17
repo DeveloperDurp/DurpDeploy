@@ -110,7 +110,7 @@ func parseVariableGroupValues(
 			return nil, repository.ErrVariableGroupValues
 		}
 		result = append(result, repository.VariableGroupValue{
-			ID: id, Value: value[0], Revision: &revision,
+			ID: id, Value: normalizeFormNewlines(value[0]), Revision: &revision,
 		})
 	}
 	return result, nil

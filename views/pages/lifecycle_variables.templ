@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"durpdeploy/internal/auth"
 	"durpdeploy/internal/db"
 	"durpdeploy/views/layouts"
 	"fmt"
@@ -138,9 +139,26 @@ templ SharedVariableForm(data LifecycleVariables) {
 		}
 		x-data={ fmt.Sprintf("{ secret: %t }", data.Editing.Secret != 0) }
 	>
+		if session := auth.SessionFromContext(ctx); session != nil {
+			<input type="hidden" name="csrf_token" value={ session.CsrfToken }/>
+		}
 		<div class="form-control"><label for="shared-name" class="label">Name</label><input id="shared-name" name="name" class="peer input input-bordered w-full" value={ data.Editing.Name } pattern="[A-Za-z_][A-Za-z0-9_]*" maxlength="255" required title={ variableNameGuidance } aria-description={ variableNameGuidance }/>@VariableNameHelp()</div>
 		<div class="form-control">
-			<label for="shared-value" class="label">Value</label><input id="shared-value" name="value" class="input input-bordered w-full" :type="secret ? 'password' : 'text'" autocomplete="off" value={ sharedVariableEditValue(data.Editing) }/>
+			<label for="shared-value" class="label">Value</label>
+			<textarea
+				id="shared-value"
+				name="value"
+				rows="2"
+				autocomplete="off"
+				spellcheck="false"
+				autocapitalize="off"
+				if data.Editing.Secret != 0 {
+					data-secret-input="true"
+				}
+				:class="{ 'secret-textarea': secret }"
+				:data-secret-input="secret ? 'true' : null"
+				class={ "textarea textarea-bordered font-mono min-h-12 w-full", templ.KV("secret-textarea", data.Editing.Secret != 0) }
+			>{ "\n" + sharedVariableEditValue(data.Editing) }</textarea>
 			if data.Editing.Secret != 0 {
 				<p class="text-sm opacity-70">Leave blank to keep the saved secret.</p>
 			}
@@ -157,7 +175,7 @@ templ SharedVariableForm(data LifecycleVariables) {
 				}
 			</select>
 		</div>
-		<div class="flex flex-wrap items-end gap-3 pb-1"><label class="flex items-center gap-2 min-h-12"><input type="checkbox" class="checkbox checkbox-sm" name="secret" checked?={ data.Editing.Secret != 0 } x-model="secret"/>Secret</label><button class="btn btn-primary" type="submit">Save variable</button><a class="btn btn-ghost" href={ fmt.Sprintf("/lifecycles/%d", data.Lifecycle.ID) } hx-get={ fmt.Sprintf("/lifecycles/%d/variables", data.Lifecycle.ID) } hx-target="#shared-variables" hx-swap="outerHTML" hx-boost="false">Cancel</a></div>
+		<div class="flex flex-wrap items-end gap-3 pb-1"><label class="flex items-center gap-2 min-h-12"><input type="checkbox" class="checkbox checkbox-sm" name="secret" checked?={ data.Editing.Secret != 0 } x-init="secret = $el.checked" x-model="secret"/>Secret</label><button class="btn btn-primary" type="submit">Save variable</button><a class="btn btn-ghost" href={ fmt.Sprintf("/lifecycles/%d", data.Lifecycle.ID) } hx-get={ fmt.Sprintf("/lifecycles/%d/variables", data.Lifecycle.ID) } hx-target="#shared-variables" hx-swap="outerHTML" hx-boost="false">Cancel</a></div>
 		if data.Error != "" {
 			<p class="text-error md:col-span-2 lg:col-span-4" role="alert">{ data.Error }</p>
 		}

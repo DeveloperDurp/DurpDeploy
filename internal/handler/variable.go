@@ -24,6 +24,12 @@ const (
 // For each variable: if environment_id matches deployment environment, use that value;
 // else if unscoped (NULL), use that value; else use empty string.
 
+// normalizeFormNewlines converts HTML textarea CRLF form serialization
+// back to LF without altering leading/trailing whitespace or content.
+func normalizeFormNewlines(value string) string {
+	return strings.ReplaceAll(value, "\r\n", "\n")
+}
+
 type VariableHandler struct {
 	repo *repository.Repository
 }
@@ -107,7 +113,7 @@ func (h *VariableHandler) CreateVariable(
 	}
 
 	name := strings.TrimSpace(r.FormValue("name"))
-	value := r.FormValue("value")
+	value := normalizeFormNewlines(r.FormValue("value"))
 	envIDStr := r.FormValue("environment_id")
 	var secret int64
 	if r.FormValue("secret") == "on" {
@@ -272,7 +278,7 @@ func (h *VariableHandler) UpdateVariable(
 	}
 
 	name := strings.TrimSpace(r.FormValue("name"))
-	value := r.FormValue("value")
+	value := normalizeFormNewlines(r.FormValue("value"))
 	envIDStr := r.FormValue("environment_id")
 	var secret int64
 	if r.FormValue("secret") == "on" {

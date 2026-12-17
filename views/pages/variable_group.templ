@@ -167,10 +167,10 @@ templ VariableGroupField(variable db.Variable, environments VariableEnvironments
 		<input type="hidden" name="override_id" value={ id } form={ formID }/>
 		<input type="hidden" name={ "revision_" + id } value={ strconv.FormatInt(variable.RotationRevision, 10) } form={ formID }/>
 		if variable.Secret != 0 {
-			<input type="password" class="input input-bordered w-full min-w-0 font-mono md:input-sm" name={ "value_" + id } form={ formID } autocomplete="new-password" aria-label={ "Value in " + scope } aria-describedby={ formID + "-secret-" + id } data-variable-group-field={ id }/>
+			<textarea rows="2" class="textarea textarea-bordered textarea-sm min-h-10 w-full min-w-0 font-mono secret-textarea" name={ "value_" + id } form={ formID } autocomplete="off" spellcheck="false" autocapitalize="off" aria-label={ "Value in " + scope } aria-describedby={ formID + "-secret-" + id } data-variable-group-field={ id } data-secret-input="true"></textarea>
 			<span class="block mt-1 text-xs font-sans text-base-content/75" id={ formID + "-secret-" + id }>Leave blank to keep the existing secret.</span>
 		} else {
-			<input type="text" class="input input-bordered w-full min-w-0 font-mono md:input-sm" name={ "value_" + id } form={ formID } value={ variable.Value.String } aria-label={ "Value in " + scope } data-variable-group-field={ id }/>
+			<textarea rows="2" class="textarea textarea-bordered textarea-sm min-h-10 w-full min-w-0 font-mono" name={ "value_" + id } form={ formID } autocomplete="off" spellcheck="false" autocapitalize="off" aria-label={ "Value in " + scope } data-variable-group-field={ id }>{ "\n" + variable.Value.String }</textarea>
 		}
 	} else {
 		<span class="font-mono break-all">@ProjectVariableValue(variable)</span>

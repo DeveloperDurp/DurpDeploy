@@ -81,10 +81,11 @@ func TestCredentialRotationBrowserE2E(t *testing.T) {
 			t,
 			`document.querySelector('[data-credential-form] button[type=submit]').textContent`,
 		)))
-		require.Equal(t, "true", string(b.evaluate(
-			t,
-			`[...document.querySelectorAll('[name=value]')].every(e=>e.type==='password' && e.value==='') && !document.documentElement.outerHTML.includes('browser-original')`,
-		)))
+		checkMask := `[...document.querySelectorAll('[name=value]')].every(e=>e.tagName==='TEXTAREA' && e.dataset.secretInput==='true' && getComputedStyle(e).webkitTextSecurity==='disc' && e.value==='') && !document.documentElement.outerHTML.includes('browser-original')`
+		if test.kind == "package" {
+			checkMask = `[...document.querySelectorAll('[name=value]')].every(e=>e.type==='password' && e.value==='') && !document.documentElement.outerHTML.includes('browser-original')`
+		}
+		require.Equal(t, "true", string(b.evaluate(t, checkMask)))
 		b.evaluate(
 			t,
 			fmt.Sprintf(

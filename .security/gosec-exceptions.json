@@ -407,8 +407,8 @@
   {
     "rule": "G710",
     "file": "internal/handler/variable.go",
-    "line": "394",
-    "source_sha256": "bfb591c94e869779b67b58c42d97d96ed3b01634d0c5af64a0d963d6fd882132",
+    "line": "400",
+    "source_sha256": "0e122acc58114d23f595a92ed8cf6fa85d0886361e42edb9d8b419cef6da0be5",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "The redirect uses a fixed /projects/ path prefix and an ID parsed as int64 by parseProjectID. The destination remains on the same origin. Evidence: VariableHandler.UpdateVariable and parseProjectID."
@@ -416,8 +416,8 @@
   {
     "rule": "G710",
     "file": "internal/handler/variable.go",
-    "line": "189",
-    "source_sha256": "bfb591c94e869779b67b58c42d97d96ed3b01634d0c5af64a0d963d6fd882132",
+    "line": "195",
+    "source_sha256": "0e122acc58114d23f595a92ed8cf6fa85d0886361e42edb9d8b419cef6da0be5",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "The redirect uses a fixed /projects/ path prefix and an ID parsed as int64 by parseProjectID. The destination remains on the same origin. Evidence: VariableHandler.CreateVariable and parseProjectID."
@@ -677,8 +677,8 @@
   {
     "rule": "G710",
     "file": "internal/handler/credentials.go",
-    "line": "485",
-    "source_sha256": "a3ac55ebf11d6dbacb4914e2fe78bba8fe10c4c524c0223e0dcf50e00fdd30e0",
+    "line": "487",
+    "source_sha256": "afc44b60efd9459a8d08acf6a004c3fb629ea46bacfa6b1f78facb2b9a42dcd2",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "The redirect uses a fixed project or lifecycle path with positive int64 identifiers. SaveCredentialRotation rejects kinds outside variable, lifecycle, and package before redirecting. Evidence: CredentialHandler.Save, SaveCredentialRotation, and credential API/browser E2E checks."

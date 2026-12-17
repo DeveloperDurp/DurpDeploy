@@ -41,7 +41,10 @@ func TestVariableGroupEditBrowserE2E(t *testing.T) {
  const form = document.querySelector('[data-variable-group-form]');
  const dev = form.elements.namedItem('value_%d');
  const prd = form.elements.namedItem('value_%d');
- if (dev.value === 'discarded' || prd.type !== 'password' || prd.value !== '' ||
+ if (dev.value === 'discarded' || prd.tagName !== 'TEXTAREA' ||
+     prd.dataset.secretInput !== 'true' ||
+     getComputedStyle(prd).webkitTextSecurity !== 'disc' ||
+     prd.value !== '' ||
      document.documentElement.scrollWidth > innerWidth) {
    throw new Error('cancel, secret input, or viewport contract failed');
  }

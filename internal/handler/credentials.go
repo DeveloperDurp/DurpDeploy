@@ -293,7 +293,7 @@ func (h *CredentialHandler) Create(w http.ResponseWriter, r *http.Request) {
 	ownerID, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 	input := repository.CredentialCreateInput{
 		Name:  r.FormValue("name"),
-		Value: r.FormValue("value"),
+		Value: normalizeFormNewlines(r.FormValue("value")),
 	}
 	if err == nil {
 		input.ExpiresAt, err = credentialFormTime(r.FormValue("expires_at"))
@@ -449,7 +449,9 @@ func (h *CredentialHandler) Save(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid credential ID", 400)
 		return
 	}
-	input := repository.CredentialRotationInput{Value: r.FormValue("value")}
+	input := repository.CredentialRotationInput{
+		Value: normalizeFormNewlines(r.FormValue("value")),
+	}
 	input.Revision, err = strconv.ParseInt(r.FormValue("revision"), 10, 64)
 	if err == nil {
 		input.ExpiresAt, err = credentialFormTime(r.FormValue("expires_at"))

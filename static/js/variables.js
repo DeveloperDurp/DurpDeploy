@@ -22,7 +22,7 @@ export function createVariablesPage(focusFormField) {
 				environment.value = button.dataset.overrideEnvironment;
 				const secret = form.querySelector('input[name="secret"]');
 				if (secret.checked !== (button.dataset.overrideSecret === 'true')) secret.click();
-				const value = form.querySelector('input[name="value"]');
+				const value = form.querySelector('[name="value"]');
 				value.value = '';
 				focusFormField(value);
 			} else {

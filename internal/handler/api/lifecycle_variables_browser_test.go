@@ -81,7 +81,7 @@ func TestLifecycleVariablesBrowserE2E(t *testing.T) {
 	if string(
 		b.evaluate(
 			t,
-			`document.getElementById('shared-value').value === '' && document.getElementById('shared-value').type === 'password' && !document.body.innerHTML.includes('browser-secret-sentinel')`,
+			`(() => { const el = document.getElementById('shared-value'); return el.tagName === 'TEXTAREA' && el.value === '' && el.dataset.secretInput === 'true' && getComputedStyle(el).webkitTextSecurity === 'disc' && !document.body.innerHTML.includes('browser-secret-sentinel'); })()`,
 		),
 	) != "true" {
 		t.Fatal("secret edit exposes plaintext")
@@ -139,7 +139,7 @@ func TestLifecycleVariablesBrowserE2E(t *testing.T) {
 	)
 	b.wait(
 		t,
-		`document.querySelector('#variables-content input[name=name]').value === 'TOKEN' && document.querySelector('#variables-content input[name=secret]').checked && document.querySelector('#variables-content input[name=value]').type === 'password' && document.querySelector('#variables-content input[name=value]').value === ''`,
+		`(() => { const v = document.querySelector('#variables-content [name=value]'); return document.querySelector('#variables-content input[name=name]').value === 'TOKEN' && document.querySelector('#variables-content input[name=secret]').checked && v?.tagName === 'TEXTAREA' && v.dataset.secretInput === 'true' && getComputedStyle(v).webkitTextSecurity === 'disc' && v.value === ''; })()`,
 	)
 	b.evaluate(
 		t,

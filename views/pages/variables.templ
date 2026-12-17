@@ -3,6 +3,7 @@ package pages
 import (
 	"cmp"
 	"durpdeploy/internal/argocd"
+	"durpdeploy/internal/auth"
 	"durpdeploy/internal/db"
 	"fmt"
 	"slices"
@@ -119,6 +120,8 @@ templ VariableForm(projectID int64, environments VariableEnvironments, errorMsg 
 			Add variable <span aria-hidden="true">▾</span>
 		</summary>
 		<form
+			method="post"
+			action={ templ.SafeURL(fmt.Sprintf("/projects/%d/variables", projectID)) }
 			hx-post={ fmt.Sprintf("/projects/%d/variables", projectID) }
 			hx-target="#variables-content"
 			hx-swap="outerHTML"
@@ -126,6 +129,9 @@ templ VariableForm(projectID int64, environments VariableEnvironments, errorMsg 
 			data-toast-error="Failed to create variable"
 			class="mt-3 rounded-box bg-base-200 border border-base-content/20 p-4 flex flex-wrap gap-4 items-end"
 		>
+			if session := auth.SessionFromContext(ctx); session != nil {
+				<input type="hidden" name="csrf_token" value={ session.CsrfToken }/>
+			}
 			<div class="form-control flex-1 min-w-0 basis-48">
 				<label class="label" for="variable-name">
 					<span class="label-text">Name</span>
@@ -140,7 +146,7 @@ templ VariableForm(projectID int64, environments VariableEnvironments, errorMsg 
 				<label class="label" for="variable-value">
  					<span class="label-text">Value</span>
  				</label>
-				<input id="variable-value" :type="secret ? 'password' : 'text'" name="value" :placeholder="secret ? '••••••••' : ''" class="input input-bordered w-full min-w-0"/>
+				<textarea id="variable-value" name="value" rows="2" autocomplete="off" spellcheck="false" autocapitalize="off" :placeholder="secret ? '••••••••' : ''" :class="{ 'secret-textarea': secret }" :data-secret-input="secret ? 'true' : null" class="textarea textarea-bordered font-mono min-h-12 w-full min-w-0"></textarea>
  			</div>
 			<div class="form-control flex-1 min-w-0 basis-48">
 				<label class="label" for="variable-environment">
@@ -155,7 +161,7 @@ templ VariableForm(projectID int64, environments VariableEnvironments, errorMsg 
  			</div>
   		<div class="form-control justify-end pb-1">
  			<label class="cursor-pointer flex items-center gap-1">
- 				<input type="checkbox" name="secret" class="checkbox checkbox-sm" x-model="secret"/>
+ 				<input type="checkbox" name="secret" class="checkbox checkbox-sm" x-init="secret = $el.checked" x-model="secret"/>
  				<span class="text-sm">Secret</span>
  				</label>
  			</div>
@@ -387,7 +393,21 @@ templ VariableQuickEditForm(projectID int64, variable db.Variable, environments 
 		</div>
 		<div class="form-control">
 			<label class="label"><span class="label-text">Value</span></label>
-			<input :type="secret ? 'password' : 'text'" name="value" aria-label="Value" value={ variableEditValue(variable) } :placeholder="secret ? 'Leave blank to keep existing secret' : ''" class="input input-bordered input-sm w-full"/>
+			<textarea
+				name="value"
+				rows="2"
+				aria-label="Value"
+				autocomplete="off"
+				spellcheck="false"
+				autocapitalize="off"
+				if variable.Secret != 0 {
+					data-secret-input="true"
+				}
+				:placeholder="secret ? 'Leave blank to keep existing secret' : ''"
+				:class="{ 'secret-textarea': secret }"
+				:data-secret-input="secret ? 'true' : null"
+				class={ "textarea textarea-bordered textarea-sm font-mono min-h-10 w-full", templ.KV("secret-textarea", variable.Secret != 0) }
+			>{ "\n" + variableEditValue(variable) }</textarea>
 		</div>
 		<div class="form-control">
 			<label class="label"><span class="label-text">Environment</span></label>
@@ -406,7 +426,7 @@ templ VariableQuickEditForm(projectID int64, variable db.Variable, environments 
 			</select>
 		</div>
 		<label class="cursor-pointer flex items-center gap-2">
-			<input type="checkbox" name="secret" checked?={ variable.Secret != 0 } class="checkbox checkbox-sm" x-model="secret"/>
+			<input type="checkbox" name="secret" checked?={ variable.Secret != 0 } class="checkbox checkbox-sm" x-init="secret = $el.checked" x-model="secret"/>
 			<span class="text-sm">Secret</span>
 		</label>
 		<div class="flex flex-wrap gap-2">
@@ -481,7 +501,21 @@ templ VariableEditRow(projectID int64, variable db.Variable, environments Variab
 			}
 		</td>
 		<td>
-			<input :type="secret ? 'password' : 'text'" name="value" value={ variableEditValue(variable) } :placeholder="secret ? 'Leave blank to keep existing secret' : ''" form={ fmt.Sprintf("variable-edit-form-%d", variable.ID) } class="input input-bordered input-sm w-full"/>
+			<textarea
+				name="value"
+				rows="2"
+				autocomplete="off"
+				spellcheck="false"
+				autocapitalize="off"
+				form={ fmt.Sprintf("variable-edit-form-%d", variable.ID) }
+				if variable.Secret != 0 {
+					data-secret-input="true"
+				}
+				:placeholder="secret ? 'Leave blank to keep existing secret' : ''"
+				:class="{ 'secret-textarea': secret }"
+				:data-secret-input="secret ? 'true' : null"
+				class={ "textarea textarea-bordered textarea-sm font-mono min-h-10 w-full", templ.KV("secret-textarea", variable.Secret != 0) }
+			>{ "\n" + variableEditValue(variable) }</textarea>
 		</td>
 		<td>
 			<select name="environment_id" form={ fmt.Sprintf("variable-edit-form-%d", variable.ID) } class="select select-bordered select-sm w-full">
@@ -500,7 +534,7 @@ templ VariableEditRow(projectID int64, variable db.Variable, environments Variab
 		</td>
 		<td>
 			<label class="cursor-pointer flex items-center gap-1">
-				<input type="checkbox" name="secret" form={ fmt.Sprintf("variable-edit-form-%d", variable.ID) } class="checkbox checkbox-sm" x-model="secret"/>
+				<input type="checkbox" name="secret" checked?={ variable.Secret != 0 } form={ fmt.Sprintf("variable-edit-form-%d", variable.ID) } class="checkbox checkbox-sm" x-init="secret = $el.checked" x-model="secret"/>
 				<span class="text-sm">Secret</span>
 			</label>
 		</td>

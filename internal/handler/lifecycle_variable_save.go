@@ -39,14 +39,15 @@ func (h *LifecycleVariableHandler) Save(
 	if r.FormValue("secret") == "on" {
 		secret = 1
 	}
+	value := normalizeFormNewlines(r.FormValue("value"))
 	_, err = h.repo.SaveLifecycleVariable(
 		r.Context(),
 		repository.LifecycleVariableInput{
 			ID: id, CreateLifecycleVariableParams: db.CreateLifecycleVariableParams{
 				LifecycleID: data.Lifecycle.ID, Name: r.FormValue("name"),
 				Value: sql.NullString{
-					String: r.FormValue("value"),
-					Valid:  r.FormValue("value") != "",
+					String: value,
+					Valid:  value != "",
 				},
 				EnvironmentID: env, Secret: secret,
 			},
@@ -69,7 +70,7 @@ func (h *LifecycleVariableHandler) Save(
 			}
 			if secret == 0 {
 				data.Editing.Value = sql.NullString{
-					String: r.FormValue("value"), Valid: true,
+					String: value, Valid: true,
 				}
 			}
 			if r.Header.Get("HX-Request") == "true" {

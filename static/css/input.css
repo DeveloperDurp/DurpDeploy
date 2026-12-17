@@ -181,6 +181,45 @@
   color: var(--color-base-content);
 }
 
+.secret-textarea {
+  -webkit-text-security: disc;
+}
+@supports selector(:has(*)) {
+  :is(form, tr):has(input[name="secret"]:checked) textarea[name="value"] {
+    -webkit-text-security: disc;
+  }
+}
+@supports not (-webkit-text-security: disc) {
+  .secret-textarea {
+    color: transparent;
+    caret-color: var(--color-base-content);
+    text-shadow: 0 0 0.5rem var(--color-base-content);
+  }
+  .secret-textarea::placeholder {
+    color: color-mix(in oklab, var(--color-base-content) 50%, transparent);
+    text-shadow: none;
+  }
+  .secret-textarea::selection {
+    color: transparent;
+    background: color-mix(in oklab, var(--color-primary) 30%, transparent);
+  }
+  @supports selector(:has(*)) {
+    :is(form, tr):has(input[name="secret"]:checked) textarea[name="value"] {
+      color: transparent;
+      caret-color: var(--color-base-content);
+      text-shadow: 0 0 0.5rem var(--color-base-content);
+    }
+    :is(form, tr):has(input[name="secret"]:checked) textarea[name="value"]::placeholder {
+      color: color-mix(in oklab, var(--color-base-content) 50%, transparent);
+      text-shadow: none;
+    }
+    :is(form, tr):has(input[name="secret"]:checked) textarea[name="value"]::selection {
+      color: transparent;
+      background: color-mix(in oklab, var(--color-primary) 30%, transparent);
+    }
+  }
+}
+
 /* Keep dialog scroll locking without daisyUI's perpetual scroll animation. */
 html { scrollbar-gutter: stable; }
 

@@ -91,8 +91,8 @@ func checkVariableCancel(
  return true;
 })()`)
 		b.wait(t, fmt.Sprintf(
-			`cancelForm.elements.namedItem('value').type === %q`,
-			map[bool]string{false: "password", true: "text"}[secret],
+			`(() => { const v = cancelForm.elements.namedItem('value'); const masked = %t; return v.tagName === 'TEXTAREA' && (v.dataset.secretInput === 'true') === masked && (getComputedStyle(v).webkitTextSecurity === 'disc') === masked; })()`,
+			!secret,
 		))
 		b.evaluate(
 			t,
@@ -106,19 +106,23 @@ func checkVariableCancel(
 			t,
 			`cancelRecord.querySelector('[data-variable-menu] > summary').click(); cancelRecord.querySelector('[data-variable-action=edit]').click(); true`,
 		)
-		value, valueType := "original-value", "text"
+		value := "original-value"
 		if secret {
-			value, valueType = "", "password"
+			value = ""
 		}
 		b.wait(t, fmt.Sprintf(`(() => {
  const fields = cancelForm.elements;
+ const v = fields.namedItem('value');
+ const masked = %t;
  return !!cancelForm.getClientRects().length &&
  fields.namedItem('name').value === %q &&
- fields.namedItem('value').value === %q &&
- fields.namedItem('value').type === %q &&
+ v.tagName === 'TEXTAREA' &&
+ v.value === %q &&
+ (v.dataset.secretInput === 'true') === masked &&
+ (getComputedStyle(v).webkitTextSecurity === 'disc') === masked &&
  fields.namedItem('environment_id').value === %q &&
  fields.namedItem('secret').checked === %t;
-})()`, name, value, valueType, fmt.Sprint(f.environment.ID), secret))
+})()`, secret, name, value, fmt.Sprint(f.environment.ID), secret))
 		if string(
 			f.api(t, "GET", apiPath, nil, 200),
 		) != before {
