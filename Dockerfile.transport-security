@@ -3,7 +3,7 @@ FROM harbor.durp.info/dockerhub/library/debian:trixie-slim@sha256:8aa5a7bf5a1955
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 # Bootstrap HTTPS trust before apt installs Debian's ca-certificates package.
-COPY --from=harbor.durp.info/dockerhub/library/alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY --from=harbor.durp.info/dockerhub/library/alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 
 # BusyBox supplies hexdump and nslookup under GPL-2.0. Keep package notices.
 # testssl.sh v3.2.4, GPL-2.0. Keep the complete source and license notices.
