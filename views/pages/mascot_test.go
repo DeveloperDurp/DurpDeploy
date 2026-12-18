@@ -4,11 +4,15 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"durpdeploy/internal/agentserver"
+	"durpdeploy/internal/auth"
 	"durpdeploy/internal/buildinfo"
 	"durpdeploy/internal/db"
+	"durpdeploy/internal/repository"
 	"durpdeploy/static"
 )
 
@@ -22,6 +26,28 @@ func renderHTML(
 		t.Fatalf("render error: %v", err)
 	}
 	return buf.String()
+}
+
+func renderHTMLWithContext(
+	t *testing.T,
+	ctx context.Context,
+	fn func(context.Context, *bytes.Buffer) error,
+) string {
+	t.Helper()
+	var buf bytes.Buffer
+	if err := fn(ctx, &buf); err != nil {
+		t.Fatalf("render error: %v", err)
+	}
+	return buf.String()
+}
+
+func mainSection(t *testing.T, html string) string {
+	t.Helper()
+	_, after, ok := strings.Cut(html, "<main")
+	if !ok {
+		t.Fatal("rendered HTML missing <main>")
+	}
+	return after
 }
 
 func TestBaseLayoutIncludesMascotBrandMarkAndFavicons(t *testing.T) {
@@ -39,24 +65,20 @@ func TestBaseLayoutIncludesMascotBrandMarkAndFavicons(t *testing.T) {
 		static.URL("icons/favicon.ico"),
 		static.URL("icons/apple-touch-icon.png"),
 		static.URL("icons/brand-mark.png"),
-		static.URL("icons/mascot-hero.png"),
 	} {
 		if !strings.Contains(html, want) {
 			t.Errorf("rendered login page missing %q", want)
 		}
 	}
+	if !strings.Contains(
+		mainSection(t, html),
+		static.URL("icons/mascot-locked.png"),
+	) {
+		t.Error("login page main content missing locked mascot")
+	}
 	if strings.Contains(html, "navbar-logo-blue") {
 		t.Error("old inline DD SVG logo should be removed")
 	}
-}
-
-func mainSection(t *testing.T, html string) string {
-	t.Helper()
-	_, after, ok := strings.Cut(html, "<main")
-	if !ok {
-		t.Fatal("rendered HTML missing <main>")
-	}
-	return after
 }
 
 func TestLoginMFAAndVersionUseBrandMark(t *testing.T) {
@@ -95,7 +117,7 @@ func TestLoginMFAAndVersionUseBrandMark(t *testing.T) {
 	}
 }
 
-func TestErrorPageUsesContextualMascots(t *testing.T) {
+func TestErrorAndForbiddenPagesUseContextualMascots(t *testing.T) {
 	notFoundHTML := renderHTML(
 		t,
 		func(ctx context.Context, buf *bytes.Buffer) error {
@@ -123,17 +145,39 @@ func TestErrorPageUsesContextualMascots(t *testing.T) {
 	if !strings.Contains(serverErrHTML, static.URL("icons/mascot-error.png")) {
 		t.Error("500 page missing error mascot")
 	}
+
+	forbiddenHTML := renderHTML(
+		t,
+		func(ctx context.Context, buf *bytes.Buffer) error {
+			return ViewerForbiddenMessage(
+				"New Project",
+				"create",
+				"a project",
+				"/projects",
+				"/projects/new",
+			).Render(ctx, buf)
+		},
+	)
+	if !strings.Contains(
+		mainSection(t, forbiddenHTML),
+		static.URL("icons/mascot-locked.png"),
+	) {
+		t.Error("403 forbidden page missing locked mascot")
+	}
 }
 
-func TestDashboardDocsAndEmptyStatesUseMascots(t *testing.T) {
+func TestDashboardDocsSecurityAndEmptyStatesUseMascots(t *testing.T) {
 	homeHTML := renderHTML(
 		t,
 		func(ctx context.Context, buf *bytes.Buffer) error {
 			return IndexPage("/", HomeDeploymentsView{}).Render(ctx, buf)
 		},
 	)
-	if !strings.Contains(homeHTML, static.URL("icons/mascot-hero.png")) {
-		t.Error("all-clear dashboard missing hero mascot")
+	if !strings.Contains(
+		mainSection(t, homeHTML),
+		static.URL("icons/mascot-sleeping.png"),
+	) {
+		t.Error("all-clear dashboard missing sleeping mascot")
 	}
 
 	docsHTML := renderHTML(
@@ -144,6 +188,63 @@ func TestDashboardDocsAndEmptyStatesUseMascots(t *testing.T) {
 	)
 	if !strings.Contains(docsHTML, static.URL("icons/mascot-docs.png")) {
 		t.Error("documentation page missing docs mascot")
+	}
+
+	secHTML := renderHTML(
+		t,
+		func(ctx context.Context, buf *bytes.Buffer) error {
+			return SecurityPage(
+				nil,
+				false,
+				false,
+				0,
+				true,
+				"",
+				false,
+				"/settings/security",
+			).Render(ctx, buf)
+		},
+	)
+	if !strings.Contains(
+		mainSection(t, secHTML),
+		static.URL("icons/mascot-locked.png"),
+	) {
+		t.Error("security page missing locked mascot")
+	}
+
+	maintHTML := renderHTML(
+		t,
+		func(ctx context.Context, buf *bytes.Buffer) error {
+			return AdminMaintenancePage(
+				nil,
+				nil,
+				"",
+				"",
+				"/admin/maintenance",
+			).Render(ctx, buf)
+		},
+	)
+	if !strings.Contains(
+		mainSection(t, maintHTML),
+		static.URL("icons/mascot-sleeping.png"),
+	) {
+		t.Error("idle queue maintenance page missing sleeping mascot")
+	}
+
+	credsHTML := renderHTML(
+		t,
+		func(ctx context.Context, buf *bytes.Buffer) error {
+			return CredentialsPage(
+				CredentialsData{OwnerID: 1, Name: "Web"},
+				"/projects/1/credentials",
+			).Render(ctx, buf)
+		},
+	)
+	if !strings.Contains(
+		mainSection(t, credsHTML),
+		static.URL("icons/mascot-locked.png"),
+	) {
+		t.Error("empty credentials page missing locked mascot")
 	}
 
 	emptyCases := []struct {
@@ -182,7 +283,7 @@ func TestDashboardDocsAndEmptyStatesUseMascots(t *testing.T) {
 		},
 		{
 			name:  "deployments empty",
-			asset: "icons/mascot-docs.png",
+			asset: "icons/mascot-sleeping.png",
 			render: func(ctx context.Context, buf *bytes.Buffer) error {
 				return DeploymentsList(DeploymentsView{}, false).
 					Render(ctx, buf)
@@ -213,41 +314,104 @@ func TestDashboardDocsAndEmptyStatesUseMascots(t *testing.T) {
 	}
 }
 
-func TestDeploymentStatusMascotAndArtifactApproval(t *testing.T) {
+func TestDeploymentRollbackAndAgentMascots(t *testing.T) {
 	statusCases := []struct {
-		status string
-		asset  string
-		hidden bool
+		name             string
+		status           string
+		waitingForAgents bool
+		asset            string
+		hidden           bool
 	}{
-		{"succeeded", "icons/mascot-rocket.png", false},
-		{"pending_approval", "icons/mascot-approval.png", false},
-		{"failed", "icons/mascot-error.png", false},
-		{"rejected", "icons/mascot-error.png", false},
-		{"expired", "icons/mascot-error.png", false},
-		{"cleanup_unconfirmed", "icons/mascot-error.png", false},
-		{"running", "", true},
+		{"running", "running", false, "icons/mascot-deploying.png", false},
+		{
+			"publishing_artifact",
+			"publishing_artifact",
+			false,
+			"icons/mascot-deploying.png",
+			false,
+		},
+		{
+			"waiting_for_agents",
+			"running",
+			true,
+			"icons/mascot-offline.png",
+			false,
+		},
+		{"succeeded", "succeeded", false, "icons/mascot-rocket.png", false},
+		{
+			"pending_approval",
+			"pending_approval",
+			false,
+			"icons/mascot-approval.png",
+			false,
+		},
+		{"cancelled", "cancelled", false, "icons/mascot-rollback.png", false},
+		{"failed", "failed", false, "icons/mascot-error.png", false},
+		{"rejected", "rejected", false, "icons/mascot-error.png", false},
+		{"expired", "expired", false, "icons/mascot-error.png", false},
+		{
+			"cleanup_unconfirmed",
+			"cleanup_unconfirmed",
+			false,
+			"icons/mascot-error.png",
+			false,
+		},
+		{"queued", "queued", false, "", true},
+		{
+			"terminal_ignores_waiting",
+			"succeeded",
+			true,
+			"icons/mascot-rocket.png",
+			false,
+		},
 	}
 	for _, tc := range statusCases {
-		t.Run(tc.status, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			html := renderHTML(
 				t,
 				func(ctx context.Context, buf *bytes.Buffer) error {
 					return DeploymentStatusMascot(
 						db.Deployment{Status: tc.status},
+						tc.waitingForAgents,
 						false,
 					).Render(ctx, buf)
 				},
 			)
 			if tc.hidden {
 				if !strings.Contains(html, `class="hidden"`) {
-					t.Errorf("expected hidden container for %s", tc.status)
+					t.Errorf("expected hidden container for %s", tc.name)
 				}
 				return
 			}
 			if !strings.Contains(html, static.URL(tc.asset)) {
-				t.Errorf("status %s missing %q", tc.status, tc.asset)
+				t.Errorf("%s missing %q", tc.name, tc.asset)
 			}
 		})
+	}
+
+	oobHTML := renderHTML(
+		t,
+		func(ctx context.Context, buf *bytes.Buffer) error {
+			return DeploymentStatusUpdate(
+				db.Deployment{ID: 1, Status: "running"},
+				true,
+				0,
+			).Render(ctx, buf)
+		},
+	)
+	oobTag := `<div id="deployment-status-mascot" ` +
+		`data-deployment-mascot="running" hx-swap-oob="outerHTML">`
+	for _, want := range []string{
+		oobTag,
+		static.URL("icons/mascot-offline.png"),
+		"Waiting for an agent to claim this work.",
+	} {
+		if !strings.Contains(oobHTML, want) {
+			t.Errorf("OOB waiting status update missing %q", want)
+		}
+	}
+	if strings.Count(oobHTML, `id="deployment-status-mascot"`) != 1 {
+		t.Error("expected exactly one mascot container in OOB update")
 	}
 
 	gateHTML := renderHTML(
@@ -262,5 +426,112 @@ func TestDeploymentStatusMascotAndArtifactApproval(t *testing.T) {
 	)
 	if !strings.Contains(gateHTML, static.URL("icons/mascot-approval.png")) {
 		t.Error("awaiting artifact gate missing approval mascot")
+	}
+
+	adminCtx := auth.SetUser(
+		httptest.NewRequest("GET", "/", nil),
+		&db.User{ID: 1, Email: "a@b.c", Name: "Admin", Role: "admin"},
+	).Context()
+
+	rollbackHTML := renderHTMLWithContext(
+		t,
+		adminCtx,
+		func(ctx context.Context, buf *bytes.Buffer) error {
+			return RollbackConfirmation(
+				repository.RollbackPreview{
+					SourceDeploymentID: 2,
+					TargetDeploymentID: 1,
+					EnvironmentName:    "Prod",
+					SourceVersion:      "v2",
+					TargetVersion:      "v1",
+				},
+				"/deployments/2/rollback",
+			).Render(ctx, buf)
+		},
+	)
+	if !strings.Contains(
+		mainSection(t, rollbackHTML),
+		static.URL("icons/mascot-rollback.png"),
+	) {
+		t.Error("rollback confirmation missing rollback mascot")
+	}
+
+	deployHTML := renderHTMLWithContext(
+		t,
+		adminCtx,
+		func(ctx context.Context, buf *bytes.Buffer) error {
+			return DeployFormPage(
+				db.Project{ID: 1, Name: "Web"},
+				nil,
+				nil,
+				nil,
+				"/projects/1/deploy",
+				false,
+			).Render(ctx, buf)
+		},
+	)
+	if !strings.Contains(
+		mainSection(t, deployHTML),
+		static.URL("icons/mascot-hero.png"),
+	) {
+		t.Error("deploy form page missing hero mascot")
+	}
+
+	agentsHTML := renderHTMLWithContext(
+		t,
+		adminCtx,
+		func(ctx context.Context, buf *bytes.Buffer) error {
+			return AgentsPage(nil, nil, nil, "", "/admin/agents").
+				Render(ctx, buf)
+		},
+	)
+	if !strings.Contains(
+		mainSection(t, agentsHTML),
+		static.URL("icons/agent-mark.png"),
+	) {
+		t.Error("agents list missing agent mark")
+	}
+
+	pairHTML := renderHTMLWithContext(
+		t,
+		adminCtx,
+		func(ctx context.Context, buf *bytes.Buffer) error {
+			return AgentPairingConfirmationPage(
+				agentserver.PairingChallenge{ID: "c1", Name: "Runner"},
+				"/admin/agents/pair/c1",
+			).Render(ctx, buf)
+		},
+	)
+	if !strings.Contains(
+		mainSection(t, pairHTML),
+		static.URL("icons/agent-mark.png"),
+	) {
+		t.Error("agent pairing confirmation missing agent mark")
+	}
+
+	offlineAgentHTML := renderHTMLWithContext(
+		t,
+		adminCtx,
+		func(ctx context.Context, buf *bytes.Buffer) error {
+			return AgentDetailPage(
+				db.Agent{ID: "a1", Name: "Runner", Status: "active"},
+				nil,
+				nil,
+				nil,
+				nil,
+				repository.AgentHealthReport{
+					AdministrativeStatus: "active",
+					Health:               "offline",
+				},
+				"/admin/agents/a1",
+			).Render(ctx, buf)
+		},
+	)
+	offlineMain := mainSection(t, offlineAgentHTML)
+	if !strings.Contains(offlineMain, static.URL("icons/agent-mark.png")) {
+		t.Error("agent detail missing agent mark")
+	}
+	if !strings.Contains(offlineMain, static.URL("icons/mascot-offline.png")) {
+		t.Error("offline agent detail missing offline mascot")
 	}
 }

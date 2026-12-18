@@ -148,7 +148,7 @@ templ DeploymentsList(view DeploymentsView, appendRows bool) {
 						<p>No deployments match these filters</p>
 						<a href="/deployments" class="btn mt-4 self-center">Clear</a>
 					} else {
-						<img src={ static.URL("icons/mascot-docs.png") } alt="" width="112" height="112" class="h-28 w-28 mx-auto mb-3 object-contain" aria-hidden="true"/>
+						<img src={ static.URL("icons/mascot-sleeping.png") } alt="" width="112" height="112" class="h-28 w-28 mx-auto mb-3 object-contain" aria-hidden="true"/>
 						<p class="text-gray-400">No deployments yet.</p>
 					}
 				</div>
@@ -406,7 +406,7 @@ templ DeploymentActions(deployment db.Deployment, outOfBand bool, rollbackID int
 templ DeploymentStatusUpdate(deployment db.Deployment, waitingForAgents bool, rollbackID int64) {
 	@StatusBadgeContainer(deployment, waitingForAgents)
 	@DeploymentActions(deployment, true, rollbackID)
-	@DeploymentStatusMascot(deployment, true)
+	@DeploymentStatusMascot(deployment, waitingForAgents, true)
 	{{ retryView := deploymentStepRetryFromContext(ctx) }}
 	if isTerminalStatus(deployment.Status) && len(retryView.Steps) > 0 {
 		for _, step := range retryView.Steps {
@@ -415,12 +415,21 @@ templ DeploymentStatusUpdate(deployment db.Deployment, waitingForAgents bool, ro
 	}
 }
 
-func deploymentMascotBanner(status string) (asset, heading, detail, border string, show bool) {
+func deploymentMascotBanner(status string, waitingForAgents bool) (asset, heading, detail, border string, show bool) {
+	if waitingForAgents && !isTerminalStatus(status) {
+		return "icons/mascot-offline.png", "Waiting for agents", "Waiting for an agent to claim this work.", "border-warning/30", true
+	}
 	switch status {
+	case "running":
+		return "icons/mascot-deploying.png", "Deployment in progress", "Execution is currently running.", "border-warning/30", true
+	case "publishing_artifact":
+		return "icons/mascot-deploying.png", "Publishing artifact", "Preparing the step artifact for review.", "border-warning/30", true
 	case "succeeded":
 		return "icons/mascot-rocket.png", "Deployment succeeded", "This deployment completed successfully.", "border-success/30", true
 	case "pending_approval":
 		return "icons/mascot-approval.png", "Awaiting manual approval", "This deployment is waiting for approval before execution can start.", "border-info/30", true
+	case "cancelled":
+		return "icons/mascot-rollback.png", "Deployment cancelled", "Execution was cancelled before completion.", "border-base-content/20", true
 	case "failed":
 		return "icons/mascot-error.png", "Deployment failed", "Inspect the step logs below to review what went wrong.", "border-error/30", true
 	case "rejected":
@@ -434,8 +443,8 @@ func deploymentMascotBanner(status string) (asset, heading, detail, border strin
 	}
 }
 
-templ DeploymentStatusMascot(deployment db.Deployment, outOfBand bool) {
-	{{ asset, heading, detail, border, show := deploymentMascotBanner(deployment.Status) }}
+templ DeploymentStatusMascot(deployment db.Deployment, waitingForAgents bool, outOfBand bool) {
+	{{ asset, heading, detail, border, show := deploymentMascotBanner(deployment.Status, waitingForAgents) }}
 	<div
 		id="deployment-status-mascot"
 		data-deployment-mascot={ deployment.Status }
@@ -514,7 +523,7 @@ templ DeploymentDetail(project db.Project, release db.Release, environment db.En
 				</blockquote>
 			}
 			@DeploymentActions(deployment, false, rollbackID)
-			@DeploymentStatusMascot(deployment, false)
+			@DeploymentStatusMascot(deployment, waitingForAgents, false)
 			if retryView.Lineage.Parent != nil {
 				@DeploymentStepRetryParentBanner(retryView)
 			}

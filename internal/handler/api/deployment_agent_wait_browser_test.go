@@ -64,6 +64,15 @@ func TestDeploymentWaitingForAgentsBrowserE2E(t *testing.T) {
 		t,
 		`document.querySelector('#status-badge').innerText.trim() === 'Waiting for agents' && document.querySelectorAll('#status-badge .badge').length === 1`,
 	)
+	browser.wait(
+		t,
+		`(() => { window.__mascotSwapMarker = 'same-doc'; `+
+			`const els = document.querySelectorAll('#deployment-status-mascot'); `+
+			`const img = document.querySelector('#deployment-status-mascot img'); `+
+			`return els.length === 1 && Boolean(img && `+
+			`img.src.includes('/static/icons/mascot-offline.png') && `+
+			`img.complete && img.naturalWidth > 0); })()`,
+	)
 	for _, width := range []int{375, 768, 1280} {
 		browser.call(t, "Emulation.setDeviceMetricsOverride", map[string]any{
 			"width": width, "height": 900, "deviceScaleFactor": 1, "mobile": false,
@@ -87,6 +96,18 @@ func TestDeploymentWaitingForAgentsBrowserE2E(t *testing.T) {
 	browser.wait(
 		t,
 		`document.querySelector('#status-badge').innerText.trim() === 'running'`,
+	)
+	browser.wait(
+		t,
+		`(() => { const els = document.querySelectorAll(`+
+			`'#deployment-status-mascot'); `+
+			`const imgs = document.querySelectorAll(`+
+			`'#deployment-status-mascot img'); `+
+			`const img = imgs[0]; `+
+			`return window.__mascotSwapMarker === 'same-doc' && `+
+			`els.length === 1 && imgs.length === 1 && Boolean(img && `+
+			`img.src.includes('/static/icons/mascot-deploying.png') && `+
+			`img.complete && img.naturalWidth > 0); })()`,
 	)
 	for _, width := range []int{375, 768, 1280} {
 		browser.call(t, "Emulation.setDeviceMetricsOverride", map[string]any{

@@ -8,6 +8,7 @@ import (
 	"durpdeploy/internal/auth"
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/repository"
+	"durpdeploy/static"
 	"durpdeploy/views/layouts"
 )
 
@@ -90,9 +91,10 @@ templ AdminMaintenancePage(
 			<section class="space-y-3" aria-labelledby="active-slots-heading">
 				<h2 id="active-slots-heading" class="text-xl font-semibold">Active queue slots</h2>
 				if len(slots) == 0 {
-					<p class="rounded-box bg-base-200 p-6 text-center opacity-70" data-empty-slots>
-						No deployment queue slots are currently held.
-					</p>
+					<div class="rounded-box bg-base-200 p-6 text-center" data-empty-slots>
+						<img src={ static.URL("icons/mascot-sleeping.png") } alt="" width="96" height="96" class="h-24 w-24 mx-auto mb-2 object-contain" aria-hidden="true"/>
+						<p class="opacity-70">No deployment queue slots are currently held.</p>
+					</div>
 				} else {
 					@QueueRecoveryTable(slots, "slots")
 				}

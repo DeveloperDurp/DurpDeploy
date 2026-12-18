@@ -47,6 +47,15 @@ async function brandAndMascotContract(page, url) {
 	await page.goto(`${url}/docs`);
 	await assertLoadedImage(page, "main img", "/static/icons/mascot-docs.png");
 
+	await page.goto(`${url}/admin/agents`);
+	await assertLoadedImage(page, "main img", "/static/icons/agent-mark.png");
+
+	await page.goto(`${url}/settings/security`);
+	await assertLoadedImage(page, "main img", "/static/icons/mascot-locked.png");
+
+	await page.goto(`${url}/admin/maintenance`);
+	await assertLoadedImage(page, "main img", "/static/icons/mascot-sleeping.png");
+
 	const missingResp = await page.goto(`${url}/this-route-does-not-exist`);
 	assert.equal(missingResp?.status(), 404);
 	await assertLoadedImage(page, "main img", "/static/icons/mascot-404.png");

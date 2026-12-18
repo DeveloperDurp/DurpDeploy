@@ -4,10 +4,25 @@ import (
 	"durpdeploy/internal/agentserver"
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/repository"
+	"durpdeploy/static"
 	"durpdeploy/views/layouts"
 	"fmt"
 	"strings"
 )
+
+func agentOfflineBanner(agent db.Agent, health repository.AgentHealthReport) (heading, detail, border string, show bool) {
+	if agent.Status == "revoked" {
+		return "Agent revoked", "This agent has been revoked and cannot claim new remote work.", "border-error/30", true
+	}
+	switch health.Health {
+	case "offline":
+		return "Agent offline", "This agent is not currently polling the server.", "border-error/30", true
+	case "stale":
+		return "Agent connection stale", "Recent heartbeats have been missed; check agent connectivity.", "border-warning/30", true
+	default:
+		return "", "", "", false
+	}
+}
 
 func agentBadgeClass(state string) string {
 	switch state {
@@ -51,7 +66,8 @@ templ AgentsPage(agents []db.Agent, interpreters map[string][]string, health map
 		@layouts.Base("Agents", currentPath) {
 			<div class="space-y-4" x-data="inventorySearch">
 				<div class="page-header">
-					<div>
+					<div class="flex items-center gap-3">
+						<img src={ static.URL("icons/agent-mark.png") } alt="" width="40" height="40" class="h-10 w-10 shrink-0 object-contain" aria-hidden="true"/>
 						<h1 class="text-3xl font-bold">Agents</h1>
 					</div>
 				</div>
@@ -86,6 +102,7 @@ templ AgentsPage(agents []db.Agent, interpreters map[string][]string, health map
 				</details>
 				if len(agents) == 0 {
 					<div class="card bg-base-200 p-8 text-center">
+						<img src={ static.URL("icons/agent-mark.png") } alt="" width="96" height="96" class="h-24 w-24 mx-auto mb-3 object-contain" aria-hidden="true"/>
 						<p class="opacity-70">No agents paired yet.</p>
 					</div>
 				} else {
@@ -188,9 +205,12 @@ templ AgentPairingConfirmationPage(challenge agentserver.PairingChallenge, curre
 		@layouts.Base("Confirm agent fingerprint", currentPath) {
 			<div class="mx-auto max-w-3xl space-y-6">
 				<div class="flex flex-wrap items-start justify-between gap-3">
-					<div class="min-w-0 flex-1">
-						<h1 class="text-3xl font-bold">Confirm agent fingerprint</h1>
-						<p class="mt-1 opacity-70">Compare this fingerprint with the one shown by the agent before you approve it.</p>
+					<div class="flex items-center gap-3 min-w-0 flex-1">
+						<img src={ static.URL("icons/agent-mark.png") } alt="" width="48" height="48" class="h-12 w-12 shrink-0 object-contain" aria-hidden="true"/>
+						<div class="min-w-0">
+							<h1 class="text-3xl font-bold">Confirm agent fingerprint</h1>
+							<p class="mt-1 opacity-70">Compare this fingerprint with the one shown by the agent before you approve it.</p>
+						</div>
 					</div>
 					<a class="btn btn-ghost btn-sm" href="/admin/agents" x-data="backNavigation" @click="back">Back</a>
 				</div>
@@ -235,9 +255,12 @@ templ AgentDetailPage(agent db.Agent, labels []string, interpreters []string, en
 		@layouts.Base("Agent "+agent.Name, currentPath) {
 			<div class="space-y-6">
 				<div class="page-header">
-					<div class="min-w-0 w-full sm:w-auto sm:flex-1">
-						<h1 class="break-words text-3xl font-bold">{ agent.Name }</h1>
-						<p class="break-all font-mono text-sm opacity-60">{ agent.ID }</p>
+					<div class="flex items-center gap-3 min-w-0 w-full sm:w-auto sm:flex-1">
+						<img src={ static.URL("icons/agent-mark.png") } alt="" width="48" height="48" class="h-12 w-12 shrink-0 object-contain" aria-hidden="true"/>
+						<div class="min-w-0">
+							<h1 class="break-words text-3xl font-bold">{ agent.Name }</h1>
+							<p class="break-all font-mono text-sm opacity-60">{ agent.ID }</p>
+						</div>
 					</div>
 					<div class="flex flex-wrap items-center gap-2">
 						if agent.Status != "revoked" {
@@ -264,6 +287,17 @@ templ AgentDetailPage(agent db.Agent, labels []string, interpreters []string, en
 						<a class="btn btn-ghost btn-sm" href="/admin/agents" x-data="backNavigation" @click="back">Back</a>
 					</div>
 				</div>
+				if heading, detail, border, show := agentOfflineBanner(agent, health); show {
+					<div class={ "card bg-base-200 border " + border } data-agent-offline-banner>
+						<div class="card-body p-4 flex flex-row items-center gap-4">
+							<img src={ static.URL("icons/mascot-offline.png") } alt="" width="80" height="80" class="h-16 w-16 sm:h-20 sm:w-20 shrink-0 object-contain" aria-hidden="true"/>
+							<div class="min-w-0 space-y-0.5">
+								<p class="font-semibold">{ heading }</p>
+								<p class="text-sm opacity-75">{ detail }</p>
+							</div>
+						</div>
+					</div>
+				}
 				if agent.Draining != 0 && agent.Status == "active" {
 					<div role="status" class="alert alert-warning">
 						if health.AdministrativeStatus == "drained" {

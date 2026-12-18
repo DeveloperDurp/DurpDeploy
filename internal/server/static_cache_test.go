@@ -41,8 +41,14 @@ func TestStaticAssetCachingHTTP(t *testing.T) {
 	for _, name := range []string{
 		"css/tailwind.min.css",
 		"js/app.bundle.js",
+		"icons/agent-mark.png",
 		"icons/brand-mark.png",
+		"icons/mascot-deploying.png",
 		"icons/mascot-hero.png",
+		"icons/mascot-locked.png",
+		"icons/mascot-offline.png",
+		"icons/mascot-rollback.png",
+		"icons/mascot-sleeping.png",
 		"icons/favicon.ico",
 	} {
 		t.Run(name, func(t *testing.T) {

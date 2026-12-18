@@ -2,6 +2,7 @@ package pages
 
 import (
 	"durpdeploy/internal/repository"
+	"durpdeploy/static"
 	"durpdeploy/views/layouts"
 	"fmt"
 	"strconv"
@@ -13,7 +14,10 @@ templ RollbackConfirmation(preview repository.RollbackPreview, currentPath strin
 	} else {
 		@layouts.Base("Confirm rollback", currentPath) {
 			<div class="max-w-2xl mx-auto space-y-6">
-				<h1 class="text-3xl font-bold">Confirm rollback</h1>
+				<div class="flex items-center gap-4">
+					<img src={ static.URL("icons/mascot-rollback.png") } alt="" width="72" height="72" class="h-16 w-16 sm:h-18 sm:w-18 shrink-0 object-contain" aria-hidden="true"/>
+					<h1 class="text-3xl font-bold">Confirm rollback</h1>
+				</div>
 				<div class="card bg-base-200 shadow">
 					<div class="card-body space-y-4">
 						<p>Deploy the previous successful release to <strong>{ preview.EnvironmentName }</strong>.</p>
@@ -44,7 +48,10 @@ templ RollbackConfirmation(preview repository.RollbackPreview, currentPath strin
 templ RollbackUnavailable(id int64, reason, currentPath string) {
 	@layouts.Base("Rollback unavailable", currentPath) {
 		<div class="max-w-2xl mx-auto space-y-6">
-			<h1 class="text-3xl font-bold">Rollback unavailable</h1>
+			<div class="flex items-center gap-4">
+				<img src={ static.URL("icons/mascot-rollback.png") } alt="" width="72" height="72" class="h-16 w-16 sm:h-18 sm:w-18 shrink-0 object-contain" aria-hidden="true"/>
+				<h1 class="text-3xl font-bold">Rollback unavailable</h1>
+			</div>
 			<div class="alert alert-warning" role="status">{ reason }</div>
 			<a href={ fmt.Sprintf("/deployments/%d", id) } class="btn btn-ghost">Back to deployment</a>
 		</div>

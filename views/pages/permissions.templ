@@ -2,6 +2,7 @@ package pages
 
 import "durpdeploy/views/layouts"
 import "durpdeploy/internal/auth"
+import "durpdeploy/static"
 
 // ViewerForbiddenMessage is the standard "viewers can't do this"
 // page. Rendered in place of a form when a viewer navigates to a
@@ -21,18 +22,23 @@ templ ViewerForbiddenMessage(title string, action string, what string, backHref 
 
 templ RoleForbiddenMessage(title string, action string, what string, backHref string, currentPath string, requiredRole string) {
 	@layouts.Base(title, currentPath) {
-		<div class="max-w-xl" data-permission-denial>
+		<div class="max-w-xl mx-auto mt-8" data-permission-denial>
 			<div class="card bg-base-200 shadow">
-				<div class="card-body">
-					<h1 class="card-title text-2xl">{ title }</h1>
-					<p>
-						if auth.RoleFromContext(ctx) == "viewer" {
-							Viewers cannot { action } { what }.
-						} else {
-							Your role cannot { action } { what }.
-						}
-					</p>
-					@PermissionHelp(requiredRole)
+				<div class="card-body space-y-3">
+					<div class="flex flex-col sm:flex-row items-center sm:items-start gap-4 text-center sm:text-left">
+						<img src={ static.URL("icons/mascot-locked.png") } alt="" width="112" height="112" class="h-28 w-28 shrink-0 object-contain" aria-hidden="true"/>
+						<div class="space-y-2 min-w-0">
+							<h1 class="card-title text-2xl justify-center sm:justify-start">{ title }</h1>
+							<p>
+								if auth.RoleFromContext(ctx) == "viewer" {
+									Viewers cannot { action } { what }.
+								} else {
+									Your role cannot { action } { what }.
+								}
+							</p>
+							@PermissionHelp(requiredRole)
+						</div>
+					</div>
 					<div class="card-actions justify-end">
 						<a href={ templ.SafeURL(backHref) } class="btn btn-ghost btn-sm" x-data="backNavigation" @click="back">Go back</a>
 					</div>

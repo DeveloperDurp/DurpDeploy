@@ -5,6 +5,7 @@ import (
 
 	"durpdeploy/internal/auth"
 	"durpdeploy/internal/db"
+	"durpdeploy/static"
 	"durpdeploy/views/layouts"
 )
 
@@ -28,9 +29,12 @@ templ SecurityPage(
 ) {
 	@layouts.Base("Security", currentPath) {
 		<div class="space-y-6">
-			<div>
-				<h1 class="text-[26px] font-bold leading-tight">Security</h1>
-				<p class="mt-1.5 text-xs opacity-70">Manage your sign-in methods and recovery options.</p>
+			<div class="flex items-center gap-3">
+				<img src={ static.URL("icons/mascot-locked.png") } alt="" width="56" height="56" class="h-14 w-14 shrink-0 object-contain" aria-hidden="true"/>
+				<div>
+					<h1 class="text-[26px] font-bold leading-tight">Security</h1>
+					<p class="mt-1.5 text-xs opacity-70">Manage your sign-in methods and recovery options.</p>
+				</div>
 			</div>
 			<section aria-label="Security status" class="flex items-center gap-3 rounded-[10px] border border-base-content/15 bg-base-200 px-4 py-3">
 				<svg class={ "h-5 w-5 shrink-0", templ.KV("text-warning", factorCount == 0), templ.KV("text-success", factorCount > 0) } viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

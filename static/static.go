@@ -17,6 +17,7 @@ var versions = map[string]string{
 	"css/tailwind.min.css":       assetVersion("css/tailwind.min.css"),
 	"js/app.bundle.js":           assetVersion("js/app.bundle.js"),
 	"js/charts.bundle.js":        assetVersion("js/charts.bundle.js"),
+	"icons/agent-mark.png":       assetVersion("icons/agent-mark.png"),
 	"icons/apple-touch-icon.png": assetVersion("icons/apple-touch-icon.png"),
 	"icons/brand-mark.png":       assetVersion("icons/brand-mark.png"),
 	"icons/favicon-32.png":       assetVersion("icons/favicon-32.png"),
@@ -25,10 +26,15 @@ var versions = map[string]string{
 	"icons/icon-192.png":         assetVersion("icons/icon-192.png"),
 	"icons/mascot-404.png":       assetVersion("icons/mascot-404.png"),
 	"icons/mascot-approval.png":  assetVersion("icons/mascot-approval.png"),
+	"icons/mascot-deploying.png": assetVersion("icons/mascot-deploying.png"),
 	"icons/mascot-docs.png":      assetVersion("icons/mascot-docs.png"),
 	"icons/mascot-error.png":     assetVersion("icons/mascot-error.png"),
 	"icons/mascot-hero.png":      assetVersion("icons/mascot-hero.png"),
+	"icons/mascot-locked.png":    assetVersion("icons/mascot-locked.png"),
+	"icons/mascot-offline.png":   assetVersion("icons/mascot-offline.png"),
 	"icons/mascot-rocket.png":    assetVersion("icons/mascot-rocket.png"),
+	"icons/mascot-rollback.png":  assetVersion("icons/mascot-rollback.png"),
+	"icons/mascot-sleeping.png":  assetVersion("icons/mascot-sleeping.png"),
 }
 
 func assetVersion(name string) string {
