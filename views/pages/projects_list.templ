@@ -3,6 +3,7 @@ package pages
 import (
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/auth"
+	"durpdeploy/static"
 	"durpdeploy/views/components"
 	"durpdeploy/views/layouts"
 	"fmt"
@@ -27,6 +28,7 @@ templ ProjectsList(projects []db.Project, panels []LifecyclePanel, state Project
 		<p class="text-sm" data-project-total>Matching projects: { strconv.FormatInt(state.Total, 10) }.</p>
 		if len(projects) == 0 {
 			<div class="card bg-base-200 p-8 text-center">
+				<img src={ static.URL("icons/mascot-docs.png") } alt="" width="112" height="112" class="h-28 w-28 mx-auto mb-3 object-contain" aria-hidden="true"/>
 				<p class="text-base-content/70 mb-4">No matching projects.</p>
 				if CanWrite(ctx) {
 					@NewResourceButton("/projects/new", "New Project")

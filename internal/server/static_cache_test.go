@@ -38,10 +38,29 @@ func TestStaticAssetCachingHTTP(t *testing.T) {
 			t.Fatalf("directory %s: status=%d", path, response.StatusCode)
 		}
 	}
-	for _, name := range []string{"css/tailwind.min.css", "js/app.bundle.js"} {
+	for _, name := range []string{
+		"css/tailwind.min.css",
+		"js/app.bundle.js",
+		"icons/brand-mark.png",
+		"icons/mascot-hero.png",
+		"icons/favicon.ico",
+	} {
 		t.Run(name, func(t *testing.T) {
 			assertStaticAssetCaching(t, s.URL, name)
 		})
+	}
+	faviconResp, err := client.Get(s.URL + "/favicon.ico")
+	if err != nil {
+		t.Fatal(err)
+	}
+	faviconResp.Body.Close()
+	if faviconResp.StatusCode != http.StatusPermanentRedirect ||
+		faviconResp.Header.Get("Location") != "/static/icons/favicon.ico" {
+		t.Fatalf(
+			"favicon redirect status=%d location=%q",
+			faviconResp.StatusCode,
+			faviconResp.Header.Get("Location"),
+		)
 	}
 	response, err := http.Get(s.URL + "/login")
 	if err != nil {

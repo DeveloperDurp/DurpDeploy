@@ -1,6 +1,16 @@
 package pages
 
-import "durpdeploy/views/layouts"
+import (
+	"durpdeploy/static"
+	"durpdeploy/views/layouts"
+)
+
+func errorMascotAsset(title string) string {
+	if title == "Not Found" {
+		return "icons/mascot-404.png"
+	}
+	return "icons/mascot-error.png"
+}
 
 templ ErrorAlert(message string) {
 	<div class="alert alert-error">
@@ -10,8 +20,19 @@ templ ErrorAlert(message string) {
 
 templ ErrorPage(title string, message string, currentPath string) {
 	@layouts.Base(title, currentPath) {
-		<div class="max-w-2xl mx-auto mt-10">
-			@ErrorAlert(message)
+		<div class="max-w-xl mx-auto mt-10">
+			<div class="card bg-base-200 shadow-xl">
+				<div class="card-body items-center text-center space-y-4">
+					<img src={ static.URL(errorMascotAsset(title)) } alt="" width="176" height="176" class="h-40 w-40 sm:h-44 sm:w-44 object-contain" aria-hidden="true"/>
+					<h1 class="text-2xl font-bold">{ title }</h1>
+					<div class="w-full text-left">
+						@ErrorAlert(message)
+					</div>
+					<div class="card-actions justify-center pt-2">
+						<a href="/" class="btn btn-primary btn-sm">Back to dashboard</a>
+					</div>
+				</div>
+			</div>
 		</div>
 	}
 }

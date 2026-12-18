@@ -2,6 +2,7 @@ package pages
 
 import (
 	"durpdeploy/internal/db"
+	"durpdeploy/static"
 	"durpdeploy/views/components"
 	"durpdeploy/views/layouts"
 	"strconv"
@@ -46,6 +47,7 @@ templ LifecyclesListFragment(rows []LifecycleRow) {
 	<div id="lifecycles-list">
 		if len(rows) == 0 {
 			<div class="card bg-base-200 p-8 text-center">
+				<img src={ static.URL("icons/mascot-docs.png") } alt="" width="112" height="112" class="h-28 w-28 mx-auto mb-3 object-contain" aria-hidden="true"/>
 				<p class="text-gray-400 mb-4">No lifecycles yet. A lifecycle defines the order in which releases can be promoted across environments (e.g. dev → test → prod).</p>
 				if CanWrite(ctx) {
 					@NewResourceButton("/lifecycles/new", "New Lifecycle")

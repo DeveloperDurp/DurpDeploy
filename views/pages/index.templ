@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"durpdeploy/static"
 	"durpdeploy/views/layouts"
 	"fmt"
 	"strconv"
@@ -25,9 +26,12 @@ templ HomeDeploymentSections(data HomeDeploymentsView) {
 	<div id="home-deployments" class="space-y-6" hx-get="/dashboard/deployments" hx-trigger="every 5s, home-deployments-refreshed from:body" hx-swap="outerHTML transition:true">
 		if len(data.Attention) == 0 && len(data.Running) == 0 {
 			<div class="card bg-base-200">
-				<div class="card-body p-4 sm:p-6">
-					<h2 class="text-xl font-bold"><span class="text-success">&#10003;</span> All clear</h2>
-					<p class="text-gray-400">Nothing needs your attention and no deployments are running.</p>
+				<div class="card-body p-6 sm:p-8 flex flex-col sm:flex-row items-center gap-4 sm:gap-6 text-center sm:text-left">
+					<img src={ static.URL("icons/mascot-hero.png") } alt="" width="128" height="128" class="h-28 w-28 sm:h-32 sm:w-32 shrink-0 object-contain" aria-hidden="true"/>
+					<div class="space-y-1">
+						<h2 class="text-xl font-bold"><span class="text-success">&#10003;</span> All clear</h2>
+						<p class="opacity-70">Nothing needs your attention and no deployments are running.</p>
+					</div>
 				</div>
 			</div>
 		} else {

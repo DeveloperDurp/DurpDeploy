@@ -83,10 +83,10 @@ LABEL org.opencontainers.image.version=$BUILD_VERSION \
 # short-lived entrypoint identity to the stable non-root application user.
 # Override BusyBox and OpenSSL versions shipped in the pinned Alpine base.
 # hadolint ignore=DL3018
-RUN apk add --no-cache 'bash' 'busybox-binsh>=1.37.0-r32' 'busybox>=1.37.0-r32' \
+RUN apk add --no-cache 'bash' 'busybox-binsh>=1.38.0-r13' 'busybox>=1.38.0-r13' \
 	'ca-certificates' 'docker-cli' 'git>=2.54.1-r0' 'libcrypto3>=3.5.10-r0' \
 	'libssl3>=3.5.10-r0' 'musl-utils>=1.2.5-r4' 'musl>=1.2.5-r4' \
-	'podman-remote' 'ssl_client>=1.37.0-r32' 'su-exec' 'tini' && \
+	'podman-remote' 'ssl_client>=1.38.0-r13' 'su-exec' 'tini' && \
 	adduser -D -u 10001 durpdeploy && \
 	ln -s /usr/bin/podman-remote /usr/bin/podman
 

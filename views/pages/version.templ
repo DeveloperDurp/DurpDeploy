@@ -2,6 +2,7 @@ package pages
 
 import (
 	"durpdeploy/internal/buildinfo"
+	"durpdeploy/static"
 	"durpdeploy/views/layouts"
 )
 
@@ -9,9 +10,12 @@ templ VersionPage(build buildinfo.Info, currentPath string) {
 	@layouts.Base("Version", currentPath) {
 		<div class="space-y-6">
 			<div class="page-header">
-				<div>
-					<h1 class="text-3xl font-bold">DurpDeploy version</h1>
-					<p class="mt-1 opacity-70">Use this build information for upgrades and support.</p>
+				<div class="flex items-center gap-3">
+					<img src={ static.URL("icons/brand-mark.png") } alt="" width="48" height="48" class="h-12 w-12 shrink-0 object-contain" aria-hidden="true"/>
+					<div>
+						<h1 class="text-3xl font-bold">DurpDeploy version</h1>
+						<p class="mt-1 opacity-70">Use this build information for upgrades and support.</p>
+					</div>
 				</div>
 			</div>
 			<div class="card bg-base-200 shadow">

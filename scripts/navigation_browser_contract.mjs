@@ -4,12 +4,12 @@ import { writeFile } from "node:fs/promises";
 
 async function loadingFavicon(page, artifactDir, animated = true) {
 	await page.waitForFunction(() => document.querySelector('link[rel="icon"]').href.startsWith("data:image/png"));
-	const first = await page.locator('link[rel="icon"]').getAttribute("href");
+	const first = await page.locator('link[rel="icon"]').first().getAttribute("href");
 	if (animated) {
 		await page.waitForFunction((href) => document.querySelector('link[rel="icon"]').href !== href, first);
 	} else {
 		await page.waitForTimeout(250);
-		assert.equal(await page.locator('link[rel="icon"]').getAttribute("href"), first);
+		assert.equal(await page.locator('link[rel="icon"]').first().getAttribute("href"), first);
 	}
 	await writeFile(join(artifactDir, "navigation-favicon.png"), Buffer.from(first.split(",")[1], "base64"));
 }
@@ -18,10 +18,45 @@ async function restoredFavicon(page) {
 	await page.waitForFunction(() => document.querySelector('link[rel="icon"]').getAttribute("href") === "/static/icons/favicon-64.png");
 }
 
+async function assertLoadedImage(page, selector, expectedPathFragment) {
+	const info = await page.locator(selector).first().evaluate((img) => ({
+		src: img.getAttribute("src") || "",
+		complete: img.complete,
+		naturalWidth: img.naturalWidth,
+	}));
+	assert.ok(info.src.includes(expectedPathFragment), `expected ${selector} src to include ${expectedPathFragment}, got ${info.src}`);
+	assert.equal(info.complete, true, `${selector} did not finish loading`);
+	assert.ok(info.naturalWidth > 0, `${selector} loaded with zero width`);
+}
+
+async function brandAndMascotContract(page, url) {
+	await page.goto(`${url}/`);
+	await assertLoadedImage(page, '#app-navbar a[href="/"] img', "/static/icons/brand-mark.png");
+	const iconHrefs = await page.locator('head link[rel="icon"], head link[rel="apple-touch-icon"]').evaluateAll(
+		(links) => links.map((link) => link.getAttribute("href") || ""),
+	);
+	for (const expected of [
+		"/static/icons/favicon-64.png",
+		"/static/icons/favicon-32.png",
+		"/static/icons/favicon.ico",
+		"/static/icons/apple-touch-icon.png",
+	]) {
+		assert.ok(iconHrefs.some((href) => href.includes(expected)), `missing head icon link for ${expected}`);
+	}
+
+	await page.goto(`${url}/docs`);
+	await assertLoadedImage(page, "main img", "/static/icons/mascot-docs.png");
+
+	const missingResp = await page.goto(`${url}/this-route-does-not-exist`);
+	assert.equal(missingResp?.status(), 404);
+	await assertLoadedImage(page, "main img", "/static/icons/mascot-404.png");
+}
+
 // Use an authenticated context against a running instance. No fixtures are deleted.
 export async function navigationLoadingContract(context, url, artifactDir) {
 	const page = await context.newPage();
 	try {
+		await brandAndMascotContract(page, url);
 		for (const [width, theme, path = "/projects"] of [[1280, "mocha"], [375, "light"], [1280, "mocha", "/admin/audit"]]) {
 			await page.setViewportSize({ width, height: 900 });
 			await page.goto(`${url}/`);

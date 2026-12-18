@@ -2,6 +2,7 @@ package pages
 
 import (
 	"durpdeploy/internal/db"
+	"durpdeploy/static"
 	"durpdeploy/views/components"
 	"durpdeploy/views/layouts"
 	"strconv"
@@ -43,6 +44,7 @@ templ EnvironmentsListFragment(environments []db.Environment) {
 	<div id="environments-list">
 		if len(environments) == 0 {
 			<div class="card bg-base-200 p-8 text-center">
+				<img src={ static.URL("icons/mascot-docs.png") } alt="" width="112" height="112" class="h-28 w-28 mx-auto mb-3 object-contain" aria-hidden="true"/>
 				if CanWrite(ctx) {
 					<p class="text-gray-400 mb-4">No environments yet.</p>
 					@NewResourceButton("/environments/new", "New Environment")

@@ -3,6 +3,7 @@ package pages
 import (
 	"database/sql"
 	"durpdeploy/internal/db"
+	"durpdeploy/static"
 	"durpdeploy/views/components"
 	"durpdeploy/views/layouts"
 	"fmt"
@@ -143,9 +144,11 @@ templ DeploymentsList(view DeploymentsView, appendRows bool) {
 			if len(view.Items) == 0 {
 				<div class="card bg-base-200 p-8 text-center">
 					if view.Query != "" || view.FilterProject.Valid || view.FilterEnv.Valid || view.FilterStatus.Valid || view.FilterFrom.Valid || view.FilterTo.Valid || view.Total > 0 {
+						<img src={ static.URL("icons/mascot-404.png") } alt="" width="112" height="112" class="h-28 w-28 mx-auto mb-3 object-contain" aria-hidden="true"/>
 						<p>No deployments match these filters</p>
 						<a href="/deployments" class="btn mt-4 self-center">Clear</a>
 					} else {
+						<img src={ static.URL("icons/mascot-docs.png") } alt="" width="112" height="112" class="h-28 w-28 mx-auto mb-3 object-contain" aria-hidden="true"/>
 						<p class="text-gray-400">No deployments yet.</p>
 					}
 				</div>
@@ -403,12 +406,58 @@ templ DeploymentActions(deployment db.Deployment, outOfBand bool, rollbackID int
 templ DeploymentStatusUpdate(deployment db.Deployment, waitingForAgents bool, rollbackID int64) {
 	@StatusBadgeContainer(deployment, waitingForAgents)
 	@DeploymentActions(deployment, true, rollbackID)
+	@DeploymentStatusMascot(deployment, true)
 	{{ retryView := deploymentStepRetryFromContext(ctx) }}
 	if isTerminalStatus(deployment.Status) && len(retryView.Steps) > 0 {
 		for _, step := range retryView.Steps {
 			@DeploymentStepRetryControls(deployment, int(step.StepIndex), step.Name, retryView.stepState(int(step.StepIndex)), retryView, true)
 		}
 	}
+}
+
+func deploymentMascotBanner(status string) (asset, heading, detail, border string, show bool) {
+	switch status {
+	case "succeeded":
+		return "icons/mascot-rocket.png", "Deployment succeeded", "This deployment completed successfully.", "border-success/30", true
+	case "pending_approval":
+		return "icons/mascot-approval.png", "Awaiting manual approval", "This deployment is waiting for approval before execution can start.", "border-info/30", true
+	case "failed":
+		return "icons/mascot-error.png", "Deployment failed", "Inspect the step logs below to review what went wrong.", "border-error/30", true
+	case "rejected":
+		return "icons/mascot-error.png", "Deployment rejected", "This deployment was rejected before completion.", "border-error/30", true
+	case "expired":
+		return "icons/mascot-error.png", "Deployment expired", "The approval window expired before this deployment could continue.", "border-error/30", true
+	case "cleanup_unconfirmed":
+		return "icons/mascot-error.png", "Cleanup unconfirmed", "Review the deployment logs and agent state before re-running.", "border-error/30", true
+	default:
+		return "", "", "", "", false
+	}
+}
+
+templ DeploymentStatusMascot(deployment db.Deployment, outOfBand bool) {
+	{{ asset, heading, detail, border, show := deploymentMascotBanner(deployment.Status) }}
+	<div
+		id="deployment-status-mascot"
+		data-deployment-mascot={ deployment.Status }
+		if outOfBand {
+			hx-swap-oob="outerHTML"
+		}
+		if !show {
+			class="hidden"
+		}
+	>
+		if show {
+			<div class={ "card bg-base-200 border " + border }>
+				<div class="card-body p-4 flex flex-row items-center gap-4">
+					<img src={ static.URL(asset) } alt="" width="80" height="80" class="h-16 w-16 sm:h-20 sm:w-20 shrink-0 object-contain" aria-hidden="true"/>
+					<div class="min-w-0 space-y-0.5">
+						<p class="font-semibold">{ heading }</p>
+						<p class="text-sm opacity-75">{ detail }</p>
+					</div>
+				</div>
+			</div>
+		}
+	</div>
 }
 
 templ DeploymentDetailPage(project db.Project, release db.Release, environment db.Environment, deployment db.Deployment, logs []db.DeploymentLog, waitingForAgents bool, rollbackID int64, currentPath string) {
@@ -465,6 +514,7 @@ templ DeploymentDetail(project db.Project, release db.Release, environment db.En
 				</blockquote>
 			}
 			@DeploymentActions(deployment, false, rollbackID)
+			@DeploymentStatusMascot(deployment, false)
 			if retryView.Lineage.Parent != nil {
 				@DeploymentStepRetryParentBanner(retryView)
 			}

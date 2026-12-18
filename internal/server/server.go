@@ -178,7 +178,7 @@ func newRouter(
 		http.Redirect(
 			w,
 			req,
-			"/static/icons/favicon-64.png",
+			"/static/icons/favicon.ico",
 			http.StatusPermanentRedirect,
 		)
 	})
