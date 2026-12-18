@@ -118,18 +118,26 @@ func (r *Repository) withReleaseLifecycleQueueTx(
 	return errors.New("project lifecycle changed concurrently")
 }
 
+// releaseCandidateLifecycle reads the release and its project in separate
+// autocommit queries so SQL Server never holds a shared lock on releases while
+// probing projects, which would invert the project -> release write lock order
+// in lockRelease and deadlock under concurrent deployment admission.
 func (r *Repository) releaseCandidateLifecycle(
 	ctx context.Context,
 	releaseID int64,
 ) (sql.NullInt64, error) {
-	lifecycleID, err := r.Queries.GetReleaseProjectLifecycle(ctx, releaseID)
+	release, err := r.Queries.GetRelease(ctx, releaseID)
+	if err == nil {
+		var project db.Project
+		project, err = r.Queries.GetProject(ctx, release.ProjectID)
+		if err == nil {
+			return project.LifecycleID, nil
+		}
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return sql.NullInt64{}, nil
 	}
-	if err != nil {
-		return sql.NullInt64{}, err
-	}
-	return lifecycleID, nil
+	return sql.NullInt64{}, err
 }
 
 func (r *Repository) CreateDeploymentIdempotentWithSelection(

@@ -2,9 +2,12 @@ package repository
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"os"
 	"sync"
 	"testing"
+	"time"
 
 	"durpdeploy/internal/db"
 )
@@ -57,6 +60,86 @@ func TestEnvironmentQueueConcurrentAdmission(t *testing.T) {
 			}
 		}
 		assertConcurrentEnvironmentAdmission(t, first, writers)
+	})
+}
+
+func TestReleaseCandidateLifecycleNoDeadlock(t *testing.T) {
+	forEachDeploymentCreationEngine(t, func(t *testing.T, name string) {
+		first, second := openDeploymentCreationEngine(t,
+			newDeploymentCreationEngine(t, name))
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		lc, err := first.Queries.CreateLifecycle(
+			ctx, db.CreateLifecycleParams{Name: "lock-order-lc"},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := first.Queries.SetProjectLifecycle(
+			ctx,
+			db.SetProjectLifecycleParams{
+				LifecycleID: sql.NullInt64{Int64: lc.ID, Valid: true},
+				ID:          1,
+			},
+		); err != nil {
+			t.Fatal(err)
+		}
+		missing, err := second.releaseCandidateLifecycle(ctx, 999999)
+		if err != nil || missing.Valid {
+			t.Fatalf("missing=%+v err=%v, want invalid/nil", missing, err)
+		}
+		canceledCtx, cancelNow := context.WithCancel(ctx)
+		cancelNow()
+		if _, err := second.releaseCandidateLifecycle(
+			canceledCtx, 1,
+		); !errors.Is(err, context.Canceled) {
+			t.Fatalf("canceled err=%v, want context.Canceled", err)
+		}
+		tx, err := first.DB.BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback() }()
+		q := first.Queries.WithTx(tx)
+		if _, err := q.LockProject(ctx, 1); err != nil {
+			t.Fatal(err)
+		}
+		var spid int
+		if name == "SQLServer" {
+			if err := tx.QueryRowContext(ctx, "SELECT @@SPID").
+				Scan(&spid); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var (
+			got     sql.NullInt64
+			readErr error
+			wg      sync.WaitGroup
+		)
+		readDone := make(chan error, 1)
+		wg.Go(func() {
+			got, readErr = second.releaseCandidateLifecycle(ctx, 1)
+			readDone <- readErr
+		})
+		defer func() {
+			_ = tx.Rollback()
+			wg.Wait()
+		}()
+		if name == "SQLServer" {
+			waitForPollDeadlock(t, ctx, first, spid, readDone)
+		}
+		if _, err := q.LockRelease(ctx, 1); err != nil {
+			t.Fatalf("lock release: %v", err)
+		}
+		if err := tx.Commit(); err != nil {
+			t.Fatalf("commit project->release lock tx: %v", err)
+		}
+		wg.Wait()
+		want := sql.NullInt64{Int64: lc.ID, Valid: true}
+		if readErr != nil || got != want {
+			t.Fatalf("candidate lifecycle=%+v err=%v, want %+v/nil",
+				got, readErr, want)
+		}
 	})
 }
 

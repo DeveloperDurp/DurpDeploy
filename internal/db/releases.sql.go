@@ -7,7 +7,6 @@ package db
 
 import (
 	"context"
-	"database/sql"
 )
 
 const countReleasesByProject = `-- name: CountReleasesByProject :one
@@ -152,20 +151,6 @@ func (q *Queries) GetRelease(ctx context.Context, id int64) (Release, error) {
 		&i.CiRunUrl,
 	)
 	return i, err
-}
-
-const getReleaseProjectLifecycle = `-- name: GetReleaseProjectLifecycle :one
-SELECT p.lifecycle_id
-FROM releases r
-JOIN projects p ON p.id = r.project_id
-WHERE r.id = ?
-`
-
-func (q *Queries) GetReleaseProjectLifecycle(ctx context.Context, id int64) (sql.NullInt64, error) {
-	row := q.db.QueryRowContext(ctx, getReleaseProjectLifecycle, id)
-	var lifecycle_id sql.NullInt64
-	err := row.Scan(&lifecycle_id)
-	return lifecycle_id, err
 }
 
 const hasActiveReleaseDeployment = `-- name: HasActiveReleaseDeployment :one
