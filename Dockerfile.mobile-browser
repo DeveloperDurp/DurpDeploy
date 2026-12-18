@@ -6,7 +6,7 @@ FROM harbor.durp.info/dockerhub/library/golang:1.27.5-bookworm@sha256:d428728501
 # Node.js 24.22.3 uses the official glibc distribution.
 FROM harbor.durp.info/dockerhub/library/node:24.24.0-bookworm@sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624 AS node
 
-FROM harbor.durp.info/microsoft/playwright:v1.66.0-resolute
+FROM harbor.durp.info/microsoft/playwright:v1.66.1-resolute
 
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 
