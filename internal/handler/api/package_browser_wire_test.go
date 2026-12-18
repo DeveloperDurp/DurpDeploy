@@ -30,7 +30,11 @@ type packageBrowserEvent struct {
 	Method     string `json:"method"`
 	Session    string `json:"sessionId"`
 	Parameters struct {
-		Issue json.RawMessage `json:"issue"`
+		Issue             json.RawMessage `json:"issue"`
+		GUID              string          `json:"guid"`
+		URL               string          `json:"url"`
+		SuggestedFilename string          `json:"suggestedFilename"`
+		State             string          `json:"state"`
 	} `json:"params"`
 }
 
@@ -206,25 +210,32 @@ func (w *packageBrowserWire) call(
 }
 
 func (w *packageBrowserWire) waitEvent(method, session string) error {
+	_, err := w.waitEventData(method, session)
+	return err
+}
+
+func (w *packageBrowserWire) waitEventData(
+	method, session string,
+) (packageBrowserEvent, error) {
 	if err := w.connection.SetDeadline(
 		time.Now().Add(30 * time.Second),
 	); err != nil {
-		return err
+		return packageBrowserEvent{}, err
 	}
 	for {
 		for index, event := range w.events {
 			if event.Method == method && event.Session == session {
 				w.events = w.events[index+1:]
-				return nil
+				return event, nil
 			}
 		}
 		payload, err := w.readMessage()
 		if err != nil {
-			return err
+			return packageBrowserEvent{}, err
 		}
 		var event packageBrowserEvent
 		if err := json.Unmarshal(payload, &event); err != nil {
-			return err
+			return packageBrowserEvent{}, err
 		}
 		w.events = append(w.events, event)
 	}

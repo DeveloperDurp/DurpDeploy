@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"durpdeploy/internal/artifact"
 )
@@ -220,5 +221,23 @@ func TestTerraformPlanViewBudgetFallbackMaskedNoOpStaysVisible(t *testing.T) {
 	if strings.Contains(html, "data-terraform-resource-unchanged") {
 		t.Fatalf("masked fallback no-op resource should not be hidden:\n%s",
 			html)
+	}
+}
+
+func TestArtifactGatesDownloadLinkDisablesHTMXBoost(t *testing.T) {
+	var buf bytes.Buffer
+	err := ArtifactGates([]ArtifactGateInfo{{
+		DeploymentID: 42,
+		StepIndex:    1,
+		Status:       "awaiting",
+		ExpiresAt:    time.Now().Add(time.Hour).Unix(),
+	}}).Render(context.Background(), &buf)
+	if err != nil {
+		t.Fatalf("render error: %v", err)
+	}
+	html := buf.String()
+	want := `href="/deployments/42/artifact-gates/1/artifact" download hx-boost="false"`
+	if !strings.Contains(html, want) {
+		t.Fatalf("rendered HTML missing %q:\n%s", want, html)
 	}
 }

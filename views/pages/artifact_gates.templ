@@ -75,7 +75,7 @@ templ ArtifactGates(gates []ArtifactGateInfo) {
 				if CanWrite(ctx) {
 					<div class="flex flex-wrap gap-2">
 						if gate.ExpiresAt > time.Now().Unix() {
-							<a class="btn sm:btn-sm btn-ghost" href={ fmt.Sprintf("/deployments/%d/artifact-gates/%d/artifact", gate.DeploymentID, gate.StepIndex) }>Download sensitive artifact</a>
+							<a class="btn sm:btn-sm btn-ghost" href={ fmt.Sprintf("/deployments/%d/artifact-gates/%d/artifact", gate.DeploymentID, gate.StepIndex) } download hx-boost="false">Download sensitive artifact</a>
 						}
 						if CanManageAgents(ctx) && gate.Status == "awaiting" && gate.Publishing {
 							<p role="status" data-artifact-publishing>Preparing the artifact for approval. Decision buttons will appear automatically when it is ready.</p>

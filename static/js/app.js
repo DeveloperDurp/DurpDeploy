@@ -303,6 +303,7 @@ htmx.onLoad((root) => {
 			link.matches('[hx-get], [hx-post], [hx-put], [hx-patch], [hx-delete]') ||
 			/^\/(login|logout|auth|api|static|swagger|healthz|\.well-known)(\/|$)/.test(link.pathname) ||
 			link.pathname === '/settings/security/reauth/oidc' ||
+			/^\/deployments\/\d+\/artifact-gates\/\d+\/artifact$/.test(link.pathname) ||
 			link.pathname.endsWith('/logs.txt')) continue;
 		link.setAttribute('hx-boost', 'true');
 		link.setAttribute('hx-target', '#page-content');

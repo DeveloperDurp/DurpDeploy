@@ -20,8 +20,9 @@ import (
 )
 
 type packageBrowser struct {
-	wire    *packageBrowserWire
-	session string
+	wire      *packageBrowserWire
+	session   string
+	contextID string
 }
 
 func packageBrowserEndpoint(t *testing.T) string {
@@ -238,7 +239,11 @@ func newPackageBrowserContext(t *testing.T, endpoint string) *packageBrowser {
 	); err != nil {
 		t.Fatal(err)
 	}
-	browser := &packageBrowser{wire, attached.Session}
+	browser := &packageBrowser{
+		wire:      wire,
+		session:   attached.Session,
+		contextID: isolated.ID,
+	}
 	browser.call(t, "Page.enable", struct{}{}, &struct{}{})
 	browser.call(t, "Network.enable", struct{}{}, &struct{}{})
 	return browser

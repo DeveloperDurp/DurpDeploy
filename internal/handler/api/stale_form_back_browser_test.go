@@ -232,7 +232,11 @@ func staleFormSecondTab(t *testing.T, first *packageBrowser) *packageBrowser {
 		t.Fatal(err)
 	}
 	// The original browser fixture disposes this shared context and both tabs.
-	b := &packageBrowser{first.wire, attached.Session}
+	b := &packageBrowser{
+		wire:      first.wire,
+		session:   attached.Session,
+		contextID: info.TargetInfo.Context,
+	}
 	b.call(t, "Page.enable", struct{}{}, &struct{}{})
 	b.call(t, "Network.enable", struct{}{}, &struct{}{})
 	return b
