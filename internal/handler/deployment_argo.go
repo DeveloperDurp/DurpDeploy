@@ -35,28 +35,9 @@ func (h *DeploymentHandler) argoDeployEnvironments(
 	release *db.Release,
 	targets []repository.ArgoTarget,
 ) ([]pages.AvailableEnv, error) {
-	envs, err := h.availableEnvsForDeployPage(r, project, nil)
-	if err != nil {
-		return nil, err
-	}
-	envs = slices.DeleteFunc(envs, func(env pages.AvailableEnv) bool {
-		return !slices.ContainsFunc(
-			targets,
-			func(target repository.ArgoTarget) bool {
-				return target.EnvironmentID == env.Environment.ID
-			},
-		)
-	})
-	if release != nil {
-		err = h.argoPromotionStates(
-			r.Context(),
-			project,
-			*release,
-			targets,
-			envs,
-		)
-	}
-	return envs, err
+	return argoDeployEnvironmentsForRelease(
+		r.Context(), h.repo, project, release, targets,
+	)
 }
 
 func (h *DeploymentHandler) argoDeployPage(
@@ -85,6 +66,12 @@ func (h *DeploymentHandler) argoDeployPage(
 		environmentID = 0
 	}
 	wantsReview := auth.CanDeploy(r.Context()) && (planID != "" || reviewSource)
+	autoSelected := false
+	if !wantsReview && release != nil {
+		environmentID, autoSelected = ResolveDeploymentTargetEnvironment(
+			project, release, envs, environmentID,
+		)
+	}
 	var message string
 	switch {
 	case wantsReview && release != nil && environmentID > 0:
@@ -114,11 +101,21 @@ func (h *DeploymentHandler) argoDeployPage(
 			return target.SourceMode == "existing_source"
 		},
 	)
+	renderCtx := r.Context()
+	if autoSelected {
+		renderCtx = pages.WithDeployFormState(
+			renderCtx,
+			pages.DeployFormState{
+				EnvironmentID:           environmentID,
+				EnvironmentAutoSelected: true,
+			},
+		)
+	}
 	page := pages.ArgoDeployFormPage(
 		project, releases, release, envs, r.URL.Path, environmentID, message,
 		showScriptAction,
 	)
-	if err := page.Render(r.Context(), w); err != nil {
+	if err := page.Render(renderCtx, w); err != nil {
 		http.Error(w, "Cannot render deployment", 500)
 	}
 }

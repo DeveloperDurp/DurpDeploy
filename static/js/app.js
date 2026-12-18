@@ -619,6 +619,7 @@ Alpine.data('deploymentForm', () => ({
 	...environmentFilter(),
 	releaseID: '',
 	environmentID: '',
+	environmentAutoSelected: false,
 	loadingRelease: false,
 	submitLabel: 'Deploy',
 	environmentAlreadyDeployed: false,
@@ -633,6 +634,7 @@ Alpine.data('deploymentForm', () => ({
 	init() {
 		this.releaseID = this.$root.dataset.releaseId ?? '';
 		this.environmentID = this.$root.dataset.environmentId ?? '';
+		this.environmentAutoSelected = this.$root.dataset.environmentAutoSelected === 'true';
 		this.updateEnvironmentStatus(this.$root.querySelector('#deploy-environment')?.selectedOptions[0]);
 		this.updateStepSelection();
 	},
@@ -688,11 +690,13 @@ Alpine.data('deploymentForm', () => ({
 		const address = new URL(window.location.href);
 		address.searchParams.set('release_id', this.releaseID);
 		if (address.searchParams.get('operation') === 'argocd') {
-			if (this.environmentID) {
+			if (this.environmentID && !this.environmentAutoSelected) {
 				address.searchParams.set('environment_id', this.environmentID);
 			} else {
 				address.searchParams.delete('environment_id');
 			}
+		} else {
+			address.searchParams.delete('environment_id');
 		}
 		const link = this.$refs.releaseNav;
 		if (link && document.getElementById('page-content')) {
@@ -710,6 +714,7 @@ Alpine.data('deploymentForm', () => ({
 	},
 	environmentChanged(event) {
 		this.environmentID = event.currentTarget.value;
+		this.environmentAutoSelected = false;
 		this.updateEnvironmentStatus(event.currentTarget.selectedOptions[0]);
 	},
 	updateEnvironmentStatus(option) {

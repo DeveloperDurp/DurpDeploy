@@ -16,21 +16,23 @@ import (
 type deployFormStateKey struct{}
 
 type deployFormState struct {
-	Message          string
-	SelectedIndices  map[int]bool
-	HasSelection     bool
-	EnvironmentID    int64
-	AnsibleCheckMode bool
-	Note             string
+	Message                 string
+	SelectedIndices         map[int]bool
+	HasSelection            bool
+	EnvironmentID           int64
+	EnvironmentAutoSelected bool
+	AnsibleCheckMode        bool
+	Note                    string
 }
 
 type DeployFormState struct {
-	Message          string
-	SelectedIndices  []int
-	HasSelection     bool
-	EnvironmentID    int64
-	AnsibleCheckMode bool
-	Note             string
+	Message                 string
+	SelectedIndices         []int
+	HasSelection            bool
+	EnvironmentID           int64
+	EnvironmentAutoSelected bool
+	AnsibleCheckMode        bool
+	Note                    string
 }
 
 func WithDeployFormState(
@@ -42,12 +44,13 @@ func WithDeployFormState(
 		selected[idx] = true
 	}
 	return context.WithValue(ctx, deployFormStateKey{}, deployFormState{
-		Message:          in.Message,
-		SelectedIndices:  selected,
-		HasSelection:     in.HasSelection,
-		EnvironmentID:    in.EnvironmentID,
-		AnsibleCheckMode: in.AnsibleCheckMode,
-		Note:             in.Note,
+		Message:                 in.Message,
+		SelectedIndices:         selected,
+		HasSelection:            in.HasSelection,
+		EnvironmentID:           in.EnvironmentID,
+		EnvironmentAutoSelected: in.EnvironmentAutoSelected,
+		AnsibleCheckMode:        in.AnsibleCheckMode,
+		Note:                    in.Note,
 	})
 }
 
@@ -199,6 +202,9 @@ templ DeployFormContent(project db.Project, releases []db.Release, selectedRelea
 					if environmentID > 0 {
 						data-environment-id={ strconv.FormatInt(environmentID, 10) }
 					}
+					if environmentID > 0 && getDeployFormState(ctx).EnvironmentAutoSelected {
+						data-environment-auto-selected="true"
+					}
 				>
 				<a
 					href={ fmt.Sprintf("/projects/%d/deploy", project.ID) }
@@ -324,7 +330,7 @@ templ DeployFormContent(project db.Project, releases []db.Release, selectedRelea
 							if hasAlreadyDeployedEnvs(envs) {
 								<optgroup label={ deployHistoryGroupLabel(argoMode) } data-gate-group="already-deployed">
 									for _, e := range envs {
-										if e.State.AlreadyDeployed {
+										if e.State.Deployable && e.State.AlreadyDeployed {
 											<option
 												value={ strconv.FormatInt(e.Environment.ID, 10) }
 												selected?={ e.Environment.ID == environmentID }
@@ -392,7 +398,7 @@ templ DeployFormContent(project db.Project, releases []db.Release, selectedRelea
 				if argoMode {
 					<button type="submit" class="btn btn-primary" x-bind:disabled="!releaseID || !environmentID || loadingRelease" x-text="reviewLabel">Review deployment</button>
 				} else {
-					<button type="submit" class="btn btn-primary" data-submit-label="deploy-form" x-text="submitLabel">Deploy</button>
+					<button type="submit" class="btn btn-primary" data-submit-label="deploy-form" x-text="submitLabel">{ deploymentSubmitLabel(selectedEnvRequiresApproval(envs, environmentID)) }</button>
 				}
 			</div>
 				</form>
@@ -431,6 +437,18 @@ func deploymentSubmitLabel(requiresApproval bool) string {
 	return "Deploy"
 }
 
+func selectedEnvRequiresApproval(envs []AvailableEnv, environmentID int64) bool {
+	if environmentID <= 0 {
+		return false
+	}
+	for _, e := range envs {
+		if e.Environment.ID == environmentID {
+			return e.State.RequiresApproval
+		}
+	}
+	return false
+}
+
 func releaseHasAnsible(release *db.Release) bool {
 	if release == nil {
 		return false
@@ -466,7 +484,7 @@ func hasForceableEnvs(envs []AvailableEnv) bool {
 // and a separate "Already deployed" optgroup when at least one does.
 func hasAlreadyDeployedEnvs(envs []AvailableEnv) bool {
 	for _, e := range envs {
-		if e.State.AlreadyDeployed {
+		if e.State.Deployable && e.State.AlreadyDeployed {
 			return true
 		}
 	}

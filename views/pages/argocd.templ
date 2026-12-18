@@ -299,7 +299,7 @@ if release != nil {
 										<p>Approval required</p>
 									}
 								</div>
-								if environment.State.Deployable || environment.State.AlreadyDeployed {
+								if environment.State.Deployable {
 									<a class="btn btn-primary btn-sm h-auto max-w-full whitespace-normal break-all py-2" href={ ArgoEnvironmentPath(path, environment.Environment.ID) }>Select { environment.Environment.Name }</a>
 								}
 							</div>

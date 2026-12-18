@@ -1415,3 +1415,257 @@ func TestListDeployments_HTMXPartialReturnsRowsAndOOBButton(t *testing.T) {
 		t.Errorf("HX partial OOB should include Load more button (3 > 2)")
 	}
 }
+
+func getDeployPageHTML(
+	t *testing.T,
+	h *projectHarness,
+	rawURL string,
+) string {
+	t.Helper()
+	resp, err := h.authedClient().Get(rawURL)
+	if err != nil {
+		t.Fatalf("GET %s: %v", rawURL, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET %s status %d, want 200", rawURL, resp.StatusCode)
+	}
+	buf := new(bytes.Buffer)
+	testutil.ReadFrom(t, buf, resp.Body)
+	return buf.String()
+}
+
+func assertDeployPageSelectedEnv(
+	t *testing.T,
+	page string,
+	wantEnvID int64,
+	wantButton string,
+) {
+	t.Helper()
+	envSelect := envSelectFromPage(page)
+	if wantEnvID == 0 {
+		if strings.Contains(page, `data-environment-id="`) {
+			t.Fatalf(
+				"expected no data-environment-id, got page: %s",
+				envSelect,
+			)
+		}
+		if strings.Contains(envSelect, ` selected`) {
+			t.Fatalf(
+				"expected no selected option in env select: %s",
+				envSelect,
+			)
+		}
+	} else {
+		wantAttr := fmt.Sprintf(`data-environment-id="%d"`, wantEnvID)
+		if !strings.Contains(page, wantAttr) {
+			t.Fatalf("missing %s in form", wantAttr)
+		}
+		wantOpt := fmt.Sprintf(`<option value="%d" selected`, wantEnvID)
+		if !strings.Contains(envSelect, wantOpt) {
+			t.Fatalf("env select missing %s: %s", wantOpt, envSelect)
+		}
+	}
+	if !strings.Contains(page, ">"+wantButton+"</button>") {
+		t.Fatalf("expected submit button %q in page", wantButton)
+	}
+}
+
+func assertDeployPageAutoSelectedAttr(t *testing.T, page string, want bool) {
+	t.Helper()
+	got := strings.Contains(page, `data-environment-auto-selected="true"`)
+	if got != want {
+		t.Fatalf("data-environment-auto-selected = %t, want %t", got, want)
+	}
+}
+
+func seedTestDeployment(
+	t *testing.T,
+	h *projectHarness,
+	params db.CreateDeploymentParams,
+) {
+	t.Helper()
+	if _, err := h.repo.Queries.CreateDeployment(
+		context.Background(),
+		params,
+	); err != nil {
+		t.Fatalf("seed deployment (%s): %v", params.Status, err)
+	}
+}
+
+func assertPostGatePreservesEnv(
+	t *testing.T,
+	h *projectHarness,
+	baseURL string,
+	releaseID, envID int64,
+) {
+	t.Helper()
+	form := url.Values{}
+	form.Set("release_id", fmt.Sprintf("%d", releaseID))
+	form.Set("environment_id", fmt.Sprintf("%d", envID))
+	form.Set("csrf_token", h.csrfToken())
+	req, _ := http.NewRequest(
+		http.MethodPost,
+		baseURL,
+		strings.NewReader(form.Encode()),
+	)
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	resp, err := h.authedClient().Do(req)
+	if err != nil {
+		t.Fatalf("POST gate error: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("POST gate error status = %d, want 422", resp.StatusCode)
+	}
+	buf := new(bytes.Buffer)
+	testutil.ReadFrom(t, buf, resp.Body)
+	if !strings.Contains(
+		buf.String(),
+		fmt.Sprintf(`data-environment-id="%d"`, envID),
+	) {
+		t.Fatalf("error re-render did not preserve submitted env %d", envID)
+	}
+}
+
+func TestNewDeploymentPage_AutoSelectsNextLifecycleEnvironment(t *testing.T) {
+	h := newProjectHarness(t)
+	ctx := context.Background()
+	proj := h.makeProject("auto-target")
+	dev := h.makeEnv("dev")
+	testEnv := h.makeEnv("test")
+	prod := h.makeEnv("prod")
+	lc := h.makeLifecycle("dev-test-prod", dev.ID, testEnv.ID)
+	if _, err := h.repo.Queries.CreateLifecycleStage(
+		ctx,
+		db.CreateLifecycleStageParams{
+			LifecycleID:      lc.ID,
+			EnvironmentID:    prod.ID,
+			SortOrder:        3,
+			RequiresApproval: 1,
+		},
+	); err != nil {
+		t.Fatalf("create prod approval stage: %v", err)
+	}
+	h.assignLifecycle(proj.ID, lc.ID)
+	makeStepGlobal(t, h, proj.ID, "s", "exit 0")
+	v1 := h.makeRelease(proj.ID, "1.0.0", "exit 0")
+	v2 := h.makeRelease(proj.ID, "2.0.0", "exit 0")
+
+	baseURL := fmt.Sprintf("%s/projects/%d/deploy", h.server.URL, proj.ID)
+	v1URL := fmt.Sprintf("%s?release_id=%d", baseURL, v1.ID)
+
+	// Without a selected release, no environment is auto-selected.
+	assertDeployPageSelectedEnv(
+		t,
+		getDeployPageHTML(t, h, baseURL),
+		0,
+		"Deploy",
+	)
+	// Fresh release selects stage 1 (dev).
+	assertDeployPageSelectedEnv(
+		t,
+		getDeployPageHTML(t, h, v1URL),
+		dev.ID,
+		"Deploy",
+	)
+
+	// Non-successful and check-mode runs must not advance past dev.
+	for _, status := range []string{"failed", "cancelled", "running", "pending"} {
+		seedTestDeployment(t, h, db.CreateDeploymentParams{
+			ReleaseID:     v1.ID,
+			EnvironmentID: dev.ID,
+			Status:        status,
+		})
+	}
+	seedTestDeployment(t, h, db.CreateDeploymentParams{
+		ReleaseID:        v1.ID,
+		EnvironmentID:    dev.ID,
+		Status:           "succeeded",
+		AnsibleCheckMode: sql.NullInt64{Int64: 1, Valid: true},
+	})
+	assertDeployPageSelectedEnv(
+		t,
+		getDeployPageHTML(t, h, v1URL),
+		dev.ID,
+		"Deploy",
+	)
+
+	// Once dev succeeds, target advances to test.
+	seedTestDeployment(t, h, db.CreateDeploymentParams{
+		ReleaseID:     v1.ID,
+		EnvironmentID: dev.ID,
+		Status:        "succeeded",
+	})
+	testPage := getDeployPageHTML(t, h, v1URL)
+	assertDeployPageSelectedEnv(t, testPage, testEnv.ID, "Deploy")
+	assertDeployPageAutoSelectedAttr(t, testPage, true)
+
+	// Explicit eligible environment_id (redeploying dev) is respected.
+	explicitDevPage := getDeployPageHTML(
+		t,
+		h,
+		fmt.Sprintf("%s&environment_id=%d", v1URL, dev.ID),
+	)
+	assertDeployPageSelectedEnv(t, explicitDevPage, dev.ID, "Deploy")
+	assertDeployPageAutoSelectedAttr(t, explicitDevPage, false)
+
+	// Blocked explicit environment_id (prod before test) falls back to default.
+	blockedProdPage := getDeployPageHTML(
+		t,
+		h,
+		fmt.Sprintf("%s&environment_id=%d", v1URL, prod.ID),
+	)
+	assertDeployPageSelectedEnv(t, blockedProdPage, testEnv.ID, "Deploy")
+	assertDeployPageAutoSelectedAttr(t, blockedProdPage, true)
+
+	// Once test succeeds, target advances to prod (approval required).
+	seedTestDeployment(t, h, db.CreateDeploymentParams{
+		ReleaseID:     v1.ID,
+		EnvironmentID: testEnv.ID,
+		Status:        "succeeded",
+	})
+	assertDeployPageSelectedEnv(
+		t,
+		getDeployPageHTML(t, h, v1URL),
+		prod.ID,
+		"Request Approval",
+	)
+
+	// Once prod succeeds, all stages are deployed so nothing is auto-selected.
+	seedTestDeployment(t, h, db.CreateDeploymentParams{
+		ReleaseID:     v1.ID,
+		EnvironmentID: prod.ID,
+		Status:        "succeeded",
+	})
+	assertDeployPageSelectedEnv(t, getDeployPageHTML(t, h, v1URL), 0, "Deploy")
+
+	// A new release starts back at dev.
+	v2URL := fmt.Sprintf("%s?release_id=%d", baseURL, v2.ID)
+	assertDeployPageSelectedEnv(
+		t,
+		getDeployPageHTML(t, h, v2URL),
+		dev.ID,
+		"Deploy",
+	)
+
+	// Free-floating projects (no lifecycle) do not auto-select an environment.
+	freeProj := h.makeProject("free-no-auto")
+	makeStepGlobal(t, h, freeProj.ID, "s", "exit 0")
+	freeRel := h.makeRelease(freeProj.ID, "1.0.0", "exit 0")
+	freeURL := fmt.Sprintf(
+		"%s/projects/%d/deploy?release_id=%d",
+		h.server.URL,
+		freeProj.ID,
+		freeRel.ID,
+	)
+	assertDeployPageSelectedEnv(
+		t,
+		getDeployPageHTML(t, h, freeURL),
+		0,
+		"Deploy",
+	)
+
+	// POST validation errors preserve the operator's submitted environment.
+	assertPostGatePreservesEnv(t, h, baseURL, v2.ID, prod.ID)
+}

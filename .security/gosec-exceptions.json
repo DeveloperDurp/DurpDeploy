@@ -498,7 +498,7 @@
     "rule": "G710",
     "file": "internal/handler/deployment.go",
     "line": "100",
-    "source_sha256": "5c606fddebb5082a237a12b600f68bf4c30a4c966e68d3154f41dad1ae22c7d2",
+    "source_sha256": "e751f78f83e0a83f7b7ffeec9b0d6862b41d6adc13905c6b6853d671414b30cf",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "The redirect uses the fixed project Deploy path with numeric project, release, and environment IDs. It query-escapes the optional plan ID. The only other query value is a fixed review flag. TestArgoOnboardingDeploymentAPIWebE2E checks the shared flow."
@@ -506,8 +506,8 @@
   {
     "rule": "G710",
     "file": "internal/handler/deployment_argo.go",
-    "line": "274",
-    "source_sha256": "e85771272b1149139fa07f819e87b7a8d7e1462808d360919e7aabd3dd16a6f2",
+    "line": "271",
+    "source_sha256": "8bd5630d1853ecc498d5944387666b84283d450e1e0d91add223ffe2881d4493",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "The redirect uses the fixed project Deploy path with validated numeric project, release, and environment IDs. It adds a fixed review flag or a query-escaped server-generated package plan ID. TestArgoEnvironmentPromotionBrowserE2E checks the package review redirect."
@@ -695,8 +695,8 @@
   {
     "rule": "G710",
     "file": "internal/handler/argocd_onboarding.go",
-    "line": "198",
-    "source_sha256": "33758475cb3b7685588cc40c25334691dd9abce41e490b85d748d3bdd405abc0",
+    "line": "126",
+    "source_sha256": "8da1f1cbfa2838d698426923d05f212db2e474201c170a63144b742a70603555",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "The redirect uses a fixed same-origin Application connection path. The project ID must parse as a positive int64, and the environment ID comes from the created database row. The target route still enforces project access and does not save a connection. Evidence: TestArgoEnvironmentReturnAPIWebE2E and TestArgoEnvironmentReturnBrowserE2E."

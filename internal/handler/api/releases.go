@@ -171,6 +171,60 @@ func (h *ReleaseHandler) GetRelease(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// swagger:route GET /projects/{id}/releases/{relId}/deployment-targets releases getReleaseDeploymentTargets
+//
+// List ordered deployment targets for a release and identify the default
+// next lifecycle environment when the project has a lifecycle.
+//
+//	Produces:
+//	- application/json
+//
+//	Security:
+//	  bearer:
+//
+//	Responses:
+//	  200: body:ReleaseDeploymentTargetsResponse
+//	  400: body:BadRequestError
+//	  401: body:UnauthorizedError
+//	  403: body:ForbiddenError
+//	  404: body:NotFoundError
+//	  409: body:ConflictError
+//	  500: body:ServerError
+func (h *ReleaseHandler) DeploymentTargets(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	release, ok := h.loadProjectRelease(w, r)
+	if !ok {
+		return
+	}
+	project, err := h.repo.Queries.GetProject(r.Context(), release.ProjectID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			RespondError(w, http.StatusNotFound, projectNotFoundMessage)
+			return
+		}
+		RespondError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	operation := r.URL.Query().Get("operation")
+	targets, err := handler.DeploymentTargetsForRelease(
+		r.Context(), h.repo, project, release, operation,
+	)
+	if err != nil {
+		switch {
+		case errors.Is(err, handler.ErrInvalidDeploymentOperation):
+			RespondError(w, http.StatusBadRequest, err.Error())
+		case errors.Is(err, handler.ErrNoArgoTargets):
+			RespondError(w, http.StatusConflict, err.Error())
+		default:
+			RespondError(w, http.StatusInternalServerError, err.Error())
+		}
+		return
+	}
+	RespondJSON(w, http.StatusOK, targets)
+}
+
 // swagger:route DELETE /projects/{id}/releases/{relId} releases deleteRelease
 //
 // Delete a release, its schedules, and completed deployment history.

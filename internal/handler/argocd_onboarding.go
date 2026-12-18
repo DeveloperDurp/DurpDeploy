@@ -10,7 +10,6 @@ import (
 	"strconv"
 
 	"durpdeploy/internal/db"
-	"durpdeploy/internal/gate"
 	"durpdeploy/internal/repository"
 	"durpdeploy/views/pages"
 )
@@ -96,80 +95,9 @@ func (h *DeploymentHandler) argoPromotionStates(
 	ctx context.Context, project db.Project, release db.Release,
 	targets []repository.ArgoTarget, environments []pages.AvailableEnv,
 ) error {
-	var pin db.ReleaseArtifact
-	gitSnap, gitErr := h.repo.Queries.GetReleaseArgoGitSnapshot(
-		ctx,
-		release.ID,
+	return argoPromotionStatesForRelease(
+		ctx, h.repo, project, release, targets, environments,
 	)
-	if gitErr == nil {
-		pin = db.ReleaseArtifact{
-			ReleaseID: release.ID,
-			ResolutionKey: repository.ArgoGitArtifactKey(
-				gitSnap.ManifestPathsJson,
-				gitSnap.SnapshotRevision,
-			),
-			Sha256: gitSnap.ArchiveSha256,
-		}
-	} else if !errors.Is(gitErr, sql.ErrNoRows) {
-		return gitErr
-	} else {
-		var err error
-		pin, err = h.repo.Queries.GetReleaseArtifact(ctx, release.ID)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
-	}
-	for i := range environments {
-		slot := &environments[i]
-		index := slices.IndexFunc(
-			targets,
-			func(target repository.ArgoTarget) bool {
-				return target.EnvironmentID == slot.Environment.ID
-			},
-		)
-		if index < 0 {
-			continue
-		}
-		var packagePin *db.ReleaseArtifact
-		if targets[index].SourceMode == "package" {
-			if pin.ReleaseID == 0 {
-				slot.State = pages.GateState{
-					Reason: "This release has no package to deploy.",
-				}
-				continue
-			}
-			packagePin = &pin
-		}
-		blocked, reason, needsApproval, err := gate.CheckArgoAndApproval(
-			ctx,
-			h.repo.Queries,
-			project,
-			release,
-			slot.Environment.ID,
-			packagePin,
-		)
-		if err != nil {
-			return err
-		}
-		slot.State = pages.GateState{
-			Deployable: !blocked, Reason: reason, RequiresApproval: needsApproval,
-		}
-		if packagePin != nil && !blocked {
-			prior, err := h.repo.Queries.CountSuccessfulArgoPromotions(
-				ctx,
-				db.CountSuccessfulArgoPromotionsParams{
-					ReleaseID: release.ID, EnvironmentID: slot.Environment.ID,
-					RequirePackage: 1, ArtifactKey: packagePin.ResolutionKey,
-					ArtifactSha256: packagePin.Sha256,
-				},
-			)
-			if err != nil {
-				return err
-			}
-			slot.State.AlreadyDeployed = prior > 0
-		}
-	}
-	return nil
 }
 func argoEnvironmentProjectID(r *http.Request) int64 {
 	id, err := strconv.ParseInt(r.FormValue("argocd_project_id"), 10, 64)

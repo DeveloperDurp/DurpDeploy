@@ -1295,6 +1295,10 @@ func newRouter(
 			par.Get("/projects/{id}/releases", apiRelH.ListReleases)
 			par.Post("/projects/{id}/releases", apiRelH.CreateRelease)
 			par.Get("/projects/{id}/releases/{relId}", apiRelH.GetRelease)
+			par.Get(
+				"/projects/{id}/releases/{relId}/deployment-targets",
+				apiRelH.DeploymentTargets,
+			)
 			par.Delete(
 				"/projects/{id}/releases/{relId}",
 				api.EmptyBody(apiRelH.DeleteRelease),

@@ -10658,6 +10658,98 @@
         }
       }
     },
+    "/projects/{id}/releases/{relId}/deployment-targets": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "releases"
+        ],
+        "summary": "List ordered deployment targets for a release and identify the default next lifecycle environment when the project has a lifecycle.",
+        "operationId": "getReleaseDeploymentTargets",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "ID",
+            "description": "The resource ID.",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "RelID",
+            "description": "The release ID.",
+            "name": "relId",
+            "in": "path",
+            "required": true
+          },
+          {
+            "enum": [
+              "script",
+              "argocd"
+            ],
+            "type": "string",
+            "x-go-name": "Operation",
+            "description": "Optional deployment operation filter. Omit to auto-detect ArgoCD vs script.",
+            "name": "operation",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ReleaseDeploymentTargetsResponse describes ordered deployment target options and the default next lifecycle environment for a release.",
+            "schema": {
+              "$ref": "#/definitions/ReleaseDeploymentTargetsResponse"
+            }
+          },
+          "400": {
+            "description": "Bad request error response.",
+            "schema": {
+              "$ref": "#/definitions/BadRequestError"
+            }
+          },
+          "401": {
+            "description": "Unauthorized error response.",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "403": {
+            "description": "Forbidden error response.",
+            "schema": {
+              "$ref": "#/definitions/ForbiddenError"
+            }
+          },
+          "404": {
+            "description": "Not found error response.",
+            "schema": {
+              "$ref": "#/definitions/NotFoundError"
+            }
+          },
+          "409": {
+            "description": "Conflict error response.",
+            "schema": {
+              "$ref": "#/definitions/ConflictError"
+            }
+          },
+          "500": {
+            "description": "Server error response.",
+            "schema": {
+              "$ref": "#/definitions/ServerError"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/projects/{id}/releases/{relId}/refresh": {
       "post": {
         "produces": [
@@ -18171,6 +18263,43 @@
       "x-go-name": "verificationResponse",
       "x-go-package": "durpdeploy/internal/handler/api"
     },
+    "DeploymentTargetEnvironmentResponse": {
+      "type": "object",
+      "title": "DeploymentTargetEnvironmentResponse describes one candidate environment for deploying a release.",
+      "properties": {
+        "already_deployed": {
+          "type": "boolean",
+          "x-go-name": "AlreadyDeployed"
+        },
+        "bypassable": {
+          "type": "boolean",
+          "x-go-name": "Bypassable"
+        },
+        "deployable": {
+          "type": "boolean",
+          "x-go-name": "Deployable"
+        },
+        "environment_id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "EnvironmentID"
+        },
+        "environment_name": {
+          "type": "string",
+          "x-go-name": "EnvironmentName"
+        },
+        "reason": {
+          "type": "string",
+          "x-go-name": "Reason"
+        },
+        "requires_approval": {
+          "type": "boolean",
+          "x-go-name": "RequiresApproval"
+        }
+      },
+      "x-go-name": "swaggerDeploymentTargetEnvironmentResponse",
+      "x-go-package": "durpdeploy/internal/handler/api"
+    },
     "EmptyResponse": {
       "type": "object",
       "title": "EmptyResponse is returned for no-content endpoints.",
@@ -20710,6 +20839,40 @@
         }
       },
       "x-go-name": "releaseArtifactResponse",
+      "x-go-package": "durpdeploy/internal/handler/api"
+    },
+    "ReleaseDeploymentTargetsResponse": {
+      "type": "object",
+      "title": "ReleaseDeploymentTargetsResponse describes ordered deployment target options and the default next lifecycle environment for a release.",
+      "properties": {
+        "default_environment_id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "DefaultEnvironmentID",
+          "x-nullable": true
+        },
+        "environments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/DeploymentTargetEnvironmentResponse"
+          },
+          "x-go-name": "Environments"
+        },
+        "operation": {
+          "type": "string",
+          "enum": [
+            "script",
+            "argocd"
+          ],
+          "x-go-name": "Operation"
+        },
+        "release_id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "ReleaseID"
+        }
+      },
+      "x-go-name": "swaggerReleaseDeploymentTargetsResponse",
       "x-go-package": "durpdeploy/internal/handler/api"
     },
     "ReleaseListResponse": {

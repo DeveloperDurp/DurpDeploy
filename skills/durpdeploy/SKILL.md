@@ -1723,7 +1723,7 @@ contain merged values are not migrated; recreate them when upgrading.
 | Inherited variables | `GET /api/v1/projects/{id}/variables/inherited` |
 | Available authoring variables | `GET /api/v1/projects/{id}/variables/available` |
 | Shared lifecycle variables | `/api/v1/lifecycles/{id}/variables[/{varId}]` (global admin) |
-| Releases | `/api/v1/projects/{id}/releases[/{relId}]` (`GET/POST/DELETE`), `POST .../refresh` |
+| Releases | `/api/v1/projects/{id}/releases[/{relId}]` (`GET/POST/DELETE`), `GET .../deployment-targets`, `POST .../refresh` |
 | Deployments | `POST /api/v1/projects/{id}/deployments`, `GET /api/v1/deployments` (member projects; global admins see all; optional positive `project_id` filter) |
 | Deployment detail | `GET /deployments/{id}`, `/status`, `/logs`, `/logs/{logId}` |
 | Actions | `POST /deployments/{id}/cancel\|redeploy`; admin-only `POST .../approve` |
@@ -1748,6 +1748,19 @@ Use `durpdeploy admin create` for host recovery when no administrator remains.
 
 Release creation and refresh capture step fields and agent selectors from one consistent source version.
 Later step edits do not change a stored release until refresh.
+
+## Inspect deployment targets for a release
+
+Call `GET /api/v1/projects/{id}/releases/{relId}/deployment-targets` to read candidate environments for a release.
+Pass `?operation=script` or `?operation=argocd` to select the deployment mode explicitly.
+If you omit `operation`, DurpDeploy selects `argocd` for projects with ArgoCD targets and `script` otherwise.
+An unknown `operation` returns `400`, and `operation=argocd` without configured ArgoCD targets returns `409`.
+
+For a project with a lifecycle, `environments` follows lifecycle stage order.
+The `default_environment_id` field identifies the first eligible stage that has no successful deployment of that release.
+Failed, cancelled, running, single-step retry, and check-mode deployments do not advance `default_environment_id`.
+If the project has no lifecycle or every stage already has this release, `default_environment_id` is `null`.
+The web deployment form uses the same rule to preselect the target environment after a release is selected.
 
 ## Select release steps for a deployment
 

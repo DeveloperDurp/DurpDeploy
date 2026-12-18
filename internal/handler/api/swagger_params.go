@@ -13,7 +13,7 @@ type deleteVariableResetParam struct {
 }
 
 // ID path parameter. Linked to every operation whose path contains an {id} segment.
-// swagger:parameters addLifecycleStage addMember adminDeleteUser adminGetUser adminUpdateUser approveDeployment cancelDeployment createDeployment createRelease createSchedule createStep createVariable deleteEnvironment deleteLifecycle deleteLifecycleStage deleteProject deleteRelease deleteSchedule deleteStep deleteTemplate deleteVariable deploymentEvents exportLogs getDeployment getDeploymentStatus getEnvironment getLifecycle getLog getProject getProjectNotifications getRelease getSchedule getStep getTemplate getTemplateHistory getVariable listDeploymentLogs listDeployments listMembers listReleases listSchedules listSteps listVariables redeployDeployment refreshRelease removeMember reorderLifecycleStages reorderSteps retryDeployment revokeAnyToken revokeToken saveLifecycle streamLogs templatesPicker toggleSchedule updateEnvironment updateLifecycleStage updateMemberRole updateProject updateProjectNotifications updateSchedule updateStep updateTemplate updateVariable listRunbooks createRunbook getRunbook deleteRunbook saveRunbookVersion getRunbookVersion executeRunbook listRunbookExecutions getRunbookExecution listRunbookLogs streamRunbookLogs cancelRunbookExecution approveRunbookExecution retryRunbookExecution listRunbookSchedules createRunbookSchedule disableRunbookSchedule getDeploymentVerification previewRollback rollbackDeployment
+// swagger:parameters addLifecycleStage addMember adminDeleteUser adminGetUser adminUpdateUser approveDeployment cancelDeployment createDeployment createRelease createSchedule createStep createVariable deleteEnvironment deleteLifecycle deleteLifecycleStage deleteProject deleteRelease deleteSchedule deleteStep deleteTemplate deleteVariable deploymentEvents exportLogs getDeployment getDeploymentStatus getEnvironment getLifecycle getLog getProject getProjectNotifications getRelease getReleaseDeploymentTargets getSchedule getStep getTemplate getTemplateHistory getVariable listDeploymentLogs listDeployments listMembers listReleases listSchedules listSteps listVariables redeployDeployment refreshRelease removeMember reorderLifecycleStages reorderSteps retryDeployment revokeAnyToken revokeToken saveLifecycle streamLogs templatesPicker toggleSchedule updateEnvironment updateLifecycleStage updateMemberRole updateProject updateProjectNotifications updateSchedule updateStep updateTemplate updateVariable listRunbooks createRunbook getRunbook deleteRunbook saveRunbookVersion getRunbookVersion executeRunbook listRunbookExecutions getRunbookExecution listRunbookLogs streamRunbookLogs cancelRunbookExecution approveRunbookExecution retryRunbookExecution listRunbookSchedules createRunbookSchedule disableRunbookSchedule getDeploymentVerification previewRollback rollbackDeployment
 //
 //nolint:unused // Used by Swagger specification generation.
 type idPathParam struct {
@@ -73,7 +73,7 @@ type stepIDPathParam struct {
 }
 
 // relId path parameter.
-// swagger:parameters getRelease refreshRelease deleteRelease
+// swagger:parameters getRelease getReleaseDeploymentTargets refreshRelease deleteRelease
 //
 //nolint:unused // Used by Swagger specification generation.
 type relIDPathParam struct {
@@ -82,6 +82,16 @@ type relIDPathParam struct {
 	// in: path
 	// required: true
 	RelID int64 `json:"relId"`
+}
+
+// swagger:parameters getReleaseDeploymentTargets
+//
+//nolint:unused // Used by Swagger specification generation.
+type releaseDeploymentTargetsQueryParam struct {
+	// Optional deployment operation filter. Omit to auto-detect ArgoCD vs script.
+	// in: query
+	// enum: script,argocd
+	Operation string `json:"operation"`
 }
 
 // schedId path parameter.

@@ -135,8 +135,21 @@ func (h *DeploymentHandler) NewDeploymentPage(
 		return
 	}
 
+	renderCtx := r.Context()
+	requestedEnvID, _ := strconv.ParseInt(query.Get("environment_id"), 10, 64)
+	if selectedEnvID, autoSelected := ResolveDeploymentTargetEnvironment(
+		project, selectedRelease, envs, requestedEnvID,
+	); selectedEnvID > 0 {
+		renderCtx = pages.WithDeployFormState(
+			renderCtx,
+			pages.DeployFormState{
+				EnvironmentID:           selectedEnvID,
+				EnvironmentAutoSelected: autoSelected,
+			},
+		)
+	}
 	if err := pages.DeployFormPage(project, releases, selectedRelease, envs, r.URL.Path, r.FormValue(deploymentOperationField) == scriptDeploymentOperation).
-		Render(r.Context(), w); err != nil {
+		Render(renderCtx, w); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
 }
@@ -177,126 +190,7 @@ func (h *DeploymentHandler) availableEnvsForDeployPage(
 	project db.Project,
 	release *db.Release,
 ) ([]pages.AvailableEnv, error) {
-	if !project.LifecycleID.Valid {
-		all, err := h.repo.Queries.ListEnvironments(r.Context())
-		if err != nil {
-			return nil, err
-		}
-		out := make([]pages.AvailableEnv, len(all))
-		for i, e := range all {
-			out[i] = pages.AvailableEnv{
-				Environment: e,
-				State:       pages.GateState{Deployable: true},
-			}
-		}
-		return out, nil
-	}
-
-	stages, err := h.repo.Queries.ListLifecycleStages(
-		r.Context(),
-		project.LifecycleID.Int64,
-	)
-	if err != nil {
-		return nil, err
-	}
-
-	all, err := h.repo.Queries.ListEnvironments(r.Context())
-	if err != nil {
-		return nil, err
-	}
-	envByID := make(map[int64]db.Environment, len(all))
-	for _, e := range all {
-		envByID[e.ID] = e
-	}
-
-	stageEnvs := make([]db.Environment, 0, len(stages))
-	approvalByEnv := make(map[int64]bool, len(stages))
-	for _, s := range stages {
-		if e, ok := envByID[s.EnvironmentID]; ok {
-			stageEnvs = append(stageEnvs, e)
-		}
-		approvalByEnv[s.EnvironmentID] = s.RequiresApproval != 0
-	}
-
-	// No release selected: every stage is deployable.
-	if release == nil {
-		out := make([]pages.AvailableEnv, len(stageEnvs))
-		for i, e := range stageEnvs {
-			out[i] = pages.AvailableEnv{
-				Environment: e,
-				State: pages.GateState{
-					Deployable:       true,
-					RequiresApproval: approvalByEnv[e.ID],
-				},
-			}
-		}
-		return out, nil
-	}
-
-	// Release selected: compute per-stage gate state. Stage 0 is always
-	// deployable. Stage n is deployable when stage n-1 has a successful
-	// deployment of this release. Stages that already have this release
-	// are still included (with AlreadyDeployed=true) so the user can
-	// re-run; the view renders them in a separate "Already deployed"
-	// optgroup with a warning.
-	out := make([]pages.AvailableEnv, 0, len(stageEnvs))
-	for i, e := range stageEnvs {
-		state := h.stageGateStateForRelease(
-			r,
-			project,
-			release,
-			i,
-			stageEnvs,
-			e,
-		)
-		state.RequiresApproval = approvalByEnv[e.ID]
-		out = append(out, pages.AvailableEnv{Environment: e, State: state})
-	}
-	return out, nil
-}
-
-// stageGateStateForRelease checks the predecessor before classifying
-// an eligible environment as new or already deployed.
-func (h *DeploymentHandler) stageGateStateForRelease(
-	r *http.Request,
-	project db.Project,
-	release *db.Release,
-	index int,
-	stageEnvs []db.Environment,
-	e db.Environment,
-) pages.GateState {
-	if index > 0 {
-		prior := stageEnvs[index-1]
-		priorDep, err := h.repo.Queries.GetLatestSuccessfulDeploymentForReleaseEnv(
-			r.Context(),
-			db.GetLatestSuccessfulDeploymentForReleaseEnvParams{
-				ReleaseID:     release.ID,
-				EnvironmentID: prior.ID,
-			},
-		)
-		if err != nil || priorDep.ReleaseID != release.ID {
-			return pages.GateState{
-				Bypassable: true,
-				Reason: fmt.Sprintf(
-					"Deploy %s successfully to %s first.",
-					release.Version,
-					prior.Name,
-				),
-			}
-		}
-	}
-
-	deployed, err := h.repo.Queries.GetLatestSuccessfulDeploymentForReleaseEnv(
-		r.Context(),
-		db.GetLatestSuccessfulDeploymentForReleaseEnvParams{
-			ReleaseID:     release.ID,
-			EnvironmentID: e.ID,
-		},
-	)
-	if err == nil && deployed.ReleaseID == release.ID {
-		return pages.GateState{AlreadyDeployed: true}
-	}
-	return pages.GateState{Deployable: true}
+	return availableEnvsForRelease(r.Context(), h.repo, project, release)
 }
 
 // ScheduleDeployment handles POST /projects/{id}/deploy. The body is

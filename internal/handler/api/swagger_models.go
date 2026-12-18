@@ -841,6 +841,37 @@ type swaggerReleaseVariableResponse struct {
 	Secret        int64                 `json:"secret"`
 }
 
+// DeploymentTargetEnvironmentResponse describes one candidate environment for
+// deploying a release.
+// swagger:model DeploymentTargetEnvironmentResponse
+//
+//nolint:unused // Used by Swagger specification generation.
+type swaggerDeploymentTargetEnvironmentResponse struct {
+	EnvironmentID    int64  `json:"environment_id"`
+	EnvironmentName  string `json:"environment_name"`
+	Deployable       bool   `json:"deployable"`
+	AlreadyDeployed  bool   `json:"already_deployed"`
+	Bypassable       bool   `json:"bypassable"`
+	RequiresApproval bool   `json:"requires_approval"`
+	Reason           string `json:"reason"`
+}
+
+// ReleaseDeploymentTargetsResponse describes ordered deployment target options
+// and the default next lifecycle environment for a release.
+// swagger:model ReleaseDeploymentTargetsResponse
+//
+//nolint:unused // Used by Swagger specification generation.
+type swaggerReleaseDeploymentTargetsResponse struct {
+	ReleaseID int64 `json:"release_id"`
+	// Enum: script,argocd
+	Operation string `json:"operation"`
+	// Extensions:
+	// ---
+	// x-nullable: true
+	DefaultEnvironmentID *int64                                       `json:"default_environment_id"`
+	Environments         []swaggerDeploymentTargetEnvironmentResponse `json:"environments"`
+}
+
 // ScheduleRequest is the body for create/update scheduled deployment.
 // swagger:model ScheduleRequest
 //
