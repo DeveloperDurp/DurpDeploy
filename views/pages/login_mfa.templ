@@ -1,7 +1,6 @@
 package pages
 
 import (
-	"durpdeploy/static"
 	"durpdeploy/views/layouts"
 )
 
@@ -17,10 +16,7 @@ templ LoginMFAPage(currentPath, csrf string, availability LoginMFAAvailability, 
 			<div class="max-w-md mx-auto space-y-4">
 				<div class="card bg-base-200 shadow-xl">
 					<div class="card-body space-y-4">
-						<div class="flex items-center gap-3">
-							<img src={ static.URL("icons/brand-mark.png") } alt="" width="40" height="40" class="h-10 w-10 shrink-0 object-contain" aria-hidden="true"/>
-							<h1 class="card-title text-2xl font-bold">Verify login</h1>
-						</div>
+						<h1 class="card-title text-2xl font-bold">Verify login</h1>
 						<p class="text-sm opacity-70">
 							Complete sign-in with an available verification method.
 						</p>

@@ -4,7 +4,6 @@ import (
 	"context"
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/repository"
-	"durpdeploy/static"
 	"durpdeploy/views/components"
 	"durpdeploy/views/layouts"
 	"encoding/json"
@@ -150,10 +149,7 @@ templ DeployPage(project db.Project, currentPath, backPath string, argoHeading .
 			})
 			<div class="space-y-6">
 				<div class="page-header">
-					<div class="flex items-center gap-3 min-w-0">
-						<img src={ static.URL("icons/mascot-hero.png") } alt="" width="56" height="56" class="h-14 w-14 shrink-0 object-contain" aria-hidden="true"/>
-						<h1 class="text-3xl font-bold scroll-mt-24 focus:outline-none" if argoMode { id="deployment-flow" tabindex="-1" }>{ heading }</h1>
-					</div>
+					<h1 class="text-3xl font-bold scroll-mt-24 focus:outline-none" if argoMode { id="deployment-flow" tabindex="-1" }>{ heading }</h1>
 					if !argoMode || backPath != "" {
 						<div class="flex gap-2">
 							if backPath != "" {

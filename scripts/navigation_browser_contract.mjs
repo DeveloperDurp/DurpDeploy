@@ -48,10 +48,17 @@ async function brandAndMascotContract(page, url) {
 	await assertLoadedImage(page, "main img", "/static/icons/mascot-docs.png");
 
 	await page.goto(`${url}/admin/agents`);
+	assert.equal(await page.locator("main img").count(), 1, "expected only the empty-state agent mark on /admin/agents");
 	await assertLoadedImage(page, "main img", "/static/icons/agent-mark.png");
 
-	await page.goto(`${url}/settings/security`);
-	await assertLoadedImage(page, "main img", "/static/icons/mascot-locked.png");
+	for (const [path, heading] of [
+		["/settings/security", "Security"],
+		["/settings/version", "DurpDeploy version"],
+	]) {
+		await page.goto(`${url}${path}`);
+		await page.getByRole("heading", { name: heading, level: 1, exact: true }).waitFor();
+		assert.equal(await page.locator("main img").count(), 0, `expected no duplicate header icon on ${path}`);
+	}
 
 	await page.goto(`${url}/admin/maintenance`);
 	await assertLoadedImage(page, "main img", "/static/icons/mascot-sleeping.png");

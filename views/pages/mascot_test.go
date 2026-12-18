@@ -81,39 +81,142 @@ func TestBaseLayoutIncludesMascotBrandMarkAndFavicons(t *testing.T) {
 	}
 }
 
-func TestLoginMFAAndVersionUseBrandMark(t *testing.T) {
-	mfaHTML := renderHTML(
-		t,
-		func(ctx context.Context, buf *bytes.Buffer) error {
-			return LoginMFAPage(
-				"/login/mfa",
-				"csrf",
-				LoginMFAAvailability{TOTP: true},
-				"",
-			).Render(ctx, buf)
+func TestHeaderPagesAvoidDuplicateHeaderIcons(t *testing.T) {
+	adminCtx := auth.SetUser(
+		httptest.NewRequest("GET", "/", nil),
+		&db.User{ID: 1, Role: "admin"},
+	).Context()
+
+	cases := []struct {
+		name   string
+		render func(context.Context, *bytes.Buffer) error
+	}{
+		{
+			name: "login MFA",
+			render: func(ctx context.Context, buf *bytes.Buffer) error {
+				return LoginMFAPage(
+					"/login/mfa",
+					"csrf",
+					LoginMFAAvailability{TOTP: true},
+					"",
+				).Render(ctx, buf)
+			},
 		},
-	)
-	if !strings.Contains(
-		mainSection(t, mfaHTML),
-		static.URL("icons/brand-mark.png"),
-	) {
-		t.Error("MFA page main content missing brand mark")
+		{
+			name: "version",
+			render: func(ctx context.Context, buf *bytes.Buffer) error {
+				return VersionPage(
+					buildinfo.Info{Version: "v1.0.0"},
+					"/settings/version",
+				).Render(ctx, buf)
+			},
+		},
+		{
+			name: "security",
+			render: func(ctx context.Context, buf *bytes.Buffer) error {
+				return SecurityPage(
+					nil,
+					false,
+					false,
+					0,
+					true,
+					"",
+					false,
+					"/settings/security",
+				).Render(ctx, buf)
+			},
+		},
+		{
+			name: "deploy form",
+			render: func(ctx context.Context, buf *bytes.Buffer) error {
+				return DeployFormPage(
+					db.Project{ID: 1, Name: "Web"},
+					nil,
+					nil,
+					nil,
+					"/projects/1/deploy",
+					false,
+				).Render(ctx, buf)
+			},
+		},
+		{
+			name: "populated agents list",
+			render: func(ctx context.Context, buf *bytes.Buffer) error {
+				return AgentsPage(
+					[]db.Agent{{ID: "a1", Name: "Runner", Status: "active"}},
+					nil,
+					nil,
+					"",
+					"/admin/agents",
+				).Render(ctx, buf)
+			},
+		},
+		{
+			name: "agent pairing confirmation",
+			render: func(ctx context.Context, buf *bytes.Buffer) error {
+				return AgentPairingConfirmationPage(
+					agentserver.PairingChallenge{ID: "c1", Name: "Runner"},
+					"/admin/agents/pair/c1",
+				).Render(ctx, buf)
+			},
+		},
+		{
+			name: "online agent detail",
+			render: func(ctx context.Context, buf *bytes.Buffer) error {
+				return AgentDetailPage(
+					db.Agent{ID: "a1", Name: "Runner", Status: "active"},
+					nil,
+					nil,
+					nil,
+					nil,
+					repository.AgentHealthReport{
+						AdministrativeStatus: "active",
+						Health:               "online",
+					},
+					"/admin/agents/a1",
+				).Render(ctx, buf)
+			},
+		},
+		{
+			name: "rollback confirmation",
+			render: func(ctx context.Context, buf *bytes.Buffer) error {
+				return RollbackConfirmation(
+					repository.RollbackPreview{
+						SourceDeploymentID: 2,
+						TargetDeploymentID: 1,
+						EnvironmentName:    "Prod",
+						SourceVersion:      "v2",
+						TargetVersion:      "v1",
+					},
+					"/deployments/2/rollback",
+				).Render(ctx, buf)
+			},
+		},
+		{
+			name: "rollback unavailable",
+			render: func(ctx context.Context, buf *bytes.Buffer) error {
+				return RollbackUnavailable(
+					2,
+					"No prior successful deployment exists.",
+					"/deployments/2/rollback",
+				).Render(ctx, buf)
+			},
+		},
 	}
 
-	verHTML := renderHTML(
-		t,
-		func(ctx context.Context, buf *bytes.Buffer) error {
-			return VersionPage(
-				buildinfo.Info{Version: "v1.0.0"},
-				"/settings/version",
-			).Render(ctx, buf)
-		},
-	)
-	if !strings.Contains(
-		mainSection(t, verHTML),
-		static.URL("icons/brand-mark.png"),
-	) {
-		t.Error("version page main content missing brand mark")
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			html := renderHTMLWithContext(t, adminCtx, tc.render)
+			if !strings.Contains(html, static.URL("icons/brand-mark.png")) {
+				t.Errorf("%s page missing navbar brand mark", tc.name)
+			}
+			if strings.Contains(mainSection(t, html), "/static/icons/") {
+				t.Errorf(
+					"%s main content should not repeat header icon",
+					tc.name,
+				)
+			}
+		})
 	}
 }
 
@@ -188,28 +291,6 @@ func TestDashboardDocsSecurityAndEmptyStatesUseMascots(t *testing.T) {
 	)
 	if !strings.Contains(docsHTML, static.URL("icons/mascot-docs.png")) {
 		t.Error("documentation page missing docs mascot")
-	}
-
-	secHTML := renderHTML(
-		t,
-		func(ctx context.Context, buf *bytes.Buffer) error {
-			return SecurityPage(
-				nil,
-				false,
-				false,
-				0,
-				true,
-				"",
-				false,
-				"/settings/security",
-			).Render(ctx, buf)
-		},
-	)
-	if !strings.Contains(
-		mainSection(t, secHTML),
-		static.URL("icons/mascot-locked.png"),
-	) {
-		t.Error("security page missing locked mascot")
 	}
 
 	maintHTML := renderHTML(
@@ -433,50 +514,6 @@ func TestDeploymentRollbackAndAgentMascots(t *testing.T) {
 		&db.User{ID: 1, Email: "a@b.c", Name: "Admin", Role: "admin"},
 	).Context()
 
-	rollbackHTML := renderHTMLWithContext(
-		t,
-		adminCtx,
-		func(ctx context.Context, buf *bytes.Buffer) error {
-			return RollbackConfirmation(
-				repository.RollbackPreview{
-					SourceDeploymentID: 2,
-					TargetDeploymentID: 1,
-					EnvironmentName:    "Prod",
-					SourceVersion:      "v2",
-					TargetVersion:      "v1",
-				},
-				"/deployments/2/rollback",
-			).Render(ctx, buf)
-		},
-	)
-	if !strings.Contains(
-		mainSection(t, rollbackHTML),
-		static.URL("icons/mascot-rollback.png"),
-	) {
-		t.Error("rollback confirmation missing rollback mascot")
-	}
-
-	deployHTML := renderHTMLWithContext(
-		t,
-		adminCtx,
-		func(ctx context.Context, buf *bytes.Buffer) error {
-			return DeployFormPage(
-				db.Project{ID: 1, Name: "Web"},
-				nil,
-				nil,
-				nil,
-				"/projects/1/deploy",
-				false,
-			).Render(ctx, buf)
-		},
-	)
-	if !strings.Contains(
-		mainSection(t, deployHTML),
-		static.URL("icons/mascot-hero.png"),
-	) {
-		t.Error("deploy form page missing hero mascot")
-	}
-
 	agentsHTML := renderHTMLWithContext(
 		t,
 		adminCtx,
@@ -485,28 +522,12 @@ func TestDeploymentRollbackAndAgentMascots(t *testing.T) {
 				Render(ctx, buf)
 		},
 	)
-	if !strings.Contains(
-		mainSection(t, agentsHTML),
+	agentsMain := mainSection(t, agentsHTML)
+	if count := strings.Count(
+		agentsMain,
 		static.URL("icons/agent-mark.png"),
-	) {
-		t.Error("agents list missing agent mark")
-	}
-
-	pairHTML := renderHTMLWithContext(
-		t,
-		adminCtx,
-		func(ctx context.Context, buf *bytes.Buffer) error {
-			return AgentPairingConfirmationPage(
-				agentserver.PairingChallenge{ID: "c1", Name: "Runner"},
-				"/admin/agents/pair/c1",
-			).Render(ctx, buf)
-		},
-	)
-	if !strings.Contains(
-		mainSection(t, pairHTML),
-		static.URL("icons/agent-mark.png"),
-	) {
-		t.Error("agent pairing confirmation missing agent mark")
+	); count != 1 {
+		t.Errorf("empty agents list agent mark count = %d, want 1", count)
 	}
 
 	offlineAgentHTML := renderHTMLWithContext(
@@ -528,8 +549,8 @@ func TestDeploymentRollbackAndAgentMascots(t *testing.T) {
 		},
 	)
 	offlineMain := mainSection(t, offlineAgentHTML)
-	if !strings.Contains(offlineMain, static.URL("icons/agent-mark.png")) {
-		t.Error("agent detail missing agent mark")
+	if strings.Contains(offlineMain, static.URL("icons/agent-mark.png")) {
+		t.Error("offline agent detail should not show duplicate header icon")
 	}
 	if !strings.Contains(offlineMain, static.URL("icons/mascot-offline.png")) {
 		t.Error("offline agent detail missing offline mascot")
