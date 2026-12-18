@@ -1,4 +1,4 @@
-FROM harbor.durp.info/dockerhub/library/python:3.12-alpine@sha256:cacea6413405af7efdaae645a67f890109dc8a3b5f138162491a2e56e87306a8
+FROM harbor.durp.info/dockerhub/library/python:3.12-alpine@sha256:3ed2b2d6f92e4b4fce1ae0ea0e6759f05799626387ec288962e947565ab7d3dc
 
 # Test-only execution image and disposable SSH target. No image publication.
 RUN apk add --no-cache \
