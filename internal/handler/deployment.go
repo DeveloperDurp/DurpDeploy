@@ -1248,18 +1248,84 @@ func parseDeploymentListPagination(
 	return limit, offset
 }
 
+const dateOnlyLayout = "2006-01-02"
+
 func parseDateStart(s string) (int64, bool) {
-	t, err := time.Parse("2006-01-02", s)
-	if err != nil {
+	y, m, d, ok := parseDateParts(s)
+	if !ok {
 		return 0, false
 	}
-	return t.UTC().Unix(), true
+	start, ok := localDayStart(y, m, d)
+	if !ok {
+		return 0, false
+	}
+	return start.Unix(), true
 }
 
 func parseDateEnd(s string) (int64, bool) {
-	t, err := time.Parse("2006-01-02", s)
-	if err != nil {
+	y, m, d, ok := parseDateParts(s)
+	if !ok {
 		return 0, false
 	}
-	return t.UTC().Add(24*time.Hour - time.Second).Unix(), true
+	// End at the last valid instant of the day: one second before the
+	// first valid instant of the next existing calendar day. A zone
+	// change can skip the following calendar day entirely.
+	ny, nm, nd := time.Date(y, m, d, 12, 0, 0, 0, time.UTC).
+		AddDate(0, 0, 1).
+		Date()
+	next, ok := localDayStart(ny, nm, nd)
+	for skip := 0; !ok && skip < 8; skip++ {
+		ny, nm, nd = time.Date(ny, nm, nd, 12, 0, 0, 0, time.UTC).
+			AddDate(0, 0, 1).Date()
+		next, ok = localDayStart(ny, nm, nd)
+	}
+	if !ok {
+		return 0, false
+	}
+	end := next.Add(-time.Second)
+	// A zone change can skip the typed calendar day entirely; its end
+	// bound would silently redisplay as the preceding calendar day, so
+	// reject it the same way parseDateStart does.
+	wantDate := time.Date(y, m, d, 12, 0, 0, 0, time.UTC).Format(dateOnlyLayout)
+	if end.In(time.Local).Format(dateOnlyLayout) != wantDate {
+		return 0, false
+	}
+	return end.Unix(), true
+}
+
+// parseDateParts validates the YYYY-MM-DD shape and returns the typed
+// calendar date. Parsing in UTC keeps the typed date intact; zone
+// normalization happens in localDayStart.
+func parseDateParts(s string) (int, time.Month, int, bool) {
+	t, err := time.Parse(dateOnlyLayout, s)
+	if err != nil {
+		return 0, 0, 0, false
+	}
+	y, m, d := t.Date()
+	return y, m, d, true
+}
+
+// localDayStart returns the first valid instant of the local calendar day,
+// or false when the calendar day does not exist. A daylight-saving
+// transition at midnight can skip or repeat wall clocks, and rare zone
+// changes can skip an entire calendar day, so the search is bounded.
+func localDayStart(year int, month time.Month, day int) (time.Time, bool) {
+	inDate := func(t time.Time) bool {
+		y, m, d := t.In(time.Local).Date()
+		return y == year && m == month && d == day
+	}
+	start := time.Date(year, month, day, 12, 0, 0, 0, time.Local).
+		Add(-12 * time.Hour)
+	for i := 0; i < 48 && !inDate(start); i++ {
+		// Midnight transitions shift the absolute start by at most one
+		// hour; 30-minute zones need the same steps.
+		start = start.Add(time.Hour)
+	}
+	if !inDate(start) {
+		return time.Time{}, false
+	}
+	for prev := start.Add(-time.Minute); inDate(prev); prev = prev.Add(-time.Minute) {
+		start = prev
+	}
+	return start, true
 }

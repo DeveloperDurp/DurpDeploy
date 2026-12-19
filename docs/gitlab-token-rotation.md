@@ -57,7 +57,7 @@ If you have not stored the token, complete **New credential variable**:
 | **Name** | `GITLAB_PROJECT_TOKEN` |
 | **Credential value** | The current GitLab project token |
 | **Environment** | **All environments** |
-| **Expires at (UTC)** | The current token's expiry date at `00:00` UTC |
+| **Expires at (server time)** | Convert GitLab's `00:00` UTC expiry to the server's local time zone |
 
 Select **Create credential**.
 
@@ -181,7 +181,7 @@ If the execution fails, follow [Recover from a failed run](#recover-from-a-faile
 
 1. Open the application project's **Project menu > Credentials**.
 2. Find `GITLAB_PROJECT_TOKEN`.
-3. Check **Last rotated (UTC)**, **Expires at (UTC)**, and **Rotate by (UTC)**.
+3. Check **Last rotated (server time)**, **Expires at (server time)**, and **Rotate by (server time)**.
 4. Start a fresh application deployment or runbook that uses the token.
 5. Confirm that its normal GitLab operation succeeds.
 6. Wait for older executions to finish, or cancel them and confirm cleanup.
@@ -195,7 +195,7 @@ If the execution fails, follow [Recover from a failed run](#recover-from-a-faile
 If the entries look identical, ask your GitLab administrator to identify the previous token ID from the runbook log.
 Revoke the old token only after you identify it.
 
-The script requests a 30-day lifetime and sets **Rotate by (UTC)** seven days before expiry.
+The script requests a 30-day lifetime and sets **Rotate by (server time)** seven days before expiry.
 Your GitLab instance must permit that lifetime.
 Creating the replacement gives it the same scopes and role, with a new GitLab bot identity.
 If your setup depends on the old bot identity, check those permissions before revocation.
@@ -233,7 +233,7 @@ If you cannot confirm which value DurpDeploy saved, use this recovery procedure:
 5. In DurpDeploy, open the application project's **Credentials** page.
 6. Select **Edit credential** for `GITLAB_PROJECT_TOKEN`.
 7. Paste the new token into **Replacement credential**.
-8. Update **Expires at (UTC)** and **Rotate by (UTC)**.
+8. Update **Expires at (server time)** and **Rotate by (server time)**.
 9. Select **Save**.
 10. Verify a fresh deployment before revoking any old or unused tokens.
 11. Restore one active token with the configured name before the next runbook execution.

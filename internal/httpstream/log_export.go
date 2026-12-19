@@ -59,7 +59,7 @@ func ExportTextLogs(
 	}
 	err = repo.ForEachDeploymentLogByDeploymentAsc(
 		r.Context(), deploymentID, func(lg db.DeploymentLog) error {
-			ts := time.Unix(lg.CreatedAt, 0).UTC().Format("2006-01-02 15:04:05")
+			ts := time.Unix(lg.CreatedAt, 0).Format("2006-01-02 15:04:05")
 			if lg.StepName.Valid {
 				_, err := fmt.Fprintf(w, "[%s] [%s] %s\n",
 					ts, lg.StepName.String, lg.Line)

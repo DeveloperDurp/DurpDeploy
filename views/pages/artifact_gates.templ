@@ -62,14 +62,14 @@ templ ArtifactGates(gates []ArtifactGateInfo) {
 				<dl class="space-y-2 text-sm">
 					<div><dt>Artifact SHA-256</dt><dd class="font-mono break-all">{ gate.SHA256 }</dd></div>
 					<div><dt>Context SHA-256</dt><dd class="font-mono break-all">{ gate.BundleSHA256 }</dd></div>
-					<div><dt>Approval expires</dt><dd>{ time.Unix(gate.ExpiresAt, 0).UTC().Format(time.RFC3339) }</dd></div>
+					<div><dt>Approval expires</dt><dd>{ time.Unix(gate.ExpiresAt, 0).Format(time.RFC3339) }</dd></div>
 					if gate.DecisionKind == "automatic_no_changes" {
 						<div><dt>Approval decision</dt><dd>Approval skipped: no changes (automatic; no human approver)</dd></div>
 						if gate.ApprovedAt != 0 {
-							<div><dt>Continued at</dt><dd>{ time.Unix(gate.ApprovedAt, 0).UTC().Format(time.RFC3339) }</dd></div>
+							<div><dt>Continued at</dt><dd>{ time.Unix(gate.ApprovedAt, 0).Format(time.RFC3339) }</dd></div>
 						}
 					} else if gate.ApprovedBy != 0 {
-						<div><dt>Approved by user #{ strconv.FormatInt(gate.ApprovedBy, 10) }</dt><dd>{ time.Unix(gate.ApprovedAt, 0).UTC().Format(time.RFC3339) }</dd></div>
+						<div><dt>Approved by user #{ strconv.FormatInt(gate.ApprovedBy, 10) }</dt><dd>{ time.Unix(gate.ApprovedAt, 0).Format(time.RFC3339) }</dd></div>
 					}
 				</dl>
 				if CanWrite(ctx) {

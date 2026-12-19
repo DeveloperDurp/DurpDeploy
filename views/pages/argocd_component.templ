@@ -7,7 +7,18 @@ import (
 	"durpdeploy/views/layouts"
 	"fmt"
 	"strconv"
+	"time"
 )
+
+// argoLocalFieldTime converts an RFC3339 field value (the component detail
+// API keeps these in UTC) to the server's local zone for display.
+func argoLocalFieldTime(value string) (string, bool) {
+	parsed, err := time.Parse(time.RFC3339, value)
+	if err != nil {
+		return "", false
+	}
+	return parsed.Local().Format("2006-01-02 15:04:05 MST"), true
+}
 
 templ argoComponentName(projectID, environmentID int64, resource argocd.Resource, includeKind bool) {
 	{{
@@ -85,7 +96,11 @@ templ argoComponentFields(component argocd.ComponentDetails) {
 			<h2 id="argo-component-details" class="text-xl font-bold">Details</h2>
 			<dl class="grid grid-cols-2 gap-3 rounded-box bg-base-200 p-4 sm:grid-cols-3">
 				for _, field := range component.Fields {
-					@argoWorkloadField(field.Name, field.Value)
+					if display, ok := argoLocalFieldTime(field.Value); ok {
+						@argoWorkloadField(field.Name, display)
+					} else {
+						@argoWorkloadField(field.Name, field.Value)
+					}
 				}
 			</dl>
 		</section>

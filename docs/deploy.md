@@ -247,6 +247,20 @@ Caddy, TLS, and Litestream are NOT included — bring your own.
 
 ---
 
+## Time zone
+
+The web UI renders timestamps in the server's local time zone. Set the
+standard `TZ` environment variable for the server process to change the
+displayed zone, for example:
+
+```bash
+export TZ=America/New_York
+```
+
+Scheduled deployment cron expressions also use the server's local time zone.
+Deployment activity counts group by UTC calendar days and the statistics page
+labels them accordingly.
+
 ## Database: SQLite (default), PostgreSQL, or SQL Server
 
 DurpDeploy uses SQLite by default. SQLite does not require a separate database

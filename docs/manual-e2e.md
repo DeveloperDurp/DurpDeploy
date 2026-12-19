@@ -1974,7 +1974,7 @@ Compare `/deployments/{id}/logs.txt` with `GET /api/v1/deployments/{id}/logs.txt
 Repeat with the web and API `logs.txt` links for one runbook execution.
 Confirm that both downloads use `deployment-{deploymentId}.log` and the same attachment headers.
 Check empty history, unnamed steps, cancelled deployments, and history with more than 256 rows.
-Confirm that timestamps use UTC and the complete file ends with a blank line.
+Confirm that timestamps use the server time zone and the complete file ends with a blank line.
 Use `TestTextLogExportAPIWebE2E` and `TestTextLogExportBrowserE2E` for the automated checks.
 
 See [large log export costs](#large-log-export-costs) before changing export pagination.

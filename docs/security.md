@@ -669,7 +669,8 @@ Use **Credentials** under shared lifecycle variables to manage shared secrets.
 Project changes require effective Maintainer permission.
 Shared lifecycle changes require a global administrator with unrestricted global access.
 
-Enter expiry and rotation dates in UTC.
+Enter expiry and rotation dates in the server's local time zone.
+The server renders stored dates in that zone.
 Select **Save** with an empty replacement field to preserve the stored secret.
 To change the secret and dates atomically, enter a replacement and select **Save**.
 Saving confirms storage only.

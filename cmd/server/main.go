@@ -21,6 +21,10 @@ import (
 	"syscall"
 	"time"
 
+	// Embed the IANA time zone database so TZ-dependent rendering works in
+	// scratch/distroless container images without a tzdata package.
+	_ "time/tzdata"
+
 	"github.com/google/uuid"
 	"github.com/robfig/cron/v3"
 

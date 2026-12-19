@@ -167,7 +167,7 @@ templ argoWorkloadTime(timestamp time.Time) {
 	if timestamp.IsZero() {
 		Not reported
 	} else {
-		{{ utc := timestamp.UTC() }}
-		<time datetime={ utc.Format(time.RFC3339) }>{ utc.Format("2006-01-02 15:04:05 UTC") }</time>
+		{{ local := timestamp.Local() }}
+		<time datetime={ local.Format(time.RFC3339) }>{ local.Format("2006-01-02 15:04:05 MST") }</time>
 	}
 }

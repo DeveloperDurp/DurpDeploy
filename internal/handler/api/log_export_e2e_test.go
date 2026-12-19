@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"durpdeploy/internal/repository"
 )
@@ -143,26 +144,29 @@ func textExportHeader(t *testing.T, f *artifactE2E, id int64) string {
 func seedTextExportLogs(t *testing.T, f *artifactE2E, id int64) string {
 	t.Helper()
 	var expected strings.Builder
+	stamp := time.Unix(946684800, 0).Format("2006-01-02 15:04:05")
 	for index := range 304 {
 		step := sql.NullString{String: "build", Valid: true}
 		line := fmt.Sprintf("line-%03d", index)
-		formatted := fmt.Sprintf("[2000-01-01 00:00:00] [build] %s\n", line)
+		formatted := fmt.Sprintf("[%s] [build] %s\n", stamp, line)
 		switch index {
 		case 0:
 			line = "first 界\r\nsecond line"
-			formatted = "[2000-01-01 00:00:00] [build] first 界\r\nsecond line\n"
+			formatted = fmt.Sprintf(
+				"[%s] [build] first 界\r\nsecond line\n", stamp,
+			)
 		case 1:
 			step = sql.NullString{}
 			line = "without step"
-			formatted = "[2000-01-01 00:00:00] without step\n"
+			formatted = fmt.Sprintf("[%s] without step\n", stamp)
 		case 2:
 			step.String = ""
 			line = "empty step"
-			formatted = "[2000-01-01 00:00:00] [] empty step\n"
+			formatted = fmt.Sprintf("[%s] [] empty step\n", stamp)
 		case 3:
 			step = sql.NullString{}
 			line = ""
-			formatted = "[2000-01-01 00:00:00] \n"
+			formatted = fmt.Sprintf("[%s] \n", stamp)
 		}
 		if _, err := f.h.repo.DB.ExecContext(t.Context(),
 			"INSERT INTO deployment_logs (deployment_id,step_name,line,created_at) VALUES (?,?,?,946684800)",

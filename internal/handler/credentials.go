@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -191,14 +192,14 @@ func selectCredentialCard(data *pages.CredentialsData, r *http.Request) bool {
 	if err != nil {
 		return false
 	}
-	for _, row := range data.Credentials {
-		if row.ID == id && row.Kind == chi.URLParam(r, "kind") &&
-			!row.Inherited {
-			data.Credentials = []repository.Credential{row}
-			return true
-		}
+	row, ok := matchCredential(
+		data.Credentials, chi.URLParam(r, "kind"), id,
+	)
+	if !ok {
+		return false
 	}
-	return false
+	data.Credentials = []repository.Credential{row}
+	return true
 }
 
 func (h *CredentialHandler) loadCredentialOwner(
@@ -296,11 +297,13 @@ func (h *CredentialHandler) Create(w http.ResponseWriter, r *http.Request) {
 		Value: normalizeFormNewlines(r.FormValue("value")),
 	}
 	if err == nil {
-		input.ExpiresAt, err = credentialFormTime(r.FormValue("expires_at"))
+		input.ExpiresAt, err = credentialFormTime(
+			r.FormValue("expires_at"), 0,
+		)
 	}
 	if err == nil {
 		input.RotationDueAt, err = credentialFormTime(
-			r.FormValue("rotation_due_at"),
+			r.FormValue("rotation_due_at"), 0,
 		)
 	}
 	if err == nil && r.FormValue("environment_id") != "" {
@@ -423,12 +426,55 @@ func (h *CredentialHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	h.redirect(w, r, ownerID)
 }
 
-func credentialFormTime(value string) (int64, error) {
+// currentCredential loads the stored credential that a save targets, matched
+// by kind and non-inherited ID the same way the edit page selects its card.
+// Variables and package sources number independently, so the kind decides
+// which record an ID refers to.
+func (h *CredentialHandler) currentCredential(
+	ctx context.Context, ownerID, id int64, kind string,
+) (repository.Credential, error) {
+	rows, err := h.repo.ListCredentials(ctx, ownerID, h.lifecycle)
+	if err != nil {
+		return repository.Credential{}, err
+	}
+	row, ok := matchCredential(rows, kind, id)
+	if !ok {
+		return repository.Credential{}, sql.ErrNoRows
+	}
+	return row, nil
+}
+
+// matchCredential selects the non-inherited row that the edit page also
+// selects: the same kind and ID. Variables and package sources number
+// independently, so the kind decides which record an ID refers to.
+func matchCredential(
+	rows []repository.Credential, kind string, id int64,
+) (repository.Credential, bool) {
+	for _, row := range rows {
+		if row.ID == id && row.Kind == kind && !row.Inherited {
+			return row, true
+		}
+	}
+	return repository.Credential{}, false
+}
+
+func credentialFormTime(value string, existing int64) (int64, error) {
 	if value == "" {
 		return 0, nil
 	}
-	t, err := time.Parse("2006-01-02T15:04", value)
+	// An unchanged wall-clock value keeps its stored instant. Re-parsing it
+	// could shift an ambiguous local time across a daylight-saving
+	// transition.
+	if existing != 0 && pages.CredentialDate(existing) == value {
+		return existing, nil
+	}
+	t, err := time.ParseInLocation("2006-01-02T15:04", value, time.Local)
 	if err != nil {
+		return 0, repository.ErrCredentialInput
+	}
+	// ParseInLocation normalizes times skipped by a daylight-saving
+	// transition; reject them because their wall clock is unreachable.
+	if t.Format("2006-01-02T15:04") != value {
 		return 0, repository.ErrCredentialInput
 	}
 	return t.Unix(), nil
@@ -452,13 +498,27 @@ func (h *CredentialHandler) Save(w http.ResponseWriter, r *http.Request) {
 	input := repository.CredentialRotationInput{
 		Value: normalizeFormNewlines(r.FormValue("value")),
 	}
+	// Loaded instants let unchanged wall-clock values keep their exact
+	// timestamp across daylight-saving transitions. A failed or missing
+	// lookup aborts the save so those instants cannot silently shift.
+	current, lookupErr := h.currentCredential(
+		r.Context(),
+		ownerID,
+		id,
+		chi.URLParam(r, "kind"),
+	)
 	input.Revision, err = strconv.ParseInt(r.FormValue("revision"), 10, 64)
 	if err == nil {
-		input.ExpiresAt, err = credentialFormTime(r.FormValue("expires_at"))
+		err = lookupErr
+	}
+	if err == nil {
+		input.ExpiresAt, err = credentialFormTime(
+			r.FormValue("expires_at"), current.ExpiresAt,
+		)
 	}
 	if err == nil {
 		input.RotationDueAt, err = credentialFormTime(
-			r.FormValue("rotation_due_at"),
+			r.FormValue("rotation_due_at"), current.RotationDueAt,
 		)
 	}
 	rotate := input.Value != ""

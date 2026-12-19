@@ -360,9 +360,9 @@ templ ArgoOverviewTargetStatus(data repository.ArgoDashboard) {
 
 templ ArgoObservationTime(observed time.Time) {
 	if !observed.IsZero() {
-		{{ utc := observed.UTC() }}
-		<time class="block mt-1 text-xs opacity-70" datetime={ utc.Format(time.RFC3339) } x-data="argoObservationTime">
-			ArgoCD checked <span x-text="age">{ utc.Format("Jan 2, 15:04:05 UTC") }</span><span x-show="age" x-cloak>{ " · " + utc.Format("Jan 2, 15:04:05 UTC") }</span>
+		{{ local := observed.Local() }}
+		<time class="block mt-1 text-xs opacity-70" datetime={ local.Format(time.RFC3339) } x-data="argoObservationTime">
+			ArgoCD checked <span x-text="age">{ local.Format("Jan 2, 15:04:05 MST") }</span><span x-show="age" x-cloak>{ " · " + local.Format("Jan 2, 15:04:05 MST") }</span>
 		</time>
 	}
 }

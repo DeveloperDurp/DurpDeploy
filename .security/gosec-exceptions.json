@@ -209,8 +209,8 @@
   {
     "rule": "G118",
     "file": "cmd/server/main.go",
-    "line": "513",
-    "source_sha256": "c1b01a05ed36ce073cedbe44a6b5c7e2bf728f616c5ade222832f5373a769859",
+    "line": "517",
+    "source_sha256": "11be93ff6e451b1414df6cdc3cad65a08bc77c463ceabbef4da5f70a554e72ab",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "Detached persisted deployment must outlive its HTTP/scheduler/startup request. DeploymentRunner.Run owns cancel registration; Cancel and KillAll cancel/drain work. Evidence: runner_control.go, shutdown_test.go, runbooks_test.go."
@@ -498,7 +498,7 @@
     "rule": "G710",
     "file": "internal/handler/deployment.go",
     "line": "100",
-    "source_sha256": "e751f78f83e0a83f7b7ffeec9b0d6862b41d6adc13905c6b6853d671414b30cf",
+    "source_sha256": "953f6b00d276dd76e96ce9605dfaed8e189f6fb5346491283d5fe283796978e7",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "The redirect uses the fixed project Deploy path with numeric project, release, and environment IDs. It query-escapes the optional plan ID. The only other query value is a fixed review flag. TestArgoOnboardingDeploymentAPIWebE2E checks the shared flow."
@@ -677,8 +677,8 @@
   {
     "rule": "G710",
     "file": "internal/handler/credentials.go",
-    "line": "487",
-    "source_sha256": "afc44b60efd9459a8d08acf6a004c3fb629ea46bacfa6b1f78facb2b9a42dcd2",
+    "line": "547",
+    "source_sha256": "c51a93d00e2d8cb18cf4ede44926e7f08e3c39f7670f2aa62a6543393f33942e",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "The redirect uses a fixed project or lifecycle path with positive int64 identifiers. SaveCredentialRotation rejects kinds outside variable, lifecycle, and package before redirecting. Evidence: CredentialHandler.Save, SaveCredentialRotation, and credential API/browser E2E checks."

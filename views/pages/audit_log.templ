@@ -105,7 +105,7 @@ templ AuditLogMobileRecord(entry repository.AuditLogEntry) {
 }
 
 templ AuditTime(stamp int64) {
-	<time datetime={ time.Unix(stamp, 0).UTC().Format(time.RFC3339) } class="shrink-0 whitespace-nowrap text-xs opacity-75">{ formatUnixTime(stamp) }</time>
+	<time datetime={ time.Unix(stamp, 0).Format(time.RFC3339) } class="shrink-0 whitespace-nowrap text-xs opacity-75">{ formatUnixTime(stamp) }</time>
 }
 
 templ AuditActor(entry repository.AuditLogEntry, linkTarget bool) {

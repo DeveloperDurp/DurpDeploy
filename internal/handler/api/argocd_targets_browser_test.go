@@ -132,7 +132,10 @@ func TestArgoEnvironmentPromotionBrowserE2E(t *testing.T) {
 		return rows.length === 3 && rows.every((status, i) =>
 			status.querySelector('[data-argo-health]')?.textContent.trim() === (i === 1 ? 'Needs attention' : 'Healthy') &&
 			status.querySelector('[data-argo-sync]')?.textContent.trim() === 'Up to date' &&
-			status.querySelector('time')?.dateTime.endsWith('Z') &&
+			status.querySelector('time')?.dateTime &&
+			/(Z|[+-][0-9]{2}:[0-9]{2})$/.test(
+				status.querySelector('time')?.dateTime ?? '',
+			) &&
 			/just now|ago/.test(status.querySelector('time')?.innerText));
 	})()`)
 	browser.screenshot(t, "argocd-project-environments-phone")
