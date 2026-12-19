@@ -4,7 +4,7 @@
 FROM harbor.durp.info/dockerhub/library/golang:1.27.5-bookworm@sha256:c86144cee9ad7147914f483dad1b52a6442f6330eb5f092b9647d1719822990c AS go
 
 # Node.js 24.22.3 uses the official glibc distribution.
-FROM harbor.durp.info/dockerhub/library/node:24.24.0-bookworm@sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624 AS node
+FROM harbor.durp.info/dockerhub/library/node:24.24.0-bookworm@sha256:4263982f73a031278ff65ad6b3ddcc9d1c636d841d09cc827b291030995dec3b AS node
 
 FROM harbor.durp.info/microsoft/playwright:v1.66.1-resolute
 
