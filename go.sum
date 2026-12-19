@@ -18,6 +18,8 @@ github.com/AzureAD/microsoft-authentication-library-for-go v1.9.0 h1:MDT4FxAPve5
 github.com/AzureAD/microsoft-authentication-library-for-go v1.9.0/go.mod h1:Y33QHnf0FfdVewFFISOGe20mkZbxX4H839o955/PoeI=
 github.com/DeveloperDurp/durpdeploy-agent v0.1.2-0.20261212040811-564c75ee7c2c h1:dbeHCuWiIgK//K+KMpdzUZG//4UeSjPdbsybGzg2LwQ=
 github.com/DeveloperDurp/durpdeploy-agent v0.1.2-0.20261212040811-564c75ee7c2c/go.mod h1:IdSLYmM29UFiz2SOQwlJp4HHldfiOlSxKoMM89ncZ1s=
+github.com/DeveloperDurp/durpdeploy-agent v0.1.2-0.20261218000256-f98b633920dd h1:nr795/R+d24VR8/cxiptxVAlwqHs0lAze1fajEkNFOM=
+github.com/DeveloperDurp/durpdeploy-agent v0.1.2-0.20261218000256-f98b633920dd/go.mod h1:t5RYtIVk14P7syXn5DEWek/OqDobB/wwQkwdqV044QQ=
 github.com/Microsoft/go-winio v0.6.2 h1:F2VQgta7ecxGYO8k3ZZz3RS8fVIXVxONVUPlNERoyfY=
 github.com/Microsoft/go-winio v0.6.2/go.mod h1:yd8OoFMLzJbo9gZq8j5qaps8bJ9aShtEA8Ipt1oGCvU=
 github.com/a-h/parse v0.0.42 h1:OUb8soeTG5+mRWieRyS/OyNU7Xl0+4wr4kPKKPa/WUQ=
