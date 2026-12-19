@@ -50,10 +50,7 @@ security-scan:
     - bash scripts/check-ci-contract.sh
     - make -j3 security-tools templ-generate swagger-ui-copy
     - |
-      pids=()
       if [[ $CI_PIPELINE_SOURCE == merge_request_event ]]; then
-        make security-scan-test &
-        pids+=("$!")
         export SECURITY_GIT_RANGE="${CI_MERGE_REQUEST_DIFF_BASE_SHA:?}..${CI_COMMIT_SHA:?}"
       else
         export SECURITY_GIT_RANGE="${CI_COMMIT_SHA:?}"
@@ -61,14 +58,17 @@ security-scan:
       result=0
       # Run gitleaks concurrently, but keep Go static analyzers serial to avoid cold-cache OOMs.
       bash scripts/security_scan.sh gitleaks &
-      pids+=("$!")
+      gitleaks_pid=$!
       for scanner in govulncheck gosec gitleaks; do
         if [[ $scanner == gitleaks ]]; then continue; fi
         bash scripts/security_scan.sh "$scanner" || result=1
       done
-      for pid in "${pids[@]}"; do
-        wait "$pid" || result=1
-      done
+      wait "$gitleaks_pid" || result=1
+      # Run the gate tests last: alongside the analyzers they pushed the job
+      # past its 6Gi container limit (exit 137 OOMKilled).
+      if [[ $CI_PIPELINE_SOURCE == merge_request_event ]]; then
+        make security-scan-test || result=1
+      fi
       exit "$result"
   artifacts:
     when: always

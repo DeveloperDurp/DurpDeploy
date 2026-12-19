@@ -8,6 +8,9 @@ export SECURITY_TOOL_DIR=${SECURITY_TOOL_DIR:-$root/bin/security}
 export SECURITY_REPORT_DIR="$fixture/reports"
 export GOWORK=off
 export GOFLAGS=-mod=readonly
+# Hermetic: assertions below rely on the default full-scan scope, so an
+# ambient scan range inherited from the calling job must not leak in.
+unset SECURITY_GIT_RANGE
 runner="$root/scripts/security_scan.sh"
 mkdir -p "$fixture/app" "$fixture/db/index" "$fixture/db/ID"
 printf 'module security-fixture\n\ngo 1.26.0\n' >"$fixture/app/go.mod"
