@@ -425,11 +425,20 @@ func (b *packageBrowser) fullScreenshot(t *testing.T, name string) {
 func (b *packageBrowser) writeScreenshot(
 	directory, name string, parameters map[string]any,
 ) error {
+	return b.writeScreenshotWithTimeout(
+		directory, name, 30*time.Second, parameters,
+	)
+}
+
+func (b *packageBrowser) writeScreenshotWithTimeout(
+	directory, name string, timeout time.Duration, parameters map[string]any,
+) error {
 	var result struct {
 		Data string `json:"data"`
 	}
-	if err := b.wire.call("Page.captureScreenshot", b.session, parameters,
-		&result); err != nil {
+	if err := b.wire.callWithTimeout(
+		"Page.captureScreenshot", b.session, timeout, parameters, &result,
+	); err != nil {
 		return err
 	}
 	image, err := base64.StdEncoding.DecodeString(result.Data)

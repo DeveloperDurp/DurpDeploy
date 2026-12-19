@@ -1928,8 +1928,11 @@ Start Docker and verify access to the fixture image registry.
 
 ```bash
 make templ-generate swagger-ui-copy
+evidence_dir=$(mktemp -d "${TMPDIR:-/tmp}/durpdeploy-log-following.XXXXXX")
 env -u DURPDEPLOY_LIVE_BASE -u DURPDEPLOY_LIVE_ENV_ID \
-  DURPDEPLOY_CONTAINER_RUNTIME=docker bash scripts/ci_browser_shard.sh -- \
+  DURPDEPLOY_CONTAINER_RUNTIME=docker \
+  DURPDEPLOY_PACKAGE_UI_EVIDENCE="$evidence_dir" \
+  bash scripts/ci_browser_shard.sh -- \
   bash scripts/go_test.sh -tags=e2e,packagebrowser -race -count=1 \
   -timeout=4m -v -run '^TestLogFollowingBrowserE2E$' ./internal/handler/api
 ```
@@ -1940,6 +1943,12 @@ Check the DOM marker, pending render, and layout-visible row at the same failure
 If the marker is unseen in a complete, untruncated API history scan, inspect execution and log persistence first.
 If the API history contains the marker, compare its row ID with the browser cursor.
 Keep the first failed run and its sanitized evidence.
+
+Check the logged failure classification, CDP diagnostics, and failure screenshot path after a failure.
+The classification separates `missing_in_api`, `persisted_not_streamed`, `streamed_not_rendered`, and `rendered_not_followed`.
+The CDP summary records received SSE event IDs, console error counts, and sanitized exception locations without response bodies.
+A failed assertion saves `step-logs-deployment-failure.png` or `step-logs-runbook-failure.png` inside `DURPDEPLOY_PACKAGE_UI_EVIDENCE`.
+Run `TestLogFollowingDiagnosticsNegativeControls` to verify the diagnostic classifications against controlled failures.
 
 [MR !291](https://gitlab.durp.info/durfy/apps/durpdeploy/-/merge_requests/291)
 added independent API diagnostics.

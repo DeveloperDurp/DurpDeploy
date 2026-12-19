@@ -24,6 +24,7 @@ type packageBrowserWire struct {
 	reader     *bufio.Reader
 	sequence   int
 	events     []packageBrowserEvent
+	observer   func(method, session string, params json.RawMessage) bool
 }
 
 type packageBrowserEvent struct {
@@ -154,8 +155,41 @@ func (w *packageBrowserWire) readMessage() ([]byte, error) {
 	}
 }
 
+func (w *packageBrowserWire) recordEvent(
+	payload []byte,
+) (packageBrowserEvent, error) {
+	var event packageBrowserEvent
+	if err := json.Unmarshal(payload, &event); err != nil {
+		return event, err
+	}
+	if event.Method == "" {
+		return event, nil
+	}
+	if w.observer != nil {
+		var raw struct {
+			Parameters json.RawMessage `json:"params"`
+		}
+		if err := json.Unmarshal(payload, &raw); err == nil &&
+			w.observer(event.Method, event.Session, raw.Parameters) {
+			return event, nil
+		}
+	}
+	w.events = append(w.events, event)
+	return event, nil
+}
+
 func (w *packageBrowserWire) call(
 	method, session string,
+	parameters, result any,
+) error {
+	return w.callWithTimeout(
+		method, session, 30*time.Second, parameters, result,
+	)
+}
+
+func (w *packageBrowserWire) callWithTimeout(
+	method, session string,
+	timeout time.Duration,
 	parameters, result any,
 ) error {
 	w.sequence++
@@ -169,9 +203,7 @@ func (w *packageBrowserWire) call(
 	if err != nil {
 		return err
 	}
-	if err := w.connection.SetDeadline(
-		time.Now().Add(30 * time.Second),
-	); err != nil {
+	if err := w.connection.SetDeadline(time.Now().Add(timeout)); err != nil {
 		return err
 	}
 	if err := w.writeFrame(1, payload); err != nil {
@@ -193,12 +225,8 @@ func (w *packageBrowserWire) call(
 			return err
 		}
 		if response.ID != w.sequence {
-			var event packageBrowserEvent
-			if err := json.Unmarshal(payload, &event); err != nil {
+			if _, err := w.recordEvent(payload); err != nil {
 				return err
-			}
-			if event.Method != "" {
-				w.events = append(w.events, event)
 			}
 			continue
 		}
@@ -233,10 +261,8 @@ func (w *packageBrowserWire) waitEventData(
 		if err != nil {
 			return packageBrowserEvent{}, err
 		}
-		var event packageBrowserEvent
-		if err := json.Unmarshal(payload, &event); err != nil {
+		if _, err := w.recordEvent(payload); err != nil {
 			return packageBrowserEvent{}, err
 		}
-		w.events = append(w.events, event)
 	}
 }
