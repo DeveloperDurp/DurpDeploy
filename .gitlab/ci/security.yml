@@ -43,8 +43,8 @@ security-scan:
     CI_RUNTIME: none
     KUBERNETES_CPU_REQUEST: "2"
     KUBERNETES_CPU_LIMIT: "4"
-    KUBERNETES_MEMORY_LIMIT: "6Gi"
-    # Keep analyzer and compiler heaps bounded inside the job's 6Gi memory limit.
+    KUBERNETES_MEMORY_LIMIT: "8Gi"
+    # Keep analyzer and compiler heaps bounded inside the job's 8Gi memory limit.
     GOMEMLIMIT: 1536MiB
   script:
     - bash scripts/check-ci-contract.sh
@@ -65,7 +65,7 @@ security-scan:
       done
       wait "$gitleaks_pid" || result=1
       # Run the gate tests last: alongside the analyzers they pushed the job
-      # past its 6Gi container limit (exit 137 OOMKilled).
+      # past the 6Gi container limit it had before (exit 137 OOMKilled).
       if [[ $CI_PIPELINE_SOURCE == merge_request_event ]]; then
         make security-scan-test || result=1
       fi
