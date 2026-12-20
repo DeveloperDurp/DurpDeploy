@@ -5,7 +5,7 @@
 # Docker and Podman clients used by the embedded agent.
 
 # Node.js 24.22.3 on Alpine 3.24 retains its bundled license notices.
-FROM harbor.durp.info/dockerhub/library/node:24.24.0-alpine3.24@sha256:0a86784c21bbebb1d901d01fcfb06659da580c0d7e81a712d93e4fa2fb3a89f0 AS node
+FROM harbor.durp.info/dockerhub/library/node:26.15.1-alpine3.24@sha256:dd6f241b9c59c6b93629e3b597f4581a834bce342b9834a68cd6cb264abe113f AS node
 
 # Merge requests can supply the static generator and cached Go packages.
 FROM scratch AS ci-tools

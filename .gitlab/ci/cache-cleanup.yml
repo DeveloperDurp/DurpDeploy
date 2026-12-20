@@ -1,7 +1,7 @@
 cache-cleanup:
   stage: prepare
   # Node.js 24.22.3 on Debian Bookworm.
-  image: harbor.durp.info/dockerhub/library/node:24.24.0-bookworm@sha256:94e2ee3f505eff24c7ce2b866a6df9285f9652c42c9beefd1070ec3effc13e1f
+  image: harbor.durp.info/dockerhub/library/node:26.15.1-bookworm@sha256:46b1474ea201f33d5e7e48161021d9951de265d886ec0e638ebfb430ac3e84be
   needs: []
   interruptible: false
   resource_group: mr-cache-cleanup
