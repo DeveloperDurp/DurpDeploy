@@ -44,7 +44,7 @@ func (q *Queries) CountApiTokensByUser(ctx context.Context, userID int64) (int64
 }
 
 const createApiToken = `-- name: CreateApiToken :one
-INSERT INTO api_tokens (id, user_id, name, token_prefix, token_hash, scope, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id, user_id, name, token_prefix, token_hash, scope, last_used_at, expires_at, created_at, revoked_at, token_role
+INSERT INTO api_tokens (id, user_id, name, token_prefix, token_hash, scope, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id, user_id, name, token_prefix, token_hash, last_used_at, expires_at, created_at, revoked_at, token_role, scope
 `
 
 type CreateApiTokenParams struct {
@@ -74,12 +74,12 @@ func (q *Queries) CreateApiToken(ctx context.Context, arg CreateApiTokenParams) 
 		&i.Name,
 		&i.TokenPrefix,
 		&i.TokenHash,
-		&i.Scope,
 		&i.LastUsedAt,
 		&i.ExpiresAt,
 		&i.CreatedAt,
 		&i.RevokedAt,
 		&i.TokenRole,
+		&i.Scope,
 	)
 	return i, err
 }

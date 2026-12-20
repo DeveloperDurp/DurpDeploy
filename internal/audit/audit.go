@@ -369,8 +369,19 @@ func addRequestStateDetails(
 		details["scope"] = state.tokenScope.Scope
 		details["token_role"] = state.tokenScope.Role
 		details["project_ids"] = state.tokenScope.ProjectIDs
+		if state.tokenScope.ExpiresAt != nil {
+			details["expires_at"] = *state.tokenScope.ExpiresAt
+		}
+		if state.tokenScope.Execute != nil {
+			details["execute"] = state.tokenScope.Execute
+		}
 		if state.previousTokenScope != nil {
 			details["previous_scope"] = state.previousTokenScope
+		}
+	}
+	if state.executionDetails != nil {
+		for k, v := range state.executionDetails {
+			details[k] = v
 		}
 	}
 	if strings.Contains(action, "agent") {

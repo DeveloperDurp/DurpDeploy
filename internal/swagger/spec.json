@@ -2079,6 +2079,12 @@
               "$ref": "#/definitions/RequestEntityTooLargeError"
             }
           },
+          "415": {
+            "description": "Unsupported media type error response.",
+            "schema": {
+              "$ref": "#/definitions/BadRequestError"
+            }
+          },
           "422": {
             "description": "Validation error response.",
             "schema": {
@@ -2089,12 +2095,6 @@
             "description": "Server error response.",
             "schema": {
               "$ref": "#/definitions/ServerError"
-            }
-          },
-          "415": {
-            "description": "Unsupported media type error response.",
-            "schema": {
-              "$ref": "#/definitions/BadRequestError"
             }
           }
         },
@@ -15281,6 +15281,212 @@
           }
         ]
       }
+    },
+    "/execute-grants": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "tokens"
+        ],
+        "summary": "List safe execution grants authorized for the current execute-only API token.",
+        "description": "Returns non-secret project, environment, and pinned runbook metadata without exposing scripts, step definitions, or variables.",
+        "operationId": "listExecuteGrants",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ExecuteGrantsResponse lists non-secret grants for an execute-only API token.",
+            "schema": {
+              "$ref": "#/definitions/ExecuteGrantsResponse"
+            }
+          },
+          "401": {
+            "description": "Unauthorized error response.",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "403": {
+            "description": "Forbidden error response.",
+            "schema": {
+              "$ref": "#/definitions/ForbiddenError"
+            }
+          },
+          "500": {
+            "description": "Server error response.",
+            "schema": {
+              "$ref": "#/definitions/ServerError"
+            }
+          }
+        }
+      }
+    },
+    "/execute-grants/projects/{id}/releases": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "tokens"
+        ],
+        "summary": "List safe release metadata for an authorized project execute token.",
+        "description": "Excludes step definitions, scripts, and variables.",
+        "operationId": "listExecuteProjectReleases",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "ID",
+            "description": "The resource ID.",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "Limit",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "Offset",
+            "name": "offset",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SafeReleaseListResponse is a paginated list of safe releases.",
+            "schema": {
+              "$ref": "#/definitions/SafeReleaseListResponse"
+            }
+          },
+          "400": {
+            "description": "Bad request error response.",
+            "schema": {
+              "$ref": "#/definitions/BadRequestError"
+            }
+          },
+          "401": {
+            "description": "Unauthorized error response.",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "403": {
+            "description": "Forbidden error response.",
+            "schema": {
+              "$ref": "#/definitions/ForbiddenError"
+            }
+          },
+          "404": {
+            "description": "Not found error response.",
+            "schema": {
+              "$ref": "#/definitions/NotFoundError"
+            }
+          },
+          "500": {
+            "description": "Server error response.",
+            "schema": {
+              "$ref": "#/definitions/ServerError"
+            }
+          }
+        }
+      }
+    },
+    "/execute-grants/projects/{id}/runbooks": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "tokens"
+        ],
+        "summary": "List safe runbook and version metadata for an authorized runbook execute token.",
+        "description": "Excludes step definitions, scripts, and variables.",
+        "operationId": "listExecuteProjectRunbooks",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "ID",
+            "description": "The resource ID.",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "Limit",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "Offset",
+            "name": "offset",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SafeRunbookListResponse is a paginated list of safe runbooks.",
+            "schema": {
+              "$ref": "#/definitions/SafeRunbookListResponse"
+            }
+          },
+          "400": {
+            "description": "Bad request error response.",
+            "schema": {
+              "$ref": "#/definitions/BadRequestError"
+            }
+          },
+          "401": {
+            "description": "Unauthorized error response.",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "403": {
+            "description": "Forbidden error response.",
+            "schema": {
+              "$ref": "#/definitions/ForbiddenError"
+            }
+          },
+          "404": {
+            "description": "Not found error response.",
+            "schema": {
+              "$ref": "#/definitions/NotFoundError"
+            }
+          },
+          "500": {
+            "description": "Server error response.",
+            "schema": {
+              "$ref": "#/definitions/ServerError"
+            }
+          }
+        }
+      }
     }
   },
   "definitions": {
@@ -17210,14 +17416,22 @@
           "x-go-name": "ProjectIDs"
         },
         "role": {
-          "description": "Viewer, deployer, maintainer, or admin. This ceiling cannot increase owner permissions.",
+          "description": "Viewer, deployer, maintainer, or admin for global/scoped tokens.\nMust be empty for execute tokens. Cannot increase owner permissions.",
           "type": "string",
           "x-go-name": "Role"
         },
         "scope": {
-          "description": "Omit grant fields for legacy global creation. Scoped selections must be nonempty.\nBoth global and scoped tokens support an explicit permission ceiling.",
+          "description": "Omit grant fields for legacy global creation. Scoped selections must be nonempty.\nExecute tokens require a future expires_at and an execute policy.",
           "type": "string",
           "x-go-name": "Scope"
+        },
+        "expires_at": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "ExpiresAt"
+        },
+        "execute": {
+          "$ref": "#/definitions/TokenExecutePolicy"
         }
       },
       "x-go-name": "swaggerCreateTokenRequest",
@@ -17263,6 +17477,14 @@
         "token_id": {
           "type": "string",
           "x-go-name": "TokenID"
+        },
+        "expires_at": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "ExpiresAt"
+        },
+        "execute": {
+          "$ref": "#/definitions/TokenExecutePolicy"
         }
       },
       "x-go-name": "swaggerCreateTokenResponse",
@@ -22631,6 +22853,9 @@
         "user_name": {
           "type": "string",
           "x-go-name": "UserName"
+        },
+        "execute": {
+          "$ref": "#/definitions/TokenExecutePolicy"
         }
       },
       "x-go-name": "swaggerTokenResponse",
@@ -22655,6 +22880,14 @@
         "scope": {
           "type": "string",
           "x-go-name": "Scope"
+        },
+        "expires_at": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "ExpiresAt"
+        },
+        "execute": {
+          "$ref": "#/definitions/TokenExecutePolicy"
         }
       },
       "x-go-name": "swaggerTokenScopeResponse",
@@ -23395,6 +23628,359 @@
         }
       },
       "x-go-name": "gitArgoPreviewSummary",
+      "x-go-package": "durpdeploy/internal/handler/api"
+    },
+    "TokenRunbookGrant": {
+      "type": "object",
+      "title": "TokenRunbookGrant pins an execute token to an immutable runbook version.",
+      "properties": {
+        "project_id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "ProjectID"
+        },
+        "environment_id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "EnvironmentID"
+        },
+        "runbook_id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "RunbookID"
+        },
+        "version_id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "VersionID"
+        },
+        "version_digest": {
+          "type": "string",
+          "x-go-name": "VersionDigest"
+        }
+      },
+      "x-go-name": "swaggerTokenRunbookGrant",
+      "x-go-package": "durpdeploy/internal/handler/api"
+    },
+    "TokenExecutePolicy": {
+      "type": "object",
+      "title": "TokenExecutePolicy describes execute-only API token coverage and targets.",
+      "properties": {
+        "coverage": {
+          "type": "string",
+          "enum": [
+            "global",
+            "scoped",
+            "pinned"
+          ],
+          "x-go-name": "Coverage"
+        },
+        "allow_projects": {
+          "type": "boolean",
+          "x-go-name": "AllowProjects"
+        },
+        "allow_runbooks": {
+          "type": "boolean",
+          "x-go-name": "AllowRunbooks"
+        },
+        "runbook_grants": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/TokenRunbookGrant"
+          },
+          "x-go-name": "RunbookGrants"
+        }
+      },
+      "x-go-name": "swaggerTokenExecutePolicy",
+      "x-go-package": "durpdeploy/internal/handler/api"
+    },
+    "SafeEnvironmentSummary": {
+      "type": "object",
+      "title": "SafeEnvironmentSummary lists a non-secret environment ID and name.",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "ID"
+        },
+        "name": {
+          "type": "string",
+          "x-go-name": "Name"
+        }
+      },
+      "x-go-name": "swaggerSafeEnvironmentSummary",
+      "x-go-package": "durpdeploy/internal/handler/api"
+    },
+    "ExecuteGrantProjectSummary": {
+      "type": "object",
+      "title": "ExecuteGrantProjectSummary describes an authorized project for an execute token.",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "ID"
+        },
+        "name": {
+          "type": "string",
+          "x-go-name": "Name"
+        },
+        "can_deploy": {
+          "type": "boolean",
+          "x-go-name": "CanDeploy"
+        },
+        "can_run_runbooks": {
+          "type": "boolean",
+          "x-go-name": "CanRunRunbooks"
+        },
+        "eligible_environments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SafeEnvironmentSummary"
+          },
+          "x-go-name": "EligibleEnvironments"
+        }
+      },
+      "x-go-name": "swaggerExecuteGrantProjectSummary",
+      "x-go-package": "durpdeploy/internal/handler/api"
+    },
+    "ExecuteRunbookGrantDetail": {
+      "type": "object",
+      "title": "ExecuteRunbookGrantDetail describes a pinned runbook version grant.",
+      "properties": {
+        "project_id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "ProjectID"
+        },
+        "project_name": {
+          "type": "string",
+          "x-go-name": "ProjectName"
+        },
+        "environment_id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "EnvironmentID"
+        },
+        "environment_name": {
+          "type": "string",
+          "x-go-name": "EnvironmentName"
+        },
+        "runbook_id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "RunbookID"
+        },
+        "runbook_name": {
+          "type": "string",
+          "x-go-name": "RunbookName"
+        },
+        "version_id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "VersionID"
+        },
+        "version": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "Version"
+        }
+      },
+      "x-go-name": "swaggerExecuteRunbookGrantDetail",
+      "x-go-package": "durpdeploy/internal/handler/api"
+    },
+    "ExecuteGrantsResponse": {
+      "type": "object",
+      "title": "ExecuteGrantsResponse lists non-secret grants for an execute-only API token.",
+      "properties": {
+        "token_id": {
+          "type": "string",
+          "x-go-name": "TokenID"
+        },
+        "scope": {
+          "type": "string",
+          "x-go-name": "Scope"
+        },
+        "coverage": {
+          "type": "string",
+          "x-go-name": "Coverage"
+        },
+        "expires_at": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "ExpiresAt"
+        },
+        "allow_projects": {
+          "type": "boolean",
+          "x-go-name": "AllowProjects"
+        },
+        "allow_runbooks": {
+          "type": "boolean",
+          "x-go-name": "AllowRunbooks"
+        },
+        "projects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ExecuteGrantProjectSummary"
+          },
+          "x-go-name": "Projects"
+        },
+        "runbook_grants": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ExecuteRunbookGrantDetail"
+          },
+          "x-go-name": "RunbookGrants"
+        }
+      },
+      "x-go-name": "swaggerExecuteGrantsResponse",
+      "x-go-package": "durpdeploy/internal/handler/api"
+    },
+    "SafeReleaseSummary": {
+      "type": "object",
+      "title": "SafeReleaseSummary describes a release without scripts or variables.",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "ID"
+        },
+        "project_id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "ProjectID"
+        },
+        "version": {
+          "type": "string",
+          "x-go-name": "Version"
+        },
+        "created_at": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "CreatedAt"
+        }
+      },
+      "x-go-name": "swaggerSafeReleaseSummary",
+      "x-go-package": "durpdeploy/internal/handler/api"
+    },
+    "SafeReleaseListResponse": {
+      "type": "object",
+      "title": "SafeReleaseListResponse is a paginated list of safe releases.",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SafeReleaseSummary"
+          },
+          "x-go-name": "Items"
+        },
+        "total": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "Total"
+        },
+        "limit": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "Limit"
+        },
+        "offset": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "Offset"
+        }
+      },
+      "x-go-name": "swaggerSafeReleaseListResponse",
+      "x-go-package": "durpdeploy/internal/handler/api"
+    },
+    "SafeRunbookVersionSummary": {
+      "type": "object",
+      "title": "SafeRunbookVersionSummary describes a runbook version without scripts or variables.",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "ID"
+        },
+        "version": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "Version"
+        },
+        "created_at": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "CreatedAt"
+        }
+      },
+      "x-go-name": "swaggerSafeRunbookVersionSummary",
+      "x-go-package": "durpdeploy/internal/handler/api"
+    },
+    "SafeRunbookSummary": {
+      "type": "object",
+      "title": "SafeRunbookSummary describes a runbook without scripts or variables.",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "ID"
+        },
+        "project_id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "ProjectID"
+        },
+        "name": {
+          "type": "string",
+          "x-go-name": "Name"
+        },
+        "description": {
+          "type": "string",
+          "x-go-name": "Description"
+        },
+        "created_at": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "CreatedAt"
+        },
+        "versions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SafeRunbookVersionSummary"
+          },
+          "x-go-name": "Versions"
+        }
+      },
+      "x-go-name": "swaggerSafeRunbookSummary",
+      "x-go-package": "durpdeploy/internal/handler/api"
+    },
+    "SafeRunbookListResponse": {
+      "type": "object",
+      "title": "SafeRunbookListResponse is a paginated list of safe runbooks.",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SafeRunbookSummary"
+          },
+          "x-go-name": "Items"
+        },
+        "total": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "Total"
+        },
+        "limit": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "Limit"
+        },
+        "offset": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "Offset"
+        }
+      },
+      "x-go-name": "swaggerSafeRunbookListResponse",
       "x-go-package": "durpdeploy/internal/handler/api"
     }
   },

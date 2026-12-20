@@ -698,3 +698,81 @@ func TestTokens_CreateFlashFailureRollsBack(t *testing.T) {
 		})
 	}
 }
+
+func TestTokens_ContradictoryWebFormFieldsRejected(t *testing.T) {
+	h := newProjectHarness(t)
+	ctx := t.Context()
+	proj, err := h.repo.Queries.CreateProject(
+		ctx, db.CreateProjectParams{Name: "Contradictory Form Project"},
+	)
+	if err != nil {
+		t.Fatalf("create project: %v", err)
+	}
+	projID := strconv.FormatInt(proj.ID, 10)
+	cases := []struct {
+		name string
+		form url.Values
+	}{
+		{
+			name: "project_ids_without_scope_or_role",
+			form: url.Values{
+				"csrf_token":  {h.csrfToken()},
+				"name":        {"missing-scope"},
+				"project_ids": {projID},
+			},
+		},
+		{
+			name: "global_scope_with_project_ids",
+			form: url.Values{
+				"csrf_token":  {h.csrfToken()},
+				"name":        {"global-with-projects"},
+				"scope":       {"global"},
+				"role":        {"deployer"},
+				"project_ids": {projID},
+			},
+		},
+		{
+			name: "execute_fields_without_execute_scope",
+			form: url.Values{
+				"csrf_token":       {h.csrfToken()},
+				"name":             {"stray-execute"},
+				"execute_coverage": {"global"},
+				"execute_projects": {"1"},
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			resp, err := h.authedClient().PostForm(
+				h.server.URL+"/settings/tokens", tc.form,
+			)
+			if err != nil {
+				t.Fatalf("POST /settings/tokens: %v", err)
+			}
+			defer resp.Body.Close()
+			if resp.StatusCode != http.StatusUnprocessableEntity {
+				t.Fatalf(
+					"status = %d, want 422: %s",
+					resp.StatusCode, readBody(t, resp),
+				)
+			}
+		})
+	}
+	assertNoTokenArtifacts(t, h)
+
+	// Legacy name-only POST still defaults cleanly to global.
+	resp, err := h.authedClient().PostForm(
+		h.server.URL+"/settings/tokens",
+		url.Values{
+			"csrf_token": {h.csrfToken()},
+			"name":       {"legacy-default"},
+		},
+	)
+	if err != nil {
+		t.Fatalf("legacy POST /settings/tokens: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("legacy default status = %d, want 303", resp.StatusCode)
+	}
+}

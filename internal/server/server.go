@@ -953,6 +953,7 @@ func newRouter(
 		ar.Get("/tokens", tokensH.ListTokens)
 		ar.Patch("/tokens/{id}", tokensH.UpdateScope)
 		ar.Delete("/tokens/{id}", api.EmptyBody(tokensH.RevokeToken))
+		ar.Get("/execute-grants", tokensH.ListExecuteGrants)
 
 		apiProjH := api.NewProjectHandler(repo)
 		ar.Get("/projects", apiProjH.ListProjects)
@@ -1109,6 +1110,14 @@ func newRouter(
 		// Project-scoped sub-group.
 		ar.Group(func(par chi.Router) {
 			par.Use(auth.RequireProjectAccess(repo))
+			par.Get(
+				"/execute-grants/projects/{id}/releases",
+				tokensH.ListExecuteProjectReleases,
+			)
+			par.Get(
+				"/execute-grants/projects/{id}/runbooks",
+				tokensH.ListExecuteProjectRunbooks,
+			)
 			par.Get(
 				"/projects/{id}/template-library",
 				apiLibraryH.ListForProject,

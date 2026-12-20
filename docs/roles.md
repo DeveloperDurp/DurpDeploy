@@ -199,6 +199,33 @@ Deleting the last selected project makes the token unusable.
 Use the owner's authorized browser session or a legacy global token to edit grants.
 Use an explicit `global` scope to remove project restrictions.
 
+### Execute-only API tokens
+
+Execute-only tokens use `scope: "execute"` and require a future `expires_at` timestamp.
+They keep `role` empty and never bypass restrictions for administrator owners.
+Every request intersects the token grant with the owner's current global and project permissions.
+
+Execute-only tokens support three coverage modes:
+
+- `global`: covers all projects currently accessible to the owner, enabling project deployments, runbooks, or both.
+- `scoped`: covers selected `project_ids`, enabling project deployments, runbooks, or both.
+- `pinned`: covers explicit `(project_id, environment_id, runbook_id, version_id)` runbook grants with a canonical script and configuration digest.
+
+Project deployment execution requires effective Deployer permission on the project.
+Runbook execution requires effective Maintainer permission on the project.
+Saving a new runbook version never expands an existing pinned grant.
+Pinned tokens reject omitted or zero `version_id` values.
+Explicit credential rotation preserves pinned version digests while script or step changes invalidate them.
+
+Execute-only tokens follow a deny-by-default route policy.
+They can call `GET /api/v1/execute-grants`, safe project release and runbook discovery routes, authorized execution endpoints, and read, stream, cancel, or retry operations on executions created by the same token.
+They cannot read scripts, step definitions, variables, unrelated executions, or backing deployment IDs.
+They cannot author content, override deployment step selections or check mode, approve operations, trigger rollbacks, or manage API tokens.
+
+Expiry, revocation, grant removal, or owner demotion immediately blocks new API calls and closes active log streams.
+Already accepted queued or running executions finish with their captured authorization and inputs.
+An authorized ordinary operator can still cancel those executions.
+
 Provision a token from the server host:
 
 ```bash
@@ -206,6 +233,12 @@ durpdeploy tokens create --user operator@example.com --name deploy \
   --scope scoped --role deployer --project-id 12 --project-id 34
 durpdeploy tokens create --user engineer@example.com --name author \
   --scope global --role maintainer
+durpdeploy tokens create --user engineer@example.com --name diag-agent \
+  --scope execute --execute-coverage pinned \
+  --expires-at 2027-01-01T00:00:00Z --runbook-grant 12:1:5:9
+durpdeploy tokens create --user operator@example.com --name release-bot \
+  --scope execute --execute-coverage scoped --execute-projects \
+  --project-id 12 --expires-at 2027-01-01T00:00:00Z
 ```
 
 ## Upgrade behavior

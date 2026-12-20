@@ -3,7 +3,6 @@ package api
 import (
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"strconv"
 
@@ -45,6 +44,8 @@ type createTokenRequest struct {
 	Scope      json.RawMessage `json:"scope"`
 	Role       json.RawMessage `json:"role"`
 	ProjectIDs json.RawMessage `json:"project_ids"`
+	ExpiresAt  json.RawMessage `json:"expires_at"`
+	Execute    json.RawMessage `json:"execute"`
 }
 
 type createTokenResponse struct {
@@ -57,19 +58,20 @@ type createTokenResponse struct {
 }
 
 type tokenResponse struct {
-	ID         string  `json:"id"`
-	Name       string  `json:"name"`
-	Prefix     string  `json:"prefix"`
-	Scope      string  `json:"scope"`
-	Role       string  `json:"role"`
-	ProjectIDs []int64 `json:"project_ids"`
-	UserID     int64   `json:"user_id,omitempty"`
-	Email      string  `json:"email,omitempty"`
-	UserName   string  `json:"user_name,omitempty"`
-	LastUsedAt *int64  `json:"last_used_at,omitempty"`
-	ExpiresAt  *int64  `json:"expires_at,omitempty"`
-	CreatedAt  int64   `json:"created_at"`
-	RevokedAt  *int64  `json:"revoked_at,omitempty"`
+	ID         string                         `json:"id"`
+	Name       string                         `json:"name"`
+	Prefix     string                         `json:"prefix"`
+	Scope      string                         `json:"scope"`
+	Role       string                         `json:"role"`
+	ProjectIDs []int64                        `json:"project_ids"`
+	Execute    *repository.TokenExecutePolicy `json:"execute,omitempty"`
+	UserID     int64                          `json:"user_id,omitempty"`
+	Email      string                         `json:"email,omitempty"`
+	UserName   string                         `json:"user_name,omitempty"`
+	LastUsedAt *int64                         `json:"last_used_at,omitempty"`
+	ExpiresAt  *int64                         `json:"expires_at,omitempty"`
+	CreatedAt  int64                          `json:"created_at"`
+	RevokedAt  *int64                         `json:"revoked_at,omitempty"`
 }
 
 func nullInt64Ptr(n sql.NullInt64) *int64 {
@@ -186,17 +188,7 @@ func (h *APITokenHandler) CreateToken(w http.ResponseWriter, r *http.Request) {
 	}
 	grant, err := h.repo.ValidateTokenMint(ctx, *user, requested)
 	if err != nil {
-		if errors.Is(err, repository.ErrTokenRoleCeiling) {
-			RespondError(w, http.StatusUnprocessableEntity, err.Error())
-			return
-		}
-		if errors.Is(err, repository.ErrTokenProjectsRequired) {
-			RespondError(w, http.StatusUnprocessableEntity,
-				repository.ErrTokenProjectsRequired.Error())
-			return
-		}
-		RespondError(w, http.StatusUnprocessableEntity,
-			"select a valid token role and accessible projects")
+		writeTokenScopeError(w, err)
 		return
 	}
 	full, prefix, hash, err := auth.MintApiToken()

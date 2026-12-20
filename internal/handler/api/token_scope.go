@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,30 +17,101 @@ import (
 )
 
 func (req createTokenRequest) tokenScope() (repository.TokenScope, error) {
-	grant := repository.TokenScope{Scope: "global"}
-	if len(req.Scope)+len(req.Role)+len(req.ProjectIDs) != 0 {
-		grant.Scope = "scoped"
+	grant := repository.TokenScope{Scope: repository.TokenScopeGlobal}
+	if len(req.Scope)+len(req.Role)+len(req.ProjectIDs)+len(req.Execute) != 0 {
+		if len(req.Execute) != 0 {
+			grant.Scope = repository.TokenScopeExecute
+		} else {
+			grant.Scope = repository.TokenScopeScoped
+		}
 	}
 	if len(req.Scope) != 0 {
 		if json.Unmarshal(req.Scope, &grant.Scope) != nil ||
-			!slices.Contains([]string{"global", "scoped"}, grant.Scope) ||
-			string(req.Scope) == "null" {
+			!slices.Contains([]string{
+				repository.TokenScopeGlobal,
+				repository.TokenScopeScoped,
+				repository.TokenScopeExecute,
+			}, grant.Scope) ||
+			string(bytes.TrimSpace(req.Scope)) == "null" {
 			return grant, repository.ErrTokenScope
 		}
 	}
 	if len(req.Role) != 0 {
-		if json.Unmarshal(req.Role, &grant.Role) != nil ||
-			!roles.Valid(grant.Role) {
+		if string(bytes.TrimSpace(req.Role)) == "null" ||
+			json.Unmarshal(req.Role, &grant.Role) != nil ||
+			(grant.Role != "" && !roles.Valid(grant.Role)) ||
+			(grant.Role == "" && grant.Scope != repository.TokenScopeExecute) {
 			return grant, repository.ErrTokenScope
 		}
 	}
 	if len(req.ProjectIDs) != 0 {
-		if string(req.ProjectIDs) == "null" ||
+		if string(bytes.TrimSpace(req.ProjectIDs)) == "null" ||
 			json.Unmarshal(req.ProjectIDs, &grant.ProjectIDs) != nil {
 			return grant, repository.ErrTokenScope
 		}
 	}
+	if len(req.ExpiresAt) != 0 &&
+		string(bytes.TrimSpace(req.ExpiresAt)) != "null" {
+		var exp int64
+		if json.Unmarshal(req.ExpiresAt, &exp) != nil {
+			return grant, repository.ErrTokenScope
+		}
+		grant.ExpiresAt = &exp
+	}
+	if len(req.Execute) != 0 &&
+		string(bytes.TrimSpace(req.Execute)) != "null" {
+		var policy repository.TokenExecutePolicy
+		dec := json.NewDecoder(bytes.NewReader(req.Execute))
+		dec.DisallowUnknownFields()
+		if dec.Decode(&policy) != nil {
+			return grant, repository.ErrTokenScope
+		}
+		grant.Execute = &policy
+	}
 	return grant, nil
+}
+
+func writeTokenScopeError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, repository.ErrTokenRoleCeiling):
+		RespondError(w, http.StatusUnprocessableEntity, err.Error())
+	case errors.Is(err, repository.ErrTokenProjectsRequired):
+		RespondError(
+			w,
+			http.StatusUnprocessableEntity,
+			repository.ErrTokenProjectsRequired.Error(),
+		)
+	case errors.Is(err, repository.ErrTokenExpiryRequired):
+		RespondError(
+			w,
+			http.StatusUnprocessableEntity,
+			repository.ErrTokenExpiryRequired.Error(),
+		)
+	case errors.Is(err, repository.ErrTokenExpiryPast):
+		RespondError(
+			w,
+			http.StatusUnprocessableEntity,
+			repository.ErrTokenExpiryPast.Error(),
+		)
+	case errors.Is(err, repository.ErrTokenExecuteTargetRequired):
+		RespondError(
+			w,
+			http.StatusUnprocessableEntity,
+			repository.ErrTokenExecuteTargetRequired.Error(),
+		)
+	case errors.Is(err, repository.ErrTokenRunbookGrantsRequired):
+		RespondError(
+			w,
+			http.StatusUnprocessableEntity,
+			repository.ErrTokenRunbookGrantsRequired.Error(),
+		)
+	default:
+		RespondError(
+			w,
+			http.StatusUnprocessableEntity,
+			"select a valid token role, scope, expiration, and accessible targets",
+		)
+	}
 }
 
 func (h *APITokenHandler) tokenItems(
@@ -55,6 +127,15 @@ func (h *APITokenHandler) tokenItems(
 			ids = []int64{}
 		}
 		token.ProjectIDs = ids
+		if token.Scope == repository.TokenScopeExecute {
+			policy, err := repository.LoadTokenExecutePolicy(
+				ctx, h.repo.Queries, token.ID,
+			)
+			if err != nil && !errors.Is(err, repository.ErrTokenScope) {
+				return nil, err
+			}
+			token.Execute = policy
+		}
 		items[i] = token
 	}
 	return items, nil
@@ -93,16 +174,41 @@ func (h *APITokenHandler) UpdateScope(w http.ResponseWriter, r *http.Request) {
 		RespondError(w, http.StatusNotFound, "not found")
 		return
 	}
-	var request repository.TokenScope
-	if !readJSONBool(w, r, &request) {
+	var raw struct {
+		Scope      string                         `json:"scope"`
+		Role       string                         `json:"role"`
+		ProjectIDs []int64                        `json:"project_ids"`
+		ExpiresAt  json.RawMessage                `json:"expires_at"`
+		Execute    *repository.TokenExecutePolicy `json:"execute"`
+	}
+	if !readJSONBool(w, r, &raw) {
 		return
+	}
+	request := repository.TokenScope{
+		Scope:      raw.Scope,
+		Role:       raw.Role,
+		ProjectIDs: raw.ProjectIDs,
+		Execute:    raw.Execute,
+	}
+	if len(raw.ExpiresAt) != 0 {
+		if string(bytes.TrimSpace(raw.ExpiresAt)) == "null" {
+			request.ClearExpiresAt = true
+		} else {
+			var exp int64
+			if json.Unmarshal(raw.ExpiresAt, &exp) != nil {
+				RespondError(w, http.StatusUnprocessableEntity,
+					"invalid expires_at")
+				return
+			}
+			request.ExpiresAt = &exp
+		}
+	} else if request.Scope == repository.TokenScopeExecute {
+		request.PreserveExpiresAt = true
 	}
 	grant, err := h.repo.ValidateTokenScope(r.Context(), *user, request)
 	if err != nil || request.Scope == "" {
-		if request.Scope != "" &&
-			errors.Is(err, repository.ErrTokenProjectsRequired) {
-			RespondError(w, http.StatusUnprocessableEntity,
-				repository.ErrTokenProjectsRequired.Error())
+		if request.Scope != "" {
+			writeTokenScopeError(w, err)
 			return
 		}
 		RespondError(w, http.StatusUnprocessableEntity,
@@ -111,12 +217,19 @@ func (h *APITokenHandler) UpdateScope(w http.ResponseWriter, r *http.Request) {
 	}
 	previous, err := h.repo.ReplaceTokenScope(r.Context(), id, grant)
 	if err != nil {
+		if errors.Is(err, repository.ErrTokenScope) {
+			writeTokenScopeError(w, err)
+			return
+		}
 		RespondError(
 			w,
 			http.StatusInternalServerError,
 			"could not update scope",
 		)
 		return
+	}
+	if grant.PreserveExpiresAt {
+		grant.ExpiresAt = previous.ExpiresAt
 	}
 	audit.SetTokenChange(r, id, grant, &previous)
 	RespondJSON(w, http.StatusOK, grant)

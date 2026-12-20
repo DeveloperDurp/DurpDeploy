@@ -4746,3 +4746,19 @@ Use a lifecycle with at least two stages and two assigned scripted projects.
 12. Confirm that no deployment starts automatically for the opted-out project.
 13. Open `/admin/audit` as an administrator and confirm `auto_deploy_release` entries appear for the auto-triggered deployments.
 14. Sign in as a Viewer and confirm lifecycle and project pages hide the write controls and reject writes.
+
+## Execute-only API tokens
+
+Use a project with a saved diagnostic runbook version, an existing release, and an eligible environment.
+
+1. Sign in as a Maintainer or administrator and open **API tokens** (`/settings/tokens`).
+2. Create a token with **Scope** set to **Execute only**, **Execution coverage** set to **Pinned runbook versions**, a future **Expires at (UTC)** value, and one pinned runbook version and environment grant.
+3. Copy the plaintext token once and confirm the token table shows the pinned runbook label and expiry timestamp.
+4. Call `GET /api/v1/execute-grants` with the execute token and confirm only safe grant metadata appears without scripts or variables.
+5. Call `POST /api/v1/projects/{id}/runbooks/{runbookId}/executions` with the approved `environment_id` and `version_id` and confirm `201` without a backing `deployment_id`.
+6. Call `GET /api/v1/projects/{id}/runbook-executions/{executionId}` and `/logs` and confirm execution status and logs are returned.
+7. Confirm that omitting `version_id` returns `422`, and selecting another version or environment, reading `/steps` or `/variables`, reading `/deployments/{backingId}`, or calling `/api/v1/tokens` returns `403` or `404`.
+8. Call `POST .../cancel` on an active token-owned execution and `POST .../retry` on a completed token-owned execution and confirm both succeed.
+9. Create a second execute-only token with **Execution coverage** set to **Selected projects** (or **All accessible projects**) and **Project deployments** enabled.
+10. Call `GET /api/v1/execute-grants/projects/{id}/releases`, start a deployment with `POST /api/v1/projects/{id}/deployments`, poll `/deployments/{id}/status`, stream logs, cancel, and retry the token-owned deployment.
+11. Revoke the token in `/settings/tokens` or `/admin/tokens` and confirm subsequent requests return `401` and active log streams terminate.

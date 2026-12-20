@@ -1000,19 +1000,52 @@ Alpine.data('projectGroupWorkspace', () => ({
 
 Alpine.data('tokenGrantFields', () => ({
 	scope: 'global',
+	executeCoverage: 'scoped',
 	projects: [],
 	selected: [],
+	pinnedGrants: [],
 	query: '',
 	init() {
 		this.scope = this.$el.dataset.scope || 'global';
+		this.executeCoverage = this.$el.dataset.executeCoverage || 'scoped';
 		const inputs = [...this.$el.querySelectorAll('input[name="project_ids"]')];
 		this.projects = inputs.map(input => ({ id: input.value, name: input.dataset.projectName }));
 		this.selected = inputs.filter(input => input.checked).map(input => input.value);
+		try {
+			const parsed = JSON.parse(this.$el.dataset.pinnedGrants || '[]');
+			if (Array.isArray(parsed)) this.pinnedGrants = parsed;
+		} catch {
+			this.pinnedGrants = [];
+		}
+	},
+	get isExecute() { return this.scope === 'execute'; },
+	get isPinnedExecute() { return this.isExecute && this.executeCoverage === 'pinned'; },
+	get showExecuteTargets() { return this.isExecute && this.executeCoverage !== 'pinned'; },
+	get showProjects() {
+		return this.scope === 'scoped' || (this.isExecute && this.executeCoverage === 'scoped');
+	},
+	get expiryHelp() {
+		return this.isExecute ? 'Required for execute-only tokens' : 'Optional';
 	},
 	get selectionLabel() { return `${this.selected.length} selected`; },
 	get selectedNames() {
 		return this.projects.filter(project => this.selected.includes(project.id))
 			.map(project => project.name).join(', ') || 'No projects selected.';
+	},
+	addPinnedGrant() {
+		const versionEl = this.$refs.pinnedVersion;
+		const envEl = this.$refs.pinnedEnv;
+		if (!versionEl?.value || !envEl?.value) return;
+		const [projectID, runbookID, versionID] = versionEl.value.split(':');
+		const envID = envEl.value;
+		const value = `${projectID}:${envID}:${runbookID}:${versionID}`;
+		if (this.pinnedGrants.some(g => g.value === value)) return;
+		const verLabel = versionEl.selectedOptions[0]?.textContent?.trim() || versionEl.value;
+		const envLabel = envEl.selectedOptions[0]?.textContent?.trim() || envID;
+		this.pinnedGrants.push({ value, label: `${verLabel} @ ${envLabel}` });
+	},
+	removePinnedGrant(value) {
+		this.pinnedGrants = this.pinnedGrants.filter(g => g.value !== value);
 	},
 	matches(name) { return name.toLowerCase().includes(this.query.trim().toLowerCase()); },
 	get hasMatches() { return this.projects.some(project => this.matches(project.name)); },

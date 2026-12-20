@@ -107,17 +107,33 @@ type ApiToken struct {
 	Name        string        `json:"name"`
 	TokenPrefix string        `json:"token_prefix"`
 	TokenHash   string        `json:"token_hash"`
-	Scope       string        `json:"scope"`
 	LastUsedAt  sql.NullInt64 `json:"last_used_at"`
 	ExpiresAt   sql.NullInt64 `json:"expires_at"`
 	CreatedAt   int64         `json:"created_at"`
 	RevokedAt   sql.NullInt64 `json:"revoked_at"`
 	TokenRole   string        `json:"token_role"`
+	Scope       string        `json:"scope"`
+}
+
+type ApiTokenExecutePolicy struct {
+	TokenID       string `json:"token_id"`
+	Coverage      string `json:"coverage"`
+	AllowProjects int64  `json:"allow_projects"`
+	AllowRunbooks int64  `json:"allow_runbooks"`
 }
 
 type ApiTokenProject struct {
 	TokenID   string `json:"token_id"`
 	ProjectID int64  `json:"project_id"`
+}
+
+type ApiTokenRunbookGrant struct {
+	TokenID       string `json:"token_id"`
+	ProjectID     int64  `json:"project_id"`
+	EnvironmentID int64  `json:"environment_id"`
+	RunbookID     int64  `json:"runbook_id"`
+	VersionID     int64  `json:"version_id"`
+	VersionDigest string `json:"version_digest"`
 }
 
 type ArgocdConnection struct {
@@ -311,6 +327,7 @@ type Deployment struct {
 	AnsibleCheckMode        sql.NullInt64  `json:"ansible_check_mode"`
 	Operation               string         `json:"operation"`
 	CleanupOverriddenAt     sql.NullInt64  `json:"cleanup_overridden_at"`
+	InvokingTokenID         sql.NullString `json:"-"`
 }
 
 type DeploymentApproval struct {
@@ -802,12 +819,13 @@ type Runbook struct {
 }
 
 type RunbookExecution struct {
-	ID               int64         `json:"id"`
-	RunbookVersionID int64         `json:"runbook_version_id"`
-	DeploymentID     int64         `json:"deployment_id"`
-	ActorUserID      sql.NullInt64 `json:"actor_user_id"`
-	ScheduleID       sql.NullInt64 `json:"schedule_id"`
-	CreatedAt        int64         `json:"created_at"`
+	ID               int64          `json:"id"`
+	RunbookVersionID int64          `json:"runbook_version_id"`
+	DeploymentID     int64          `json:"deployment_id"`
+	ActorUserID      sql.NullInt64  `json:"actor_user_id"`
+	ScheduleID       sql.NullInt64  `json:"schedule_id"`
+	CreatedAt        int64          `json:"created_at"`
+	InvokingTokenID  sql.NullString `json:"-"`
 }
 
 type RunbookSchedule struct {

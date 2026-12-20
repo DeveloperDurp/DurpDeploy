@@ -3,10 +3,12 @@ package api
 import (
 	"context"
 	"database/sql"
-	"durpdeploy/internal/auth"
-	"durpdeploy/internal/repository"
 	"errors"
 	"net/http"
+
+	"durpdeploy/internal/audit"
+	"durpdeploy/internal/auth"
+	"durpdeploy/internal/repository"
 )
 
 // swagger:route POST /projects/{id}/runbook-executions/{executionId}/retry runbooks retryRunbookExecution
@@ -16,6 +18,7 @@ import (
 // 400: body:BadRequestError
 // 413: body:RequestEntityTooLargeError
 // 201: body:RunbookExecution
+// 403: body:ForbiddenError
 // 404: body:NotFoundError
 // 409: body:ConflictError
 func (h *RunbookHandler) Retry(w http.ResponseWriter, r *http.Request) {
@@ -40,7 +43,15 @@ func (h *RunbookHandler) Retry(w http.ResponseWriter, r *http.Request) {
 			EnvironmentID:           execution.EnvironmentID,
 			ActorUserID:             actor,
 			RetrySourceDeploymentID: execution.DeploymentID,
+			InvokingToken: auth.TokenInvocationFromContext(
+				r.Context(),
+			),
 		})
+	if errors.Is(err, repository.ErrTokenVersionDigestMismatch) ||
+		errors.Is(err, repository.ErrTokenExecutionDenied) {
+		RespondError(w, http.StatusForbidden, err.Error())
+		return
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		RespondError(w, http.StatusNotFound, "Runbook not found")
 		return
@@ -76,6 +87,22 @@ func (h *RunbookHandler) Retry(w http.ResponseWriter, r *http.Request) {
 	if result.Deployment.Status == "pending" {
 		go h.runner.Run(context.Background(), result.Deployment.ID,
 			result.Deployment.ReleaseID, result.Deployment.EnvironmentID)
+	}
+	audit.SetRunbookExecutionAudit(
+		r, execution.ProjectID, execution.RunbookID, retried.RunbookVersionID,
+		execution.EnvironmentID, retried.ID,
+	)
+	if auth.IsExecuteToken(r.Context()) {
+		RespondJSON(w, http.StatusCreated, executeRunbookExecutionSummary{
+			ID:            retried.ID,
+			ProjectID:     execution.ProjectID,
+			RunbookID:     execution.RunbookID,
+			VersionID:     retried.RunbookVersionID,
+			EnvironmentID: execution.EnvironmentID,
+			Status:        result.Deployment.Status,
+			CreatedAt:     retried.CreatedAt,
+		})
+		return
 	}
 	RespondJSON(w, http.StatusCreated, retried)
 }

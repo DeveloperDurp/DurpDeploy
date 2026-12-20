@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 
+	"durpdeploy/internal/audit"
 	"durpdeploy/internal/auth"
 	"durpdeploy/internal/repository"
 )
@@ -26,6 +27,7 @@ type runbookExecuteRequest struct {
 // 400: body:BadRequestError
 // 413: body:RequestEntityTooLargeError
 // 201: body:RunbookExecution
+// 403: body:ForbiddenError
 // 409: body:ConflictError
 // 422: body:ValidationError
 func (h *RunbookHandler) Execute(w http.ResponseWriter, r *http.Request) {
@@ -49,6 +51,28 @@ func (h *RunbookHandler) Execute(w http.ResponseWriter, r *http.Request) {
 		)
 		return
 	}
+	isExecToken := auth.IsExecuteToken(r.Context())
+	if isExecToken {
+		if req.AnsibleCheckMode {
+			RespondError(
+				w,
+				http.StatusUnprocessableEntity,
+				"Execute tokens cannot override execution settings",
+			)
+			return
+		}
+		tok := auth.TokenFromContext(r.Context())
+		if tok != nil && tok.Execute != nil &&
+			tok.Execute.Coverage == repository.ExecuteCoveragePinned &&
+			req.VersionID <= 0 {
+			RespondError(
+				w,
+				http.StatusUnprocessableEntity,
+				"Explicit positive version_id is required for pinned execute tokens",
+			)
+			return
+		}
+	}
 	_, ok = h.projectEnvironment(w, r, projectID, req.EnvironmentID)
 	if !ok {
 		return
@@ -64,7 +88,13 @@ func (h *RunbookHandler) Execute(w http.ResponseWriter, r *http.Request) {
 			VersionID: req.VersionID, EnvironmentID: req.EnvironmentID,
 			ActorUserID:      actor,
 			AnsibleCheckMode: req.AnsibleCheckMode,
+			InvokingToken:    auth.TokenInvocationFromContext(r.Context()),
 		})
+	if errors.Is(err, repository.ErrTokenVersionDigestMismatch) ||
+		errors.Is(err, repository.ErrTokenExecutionDenied) {
+		RespondError(w, http.StatusForbidden, err.Error())
+		return
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		RespondError(w, http.StatusNotFound, "Runbook or version not found")
 		return
@@ -95,6 +125,22 @@ func (h *RunbookHandler) Execute(w http.ResponseWriter, r *http.Request) {
 	if result.Deployment.Status == "pending" {
 		go h.runner.Run(context.Background(), result.Deployment.ID,
 			result.Deployment.ReleaseID, result.Deployment.EnvironmentID)
+	}
+	audit.SetRunbookExecutionAudit(
+		r, projectID, id, execution.RunbookVersionID, req.EnvironmentID,
+		execution.ID,
+	)
+	if isExecToken {
+		RespondJSON(w, http.StatusCreated, executeRunbookExecutionSummary{
+			ID:            execution.ID,
+			ProjectID:     projectID,
+			RunbookID:     id,
+			VersionID:     execution.RunbookVersionID,
+			EnvironmentID: req.EnvironmentID,
+			Status:        result.Deployment.Status,
+			CreatedAt:     execution.CreatedAt,
+		})
+		return
 	}
 	RespondJSON(w, http.StatusCreated, execution)
 }

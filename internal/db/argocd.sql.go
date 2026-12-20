@@ -204,7 +204,7 @@ func (q *Queries) GetArgoSyncRotationValue(ctx context.Context, deploymentID int
 }
 
 const getLatestArgoSyncForRelease = `-- name: GetLatestArgoSyncForRelease :one
-SELECT d.id, d.release_id, d.environment_id, d.status, d.started_at, d.finished_at, d.created_at, d.forced, d.note, d.assigned_agent_id, d.kind, d.container_namespace, d.cleanup_confirmed_at, d.environment_name_snapshot, d.ansible_check_mode, d.operation, d.cleanup_overridden_at FROM deployments d JOIN releases r ON r.id = d.release_id
+SELECT d.id, d.release_id, d.environment_id, d.status, d.started_at, d.finished_at, d.created_at, d.forced, d.note, d.assigned_agent_id, d.kind, d.container_namespace, d.cleanup_confirmed_at, d.environment_name_snapshot, d.ansible_check_mode, d.operation, d.cleanup_overridden_at, d.invoking_token_id FROM deployments d JOIN releases r ON r.id = d.release_id
 WHERE r.project_id = ? AND d.release_id = ? AND d.operation = 'argocd_sync'
 ORDER BY d.id DESC LIMIT 1
 `
@@ -235,6 +235,7 @@ func (q *Queries) GetLatestArgoSyncForRelease(ctx context.Context, arg GetLatest
 		&i.AnsibleCheckMode,
 		&i.Operation,
 		&i.CleanupOverriddenAt,
+		&i.InvokingTokenID,
 	)
 	return i, err
 }
@@ -399,7 +400,7 @@ func (q *Queries) ListArgoConnections(ctx context.Context, projectID int64) ([]A
 }
 
 const listArgoSyncDeployments = `-- name: ListArgoSyncDeployments :many
-SELECT d.id, d.release_id, d.environment_id, d.status, d.started_at, d.finished_at, d.created_at, d.forced, d.note, d.assigned_agent_id, d.kind, d.container_namespace, d.cleanup_confirmed_at, d.environment_name_snapshot, d.ansible_check_mode, d.operation, d.cleanup_overridden_at, r.version AS release_version, e.name AS environment_name
+SELECT d.id, d.release_id, d.environment_id, d.status, d.started_at, d.finished_at, d.created_at, d.forced, d.note, d.assigned_agent_id, d.kind, d.container_namespace, d.cleanup_confirmed_at, d.environment_name_snapshot, d.ansible_check_mode, d.operation, d.cleanup_overridden_at, d.invoking_token_id, r.version AS release_version, e.name AS environment_name
 FROM deployments d JOIN releases r ON r.id = d.release_id
 JOIN environments e ON e.id = d.environment_id
 WHERE r.project_id = ?1 AND d.operation = 'argocd_sync'
@@ -430,6 +431,7 @@ type ListArgoSyncDeploymentsRow struct {
 	AnsibleCheckMode        sql.NullInt64  `json:"ansible_check_mode"`
 	Operation               string         `json:"operation"`
 	CleanupOverriddenAt     sql.NullInt64  `json:"cleanup_overridden_at"`
+	InvokingTokenID         sql.NullString `json:"-"`
 	ReleaseVersion          string         `json:"release_version"`
 	EnvironmentName         string         `json:"environment_name"`
 }
@@ -461,6 +463,7 @@ func (q *Queries) ListArgoSyncDeployments(ctx context.Context, arg ListArgoSyncD
 			&i.AnsibleCheckMode,
 			&i.Operation,
 			&i.CleanupOverriddenAt,
+			&i.InvokingTokenID,
 			&i.ReleaseVersion,
 			&i.EnvironmentName,
 		); err != nil {
@@ -505,7 +508,7 @@ func (q *Queries) ListArgoSyncRotationKeys(ctx context.Context) ([]int64, error)
 }
 
 const listRecoverableArgoSyncDeployments = `-- name: ListRecoverableArgoSyncDeployments :many
-SELECT d.id, d.release_id, d.environment_id, d.status, d.started_at, d.finished_at, d.created_at, d.forced, d.note, d.assigned_agent_id, d.kind, d.container_namespace, d.cleanup_confirmed_at, d.environment_name_snapshot, d.ansible_check_mode, d.operation, d.cleanup_overridden_at FROM deployments d JOIN argocd_sync_requests a ON a.deployment_id = d.id
+SELECT d.id, d.release_id, d.environment_id, d.status, d.started_at, d.finished_at, d.created_at, d.forced, d.note, d.assigned_agent_id, d.kind, d.container_namespace, d.cleanup_confirmed_at, d.environment_name_snapshot, d.ansible_check_mode, d.operation, d.cleanup_overridden_at, d.invoking_token_id FROM deployments d JOIN argocd_sync_requests a ON a.deployment_id = d.id
 WHERE d.status = 'running' AND a.state != 'finished' ORDER BY d.id ASC
 `
 
@@ -536,6 +539,7 @@ func (q *Queries) ListRecoverableArgoSyncDeployments(ctx context.Context) ([]Dep
 			&i.AnsibleCheckMode,
 			&i.Operation,
 			&i.CleanupOverriddenAt,
+			&i.InvokingTokenID,
 		); err != nil {
 			return nil, err
 		}

@@ -34,6 +34,9 @@ var (
 	strftimeTodayRe = regexp.MustCompile(
 		`(?i)strftime\('%s',\s*'now',\s*'start of day'\)`,
 	)
+	strftimeNowRe = regexp.MustCompile(
+		`(?i)strftime\('%s',\s*'now'\)`,
+	)
 )
 
 // RewriteSQL translates a single SQLite-flavored SQL statement into
@@ -70,6 +73,10 @@ func RewriteSQL(query string) string {
 		query = strftimeTodayRe.ReplaceAllString(
 			query,
 			"extract(epoch from date_trunc('day', now()))::bigint",
+		)
+		query = strftimeNowRe.ReplaceAllString(
+			query,
+			"extract(epoch from now())::bigint",
 		)
 	}
 	if strings.ContainsRune(query, '?') {

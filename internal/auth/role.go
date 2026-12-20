@@ -7,8 +7,12 @@ import (
 )
 
 // RoleFromContext intersects the owner's role with the token's ceiling.
+// Execute-only tokens return empty role so general role checks fail closed.
 // Browser sessions and legacy tokens retain the owner's role.
 func RoleFromContext(ctx context.Context) string {
+	if IsExecuteToken(ctx) {
+		return ""
+	}
 	if u := UserFromContext(ctx); u != nil {
 		if token := TokenFromContext(ctx); token != nil &&
 			!tokenRoleAllows(ctx, u.Role) {

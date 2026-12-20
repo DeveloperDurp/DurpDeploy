@@ -243,10 +243,46 @@ Operators can also use `/admin/maintenance` or `durpdeploy admin queue resolve`.
 Send `POST /api/v1/lint` with a valid PAT and an `application/json` body.
 Include only `profile: "builtin-shell-warnings-v1"` and the `script` string.
 All effective roles and valid scoped or global PATs can use this operation.
+Execute-only tokens cannot use this endpoint.
 It grants no stored script or project access and performs no execution.
 Limit scripts to 65,536 UTF-8 bytes and encoded bodies to 524,288 bytes.
 A smaller configured JSON ceiling still applies.
 Read at most 100 complete warnings and check the explicit `truncated` flag.
+
+## Execute-only API tokens
+
+Use an execute-only token (`scope: "execute"`) when an agent only needs to run reviewed runbooks or existing project releases.
+Execute-only tokens always expire and follow a deny-by-default route policy.
+They cannot read scripts, variables, step definitions, or other tokens' executions, and they cannot author content or manage tokens.
+
+Inspect granted targets first with `GET /api/v1/execute-grants`.
+For project deployment tokens, list safe release IDs with `GET /api/v1/execute-grants/projects/{id}/releases`.
+For global or project-scoped runbook tokens, list safe runbook and version IDs with `GET /api/v1/execute-grants/projects/{id}/runbooks`.
+
+Example: execute a preapproved diagnostic runbook with a pinned execute token:
+
+```bash
+# 1. Discover approved project, environment, runbook, and version IDs
+curl -sS -H "Authorization: Bearer $EXEC_TOKEN" \
+  "$BASE/api/v1/execute-grants"
+
+# 2. Run the approved immutable version (version_id is required for pinned tokens)
+curl -sS -X POST -H "Authorization: Bearer $EXEC_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"environment_id":1,"version_id":9}' \
+  "$BASE/api/v1/projects/12/runbooks/5/executions"
+
+# 3. Poll status and read logs for the created execution
+curl -sS -H "Authorization: Bearer $EXEC_TOKEN" \
+  "$BASE/api/v1/projects/12/runbook-executions/42"
+curl -sS -H "Authorization: Bearer $EXEC_TOKEN" \
+  "$BASE/api/v1/projects/12/runbook-executions/42/logs"
+```
+
+Execute-only tokens can cancel or retry executions that they created via `POST .../cancel` and `POST .../retry`.
+They cannot pass `ansible_check_mode` or `selection` overrides.
+Expiry, revocation, grant removal, or owner demotion blocks further API calls and closes active log streams.
+Already accepted queued or running executions finish with their captured inputs and remain cancellable by an authorized operator.
 Empty warnings do not prove valid syntax or safe execution.
 Reject incomplete responses and preserve authorization errors.
 Protect real bodies from request logs and use only synthetic evidence.

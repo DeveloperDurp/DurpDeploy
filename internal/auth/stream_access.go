@@ -33,6 +33,11 @@ func CanStreamDeployment(
 	if err != nil {
 		return false
 	}
+	if IsExecuteToken(r.Context()) {
+		return canExecuteTokenStreamDeployment(
+			r.Context(), repo, deployment, userID,
+		)
+	}
 	if role == "admin" && ScopedTokenID(r.Context()) == "" {
 		return true
 	}
@@ -67,6 +72,77 @@ func CanStreamDeployment(
 		db.IsProjectMemberParams{ProjectID: projectID, UserID: userID},
 	)
 	return err == nil && member == 1
+}
+
+func canExecuteTokenStreamDeployment(
+	ctx context.Context,
+	repo *repository.Repository,
+	deployment db.Deployment,
+	userID int64,
+) bool {
+	token := TokenFromContext(ctx)
+	if token == nil || token.Execute == nil {
+		return false
+	}
+	inv := repository.TokenInvocation{
+		TokenID: token.ID,
+		UserID:  userID,
+		Scope:   token.Scope,
+	}
+	switch deployment.Kind {
+	case "runbook":
+		if !token.Execute.AllowRunbooks {
+			return false
+		}
+		execution, err := repo.Queries.GetRunbookExecutionByDeployment(
+			ctx, deployment.ID,
+		)
+		if err != nil || !execution.InvokingTokenID.Valid ||
+			execution.InvokingTokenID.String != token.ID {
+			return false
+		}
+		version, err := repo.Queries.GetRunbookVersion(
+			ctx,
+			db.GetRunbookVersionParams{
+				ID:        execution.RunbookVersionID,
+				RunbookID: execution.RunbookID,
+			},
+		)
+		if err != nil {
+			return false
+		}
+		release, err := repo.Queries.GetRelease(ctx, version.ReleaseID)
+		if err != nil {
+			return false
+		}
+		return repository.VerifyExecuteTokenForRunbookTx(
+			ctx,
+			repo.Queries,
+			inv,
+			execution.ProjectID,
+			deployment.EnvironmentID,
+			execution.RunbookID,
+			version,
+			release,
+		) == nil
+
+	case "deployment":
+		if !token.Execute.AllowProjects ||
+			!deployment.InvokingTokenID.Valid ||
+			deployment.InvokingTokenID.String != token.ID {
+			return false
+		}
+		release, err := repo.Queries.GetRelease(ctx, deployment.ReleaseID)
+		if err != nil {
+			return false
+		}
+		return repository.VerifyExecuteTokenForDeploymentTx(
+			ctx, repo.Queries, inv, release.ProjectID,
+		) == nil
+
+	default:
+		return false
+	}
 }
 
 func loadStreamCredentials(

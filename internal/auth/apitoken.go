@@ -84,6 +84,18 @@ func WriteBlockMiddleware() func(http.Handler) http.Handler {
 func serveApplicationWrite(
 	w http.ResponseWriter, r *http.Request, next http.Handler,
 ) {
+	if IsExecuteToken(r.Context()) {
+		if !executeTokenRouteAllowed(r) {
+			RenderJSONError(
+				w,
+				http.StatusForbidden,
+				"token is restricted to authorized execution operations",
+			)
+			return
+		}
+		next.ServeHTTP(w, r)
+		return
+	}
 	if IsReadOnlyLintRequest(r) {
 		next.ServeHTTP(w, r)
 		return

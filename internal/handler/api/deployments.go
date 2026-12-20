@@ -20,6 +20,7 @@ import (
 	"durpdeploy/internal/httpstream"
 	"durpdeploy/internal/provenance"
 	"durpdeploy/internal/repository"
+	"durpdeploy/internal/roles"
 	"durpdeploy/internal/runner"
 )
 
@@ -192,6 +193,15 @@ func (h *DeploymentHandler) CreateDeployment(
 		)
 		return
 	}
+	isExecToken := auth.IsExecuteToken(r.Context())
+	if isExecToken && (req.Selection.present || req.AnsibleCheckMode) {
+		RespondError(
+			w,
+			http.StatusUnprocessableEntity,
+			"Execute tokens cannot override deployment execution settings",
+		)
+		return
+	}
 	selection, err := req.Selection.normalize()
 	if err != nil {
 		RespondError(w, http.StatusUnprocessableEntity, err.Error())
@@ -203,8 +213,12 @@ func (h *DeploymentHandler) CreateDeployment(
 		AnsibleCheckMode: req.AnsibleCheckMode,
 		Selection:        selection,
 	}
+	idempotencyOp := "deployment"
+	if isExecToken {
+		idempotencyOp = "deployment_exec"
+	}
 	request, ok := creationIdempotency(
-		w, r, projectID, "deployment", idempotencyBody,
+		w, r, projectID, idempotencyOp, idempotencyBody,
 	)
 	if !ok || replayCreation(w, r, h.repo, request) {
 		return
@@ -260,7 +274,7 @@ func (h *DeploymentHandler) CreateDeployment(
 		status = "pending_approval"
 	}
 
-	result, err := h.repo.CreateDeploymentIdempotentWithSelection(
+	result, err := h.repo.CreateDeploymentIdempotentWithSelectionForToken(
 		r.Context(),
 		db.CreateDeploymentParams{
 			ReleaseID:        req.ReleaseID,
@@ -270,6 +284,7 @@ func (h *DeploymentHandler) CreateDeployment(
 		},
 		request,
 		selection,
+		auth.TokenInvocationFromContext(r.Context()),
 	)
 	if err != nil {
 		if !replayCreation(w, r, h.repo, request) {
@@ -281,8 +296,24 @@ func (h *DeploymentHandler) CreateDeployment(
 	h.startLocalDeployment(result)
 
 	audit.SetReleaseProvenance(r, release)
+	audit.SetDeploymentExecutionAudit(
+		r, projectID, req.ReleaseID, req.EnvironmentID, result.Deployment.ID,
+	)
 	if result.StepSelection != nil {
 		audit.SetDeploymentStepSelection(r, *result.StepSelection)
+	}
+	if isExecToken {
+		RespondJSON(w, http.StatusCreated, executeDeploymentSummary{
+			ID:            result.Deployment.ID,
+			ProjectID:     projectID,
+			ReleaseID:     result.Deployment.ReleaseID,
+			EnvironmentID: result.Deployment.EnvironmentID,
+			Status:        result.Deployment.Status,
+			CreatedAt:     result.Deployment.CreatedAt,
+			StartedAt:     nullInt64Ptr(result.Deployment.StartedAt),
+			FinishedAt:    nullInt64Ptr(result.Deployment.FinishedAt),
+		})
+		return
 	}
 	RespondJSON(w, http.StatusCreated, result.APIResponse())
 }
@@ -292,6 +323,8 @@ func writeDeploymentCreateError(w http.ResponseWriter, err error) {
 		return
 	}
 	switch {
+	case errors.Is(err, repository.ErrTokenExecutionDenied):
+		RespondError(w, http.StatusForbidden, err.Error())
 	case errors.Is(err, repository.ErrInvalidStepSelection):
 		RespondError(w, http.StatusUnprocessableEntity, err.Error())
 	case errors.Is(err, repository.ErrStaleStepSelection):
@@ -422,6 +455,14 @@ func (h *DeploymentHandler) ListDeployments(
 		fToUnix = sql.NullInt64{Int64: n, Valid: true}
 	}
 
+	if auth.IsExecuteToken(r.Context()) {
+		h.listExecuteTokenDeployments(
+			w, r, user, isAdmin, handler.ListSearchPattern(query),
+			fProjectID, fEnvID, fStatus, fFromUnix, fToUnix, limit, offset,
+		)
+		return
+	}
+
 	deployments, total, err := h.repo.DeploymentHistoryPage(
 		r.Context(),
 		db.ListDeploymentsWithRefsFilteredParams{
@@ -446,6 +487,96 @@ func (h *DeploymentHandler) ListDeployments(
 	items := make([]any, len(deployments))
 	for i, d := range deployments {
 		items[i] = d
+	}
+	RespondJSON(w, http.StatusOK, PaginatedResponse{
+		Items:  items,
+		Total:  total,
+		Limit:  limit,
+		Offset: offset,
+	})
+}
+
+func (h *DeploymentHandler) listExecuteTokenDeployments(
+	w http.ResponseWriter,
+	r *http.Request,
+	user *db.User,
+	isAdmin int64,
+	fQuery sql.NullString,
+	fProjectID, fEnvID sql.NullInt64,
+	fStatus sql.NullString,
+	fFromUnix, fToUnix sql.NullInt64,
+	limit, offset int64,
+) {
+	token := auth.TokenFromContext(r.Context())
+	if token == nil || token.Execute == nil || !token.Execute.AllowProjects ||
+		!roles.AtLeast(user.Role, "deployer") {
+		RespondError(
+			w,
+			http.StatusForbidden,
+			"token is not authorized for project deployment execution",
+		)
+		return
+	}
+	scopedOnly := int64(0)
+	if token.Execute.Coverage == repository.ExecuteCoverageScoped {
+		scopedOnly = 1
+	}
+	tokenID := sql.NullString{String: token.ID, Valid: true}
+	rows, err := h.repo.Queries.ListDeploymentsByInvokingTokenFiltered(
+		r.Context(),
+		db.ListDeploymentsByInvokingTokenFilteredParams{
+			InvokingTokenID: tokenID,
+			FQuery:          fQuery,
+			ScopedOnly:      scopedOnly,
+			IsAdmin:         isAdmin,
+			UserID:          user.ID,
+			FProjectID:      fProjectID,
+			FEnvID:          fEnvID,
+			FStatus:         fStatus,
+			FFromUnix:       fFromUnix,
+			FToUnix:         fToUnix,
+			PageLimit:       limit,
+			PageOffset:      offset,
+		},
+	)
+	if err != nil {
+		RespondError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	total, err := h.repo.Queries.CountDeploymentsByInvokingTokenFiltered(
+		r.Context(),
+		db.CountDeploymentsByInvokingTokenFilteredParams{
+			InvokingTokenID: tokenID,
+			FQuery:          fQuery,
+			ScopedOnly:      scopedOnly,
+			IsAdmin:         isAdmin,
+			UserID:          user.ID,
+			FProjectID:      fProjectID,
+			FEnvID:          fEnvID,
+			FStatus:         fStatus,
+			FFromUnix:       fFromUnix,
+			FToUnix:         fToUnix,
+		},
+	)
+	if err != nil {
+		RespondError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	items := make([]any, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, executeDeploymentSummary{
+			ID:              row.ID,
+			ProjectID:       row.ProjectID,
+			ProjectName:     row.ProjectName,
+			ReleaseID:       row.ReleaseID,
+			ReleaseVersion:  row.ReleaseVersion,
+			EnvironmentID:   row.EnvironmentID,
+			EnvironmentName: row.EnvironmentName,
+			Status:          row.Status,
+			CreatedAt:       row.CreatedAt,
+			StartedAt:       nullInt64Ptr(row.StartedAt),
+			FinishedAt:      nullInt64Ptr(row.FinishedAt),
+		})
 	}
 	RespondJSON(w, http.StatusOK, PaginatedResponse{
 		Items:  items,
@@ -548,6 +679,20 @@ func (h *DeploymentHandler) GetDeployment(
 		)
 		return
 	}
+	if auth.IsExecuteToken(r.Context()) {
+		RespondJSON(w, http.StatusOK, executeDeploymentSummary{
+			ID:            deployment.ID,
+			ProjectID:     release.ProjectID,
+			ReleaseID:     deployment.ReleaseID,
+			EnvironmentID: deployment.EnvironmentID,
+			Status:        queue.Status,
+			QueuePosition: queue.QueuePosition,
+			CreatedAt:     deployment.CreatedAt,
+			StartedAt:     nullInt64Ptr(deployment.StartedAt),
+			FinishedAt:    nullInt64Ptr(deployment.FinishedAt),
+		})
+		return
+	}
 	stepSelection, stepSummaries, err := h.loadDeploymentSelectionSummary(
 		r.Context(), deployment, release.StepsJson,
 	)
@@ -637,6 +782,18 @@ func (h *DeploymentHandler) GetDeploymentStatus(
 			http.StatusInternalServerError,
 			"Cannot read deployment queue",
 		)
+		return
+	}
+	if auth.IsExecuteToken(r.Context()) {
+		RespondJSON(w, http.StatusOK, struct {
+			Status           string `json:"status"`
+			WaitingForAgents bool   `json:"waiting_for_agents"`
+			QueuePosition    int64  `json:"queue_position"`
+		}{
+			Status:           queue.Status,
+			WaitingForAgents: waiting != 0,
+			QueuePosition:    queue.QueuePosition,
+		})
 		return
 	}
 	RespondJSON(w, http.StatusOK, struct {
@@ -825,6 +982,14 @@ func (h *DeploymentHandler) CancelDeployment(
 		}
 		result.Status = updated.Status
 	}
+	if release, err := h.repo.Queries.GetRelease(
+		r.Context(), deployment.ReleaseID,
+	); err == nil {
+		audit.SetDeploymentExecutionAudit(
+			r, release.ProjectID, deployment.ReleaseID,
+			deployment.EnvironmentID, deployment.ID,
+		)
+	}
 	RespondJSON(w, http.StatusOK, map[string]string{"status": result.Status})
 }
 
@@ -961,7 +1126,7 @@ func (h *DeploymentHandler) createDeploymentFromSource(
 	if requiresApproval {
 		initialStatus = "pending_approval"
 	}
-	result, err := h.repo.CreateDeploymentFromDeployment(
+	result, err := h.repo.CreateDeploymentFromDeploymentForToken(
 		r.Context(),
 		db.CreateDeploymentParams{
 			ReleaseID:     deployment.ReleaseID,
@@ -970,8 +1135,13 @@ func (h *DeploymentHandler) createDeploymentFromSource(
 			Note:          note,
 		},
 		deployment.ID,
+		auth.TokenInvocationFromContext(r.Context()),
 	)
 	if err != nil {
+		if errors.Is(err, repository.ErrTokenExecutionDenied) {
+			RespondError(w, http.StatusForbidden, err.Error())
+			return
+		}
 		if errors.Is(err, sql.ErrNoRows) {
 			RespondError(
 				w,
@@ -1011,8 +1181,25 @@ func (h *DeploymentHandler) createDeploymentFromSource(
 		return
 	}
 	h.startLocalDeployment(result)
+	audit.SetDeploymentExecutionAudit(
+		r, release.ProjectID, result.Deployment.ReleaseID,
+		result.Deployment.EnvironmentID, result.Deployment.ID,
+	)
 	if result.StepSelection != nil {
 		audit.SetDeploymentStepSelection(r, *result.StepSelection)
+	}
+	if auth.IsExecuteToken(r.Context()) {
+		RespondJSON(w, http.StatusCreated, executeDeploymentSummary{
+			ID:            result.Deployment.ID,
+			ProjectID:     release.ProjectID,
+			ReleaseID:     result.Deployment.ReleaseID,
+			EnvironmentID: result.Deployment.EnvironmentID,
+			Status:        result.Deployment.Status,
+			CreatedAt:     result.Deployment.CreatedAt,
+			StartedAt:     nullInt64Ptr(result.Deployment.StartedAt),
+			FinishedAt:    nullInt64Ptr(result.Deployment.FinishedAt),
+		})
+		return
 	}
 	RespondJSON(w, http.StatusCreated, result.APIResponse())
 }

@@ -252,7 +252,7 @@ func (h *TokensHandler) AdminTokens(w http.ResponseWriter, r *http.Request) {
 	for _, token := range tokens {
 		ids = append(ids, token.ID)
 	}
-	selections, err := h.tokenSelections(r.Context(), ids)
+	selections, executePolicies, err := h.tokenSelections(r.Context(), ids)
 	if err != nil {
 		http.Error(w, "Could not load token scope", 500)
 		return
@@ -262,7 +262,26 @@ func (h *TokensHandler) AdminTokens(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Could not load projects", 500)
 		return
 	}
-	view := pages.TokenSettingsView{Projects: projects, Selections: selections}
+	environments, err := h.repo.Queries.ListEnvironments(r.Context())
+	if err != nil {
+		http.Error(w, "Could not load environments", 500)
+		return
+	}
+	runbookVersions, err := h.repo.Queries.ListAllRunbookVersionsForTokenPicker(
+		r.Context(),
+		db.ListAllRunbookVersionsForTokenPickerParams{IsAdmin: 1, UserID: 0},
+	)
+	if err != nil {
+		http.Error(w, "Could not load runbooks", 500)
+		return
+	}
+	view := pages.TokenSettingsView{
+		Projects:        projects,
+		Environments:    environments,
+		RunbookVersions: runbookVersions,
+		Selections:      selections,
+		ExecutePolicies: executePolicies,
+	}
 	if err := pages.AdminTokensPage(tokens, r.URL.Path, view).
 		Render(r.Context(), w); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)

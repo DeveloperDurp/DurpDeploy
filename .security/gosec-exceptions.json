@@ -182,8 +182,8 @@
   {
     "rule": "G118",
     "file": "internal/handler/api/runbook_retry.go",
-    "line": "77",
-    "source_sha256": "dc242dc507d18f8d5fdb9b5e607f39f1a890669b0cf634be50c5fee1723e6f13",
+    "line": "88",
+    "source_sha256": "b7ce3a6dc79b78816416820e9bba818a4b4d89f1714e9d96b4887d789e0efe8e",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "Detached persisted deployment must outlive its HTTP/scheduler/startup request. DeploymentRunner.Run owns cancel registration; Cancel and KillAll cancel/drain work. Evidence: runner_control.go, shutdown_test.go, runbook_cancel_test.go."
@@ -191,8 +191,8 @@
   {
     "rule": "G118",
     "file": "internal/handler/api/runbook_executions.go",
-    "line": "249",
-    "source_sha256": "b50c38ca1bdac78b2ea6cb883b5ab9f40bc5cdf85f625fdd7e8feff99a495835",
+    "line": "492",
+    "source_sha256": "0b5ccb874eb6aad48e998656448b3f471048cb5b6265e52dd4dc82a0a4b6a261",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "Detached persisted deployment must outlive its HTTP/scheduler/startup request. DeploymentRunner.Run owns cancel registration; Cancel and KillAll cancel/drain work. Evidence: runner_control.go, shutdown_test.go, runbook_cancel_test.go."
@@ -200,8 +200,8 @@
   {
     "rule": "G118",
     "file": "internal/handler/api/runbook_execute.go",
-    "line": "96",
-    "source_sha256": "267acc4e63babda3b563e6dadc1a9927bf0deae563ad32c27bdece69d44ddf92",
+    "line": "126",
+    "source_sha256": "4037008c263ad26e6aa4dfe1741f0a7e7c34a9288b99c29776e43fd643d4da41",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "Detached persisted deployment must outlive its HTTP/scheduler/startup request. DeploymentRunner.Run owns cancel registration; Cancel and KillAll cancel/drain work. Evidence: runner_control.go, shutdown_test.go, runbook_cancel_test.go."
@@ -210,7 +210,7 @@
     "rule": "G118",
     "file": "cmd/server/main.go",
     "line": "517",
-    "source_sha256": "11be93ff6e451b1414df6cdc3cad65a08bc77c463ceabbef4da5f70a554e72ab",
+    "source_sha256": "066b7baec0ee93ee46ead6eb3f3fb82790edb03d8928a886714e0b03f1f484ca",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "Detached persisted deployment must outlive its HTTP/scheduler/startup request. DeploymentRunner.Run owns cancel registration; Cancel and KillAll cancel/drain work. Evidence: runner_control.go, shutdown_test.go, runbooks_test.go."

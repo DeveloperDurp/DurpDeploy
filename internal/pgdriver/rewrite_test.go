@@ -34,6 +34,11 @@ func TestRewriteSQL(t *testing.T) {
 			want:  "SELECT COUNT(*) FROM deployments WHERE created_at >= extract(epoch from date_trunc('day', now()))::bigint",
 		},
 		{
+			name:  "strftime now",
+			query: "UPDATE api_tokens SET revoked_at = strftime('%s','now') WHERE id = ? AND revoked_at IS NULL",
+			want:  "UPDATE api_tokens SET revoked_at = extract(epoch from now())::bigint WHERE id = $1 AND revoked_at IS NULL",
+		},
+		{
 			name:  "placeholders renumbered",
 			query: "INSERT INTO users (email, password_hash) VALUES (?, ?)",
 			want:  "INSERT INTO users (email, password_hash) VALUES ($1, $2)",

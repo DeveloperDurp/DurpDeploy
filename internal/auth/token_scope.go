@@ -48,14 +48,26 @@ func ScopedTokenID(ctx context.Context) string {
 
 func TokenAllowsProject(ctx context.Context, projectID int64) bool {
 	token := TokenFromContext(ctx)
-	return token == nil || token.Scope == "global" ||
-		(token.Scope == "scoped" && slices.Contains(token.ProjectIDs, projectID))
+	if token == nil || token.Scope == repository.TokenScopeGlobal {
+		return true
+	}
+	if token.Scope == repository.TokenScopeScoped {
+		return slices.Contains(token.ProjectIDs, projectID)
+	}
+	if token.Scope == repository.TokenScopeExecute {
+		return executeTokenAllowsProject(token, projectID)
+	}
+	return false
 }
 
 func tokenRoleAllows(ctx context.Context, role string) bool {
 	token := TokenFromContext(ctx)
-	if token == nil || token.Scope == "global" && token.Role == "" {
+	if token == nil ||
+		token.Scope == repository.TokenScopeGlobal && token.Role == "" {
 		return true
+	}
+	if token.Scope == repository.TokenScopeExecute {
+		return false
 	}
 	return roles.AtLeast(token.Role, role)
 }
@@ -87,7 +99,12 @@ func readTokenAccess(
 		return row, repository.TokenScope{}, err
 	}
 	grant := repository.TokenScope{Scope: row.Scope, Role: row.TokenRole}
-	if grant.Scope == "scoped" {
+	if row.ExpiresAt.Valid {
+		exp := row.ExpiresAt.Int64
+		grant.ExpiresAt = &exp
+	}
+	if grant.Scope == repository.TokenScopeScoped ||
+		grant.Scope == repository.TokenScopeExecute {
 		tx, err := repo.DB.BeginTx(ctx, &sql.TxOptions{
 			Isolation: sql.LevelSerializable,
 		})
@@ -101,21 +118,46 @@ func readTokenAccess(
 			return row, grant, err
 		}
 		grant = repository.TokenScope{Scope: row.Scope, Role: row.TokenRole}
-		if grant.Scope == "scoped" {
+		if row.ExpiresAt.Valid {
+			exp := row.ExpiresAt.Int64
+			grant.ExpiresAt = &exp
+		}
+		switch grant.Scope {
+		case repository.TokenScopeScoped:
 			grant.ProjectIDs, err = q.ListApiTokenProjectIDs(ctx, row.ID)
 			if err != nil {
 				return row, grant, err
+			}
+		case repository.TokenScopeExecute:
+			grant.Execute, err = repository.LoadTokenExecutePolicy(
+				ctx, q, row.ID,
+			)
+			if err != nil {
+				return row, grant, err
+			}
+			if grant.Execute.Coverage == repository.ExecuteCoverageScoped {
+				grant.ProjectIDs, err = q.ListApiTokenProjectIDs(ctx, row.ID)
+				if err != nil {
+					return row, grant, err
+				}
 			}
 		}
 		if err := tx.Commit(); err != nil {
 			return row, grant, err
 		}
 	}
-	if grant.Scope == "scoped" {
+	if grant.Scope == repository.TokenScopeExecute {
+		if !repository.ExecutePolicyValid(grant) {
+			return row, grant, repository.ErrTokenScope
+		}
+		return row, grant, nil
+	}
+	if grant.Scope == repository.TokenScopeScoped {
 		if len(grant.ProjectIDs) == 0 || !roles.Valid(grant.Role) {
 			return row, grant, repository.ErrTokenScope
 		}
-	} else if grant.Scope != "global" || grant.Role != "" && !roles.Valid(grant.Role) {
+	} else if grant.Scope != repository.TokenScopeGlobal ||
+		grant.Role != "" && !roles.Valid(grant.Role) {
 		return row, grant, repository.ErrTokenScope
 	}
 	return row, grant, nil
@@ -135,7 +177,20 @@ func TokenScopeMiddleware() func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			path := strings.TrimPrefix(r.URL.Path, "/api/v1")
 			tokenPath := strings.TrimPrefix(path, "/admin")
-			if token := TokenFromContext(r.Context()); token != nil &&
+			token := TokenFromContext(r.Context())
+			if token != nil && token.Scope == repository.TokenScopeExecute {
+				if !executeTokenRouteAllowed(r) {
+					RenderJSONError(
+						w,
+						http.StatusForbidden,
+						"token is restricted to authorized execution operations",
+					)
+					return
+				}
+				next.ServeHTTP(w, r)
+				return
+			}
+			if token != nil &&
 				token.Role != "" && (tokenPath == "/tokens" ||
 				strings.HasPrefix(tokenPath, "/tokens/")) {
 				RenderJSONError(w, http.StatusForbidden,

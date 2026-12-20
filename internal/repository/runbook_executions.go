@@ -22,6 +22,7 @@ type RunbookExecutionRequest struct {
 	FiredAt                 int64
 	RetrySourceDeploymentID int64
 	AnsibleCheckMode        bool
+	InvokingToken           TokenInvocation
 }
 
 var ErrRunbookScheduleConflict = errors.New("runbook schedule already fired")
@@ -66,6 +67,26 @@ func (r *Repository) CreateRunbookExecution(
 				release, err := q.GetRelease(ctx, version.ReleaseID)
 				if err != nil {
 					return err
+				}
+				if err := VerifyExecuteTokenForRunbookTx(
+					ctx,
+					q,
+					arg.InvokingToken,
+					arg.ProjectID,
+					arg.EnvironmentID,
+					arg.RunbookID,
+					version,
+					release,
+				); err != nil {
+					return err
+				}
+				if arg.InvokingToken.TokenID != "" &&
+					arg.RetrySourceDeploymentID != 0 {
+					if err := verifyExecuteRetryRunbookOwnershipTx(
+						ctx, q, arg.InvokingToken, arg.RetrySourceDeploymentID,
+					); err != nil {
+						return err
+					}
 				}
 				blocked, reason, approval, err := gate.CheckAndApproval(
 					ctx, q, project, release, arg.EnvironmentID,
@@ -113,7 +134,26 @@ func (r *Repository) CreateRunbookExecution(
 						ActorUserID:      arg.ActorUserID,
 						ScheduleID:       arg.ScheduleID,
 					})
-				return err
+				if err != nil {
+					return err
+				}
+				if arg.InvokingToken.TokenID != "" {
+					tokID := sql.NullString{
+						String: arg.InvokingToken.TokenID,
+						Valid:  true,
+					}
+					if err := q.SetRunbookExecutionInvokingToken(
+						ctx,
+						db.SetRunbookExecutionInvokingTokenParams{
+							InvokingTokenID: tokID,
+							ID:              execution.ID,
+						},
+					); err != nil {
+						return err
+					}
+					execution.InvokingTokenID = tokID
+				}
+				return nil
 			},
 		)
 	})

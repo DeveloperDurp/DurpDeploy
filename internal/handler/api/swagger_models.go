@@ -468,24 +468,49 @@ type swaggerAuditLogParams struct {
 	EntityType string `json:"entity_type"`
 }
 
+// TokenRunbookGrant pins an execute token to an immutable runbook version.
+// swagger:model TokenRunbookGrant
+//
+//nolint:unused // Used by Swagger specification generation.
+type swaggerTokenRunbookGrant struct {
+	ProjectID     int64  `json:"project_id"`
+	EnvironmentID int64  `json:"environment_id"`
+	RunbookID     int64  `json:"runbook_id"`
+	VersionID     int64  `json:"version_id"`
+	VersionDigest string `json:"version_digest,omitempty"`
+}
+
+// TokenExecutePolicy describes execute-only API token coverage and targets.
+// swagger:model TokenExecutePolicy
+//
+//nolint:unused // Used by Swagger specification generation.
+type swaggerTokenExecutePolicy struct {
+	// enum: global,scoped,pinned
+	Coverage      string                     `json:"coverage"`
+	AllowProjects bool                       `json:"allow_projects"`
+	AllowRunbooks bool                       `json:"allow_runbooks"`
+	RunbookGrants []swaggerTokenRunbookGrant `json:"runbook_grants,omitempty"`
+}
+
 // TokenResponse is the token representation returned by list endpoints.
 // swagger:model TokenResponse
 //
 //nolint:unused // Used by Swagger specification generation.
 type swaggerTokenResponse struct {
-	ID         string  `json:"id"`
-	Name       string  `json:"name"`
-	Prefix     string  `json:"prefix"`
-	Scope      string  `json:"scope"`
-	Role       string  `json:"role"`
-	ProjectIDs []int64 `json:"project_ids"`
-	UserID     int64   `json:"user_id,omitempty"`
-	Email      string  `json:"email,omitempty"`
-	UserName   string  `json:"user_name,omitempty"`
-	LastUsedAt *int64  `json:"last_used_at,omitempty"`
-	ExpiresAt  *int64  `json:"expires_at,omitempty"`
-	CreatedAt  int64   `json:"created_at"`
-	RevokedAt  *int64  `json:"revoked_at,omitempty"`
+	ID         string                     `json:"id"`
+	Name       string                     `json:"name"`
+	Prefix     string                     `json:"prefix"`
+	Scope      string                     `json:"scope"`
+	Role       string                     `json:"role"`
+	ProjectIDs []int64                    `json:"project_ids"`
+	Execute    *swaggerTokenExecutePolicy `json:"execute,omitempty"`
+	UserID     int64                      `json:"user_id,omitempty"`
+	Email      string                     `json:"email,omitempty"`
+	UserName   string                     `json:"user_name,omitempty"`
+	LastUsedAt *int64                     `json:"last_used_at,omitempty"`
+	ExpiresAt  *int64                     `json:"expires_at,omitempty"`
+	CreatedAt  int64                      `json:"created_at"`
+	RevokedAt  *int64                     `json:"revoked_at,omitempty"`
 }
 
 // CreateTokenResponse returns the plaintext token once.
@@ -493,14 +518,16 @@ type swaggerTokenResponse struct {
 //
 //nolint:unused // Used by Swagger specification generation.
 type swaggerCreateTokenResponse struct {
-	ID         string  `json:"id"`
-	Name       string  `json:"name"`
-	Prefix     string  `json:"prefix"`
-	CreatedAt  int64   `json:"created_at"`
-	TokenID    string  `json:"token_id"`
-	Scope      string  `json:"scope"`
-	Role       string  `json:"role"`
-	ProjectIDs []int64 `json:"project_ids"`
+	ID         string                     `json:"id"`
+	Name       string                     `json:"name"`
+	Prefix     string                     `json:"prefix"`
+	CreatedAt  int64                      `json:"created_at"`
+	TokenID    string                     `json:"token_id"`
+	Scope      string                     `json:"scope"`
+	Role       string                     `json:"role"`
+	ProjectIDs []int64                    `json:"project_ids"`
+	ExpiresAt  *int64                     `json:"expires_at,omitempty"`
+	Execute    *swaggerTokenExecutePolicy `json:"execute,omitempty"`
 }
 
 // CreateTokenRequest is the body for CreateToken.
@@ -510,21 +537,132 @@ type swaggerCreateTokenResponse struct {
 type swaggerCreateTokenRequest struct {
 	Name string `json:"name"`
 	// Omit grant fields for legacy global creation. Scoped selections must be nonempty.
-	// Both global and scoped tokens support an explicit permission ceiling.
+	// Use execute for expiring execute-only tokens covering projects, runbooks, or pinned runbook versions.
 	Scope string `json:"scope"`
-	// Viewer, deployer, maintainer, or admin. This ceiling cannot increase owner permissions.
-	Role       string  `json:"role"`
-	ProjectIDs []int64 `json:"project_ids"`
+	// Viewer, deployer, maintainer, or admin. Empty for execute scope.
+	Role       string                     `json:"role"`
+	ProjectIDs []int64                    `json:"project_ids"`
+	ExpiresAt  *int64                     `json:"expires_at,omitempty"`
+	Execute    *swaggerTokenExecutePolicy `json:"execute,omitempty"`
 }
 
-// TokenScopeResponse identifies a token's permission ceiling.
+// TokenScopeResponse identifies a token's permission ceiling or execute policy.
 // swagger:model TokenScopeResponse
 //
 //nolint:unused // Used by Swagger specification generation.
 type swaggerTokenScopeResponse struct {
-	Scope      string  `json:"scope"`
-	Role       string  `json:"role"`
-	ProjectIDs []int64 `json:"project_ids"`
+	Scope      string                     `json:"scope"`
+	Role       string                     `json:"role"`
+	ProjectIDs []int64                    `json:"project_ids"`
+	ExpiresAt  *int64                     `json:"expires_at,omitempty"`
+	Execute    *swaggerTokenExecutePolicy `json:"execute,omitempty"`
+}
+
+// SafeEnvironmentSummary lists a non-secret environment ID and name.
+// swagger:model SafeEnvironmentSummary
+//
+//nolint:unused // Used by Swagger specification generation.
+type swaggerSafeEnvironmentSummary struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
+// ExecuteGrantProjectSummary describes an authorized project for an execute token.
+// swagger:model ExecuteGrantProjectSummary
+//
+//nolint:unused // Used by Swagger specification generation.
+type swaggerExecuteGrantProjectSummary struct {
+	ID                   int64                           `json:"id"`
+	Name                 string                          `json:"name"`
+	CanDeploy            bool                            `json:"can_deploy"`
+	CanRunRunbooks       bool                            `json:"can_run_runbooks"`
+	EligibleEnvironments []swaggerSafeEnvironmentSummary `json:"eligible_environments"`
+}
+
+// ExecuteRunbookGrantDetail describes a pinned runbook version grant.
+// swagger:model ExecuteRunbookGrantDetail
+//
+//nolint:unused // Used by Swagger specification generation.
+type swaggerExecuteRunbookGrantDetail struct {
+	ProjectID       int64  `json:"project_id"`
+	ProjectName     string `json:"project_name"`
+	EnvironmentID   int64  `json:"environment_id"`
+	EnvironmentName string `json:"environment_name"`
+	RunbookID       int64  `json:"runbook_id"`
+	RunbookName     string `json:"runbook_name"`
+	VersionID       int64  `json:"version_id"`
+	Version         int64  `json:"version"`
+}
+
+// ExecuteGrantsResponse lists non-secret grants for an execute-only API token.
+// swagger:model ExecuteGrantsResponse
+//
+//nolint:unused // Used by Swagger specification generation.
+type swaggerExecuteGrantsResponse struct {
+	TokenID       string                              `json:"token_id"`
+	Scope         string                              `json:"scope"`
+	Coverage      string                              `json:"coverage"`
+	ExpiresAt     *int64                              `json:"expires_at,omitempty"`
+	AllowProjects bool                                `json:"allow_projects"`
+	AllowRunbooks bool                                `json:"allow_runbooks"`
+	Projects      []swaggerExecuteGrantProjectSummary `json:"projects"`
+	RunbookGrants []swaggerExecuteRunbookGrantDetail  `json:"runbook_grants"`
+}
+
+// SafeReleaseSummary describes a release without scripts or variables.
+// swagger:model SafeReleaseSummary
+//
+//nolint:unused // Used by Swagger specification generation.
+type swaggerSafeReleaseSummary struct {
+	ID        int64  `json:"id"`
+	ProjectID int64  `json:"project_id"`
+	Version   string `json:"version"`
+	CreatedAt int64  `json:"created_at"`
+}
+
+// SafeReleaseListResponse is a paginated list of safe releases.
+// swagger:model SafeReleaseListResponse
+//
+//nolint:unused // Used by Swagger specification generation.
+type swaggerSafeReleaseListResponse struct {
+	Items  []swaggerSafeReleaseSummary `json:"items"`
+	Total  int64                       `json:"total"`
+	Limit  int64                       `json:"limit"`
+	Offset int64                       `json:"offset"`
+}
+
+// SafeRunbookVersionSummary describes a runbook version without scripts or variables.
+// swagger:model SafeRunbookVersionSummary
+//
+//nolint:unused // Used by Swagger specification generation.
+type swaggerSafeRunbookVersionSummary struct {
+	ID        int64 `json:"id"`
+	Version   int64 `json:"version"`
+	CreatedAt int64 `json:"created_at"`
+}
+
+// SafeRunbookSummary describes a runbook without scripts or variables.
+// swagger:model SafeRunbookSummary
+//
+//nolint:unused // Used by Swagger specification generation.
+type swaggerSafeRunbookSummary struct {
+	ID          int64                              `json:"id"`
+	ProjectID   int64                              `json:"project_id"`
+	Name        string                             `json:"name"`
+	Description string                             `json:"description"`
+	CreatedAt   int64                              `json:"created_at"`
+	Versions    []swaggerSafeRunbookVersionSummary `json:"versions"`
+}
+
+// SafeRunbookListResponse is a paginated list of safe runbooks.
+// swagger:model SafeRunbookListResponse
+//
+//nolint:unused // Used by Swagger specification generation.
+type swaggerSafeRunbookListResponse struct {
+	Items  []swaggerSafeRunbookSummary `json:"items"`
+	Total  int64                       `json:"total"`
+	Limit  int64                       `json:"limit"`
+	Offset int64                       `json:"offset"`
 }
 
 // ProjectListResponse is a list of projects.

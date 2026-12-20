@@ -37,6 +37,7 @@ type requestState struct {
 	tokenID              string
 	tokenScope           repository.TokenScope
 	previousTokenScope   *repository.TokenScope
+	executionDetails     map[string]any
 }
 
 // SetReleaseProvenance supplies only persisted public source metadata.
@@ -144,6 +145,37 @@ func SetTokenChange(r *http.Request, id string, grant repository.TokenScope,
 		state.tokenID = id
 		state.tokenScope = grant
 		state.previousTokenScope = previous
+	}
+}
+
+// SetRunbookExecutionAudit records non-secret runbook execution metadata.
+func SetRunbookExecutionAudit(
+	r *http.Request,
+	projectID, runbookID, versionID, environmentID, executionID int64,
+) {
+	if state, ok := r.Context().Value(requestStateKey{}).(*requestState); ok {
+		state.executionDetails = map[string]any{
+			"project_id":     projectID,
+			"runbook_id":     runbookID,
+			"version_id":     versionID,
+			"environment_id": environmentID,
+			"execution_id":   executionID,
+		}
+	}
+}
+
+// SetDeploymentExecutionAudit records non-secret deployment execution metadata.
+func SetDeploymentExecutionAudit(
+	r *http.Request,
+	projectID, releaseID, environmentID, deploymentID int64,
+) {
+	if state, ok := r.Context().Value(requestStateKey{}).(*requestState); ok {
+		state.executionDetails = map[string]any{
+			"project_id":     projectID,
+			"release_id":     releaseID,
+			"environment_id": environmentID,
+			"deployment_id":  deploymentID,
+		}
 	}
 }
 

@@ -77,6 +77,11 @@ func (r *Repository) DeleteEnvironment(ctx context.Context, id int64) error {
 			if err := q.DeleteArgoEnvironmentGrants(ctx, id); err != nil {
 				return err
 			}
+			if err := q.DeleteApiTokenRunbookGrantsByEnvironment(
+				ctx, id,
+			); err != nil {
+				return err
+			}
 			return q.DeleteEnvironment(ctx, id)
 		})
 	})
@@ -121,6 +126,12 @@ func (r *Repository) DeleteProject(ctx context.Context, projectID int64) error {
 				); err != nil {
 					return err
 				}
+			}
+			if err := q.DeleteApiTokenRunbookGrantsByProject(
+				ctx,
+				projectID,
+			); err != nil {
+				return err
 			}
 			if err := q.DeleteProjectRunbookExecutions(
 				ctx,

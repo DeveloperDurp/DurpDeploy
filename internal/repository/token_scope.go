@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"slices"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
 
@@ -15,9 +16,13 @@ import (
 // TokenScope describes project coverage and an optional permission ceiling.
 // An empty scope without grants preserves legacy global token creation.
 type TokenScope struct {
-	Scope      string  `json:"scope"`
-	Role       string  `json:"role"`
-	ProjectIDs []int64 `json:"project_ids"`
+	Scope             string              `json:"scope"`
+	Role              string              `json:"role"`
+	ProjectIDs        []int64             `json:"project_ids"`
+	ExpiresAt         *int64              `json:"expires_at,omitempty"`
+	ClearExpiresAt    bool                `json:"-"`
+	PreserveExpiresAt bool                `json:"-"`
+	Execute           *TokenExecutePolicy `json:"execute,omitempty"`
 }
 
 var ErrTokenScope = errors.New("invalid token scope")
@@ -28,11 +33,12 @@ var ErrTokenRoleCeiling = errors.New("token role exceeds owner permissions")
 func (r *Repository) ValidateTokenMint(
 	ctx context.Context, user db.User, request TokenScope,
 ) (TokenScope, error) {
+	request.PreserveExpiresAt = false
 	grant, err := r.ValidateTokenScope(ctx, user, request)
 	if err != nil || grant.Role == "" {
 		return grant, err
 	}
-	if grant.Scope == "global" {
+	if grant.Scope == TokenScopeGlobal {
 		if !roles.AtLeast(user.Role, grant.Role) {
 			return grant, ErrTokenRoleCeiling
 		}
@@ -108,6 +114,23 @@ func (r *Repository) replaceTokenScope(
 		Role:       row.TokenRole,
 		ProjectIDs: ids,
 	}
+	if row.ExpiresAt.Valid {
+		v := row.ExpiresAt.Int64
+		previous.ExpiresAt = &v
+	}
+	if row.Scope == TokenScopeExecute {
+		prevPolicy, err := LoadTokenExecutePolicy(ctx, q, id)
+		if err == nil {
+			previous.Execute = prevPolicy
+		} else if !errors.Is(err, ErrTokenScope) {
+			return TokenScope{}, err
+		}
+	}
+	if grant.Scope == TokenScopeExecute && grant.PreserveExpiresAt {
+		if !row.ExpiresAt.Valid || row.ExpiresAt.Int64 <= time.Now().Unix() {
+			return previous, errors.Join(ErrTokenScope, ErrTokenExpiryRequired)
+		}
+	}
 	if err := SaveTokenScope(ctx, q, id, grant); err != nil {
 		return previous, err
 	}
@@ -118,13 +141,27 @@ func (r *Repository) replaceTokenScope(
 func (r *Repository) ValidateTokenScope(
 	ctx context.Context, user db.User, grant TokenScope,
 ) (TokenScope, error) {
+	now := time.Now().Unix()
 	if grant.Scope == "" {
-		grant.Scope = "global"
-		if grant.Role != "" || grant.ProjectIDs != nil {
-			grant.Scope = "scoped"
+		if grant.Execute != nil {
+			grant.Scope = TokenScopeExecute
+		} else {
+			grant.Scope = TokenScopeGlobal
+			if grant.Role != "" || grant.ProjectIDs != nil {
+				grant.Scope = TokenScopeScoped
+			}
 		}
 	}
-	if grant.Scope == "global" {
+	if grant.Scope == TokenScopeExecute {
+		return r.validateExecuteScope(ctx, user, grant, now)
+	}
+	if grant.Execute != nil {
+		return grant, ErrTokenScope
+	}
+	if grant.ExpiresAt != nil && *grant.ExpiresAt <= now {
+		return grant, errors.Join(ErrTokenScope, ErrTokenExpiryPast)
+	}
+	if grant.Scope == TokenScopeGlobal {
 		if len(grant.ProjectIDs) != 0 || grant.Role != "" &&
 			!roles.Valid(grant.Role) {
 			return grant, ErrTokenScope
@@ -132,7 +169,7 @@ func (r *Repository) ValidateTokenScope(
 		grant.ProjectIDs = []int64{}
 		return grant, nil
 	}
-	if grant.Scope != "scoped" || !roles.Valid(grant.Role) {
+	if grant.Scope != TokenScopeScoped || !roles.Valid(grant.Role) {
 		return grant, ErrTokenScope
 	}
 	if len(grant.ProjectIDs) == 0 {
@@ -178,6 +215,9 @@ func CreateTokenWithScope(
 		return db.ApiToken{}, errors.New("transaction queries are required")
 	}
 	params.Scope = grant.Scope
+	if grant.ExpiresAt != nil {
+		params.ExpiresAt = sql.NullInt64{Int64: *grant.ExpiresAt, Valid: true}
+	}
 	row, err := q.CreateApiToken(ctx, params)
 	if err != nil {
 		return db.ApiToken{}, err
@@ -187,6 +227,9 @@ func CreateTokenWithScope(
 	}
 	row.Scope = grant.Scope
 	row.TokenRole = grant.Role
+	if grant.ExpiresAt != nil {
+		row.ExpiresAt = sql.NullInt64{Int64: *grant.ExpiresAt, Valid: true}
+	}
 	return row, nil
 }
 
@@ -194,9 +237,27 @@ func CreateTokenWithScope(
 func SaveTokenScope(
 	ctx context.Context, q *db.Queries, id string, grant TokenScope,
 ) error {
-	n, err := q.SetApiTokenScope(ctx, db.SetApiTokenScopeParams{
-		ID: id, Scope: grant.Scope, TokenRole: grant.Role,
-	})
+	var n int64
+	var err error
+	if grant.ExpiresAt != nil || grant.ClearExpiresAt {
+		var expiresAt sql.NullInt64
+		if grant.ExpiresAt != nil {
+			expiresAt = sql.NullInt64{Int64: *grant.ExpiresAt, Valid: true}
+		}
+		n, err = q.SetApiTokenScopeAndExpiry(
+			ctx,
+			db.SetApiTokenScopeAndExpiryParams{
+				ID:        id,
+				Scope:     grant.Scope,
+				TokenRole: grant.Role,
+				ExpiresAt: expiresAt,
+			},
+		)
+	} else {
+		n, err = q.SetApiTokenScope(ctx, db.SetApiTokenScopeParams{
+			ID: id, Scope: grant.Scope, TokenRole: grant.Role,
+		})
+	}
 	if err != nil {
 		return err
 	}
@@ -213,5 +274,5 @@ func SaveTokenScope(
 			return err
 		}
 	}
-	return nil
+	return saveTokenExecutePolicyTx(ctx, q, id, grant)
 }

@@ -36,8 +36,12 @@ func creationIdempotency(w http.ResponseWriter, r *http.Request,
 		RespondError(w, http.StatusUnauthorized, "Unauthorized")
 		return repository.IdempotencyRequest{}, false
 	}
+	key := keys[0]
+	if auth.IsExecuteToken(r.Context()) {
+		key = "execute:" + auth.ExecuteTokenID(r.Context()) + ":" + key
+	}
 	request, err := repository.NewIdempotencyRequest(
-		user.ID, projectID, operation, keys[0], body)
+		user.ID, projectID, operation, key, body)
 	if err != nil {
 		RespondError(w, http.StatusInternalServerError,
 			"Unable to prepare idempotent request")

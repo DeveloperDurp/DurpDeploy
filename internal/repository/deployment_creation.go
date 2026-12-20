@@ -145,6 +145,17 @@ func (r *Repository) CreateDeploymentIdempotentWithSelection(
 	request IdempotencyRequest,
 	selection *StepSelectionRequest,
 ) (DeploymentResult, error) {
+	return r.CreateDeploymentIdempotentWithSelectionForToken(
+		ctx, arg, request, selection, TokenInvocation{},
+	)
+}
+
+func (r *Repository) CreateDeploymentIdempotentWithSelectionForToken(
+	ctx context.Context, arg db.CreateDeploymentParams,
+	request IdempotencyRequest,
+	selection *StepSelectionRequest,
+	inv TokenInvocation,
+) (DeploymentResult, error) {
 	if err := r.MaintainArtifactGates(ctx); err != nil {
 		return DeploymentResult{}, err
 	}
@@ -154,6 +165,21 @@ func (r *Repository) CreateDeploymentIdempotentWithSelection(
 		arg.ReleaseID,
 		func(ctx context.Context, q *db.Queries) error {
 			result = DeploymentResult{}
+			var isExecuteToken bool
+			if inv.TokenID != "" {
+				release, err := q.GetRelease(ctx, arg.ReleaseID)
+				if err != nil {
+					return err
+				}
+				if err := VerifyExecuteTokenForDeploymentTx(
+					ctx, q, inv, release.ProjectID,
+				); err != nil {
+					return err
+				}
+				if tok, err := q.GetApiTokenByID(ctx, inv.TokenID); err == nil {
+					isExecuteToken = tok.Scope == TokenScopeExecute
+				}
+			}
 			if err := request.Claim(ctx, q); err != nil {
 				return err
 			}
@@ -163,6 +189,33 @@ func (r *Repository) CreateDeploymentIdempotentWithSelection(
 			)
 			if createErr != nil {
 				return createErr
+			}
+			if inv.TokenID != "" {
+				tokID := sql.NullString{String: inv.TokenID, Valid: true}
+				if err := q.SetDeploymentInvokingToken(
+					ctx,
+					db.SetDeploymentInvokingTokenParams{
+						InvokingTokenID: tokID,
+						ID:              result.Deployment.ID,
+					},
+				); err != nil {
+					return err
+				}
+				result.Deployment.InvokingTokenID = tokID
+			}
+			if isExecuteToken {
+				release, err := q.GetRelease(ctx, arg.ReleaseID)
+				if err != nil {
+					return err
+				}
+				return request.Complete(ctx, q, map[string]any{
+					"id":             result.Deployment.ID,
+					"project_id":     release.ProjectID,
+					"release_id":     result.Deployment.ReleaseID,
+					"environment_id": result.Deployment.EnvironmentID,
+					"status":         result.Deployment.Status,
+					"created_at":     result.Deployment.CreatedAt,
+				})
 			}
 			return request.Complete(ctx, q, result.APIResponse())
 		},
@@ -178,6 +231,17 @@ func (r *Repository) CreateDeploymentFromDeployment(
 	arg db.CreateDeploymentParams,
 	sourceDeploymentID int64,
 ) (DeploymentResult, error) {
+	return r.CreateDeploymentFromDeploymentForToken(
+		ctx, arg, sourceDeploymentID, TokenInvocation{},
+	)
+}
+
+func (r *Repository) CreateDeploymentFromDeploymentForToken(
+	ctx context.Context,
+	arg db.CreateDeploymentParams,
+	sourceDeploymentID int64,
+	inv TokenInvocation,
+) (DeploymentResult, error) {
 	if err := r.MaintainArtifactGates(ctx); err != nil {
 		return DeploymentResult{}, err
 	}
@@ -187,11 +251,43 @@ func (r *Repository) CreateDeploymentFromDeployment(
 		arg.ReleaseID,
 		func(ctx context.Context, q *db.Queries) error {
 			result = DeploymentResult{}
+			if inv.TokenID != "" {
+				release, err := q.GetRelease(ctx, arg.ReleaseID)
+				if err != nil {
+					return err
+				}
+				if err := VerifyExecuteTokenForDeploymentTx(
+					ctx, q, inv, release.ProjectID,
+				); err != nil {
+					return err
+				}
+				if err := verifyExecuteRetryDeploymentOwnershipTx(
+					ctx, q, inv, sourceDeploymentID,
+				); err != nil {
+					return err
+				}
+			}
 			var err error
 			result, err = r.createDeploymentFromDeployment(
 				ctx, q, arg, sourceDeploymentID,
 			)
-			return err
+			if err != nil {
+				return err
+			}
+			if inv.TokenID != "" {
+				tokID := sql.NullString{String: inv.TokenID, Valid: true}
+				if err := q.SetDeploymentInvokingToken(
+					ctx,
+					db.SetDeploymentInvokingTokenParams{
+						InvokingTokenID: tokID,
+						ID:              result.Deployment.ID,
+					},
+				); err != nil {
+					return err
+				}
+				result.Deployment.InvokingTokenID = tokID
+			}
+			return nil
 		},
 	)
 	if err != nil {

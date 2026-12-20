@@ -208,13 +208,29 @@ func requireDeploymentProjectAccess(
 				)
 				return
 			}
+			if IsExecuteToken(r.Context()) {
+				token := TokenFromContext(r.Context())
+				if !token.Execute.AllowProjects ||
+					deployment.Kind != "deployment" ||
+					!deployment.InvokingTokenID.Valid ||
+					deployment.InvokingTokenID.String != token.ID {
+					RenderRequestError(
+						w,
+						r,
+						http.StatusNotFound,
+						deploymentNotFoundMessage,
+					)
+					return
+				}
+			}
 			release, err := repo.Queries.GetRelease(
 				r.Context(),
 				deployment.ReleaseID,
 			)
 			if err != nil {
 				// Preserve unrestricted admin access if release lookup fails.
-				if user.Role == "admin" && ScopedTokenID(r.Context()) == "" {
+				if user.Role == "admin" && ScopedTokenID(r.Context()) == "" &&
+					!IsExecuteToken(r.Context()) {
 					next.ServeHTTP(w, r)
 					return
 				}
@@ -322,6 +338,18 @@ func applyProjectPermission(
 		}
 		r = r.WithContext(context.WithValue(r.Context(),
 			projectRoleKey{}, member.Role))
+	}
+	if IsExecuteToken(r.Context()) {
+		if !executeTokenOwnerAllowsRoute(r) {
+			RenderJSONError(
+				w,
+				http.StatusForbidden,
+				"project permission denied",
+			)
+			return false
+		}
+		next.ServeHTTP(w, r)
+		return true
 	}
 	if !projectWriteAllowed(r) {
 		if strings.HasPrefix(r.URL.Path, "/api/v1/") {

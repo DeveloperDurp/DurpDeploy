@@ -69,9 +69,9 @@ templ TokensSettings(
 							/>
 						</div>
 						if view.FormTokenID == "" {
-							@TokenGrantFields(view.Form, view.Projects, "new-token", view.MissingProjects)
+							@TokenGrantFields(view.Form, view, "new-token", view.MissingProjects)
 						} else {
-							@TokenGrantFields(repository.TokenScope{Scope: "global", Role: "viewer"}, view.Projects, "new-token", false)
+							@TokenGrantFields(repository.TokenScope{Scope: "global", Role: "viewer"}, view, "new-token", false)
 						}
 						<div class="flex sm:justify-end">
 							<button type="submit" class="btn btn-primary w-full sm:w-auto">Create token</button>
@@ -118,7 +118,7 @@ templ TokensSettings(
 templ tokensSettingsRow(t db.ListApiTokensByUserRow, view TokenSettingsView) {
 	<tr data-token-record={ t.ID }>
 		<td class="truncate" data-token-name>{ t.Name }</td>
-		<td class="truncate" data-token-access>@TokenScopeLabel(t.Scope, t.TokenRole, view.Selections[t.ID], view.Projects)</td>
+		<td class="truncate" data-token-access>@TokenScopeLabel(t.Scope, t.TokenRole, view.Selections[t.ID], view.ExecutePolicies[t.ID], view)</td>
 		<td class="truncate font-mono text-sm">{ t.TokenPrefix }…</td>
 		<td class="truncate whitespace-nowrap text-sm" title={ formatUnixTime(t.CreatedAt) }>{ formatUnixTime(t.CreatedAt) }</td>
 		<td class="truncate whitespace-nowrap text-sm hidden md:table-cell">
@@ -138,6 +138,8 @@ templ tokensSettingsRow(t db.ListApiTokensByUserRow, view TokenSettingsView) {
 		<td>
 			if t.RevokedAt.Valid {
 				<span class="badge badge-error badge-outline">Revoked</span>
+			} else if isTokenExpired(t.ExpiresAt) {
+				<span class="badge badge-warning badge-outline">Expired</span>
 			} else {
 				<span class="badge badge-success badge-outline">Active</span>
 			}
@@ -154,11 +156,13 @@ templ tokenMobileCard(t db.ListApiTokensByUserRow, view TokenSettingsView) {
 			<h2 class="min-w-0 break-all font-semibold" data-token-name>{ t.Name }</h2>
 			if t.RevokedAt.Valid {
 				<span class="badge badge-error badge-outline shrink-0">Revoked</span>
+			} else if isTokenExpired(t.ExpiresAt) {
+				<span class="badge badge-warning badge-outline shrink-0">Expired</span>
 			} else {
 				<span class="badge badge-success badge-outline shrink-0">Active</span>
 			}
 		</div>
-		<p class="break-all text-sm" data-token-access>@TokenScopeLabel(t.Scope, t.TokenRole, view.Selections[t.ID], view.Projects)</p>
+		<p class="break-all text-sm" data-token-access>@TokenScopeLabel(t.Scope, t.TokenRole, view.Selections[t.ID], view.ExecutePolicies[t.ID], view)</p>
 		<dl class="grid grid-cols-2 gap-3 text-xs">
 			<div class="min-w-0"><dt class="opacity-70">Prefix</dt><dd class="font-mono break-all">{ t.TokenPrefix }…</dd></div>
 			<div class="min-w-0"><dt class="opacity-70">Created</dt><dd>{ formatUnixTime(t.CreatedAt) }</dd></div>
@@ -179,7 +183,7 @@ templ tokenActions(t db.ListApiTokensByUserRow, view TokenSettingsView, prefix s
 			<details class="open:w-full" open?={ view.FormTokenID == t.ID }>
 				<summary class="btn btn-sm min-h-11 xl:btn-xs xl:min-h-0">Edit scope</summary>
 				<form method="post" action={ "/settings/tokens/" + t.ID + "/scope" } class="grid min-w-0 gap-4 rounded-lg bg-base-100 p-3 mt-3 whitespace-normal" data-token-scope-edit={ t.ID }>
-					@TokenGrantFields(view.tokenForm(t), view.Projects, prefix, view.MissingProjects && view.FormTokenID == t.ID)
+					@TokenGrantFields(view.tokenForm(t), view, prefix, view.MissingProjects && view.FormTokenID == t.ID)
 					<button type="submit" class="btn btn-primary btn-sm min-h-11 xl:min-h-0">Save scope</button>
 				</form>
 			</details>
@@ -244,7 +248,7 @@ templ AdminTokensPage(
 templ adminTokensRow(t db.ListAllApiTokensRow, view TokenSettingsView) {
 	<tr data-token-record={ t.ID }>
 		<td class="wrap-anywhere" data-token-name>{ t.Name }</td>
-		<td class="wrap-anywhere" data-token-access>@TokenScopeLabel(t.Scope, t.TokenRole, view.Selections[t.ID], view.Projects)</td>
+		<td class="wrap-anywhere" data-token-access>@TokenScopeLabel(t.Scope, t.TokenRole, view.Selections[t.ID], view.ExecutePolicies[t.ID], view)</td>
 		<td class="wrap-anywhere font-mono text-xs" data-token-prefix>{ t.TokenPrefix }…</td>
 		<td class="wrap-anywhere text-sm">{ t.Email }</td>
 		<td class="truncate whitespace-nowrap text-sm" title={ formatUnixTime(t.CreatedAt) }>{ formatUnixTime(t.CreatedAt) }</td>
@@ -266,7 +270,7 @@ templ adminTokenMobileCard(t db.ListAllApiTokensRow, view TokenSettingsView) {
 			<h2 class="min-w-0 wrap-anywhere font-semibold" data-token-name>{ t.Name }</h2>
 			@adminTokenStatus(t)
 		</div>
-		<p class="wrap-anywhere text-sm" data-token-access>@TokenScopeLabel(t.Scope, t.TokenRole, view.Selections[t.ID], view.Projects)</p>
+		<p class="wrap-anywhere text-sm" data-token-access>@TokenScopeLabel(t.Scope, t.TokenRole, view.Selections[t.ID], view.ExecutePolicies[t.ID], view)</p>
 		<dl class="grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
 			<div class="col-span-2 min-w-0"><dt class="opacity-70">Owner</dt><dd class="wrap-anywhere">{ t.Email }</dd></div>
 			<div class="min-w-0"><dt class="opacity-70">Prefix</dt><dd class="font-mono wrap-anywhere" data-token-prefix>{ t.TokenPrefix }…</dd></div>
@@ -290,6 +294,8 @@ templ adminTokenMobileCard(t db.ListAllApiTokensRow, view TokenSettingsView) {
 templ adminTokenStatus(t db.ListAllApiTokensRow) {
 			if t.RevokedAt.Valid {
 				<span class="badge badge-error badge-outline shrink-0">Revoked</span>
+			} else if isTokenExpired(t.ExpiresAt) {
+				<span class="badge badge-warning badge-outline shrink-0">Expired</span>
 			} else {
 				<span class="badge badge-success badge-outline shrink-0">Active</span>
 			}
@@ -316,89 +322,222 @@ templ adminTokenRevoke(t db.ListAllApiTokensRow) {
 // Cache-Control: no-store, so the plaintext is never cached.
 //
 // ponytail: warning color + monospace makes the token unmissable.
-templ TokenScopeLabel(scope string, role string, ids []int64, projects []db.Project) {
-	if scope == "global" {
+templ TokenScopeLabel(
+	scope string,
+	role string,
+	ids []int64,
+	policy *repository.TokenExecutePolicy,
+	view TokenSettingsView,
+) {
+	if scope == "execute" {
+		@tokenExecuteLabel(policy, ids, view)
+	} else if scope == "global" {
 		if role == "" {
 			<span title="All projects available to the owner">Global · Owner permissions</span>
 		} else {
 			<span title="All projects available to the owner">Global · { role }</span>
 		}
 	} else {
-		<span title={ tokenProjectNames(ids, projects) }>{ role } · { tokenProjectNames(ids, projects) }</span>
+		<span title={ tokenProjectNames(ids, view.Projects) }>{ role } · { tokenProjectNames(ids, view.Projects) }</span>
 	}
 }
 
-templ TokenGrantFields(grant repository.TokenScope, projects []db.Project, prefix string, missingProjects bool) {
-	<div class="grid min-w-0 gap-4" x-data="tokenGrantFields" data-scope={ grant.Scope }>
-	<div class="form-control min-w-0">
-		<label class="label" for={ prefix + "-scope" }><span class="label-text">Scope</span></label>
-		<select id={ prefix + "-scope" } name="scope" class="select select-bordered" x-model="scope">
-			<option value="scoped" if grant.Scope == "scoped" { selected }>Selected projects</option>
-			<option value="global" if grant.Scope == "global" || grant.Scope == "" { selected }>All accessible projects</option>
-		</select>
-	</div>
-	<div class="form-control min-w-0" x-cloak x-show="scope === 'scoped'">
-		<label class="label" for={ prefix + "-projects" }><span class="label-text">Projects</span></label>
-		<button id={ prefix + "-projects" } type="button" class="btn btn-outline min-h-12 w-full justify-between" x-ref="projectButton" x-on:click="openProjects" x-bind:disabled="scope !== 'scoped'" aria-haspopup="dialog" aria-controls={ prefix + "-project-picker" }
+templ tokenExecuteLabel(
+	policy *repository.TokenExecutePolicy,
+	ids []int64,
+	view TokenSettingsView,
+) {
+	{{ label, title := tokenExecuteSummary(policy, ids, view) }}
+	<span title={ title }>{ label }</span>
+}
+
+templ TokenGrantFields(
+	grant repository.TokenScope,
+	view TokenSettingsView,
+	prefix string,
+	missingProjects bool,
+) {
+	<div
+		class="grid min-w-0 gap-4"
+		x-data="tokenGrantFields"
+		data-scope={ grant.Scope }
+		data-execute-coverage={ tokenExecuteCoverage(grant) }
+		data-pinned-grants={ tokenPinnedGrantsJSON(grant, view.Projects, view.Environments, view.RunbookVersions) }
+	>
+		<div class="form-control min-w-0">
+			<label class="label" for={ prefix + "-scope" }><span class="label-text">Scope</span></label>
+			<select id={ prefix + "-scope" } name="scope" class="select select-bordered" x-model="scope">
+				<option value="scoped" if grant.Scope == "scoped" { selected }>Selected projects</option>
+				<option value="global" if grant.Scope == "global" || grant.Scope == "" { selected }>All accessible projects</option>
+				<option value="execute" if grant.Scope == "execute" { selected }>Execute only</option>
+			</select>
+		</div>
+		<div class="form-control min-w-0" x-cloak x-show="showProjects">
+			<label class="label" for={ prefix + "-projects" }><span class="label-text">Projects</span></label>
+			<button id={ prefix + "-projects" } type="button" class="btn btn-outline min-h-12 w-full justify-between" x-ref="projectButton" x-on:click="openProjects" x-bind:disabled="!showProjects" aria-haspopup="dialog" aria-controls={ prefix + "-project-picker" }
+				if missingProjects {
+					aria-invalid="true"
+					aria-describedby={ prefix + "-help " + prefix + "-projects-error" }
+				} else {
+					aria-describedby={ prefix + "-help" }
+				}
+			>
+				<span>Choose projects</span>
+				<span class="badge badge-ghost" x-text="selectionLabel">{ strconv.Itoa(len(grant.ProjectIDs)) } selected</span>
+			</button>
 			if missingProjects {
-				aria-invalid="true"
-				aria-describedby={ prefix + "-help " + prefix + "-projects-error" }
-			} else {
-				aria-describedby={ prefix + "-help" }
+				<p id={ prefix + "-projects-error" } class="text-error text-sm mt-1" role="alert">Select at least one project</p>
 			}
-		>
-			<span>Choose projects</span>
-			<span class="badge badge-ghost" x-text="selectionLabel">{ strconv.Itoa(len(grant.ProjectIDs)) } selected</span>
-		</button>
-		if missingProjects {
-			<p id={ prefix + "-projects-error" } class="text-error text-sm mt-1" role="alert">Select at least one project</p>
-		}
-		<p class="mt-2 text-sm [overflow-wrap:anywhere]" data-token-project-summary x-text="selectedNames">{ tokenProjectNames(grant.ProjectIDs, projects) }</p>
-		<p id={ prefix + "-help" } class="text-xs opacity-70 mt-1">For selected-project tokens, choose one or more projects. The role limits the owner's current permissions.</p>
-		<p class="text-xs opacity-70 mt-1">Deployer runs existing releases. Maintainer also authors content. Explicit token roles cannot manage API tokens.</p>
-		<dialog id={ prefix + "-project-picker" } class="modal p-0" x-ref="projectDialog" x-on:close="projectsClosed" aria-labelledby={ prefix + "-project-picker-title" } data-token-project-dialog>
-			<div class="modal-box flex h-dvh w-full max-w-none flex-col gap-4 overflow-hidden rounded-none p-4 sm:h-auto sm:max-w-lg sm:rounded-box sm:p-6">
-				<div class="flex shrink-0 items-center justify-between gap-4">
-					<h3 id={ prefix + "-project-picker-title" } class="text-lg font-semibold">Choose projects</h3>
-					<button type="button" class="btn btn-ghost min-h-11" x-on:click="closeProjects">Close</button>
-				</div>
-				<div class="form-control shrink-0">
-					<label class="label" for={ prefix + "-project-search" }><span class="label-text">Search projects</span></label>
-					<input id={ prefix + "-project-search" } type="search" class="input input-bordered w-full" placeholder="Search by project name" x-ref="projectSearch" x-model="query" x-on:keydown.enter.prevent autocomplete="off"/>
-				</div>
-				<div class="min-h-0 min-w-0 flex-1 overflow-y-auto rounded-lg border border-base-300" data-token-project-list>
-				<fieldset class="min-w-0" x-bind:disabled="scope !== 'scoped'">
-					<legend class="sr-only">Available projects</legend>
-					for _, project := range projects {
-						<label for={ prefix + "-project-" + strconv.FormatInt(project.ID, 10) } class="flex min-h-12 cursor-pointer items-start gap-3 border-b border-base-300 p-3 last:border-b-0 hover:bg-base-200" data-project-name={ project.Name } x-bind:hidden="!matches($el.dataset.projectName)">
-							<input id={ prefix + "-project-" + strconv.FormatInt(project.ID, 10) } type="checkbox" name="project_ids" value={ strconv.FormatInt(project.ID, 10) } checked?={ slices.Contains(grant.ProjectIDs, project.ID) } data-project-name={ project.Name } class="checkbox mt-0.5 shrink-0" x-model="selected" x-on:keydown.enter.prevent/>
-							<span class="min-w-0 text-sm [overflow-wrap:anywhere]">{ project.Name }</span>
-						</label>
-					}
-					<p class="p-4 text-sm opacity-70" x-cloak hidden x-bind:hidden="hasMatches">No projects match your search.</p>
-				</fieldset>
-				</div>
-				<div class="flex shrink-0 flex-wrap items-center justify-between gap-3">
-					<span class="text-sm" role="status" x-text="selectionLabel">{ strconv.Itoa(len(grant.ProjectIDs)) } selected</span>
-					<div class="flex gap-2">
-						<button type="button" class="btn btn-ghost min-h-12" x-on:click="clearProjects" x-bind:disabled="selected.length === 0">Clear selection</button>
-						<button type="button" class="btn btn-primary min-h-12" x-on:click="closeProjects" data-token-project-done>Done</button>
+			<p class="mt-2 text-sm [overflow-wrap:anywhere]" data-token-project-summary x-text="selectedNames">{ tokenProjectNames(grant.ProjectIDs, view.Projects) }</p>
+			<p id={ prefix + "-help" } class="text-xs opacity-70 mt-1">Choose one or more accessible projects. Owner permissions remain enforced on every request.</p>
+			<p class="text-xs opacity-70 mt-1">Deployer runs existing releases. Maintainer also authors content and runs runbooks. Restricted tokens cannot manage API tokens.</p>
+			<dialog id={ prefix + "-project-picker" } class="modal p-0" x-ref="projectDialog" x-on:close="projectsClosed" aria-labelledby={ prefix + "-project-picker-title" } data-token-project-dialog>
+				<div class="modal-box flex h-dvh w-full max-w-none flex-col gap-4 overflow-hidden rounded-none p-4 sm:h-auto sm:max-w-lg sm:rounded-box sm:p-6">
+					<div class="flex shrink-0 items-center justify-between gap-4">
+						<h3 id={ prefix + "-project-picker-title" } class="text-lg font-semibold">Choose projects</h3>
+						<button type="button" class="btn btn-ghost min-h-11" x-on:click="closeProjects">Close</button>
+					</div>
+					<div class="form-control shrink-0">
+						<label class="label" for={ prefix + "-project-search" }><span class="label-text">Search projects</span></label>
+						<input id={ prefix + "-project-search" } type="search" class="input input-bordered w-full" placeholder="Search by project name" x-ref="projectSearch" x-model="query" x-on:keydown.enter.prevent autocomplete="off"/>
+					</div>
+					<div class="min-h-0 min-w-0 flex-1 overflow-y-auto rounded-lg border border-base-300" data-token-project-list>
+					<fieldset class="min-w-0" x-bind:disabled="!showProjects">
+						<legend class="sr-only">Available projects</legend>
+						for _, project := range view.Projects {
+							<label for={ prefix + "-project-" + strconv.FormatInt(project.ID, 10) } class="flex min-h-12 cursor-pointer items-start gap-3 border-b border-base-300 p-3 last:border-b-0 hover:bg-base-200" data-project-name={ project.Name } x-bind:hidden="!matches($el.dataset.projectName)">
+								<input id={ prefix + "-project-" + strconv.FormatInt(project.ID, 10) } type="checkbox" name="project_ids" value={ strconv.FormatInt(project.ID, 10) } checked?={ slices.Contains(grant.ProjectIDs, project.ID) } data-project-name={ project.Name } class="checkbox mt-0.5 shrink-0" x-model="selected" x-on:keydown.enter.prevent/>
+								<span class="min-w-0 text-sm [overflow-wrap:anywhere]">{ project.Name }</span>
+							</label>
+						}
+						<p class="p-4 text-sm opacity-70" x-cloak hidden x-bind:hidden="hasMatches">No projects match your search.</p>
+					</fieldset>
+					</div>
+					<div class="flex shrink-0 flex-wrap items-center justify-between gap-3">
+						<span class="text-sm" role="status" x-text="selectionLabel">{ strconv.Itoa(len(grant.ProjectIDs)) } selected</span>
+						<div class="flex gap-2">
+							<button type="button" class="btn btn-ghost min-h-12" x-on:click="clearProjects" x-bind:disabled="selected.length === 0">Clear selection</button>
+							<button type="button" class="btn btn-primary min-h-12" x-on:click="closeProjects" data-token-project-done>Done</button>
+						</div>
 					</div>
 				</div>
-			</div>
-		</dialog>
-	</div>
-		<div class="form-control min-w-0">
+			</dialog>
+		</div>
+		<div class="form-control min-w-0" x-show="!isExecute">
 			<label class="label" for={ prefix + "-role" }><span class="label-text">Token role</span></label>
-			<select id={ prefix + "-role" } name="role" class="select select-bordered">
+			<select id={ prefix + "-role" } name="role" class="select select-bordered" x-bind:disabled="isExecute">
 				if grant.Scope == "global" && grant.Role == "" {
 					<option value="" selected>Owner permissions</option>
 				}
 				for _, role := range []string{"viewer", "deployer", "maintainer", "admin"} {
 					<option value={ role } if grant.Role == role { selected }>{ role }</option>
-			}
-		</select>
-	</div>
+				}
+			</select>
+		</div>
+		<template x-if="isExecute">
+			<div class="grid min-w-0 gap-4">
+				<div class="form-control min-w-0">
+					<label class="label" for={ prefix + "-execute-coverage" }><span class="label-text">Execution coverage</span></label>
+					<select
+						id={ prefix + "-execute-coverage" }
+						name="execute_coverage"
+						class="select select-bordered"
+						x-model="executeCoverage"
+						x-bind:disabled="!isExecute"
+					>
+						<option value="scoped" if tokenExecuteCoverage(grant) == "scoped" { selected }>Selected projects</option>
+						<option value="global" if tokenExecuteCoverage(grant) == "global" { selected }>All accessible projects</option>
+						<option value="pinned" if tokenExecuteCoverage(grant) == "pinned" { selected }>Pinned runbook versions</option>
+					</select>
+				</div>
+				<fieldset class="grid min-w-0 gap-2" x-cloak x-show="showExecuteTargets" x-bind:disabled="!showExecuteTargets">
+					<legend class="label-text font-medium mb-1">Execution targets</legend>
+					<label class="flex cursor-pointer items-center gap-3 text-sm">
+						<input
+							id={ prefix + "-exec-projects" }
+							type="checkbox"
+							name="execute_projects"
+							value="1"
+							class="checkbox checkbox-sm"
+							checked?={ tokenExecuteAllowProjects(grant) }
+						/>
+						<span>Project deployments (existing releases)</span>
+					</label>
+					<label class="flex cursor-pointer items-center gap-3 text-sm">
+						<input
+							id={ prefix + "-exec-runbooks" }
+							type="checkbox"
+							name="execute_runbooks"
+							value="1"
+							class="checkbox checkbox-sm"
+							checked?={ tokenExecuteAllowRunbooks(grant) }
+						/>
+						<span>Runbooks</span>
+					</label>
+					<p class="text-xs opacity-70">Execute-only tokens can trigger, inspect, stream logs, cancel, and retry their own executions without reading scripts or variables.</p>
+				</fieldset>
+				<div class="grid min-w-0 gap-3 rounded-lg border border-base-300 p-3" x-cloak x-show="isPinnedExecute" data-pinned-runbook-grants>
+					<div class="text-sm font-medium">Pinned runbook grants</div>
+					<p class="text-xs opacity-70">Restrict execution to explicit project, environment, runbook, and immutable version combinations.</p>
+					<div class="grid gap-2 sm:grid-cols-2">
+						<div class="form-control min-w-0">
+							<label class="label py-1" for={ prefix + "-pinned-version" }><span class="label-text text-xs">Runbook version</span></label>
+							<select id={ prefix + "-pinned-version" } class="select select-bordered select-sm" x-ref="pinnedVersion">
+								for _, rv := range view.RunbookVersions {
+									<option
+										value={ strconv.FormatInt(rv.ProjectID, 10) + ":" + strconv.FormatInt(rv.RunbookID, 10) + ":" + strconv.FormatInt(rv.VersionID, 10) }
+									>
+										{ rv.ProjectName } · { rv.RunbookName } v{ strconv.FormatInt(rv.VersionNumber, 10) }
+									</option>
+								}
+							</select>
+						</div>
+						<div class="form-control min-w-0">
+							<label class="label py-1" for={ prefix + "-pinned-env" }><span class="label-text text-xs">Environment</span></label>
+							<select id={ prefix + "-pinned-env" } class="select select-bordered select-sm" x-ref="pinnedEnv">
+								for _, env := range view.Environments {
+									<option value={ strconv.FormatInt(env.ID, 10) }>{ env.Name }</option>
+								}
+							</select>
+						</div>
+					</div>
+					<div>
+						<button
+							type="button"
+							class="btn btn-outline btn-sm"
+							x-on:click="addPinnedGrant"
+							data-add-pinned-grant
+						>
+							Add grant
+						</button>
+					</div>
+					<div class="flex flex-wrap gap-2" data-pinned-grant-list>
+						<template x-for="item in pinnedGrants" :key="item.value">
+							<div class="badge badge-outline gap-2 py-3 text-xs">
+								<input type="hidden" name="runbook_grants" :value="item.value" x-bind:disabled="!isPinnedExecute"/>
+								<span x-text="item.label"></span>
+								<button type="button" class="link link-error" x-on:click="removePinnedGrant(item.value)" aria-label="Remove grant">×</button>
+							</div>
+						</template>
+					</div>
+					<p class="text-xs opacity-70" x-show="pinnedGrants.length === 0">No pinned runbook grants selected.</p>
+				</div>
+			</div>
+		</template>
+		<div class="form-control min-w-0">
+			<label class="label" for={ prefix + "-expires-at" }>
+				<span class="label-text">Expires at (UTC)</span>
+				<span class="label-text-alt opacity-70" x-text="expiryHelp"></span>
+			</label>
+			<input
+				id={ prefix + "-expires-at" }
+				type="datetime-local"
+				name="expires_at"
+				class="input input-bordered"
+				value={ tokenExpiresAtInput(grant.ExpiresAt) }
+				x-bind:required="isExecute"
+			/>
+		</div>
 	</div>
 }
 

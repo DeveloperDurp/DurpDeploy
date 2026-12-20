@@ -969,6 +969,18 @@ func runTokens(args []string) int {
 	}
 }
 
+func parseCLIExpiresAt(raw string) (int64, error) {
+	trimmed := strings.TrimSpace(raw)
+	if unix, err := strconv.ParseInt(trimmed, 10, 64); err == nil {
+		return unix, nil
+	}
+	parsed, err := time.Parse(time.RFC3339, trimmed)
+	if err != nil {
+		return 0, fmt.Errorf("use RFC3339 or Unix seconds")
+	}
+	return parsed.UTC().Unix(), nil
+}
+
 func createTokenCommand(
 	ctx context.Context,
 	repo *repository.Repository,
@@ -977,11 +989,31 @@ func createTokenCommand(
 	createCmd := flag.NewFlagSet("tokens create", flag.ExitOnError)
 	userEmail := createCmd.String("user", "", "user email")
 	name := createCmd.String("name", "", "token name")
-	scope := createCmd.String("scope", "", "global or scoped access")
+	scope := createCmd.String("scope", "", "global, scoped, or execute access")
 	role := createCmd.String(
 		"role",
 		"",
 		"viewer, deployer, maintainer, or admin ceiling",
+	)
+	expiresAtFlag := createCmd.String(
+		"expires-at",
+		"",
+		"expiration timestamp (RFC3339 or Unix seconds; required for execute scope)",
+	)
+	execCoverage := createCmd.String(
+		"execute-coverage",
+		"",
+		"execute coverage: global, scoped, or pinned",
+	)
+	execProjects := createCmd.Bool(
+		"execute-projects",
+		false,
+		"allow project deployment execution for execute-scoped tokens",
+	)
+	execRunbooks := createCmd.Bool(
+		"execute-runbooks",
+		false,
+		"allow runbook execution for execute-scoped tokens",
 	)
 	var projectIDs []int64
 	createCmd.Func(
@@ -993,6 +1025,34 @@ func createTokenCommand(
 				return fmt.Errorf("invalid project ID")
 			}
 			projectIDs = append(projectIDs, id)
+			return nil
+		},
+	)
+	var runbookGrants []repository.TokenRunbookGrant
+	createCmd.Func(
+		"runbook-grant",
+		"pinned runbook grant project_id:environment_id:runbook_id:version_id (repeatable)",
+		func(value string) error {
+			parts := strings.Split(strings.TrimSpace(value), ":")
+			if len(parts) != 4 {
+				return fmt.Errorf(
+					"expected project_id:environment_id:runbook_id:version_id",
+				)
+			}
+			var ids [4]int64
+			for i, p := range parts {
+				id, err := strconv.ParseInt(strings.TrimSpace(p), 10, 64)
+				if err != nil || id <= 0 {
+					return fmt.Errorf("invalid grant ID")
+				}
+				ids[i] = id
+			}
+			runbookGrants = append(runbookGrants, repository.TokenRunbookGrant{
+				ProjectID:     ids[0],
+				EnvironmentID: ids[1],
+				RunbookID:     ids[2],
+				VersionID:     ids[3],
+			})
 			return nil
 		},
 	)
@@ -1022,9 +1082,40 @@ func createTokenCommand(
 		return 1
 	}
 
-	grant, err := repo.ValidateTokenMint(ctx, user, repository.TokenScope{
+	requested := repository.TokenScope{
 		Scope: *scope, Role: *role, ProjectIDs: projectIDs,
-	})
+	}
+	if strings.TrimSpace(*expiresAtFlag) != "" {
+		exp, err := parseCLIExpiresAt(*expiresAtFlag)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error: invalid --expires-at: %v\n", err)
+			return 1
+		}
+		requested.ExpiresAt = &exp
+	}
+	if *scope == repository.TokenScopeExecute || *execCoverage != "" ||
+		*execProjects || *execRunbooks || len(runbookGrants) > 0 {
+		coverage := *execCoverage
+		if coverage == "" {
+			if len(runbookGrants) > 0 {
+				coverage = repository.ExecuteCoveragePinned
+			} else if len(projectIDs) > 0 {
+				coverage = repository.ExecuteCoverageScoped
+			} else {
+				coverage = repository.ExecuteCoverageGlobal
+			}
+		}
+		requested.Scope = repository.TokenScopeExecute
+		requested.Execute = &repository.TokenExecutePolicy{
+			Coverage:      coverage,
+			AllowProjects: *execProjects,
+			AllowRunbooks: *execRunbooks ||
+				coverage == repository.ExecuteCoveragePinned,
+			RunbookGrants: runbookGrants,
+		}
+	}
+
+	grant, err := repo.ValidateTokenMint(ctx, user, requested)
 	if err != nil {
 		fmt.Fprintln(
 			os.Stderr,

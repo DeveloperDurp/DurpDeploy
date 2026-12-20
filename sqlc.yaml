@@ -38,3 +38,7 @@ sql:
           - column: "deployment_logs.is_step_metadata"
             go_type: "int64"
             go_struct_tag: 'json:"-"'
+          - column: "deployments.invoking_token_id"
+            go_struct_tag: 'json:"-"'
+          - column: "runbook_executions.invoking_token_id"
+            go_struct_tag: 'json:"-"'

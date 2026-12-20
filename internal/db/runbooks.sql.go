@@ -76,7 +76,7 @@ func (q *Queries) CreateRunbook(ctx context.Context, arg CreateRunbookParams) (R
 const createRunbookExecution = `-- name: CreateRunbookExecution :one
 INSERT INTO runbook_executions
     (runbook_version_id, deployment_id, actor_user_id, schedule_id)
-VALUES (?, ?, ?, ?) RETURNING id, runbook_version_id, deployment_id, actor_user_id, schedule_id, created_at
+VALUES (?, ?, ?, ?) RETURNING id, runbook_version_id, deployment_id, actor_user_id, schedule_id, created_at, invoking_token_id
 `
 
 type CreateRunbookExecutionParams struct {
@@ -101,6 +101,7 @@ func (q *Queries) CreateRunbookExecution(ctx context.Context, arg CreateRunbookE
 		&i.ActorUserID,
 		&i.ScheduleID,
 		&i.CreatedAt,
+		&i.InvokingTokenID,
 	)
 	return i, err
 }
@@ -429,7 +430,7 @@ func (q *Queries) GetRunbookByID(ctx context.Context, id int64) (Runbook, error)
 }
 
 const getRunbookExecution = `-- name: GetRunbookExecution :one
-SELECT x.id, x.runbook_version_id, x.deployment_id, x.actor_user_id, x.schedule_id, x.created_at, d.environment_id, d.status, d.started_at, d.finished_at, d.ansible_check_mode,
+SELECT x.id, x.runbook_version_id, x.deployment_id, x.actor_user_id, x.schedule_id, x.created_at, x.invoking_token_id, d.environment_id, d.status, d.started_at, d.finished_at, d.ansible_check_mode,
     v.runbook_id, v.version, b.project_id, b.name AS runbook_name, b.deleted_at AS runbook_deleted_at,
     e.name AS environment_name
 FROM runbook_executions x
@@ -446,23 +447,24 @@ type GetRunbookExecutionParams struct {
 }
 
 type GetRunbookExecutionRow struct {
-	ID               int64         `json:"id"`
-	RunbookVersionID int64         `json:"runbook_version_id"`
-	DeploymentID     int64         `json:"deployment_id"`
-	ActorUserID      sql.NullInt64 `json:"actor_user_id"`
-	ScheduleID       sql.NullInt64 `json:"schedule_id"`
-	CreatedAt        int64         `json:"created_at"`
-	EnvironmentID    int64         `json:"environment_id"`
-	Status           string        `json:"status"`
-	StartedAt        sql.NullInt64 `json:"started_at"`
-	FinishedAt       sql.NullInt64 `json:"finished_at"`
-	AnsibleCheckMode sql.NullInt64 `json:"ansible_check_mode"`
-	RunbookID        int64         `json:"runbook_id"`
-	Version          int64         `json:"version"`
-	ProjectID        int64         `json:"project_id"`
-	RunbookName      string        `json:"runbook_name"`
-	RunbookDeletedAt sql.NullInt64 `json:"runbook_deleted_at"`
-	EnvironmentName  string        `json:"environment_name"`
+	ID               int64          `json:"id"`
+	RunbookVersionID int64          `json:"runbook_version_id"`
+	DeploymentID     int64          `json:"deployment_id"`
+	ActorUserID      sql.NullInt64  `json:"actor_user_id"`
+	ScheduleID       sql.NullInt64  `json:"schedule_id"`
+	CreatedAt        int64          `json:"created_at"`
+	InvokingTokenID  sql.NullString `json:"-"`
+	EnvironmentID    int64          `json:"environment_id"`
+	Status           string         `json:"status"`
+	StartedAt        sql.NullInt64  `json:"started_at"`
+	FinishedAt       sql.NullInt64  `json:"finished_at"`
+	AnsibleCheckMode sql.NullInt64  `json:"ansible_check_mode"`
+	RunbookID        int64          `json:"runbook_id"`
+	Version          int64          `json:"version"`
+	ProjectID        int64          `json:"project_id"`
+	RunbookName      string         `json:"runbook_name"`
+	RunbookDeletedAt sql.NullInt64  `json:"runbook_deleted_at"`
+	EnvironmentName  string         `json:"environment_name"`
 }
 
 func (q *Queries) GetRunbookExecution(ctx context.Context, arg GetRunbookExecutionParams) (GetRunbookExecutionRow, error) {
@@ -475,6 +477,7 @@ func (q *Queries) GetRunbookExecution(ctx context.Context, arg GetRunbookExecuti
 		&i.ActorUserID,
 		&i.ScheduleID,
 		&i.CreatedAt,
+		&i.InvokingTokenID,
 		&i.EnvironmentID,
 		&i.Status,
 		&i.StartedAt,
@@ -491,7 +494,7 @@ func (q *Queries) GetRunbookExecution(ctx context.Context, arg GetRunbookExecuti
 }
 
 const getRunbookExecutionByDeployment = `-- name: GetRunbookExecutionByDeployment :one
-SELECT x.id, x.runbook_version_id, x.deployment_id, x.actor_user_id, x.schedule_id, x.created_at, v.runbook_id, b.project_id
+SELECT x.id, x.runbook_version_id, x.deployment_id, x.actor_user_id, x.schedule_id, x.created_at, x.invoking_token_id, v.runbook_id, b.project_id
 FROM runbook_executions x
 JOIN runbook_versions v ON v.id = x.runbook_version_id
 JOIN runbooks b ON b.id = v.runbook_id
@@ -499,14 +502,15 @@ WHERE x.deployment_id = ?
 `
 
 type GetRunbookExecutionByDeploymentRow struct {
-	ID               int64         `json:"id"`
-	RunbookVersionID int64         `json:"runbook_version_id"`
-	DeploymentID     int64         `json:"deployment_id"`
-	ActorUserID      sql.NullInt64 `json:"actor_user_id"`
-	ScheduleID       sql.NullInt64 `json:"schedule_id"`
-	CreatedAt        int64         `json:"created_at"`
-	RunbookID        int64         `json:"runbook_id"`
-	ProjectID        int64         `json:"project_id"`
+	ID               int64          `json:"id"`
+	RunbookVersionID int64          `json:"runbook_version_id"`
+	DeploymentID     int64          `json:"deployment_id"`
+	ActorUserID      sql.NullInt64  `json:"actor_user_id"`
+	ScheduleID       sql.NullInt64  `json:"schedule_id"`
+	CreatedAt        int64          `json:"created_at"`
+	InvokingTokenID  sql.NullString `json:"-"`
+	RunbookID        int64          `json:"runbook_id"`
+	ProjectID        int64          `json:"project_id"`
 }
 
 func (q *Queries) GetRunbookExecutionByDeployment(ctx context.Context, deploymentID int64) (GetRunbookExecutionByDeploymentRow, error) {
@@ -519,6 +523,7 @@ func (q *Queries) GetRunbookExecutionByDeployment(ctx context.Context, deploymen
 		&i.ActorUserID,
 		&i.ScheduleID,
 		&i.CreatedAt,
+		&i.InvokingTokenID,
 		&i.RunbookID,
 		&i.ProjectID,
 	)
@@ -663,7 +668,7 @@ func (q *Queries) ListDueRunbookSchedules(ctx context.Context, nextRunAt int64) 
 }
 
 const listRunbookExecutions = `-- name: ListRunbookExecutions :many
-SELECT x.id, x.runbook_version_id, x.deployment_id, x.actor_user_id, x.schedule_id, x.created_at, d.environment_id, d.status, d.started_at, d.finished_at, d.ansible_check_mode,
+SELECT x.id, x.runbook_version_id, x.deployment_id, x.actor_user_id, x.schedule_id, x.created_at, x.invoking_token_id, d.environment_id, d.status, d.started_at, d.finished_at, d.ansible_check_mode,
     v.runbook_id, v.version, b.project_id, b.name AS runbook_name, b.deleted_at AS runbook_deleted_at,
     e.name AS environment_name
 FROM runbook_executions x
@@ -682,23 +687,24 @@ type ListRunbookExecutionsParams struct {
 }
 
 type ListRunbookExecutionsRow struct {
-	ID               int64         `json:"id"`
-	RunbookVersionID int64         `json:"runbook_version_id"`
-	DeploymentID     int64         `json:"deployment_id"`
-	ActorUserID      sql.NullInt64 `json:"actor_user_id"`
-	ScheduleID       sql.NullInt64 `json:"schedule_id"`
-	CreatedAt        int64         `json:"created_at"`
-	EnvironmentID    int64         `json:"environment_id"`
-	Status           string        `json:"status"`
-	StartedAt        sql.NullInt64 `json:"started_at"`
-	FinishedAt       sql.NullInt64 `json:"finished_at"`
-	AnsibleCheckMode sql.NullInt64 `json:"ansible_check_mode"`
-	RunbookID        int64         `json:"runbook_id"`
-	Version          int64         `json:"version"`
-	ProjectID        int64         `json:"project_id"`
-	RunbookName      string        `json:"runbook_name"`
-	RunbookDeletedAt sql.NullInt64 `json:"runbook_deleted_at"`
-	EnvironmentName  string        `json:"environment_name"`
+	ID               int64          `json:"id"`
+	RunbookVersionID int64          `json:"runbook_version_id"`
+	DeploymentID     int64          `json:"deployment_id"`
+	ActorUserID      sql.NullInt64  `json:"actor_user_id"`
+	ScheduleID       sql.NullInt64  `json:"schedule_id"`
+	CreatedAt        int64          `json:"created_at"`
+	InvokingTokenID  sql.NullString `json:"-"`
+	EnvironmentID    int64          `json:"environment_id"`
+	Status           string         `json:"status"`
+	StartedAt        sql.NullInt64  `json:"started_at"`
+	FinishedAt       sql.NullInt64  `json:"finished_at"`
+	AnsibleCheckMode sql.NullInt64  `json:"ansible_check_mode"`
+	RunbookID        int64          `json:"runbook_id"`
+	Version          int64          `json:"version"`
+	ProjectID        int64          `json:"project_id"`
+	RunbookName      string         `json:"runbook_name"`
+	RunbookDeletedAt sql.NullInt64  `json:"runbook_deleted_at"`
+	EnvironmentName  string         `json:"environment_name"`
 }
 
 func (q *Queries) ListRunbookExecutions(ctx context.Context, arg ListRunbookExecutionsParams) ([]ListRunbookExecutionsRow, error) {
@@ -717,6 +723,7 @@ func (q *Queries) ListRunbookExecutions(ctx context.Context, arg ListRunbookExec
 			&i.ActorUserID,
 			&i.ScheduleID,
 			&i.CreatedAt,
+			&i.InvokingTokenID,
 			&i.EnvironmentID,
 			&i.Status,
 			&i.StartedAt,
