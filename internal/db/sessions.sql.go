@@ -69,7 +69,7 @@ func (q *Queries) DeleteSession(ctx context.Context, id string) error {
 }
 
 const getSession = `-- name: GetSession :one
-SELECT s.id, s.user_id, s.csrf_token, s.created_at, s.expires_at, s.ip_address, s.user_agent, s.reauthenticated_at, u.email, u.name, u.role FROM sessions s JOIN users u ON s.user_id = u.id WHERE s.id = ? AND s.expires_at > ?
+SELECT s.id, s.user_id, s.csrf_token, s.created_at, s.expires_at, s.ip_address, s.user_agent, s.reauthenticated_at, u.email, u.name, u.role, u.theme, u.ui_density FROM sessions s JOIN users u ON s.user_id = u.id WHERE s.id = ? AND s.expires_at > ?
 `
 
 type GetSessionParams struct {
@@ -89,6 +89,8 @@ type GetSessionRow struct {
 	Email             string         `json:"email"`
 	Name              string         `json:"name"`
 	Role              string         `json:"role"`
+	Theme             string         `json:"theme"`
+	UiDensity         string         `json:"ui_density"`
 }
 
 func (q *Queries) GetSession(ctx context.Context, arg GetSessionParams) (GetSessionRow, error) {
@@ -106,6 +108,8 @@ func (q *Queries) GetSession(ctx context.Context, arg GetSessionParams) (GetSess
 		&i.Email,
 		&i.Name,
 		&i.Role,
+		&i.Theme,
+		&i.UiDensity,
 	)
 	return i, err
 }

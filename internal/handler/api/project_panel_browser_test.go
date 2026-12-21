@@ -118,15 +118,24 @@ func checkProjectPanelBrowser(
 		),
 	)
 	if string(b.evaluate(t, fmt.Sprintf(`(() => {
- const row = [...document.querySelectorAll('#project-detail tbody tr')]
-   .find(row => row.querySelector('[data-project-environment-name]')?.textContent === %q);
- if (!row || !row.innerText.includes('own-success') || !row.innerText.includes('own-attempt') ||
- row.textContent.includes('No successful deploys') || row.textContent.includes('foreign-version')) return false;
- return !row.querySelector('span.w-2') && row.querySelector('.badge')?.textContent.trim() === 'failed' &&
+ const card = [...document.querySelectorAll('#project-detail [data-project-environment-cards] > li')]
+   .find(el => el.querySelector('[data-project-environment-name]')?.textContent === %q);
+ if (!card || !card.innerText.includes('own-success') || !card.innerText.includes('own-attempt') ||
+ card.textContent.includes('No successful deploys') || card.textContent.includes('foreign-version')) return false;
+ const indicator = card.querySelector('[data-project-status-indicator="failed"]');
+ const timeEl = card.querySelector('time[data-project-deployment-time]');
+ const visibleText = card.innerText.toLowerCase();
+ return !card.querySelector('span.w-2') &&
+ card.dataset.projectDeploymentStatus === 'failed' &&
+ card.dataset.statusTone === 'error' &&
+ !!indicator?.querySelector('svg') &&
+ !visibleText.includes('failed') &&
+ !!timeEl?.getAttribute('datetime') &&
+ timeEl.innerText.trim().length > 0 &&
  document.documentElement.scrollWidth <= innerWidth;
 })()`, f.environment.Name))) != "true" {
 		t.Fatal(
-			"project detail must show the deployed release and latest status without history dots",
+			"project detail must show visual status card, live release, and deployment time without history dots or visible failed text",
 		)
 	}
 	b.screenshot(
@@ -138,4 +147,192 @@ func checkProjectPanelBrowser(
 			width,
 		),
 	)
+}
+
+func TestProjectPanelLastDeploymentVisualBrowserE2E(t *testing.T) {
+	f := newProjectGroupsE2E(t)
+	var proj struct{ ID int64 }
+	decodeLifecycleTest(
+		t,
+		f.api(t, "POST", "/api/v1/projects", map[string]string{
+			"name":        "Homelab App",
+			"description": "Core homelab services deployment",
+		}, 201),
+		&proj,
+	)
+	f.project.ID = proj.ID
+	f.project.Name = "Homelab App"
+
+	createEnv := func(name string) db.Environment {
+		t.Helper()
+		var env db.Environment
+		decodeLifecycleTest(
+			t,
+			f.api(
+				t,
+				"POST",
+				"/api/v1/environments",
+				map[string]string{"name": name},
+				201,
+			),
+			&env,
+		)
+		return env
+	}
+	passEnv := createEnv("Dev")
+	failEnv := createEnv("Test")
+	idleEnv := createEnv("Prod")
+	var lifecycle struct{ ID int64 }
+	decodeLifecycleTest(t, f.api(t, "POST", "/api/v1/lifecycles",
+		map[string]string{"name": "Standard Lifecycle"}, 201), &lifecycle)
+	for _, envID := range []int64{passEnv.ID, failEnv.ID, idleEnv.ID} {
+		f.api(
+			t,
+			"POST",
+			fmt.Sprintf("/api/v1/lifecycles/%d/stages", lifecycle.ID),
+			map[string]int64{"environment_id": envID},
+			201,
+		)
+	}
+	f.api(t, "PUT", f.base(), map[string]any{
+		"name": f.project.Name, "lifecycle_id": lifecycle.ID,
+	}, 200)
+	createRelease := func(version string) db.Release {
+		t.Helper()
+		var rel db.Release
+		decodeLifecycleTest(
+			t,
+			f.api(
+				t,
+				"POST",
+				f.base()+"/releases",
+				map[string]string{"version": version},
+				201,
+			),
+			&rel,
+		)
+		return rel
+	}
+	r1 := createRelease("v1.2.0")
+	r2 := createRelease("v1.3.0")
+	seedDeployment(t, f.h.repo, r1.ID, passEnv.ID, "succeeded")
+	passDep := seedDeployment(t, f.h.repo, r2.ID, passEnv.ID, "succeeded")
+	seedDeployment(t, f.h.repo, r1.ID, failEnv.ID, "succeeded")
+	failDep := seedDeployment(t, f.h.repo, r2.ID, failEnv.ID, "failed")
+	if _, err := f.h.repo.DB.Exec(
+		"UPDATE deployments SET finished_at = created_at + 12 WHERE id IN (?, ?)",
+		passDep.ID, failDep.ID,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	b := startPackageBrowser(t)
+	b.setBackTestSession(t, f.baseURL, f.session)
+	for _, width := range []int{375, 1280} {
+		f.api(
+			t,
+			"PUT",
+			"/api/v1/users/me/preferences",
+			map[string]string{"theme": "mocha", "ui_density": "relaxed"},
+			200,
+		)
+		b.call(t, "Emulation.setDeviceMetricsOverride", map[string]any{
+			"width": width, "height": 900, "deviceScaleFactor": 1,
+			"mobile": false,
+		}, &struct{}{})
+		b.navigateBackTest(
+			t,
+			fmt.Sprintf("%s/projects/%d", f.baseURL, f.project.ID),
+		)
+		b.wait(
+			t,
+			`document.querySelectorAll('#project-detail [data-project-environment-cards] > li').length === 3`,
+		)
+		if string(b.evaluate(t, fmt.Sprintf(`(() => {
+ const section = document.querySelector('#project-environments');
+ const cards = [...document.querySelectorAll('#project-detail [data-project-environment-cards] > li')];
+ const byName = name => cards.find(c => c.querySelector('[data-project-environment-name]')?.textContent === name);
+ const pass = byName(%q);
+ const fail = byName(%q);
+ const idle = byName(%q);
+ if (!section || !pass || !fail || !idle) return false;
+ const passColor = getComputedStyle(pass.querySelector('[data-project-status-indicator]')).backgroundColor;
+ const failColor = getComputedStyle(fail.querySelector('[data-project-status-indicator]')).backgroundColor;
+ const nameColor = getComputedStyle(pass.querySelector('[data-project-environment-name]')).color;
+ const cardBg = getComputedStyle(pass.querySelector('.project-env-body')).backgroundColor;
+ const connector = pass.querySelector('.project-env-connector');
+ return document.documentElement.dataset.theme === 'mocha' &&
+  !document.querySelector('#app-navbar [aria-label="Toggle theme"]') &&
+  !section.querySelector('[data-project-environment-density]') &&
+  !section.classList.contains('project-env-compact') &&
+  !!connector && getComputedStyle(connector).display !== 'none' &&
+  pass.dataset.statusTone === 'success' &&
+  fail.dataset.statusTone === 'error' &&
+  idle.dataset.statusTone === 'idle' &&
+  passColor !== failColor &&
+  nameColor !== cardBg &&
+  nameColor !== 'rgb(30, 30, 46)' &&
+  !!pass.querySelector('[data-project-status-indicator="succeeded"] svg') &&
+  !!fail.querySelector('[data-project-status-indicator="failed"] svg') &&
+  !pass.innerText.toLowerCase().includes('succeeded') &&
+  !fail.innerText.toLowerCase().includes('failed') &&
+  !!pass.querySelector('time[data-project-deployment-time]')?.innerText.trim() &&
+  !!fail.querySelector('time[data-project-deployment-time]')?.innerText.trim() &&
+  !idle.querySelector('time[data-project-deployment-time]') &&
+  document.documentElement.scrollWidth <= innerWidth;
+})()`, passEnv.Name, failEnv.Name, idleEnv.Name))) != "true" {
+			t.Fatalf("relaxed pipeline cards failed checks at width %d", width)
+		}
+		b.screenshot(
+			t,
+			fmt.Sprintf("project-panel-relaxed-%d", width),
+		)
+
+		// Open Profile page, verify controls, save Compact + Light, then Mocha + Compact.
+		b.navigateBackTest(t, f.baseURL+"/settings/profile")
+		b.wait(
+			t,
+			`document.querySelector('#profile-settings input[name="theme"][value="mocha"]')?.checked && document.querySelector('#profile-settings input[name="ui_density"][value="relaxed"]')?.checked`,
+		)
+		b.screenshot(t, fmt.Sprintf("profile-settings-%d", width))
+		b.evaluate(t, `(() => {
+ const form = document.querySelector('#profile-settings form');
+ form.querySelector('input[name="theme"][value="light"]').click();
+ form.querySelector('input[name="ui_density"][value="compact"]').click();
+ form.requestSubmit();
+ return true;
+})()`)
+		b.wait(
+			t,
+			`document.documentElement.dataset.theme === 'light' && document.querySelector('#profile-settings')?.dataset.savedDensity === 'compact'`,
+		)
+		// Clear localStorage to prove preferences come from DB, not browser storage.
+		b.evaluate(t, `localStorage.clear(); true`)
+		b.navigateBackTest(
+			t,
+			fmt.Sprintf("%s/projects/%d", f.baseURL, f.project.ID),
+		)
+		b.wait(
+			t,
+			`document.documentElement.dataset.theme === 'light' && document.querySelector('#project-environments')?.classList.contains('project-env-compact')`,
+		)
+		if string(b.evaluate(t, fmt.Sprintf(`(() => {
+ const section = document.querySelector('#project-environments');
+ const cards = [...document.querySelectorAll('#project-detail [data-project-environment-cards] > li')];
+ const byName = name => cards.find(c => c.querySelector('[data-project-environment-name]')?.textContent === name);
+ const pass = byName(%q);
+ const fail = byName(%q);
+ if (!section || !pass || !fail) return false;
+ const connector = pass.querySelector('.project-env-connector');
+ return getComputedStyle(connector).display === 'none' &&
+  getComputedStyle(pass).borderInlineStartColor !== getComputedStyle(fail).borderInlineStartColor &&
+  document.documentElement.scrollWidth <= innerWidth;
+})()`, passEnv.Name, failEnv.Name))) != "true" {
+			t.Fatalf("compact status strips failed checks at width %d", width)
+		}
+		b.screenshot(
+			t,
+			fmt.Sprintf("project-panel-compact-light-%d", width),
+		)
+	}
 }

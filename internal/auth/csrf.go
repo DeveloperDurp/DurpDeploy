@@ -91,6 +91,7 @@ func RejectViewerWrite(w http.ResponseWriter, r *http.Request) bool {
 
 func viewerSecurityWrite(path string) bool {
 	return path == "/logout" ||
+		path == "/settings/profile" ||
 		strings.HasPrefix(path, "/settings/security/")
 }
 

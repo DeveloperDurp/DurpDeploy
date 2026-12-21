@@ -202,6 +202,25 @@ func checkArgoProjectTargetOutsideLifecycle(
 		len(dashboardElements(row, "class", "badge-success")) != 1 {
 		t.Fatal("removed lifecycle stage lost its configured target or status")
 	}
+	var detail struct {
+		Availability repository.ProjectReleaseAvailability `json:"release_availability"`
+	}
+	decodeLifecycleTest(t, f.api(t, "GET", f.base(), nil, 200), &detail)
+	var apiProd *repository.EnvironmentReleaseAvailability
+	for i := range detail.Availability.Environments {
+		if detail.Availability.Environments[i].EnvironmentID == prod.ID {
+			apiProd = &detail.Availability.Environments[i]
+			break
+		}
+	}
+	if apiProd == nil || apiProd.LastDeployment == nil ||
+		apiProd.LastDeployment.Status != "succeeded" ||
+		apiProd.UpdateAvailable || apiProd.ReadyToDeploy {
+		t.Fatalf(
+			"project API omitted or misclassified out-of-lifecycle ArgoCD target: %+v",
+			apiProd,
+		)
+	}
 }
 
 func deployArgoPromotionStage(

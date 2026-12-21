@@ -831,3 +831,110 @@ func TestProjectDelete_FromProjectPageNavigatesAway(t *testing.T) {
 		t.Errorf("non-HX Location: got %q, want /projects", loc)
 	}
 }
+
+func TestProjectPanel_ShowsLastDeploymentTimeAndVisualStatus(t *testing.T) {
+	h := newProjectHarness(t)
+	proj := h.makeProject("status-cards")
+	dev := h.makeEnv("dev")
+	staging := h.makeEnv("staging")
+	prod := h.makeEnv("prod")
+	idle := h.makeEnv("dr")
+	lc := h.makeLifecycle("all-states", dev.ID, staging.ID, prod.ID, idle.ID)
+	h.assignLifecycle(proj.ID, lc.ID)
+
+	r1 := h.makeRelease(proj.ID, "v1.0.0", "exit 0")
+	r2 := h.makeRelease(proj.ID, "v1.1.0", "exit 1")
+
+	ctx := context.Background()
+	devDep, err := h.repo.Queries.CreateDeployment(
+		ctx,
+		db.CreateDeploymentParams{
+			ReleaseID:     r1.ID,
+			EnvironmentID: dev.ID,
+			Status:        "succeeded",
+			StartedAt:     sql.NullInt64{Int64: 1700000100, Valid: true},
+			FinishedAt:    sql.NullInt64{Int64: 1700000200, Valid: true},
+		},
+	)
+	if err != nil {
+		t.Fatalf("create dev deployment: %v", err)
+	}
+	stagingSuccess, err := h.repo.Queries.CreateDeployment(
+		ctx,
+		db.CreateDeploymentParams{
+			ReleaseID:     r1.ID,
+			EnvironmentID: staging.ID,
+			Status:        "succeeded",
+			StartedAt:     sql.NullInt64{Int64: 1700000300, Valid: true},
+			FinishedAt:    sql.NullInt64{Int64: 1700000400, Valid: true},
+		},
+	)
+	if err != nil {
+		t.Fatalf("create staging success: %v", err)
+	}
+	stagingFail, err := h.repo.Queries.CreateDeployment(
+		ctx,
+		db.CreateDeploymentParams{
+			ReleaseID:     r2.ID,
+			EnvironmentID: staging.ID,
+			Status:        "failed",
+			StartedAt:     sql.NullInt64{Int64: 1700000500, Valid: true},
+			FinishedAt:    sql.NullInt64{Int64: 1700000600, Valid: true},
+		},
+	)
+	if err != nil {
+		t.Fatalf("create staging failure: %v", err)
+	}
+	prodRun, err := h.repo.Queries.CreateDeployment(
+		ctx,
+		db.CreateDeploymentParams{
+			ReleaseID:     r1.ID,
+			EnvironmentID: prod.ID,
+			Status:        "running",
+			StartedAt:     sql.NullInt64{Int64: 1700000700, Valid: true},
+		},
+	)
+	if err != nil {
+		t.Fatalf("create prod running: %v", err)
+	}
+	for _, pair := range [][2]int64{
+		{devDep.ID, 1700000050},
+		{stagingSuccess.ID, 1700000250},
+		{stagingFail.ID, 1700000500},
+		{prodRun.ID, 1700000650},
+	} {
+		if _, err := h.repo.DB.ExecContext(
+			ctx,
+			"UPDATE deployments SET created_at = ? WHERE id = ?",
+			pair[1],
+			pair[0],
+		); err != nil {
+			t.Fatalf("update created_at: %v", err)
+		}
+	}
+
+	page := h.getProjectPage(proj.ID)
+	for _, want := range []string{
+		`data-project-environment-cards`,
+		`data-project-deployment-status="succeeded"`,
+		`data-status-tone="success"`,
+		`data-project-deployment-status="failed"`,
+		`data-status-tone="error"`,
+		`data-project-deployment-status="running"`,
+		`data-status-tone="warning"`,
+		`data-project-deployment-status="not_deployed"`,
+		`data-status-tone="idle"`,
+		fmt.Sprintf(`href="/deployments/%d"`, devDep.ID),
+		fmt.Sprintf(`href="/deployments/%d"`, stagingFail.ID),
+		`datetime="` + time.Unix(1700000200, 0).Format(time.RFC3339) + `"`,
+		`datetime="` + time.Unix(1700000600, 0).Format(time.RFC3339) + `"`,
+		`datetime="` + time.Unix(1700000700, 0).Format(time.RFC3339) + `"`,
+		time.Unix(1700000200, 0).Format("2006-01-02 15:04:05"),
+		time.Unix(1700000600, 0).Format("2006-01-02 15:04:05"),
+		time.Unix(1700000700, 0).Format("2006-01-02 15:04:05"),
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("project detail missing %q", want)
+		}
+	}
+}

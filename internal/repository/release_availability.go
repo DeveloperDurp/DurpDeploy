@@ -14,14 +14,65 @@ type ReleaseReference struct {
 	Version string `json:"version"`
 }
 
+// EnvironmentDeploymentSummary describes the most recent deployment attempt
+// for a project environment.
+type EnvironmentDeploymentSummary struct {
+	DeploymentID int64  `json:"deployment_id"`
+	ReleaseID    int64  `json:"release_id"`
+	Version      string `json:"version"`
+	Status       string `json:"status"`
+	DeployedAt   int64  `json:"deployed_at"`
+	CreatedAt    int64  `json:"created_at"`
+	StartedAt    *int64 `json:"started_at"`
+	FinishedAt   *int64 `json:"finished_at"`
+	Forced       bool   `json:"forced"`
+}
+
+// DeploymentTimestamp returns the most relevant timestamp for a deployment:
+// finished_at once completed, started_at while running, otherwise created_at.
+func DeploymentTimestamp(d db.Deployment) int64 {
+	if d.FinishedAt.Valid && d.FinishedAt.Int64 > 0 {
+		return d.FinishedAt.Int64
+	}
+	if d.StartedAt.Valid && d.StartedAt.Int64 > 0 {
+		return d.StartedAt.Int64
+	}
+	return d.CreatedAt
+}
+
+func newEnvironmentDeploymentSummary(
+	d db.Deployment,
+	version string,
+) *EnvironmentDeploymentSummary {
+	summary := &EnvironmentDeploymentSummary{
+		DeploymentID: d.ID,
+		ReleaseID:    d.ReleaseID,
+		Version:      version,
+		Status:       d.Status,
+		DeployedAt:   DeploymentTimestamp(d),
+		CreatedAt:    d.CreatedAt,
+		Forced:       d.Forced != 0,
+	}
+	if d.StartedAt.Valid {
+		v := d.StartedAt.Int64
+		summary.StartedAt = &v
+	}
+	if d.FinishedAt.Valid {
+		v := d.FinishedAt.Int64
+		summary.FinishedAt = &v
+	}
+	return summary
+}
+
 type EnvironmentReleaseAvailability struct {
-	EnvironmentID    int64             `json:"environment_id"`
-	EnvironmentName  string            `json:"environment_name"`
-	CurrentRelease   *ReleaseReference `json:"current_release"`
-	UpdateAvailable  bool              `json:"update_available"`
-	ReadyToDeploy    bool              `json:"ready_to_deploy"`
-	Reason           string            `json:"reason"`
-	RequiresApproval bool              `json:"requires_approval"`
+	EnvironmentID    int64                         `json:"environment_id"`
+	EnvironmentName  string                        `json:"environment_name"`
+	CurrentRelease   *ReleaseReference             `json:"current_release"`
+	LastDeployment   *EnvironmentDeploymentSummary `json:"last_deployment"`
+	UpdateAvailable  bool                          `json:"update_available"`
+	ReadyToDeploy    bool                          `json:"ready_to_deploy"`
+	Reason           string                        `json:"reason"`
+	RequiresApproval bool                          `json:"requires_approval"`
 }
 
 type ProjectReleaseAvailability struct {
@@ -31,10 +82,12 @@ type ProjectReleaseAvailability struct {
 }
 
 type releaseAvailabilityData struct {
-	latest    map[int64]ReleaseReference
-	succeeded map[[2]int64]bool
-	current   map[[2]int64]*ReleaseReference
-	envNames  map[int64]string
+	latest      map[int64]ReleaseReference
+	succeeded   map[[2]int64]bool
+	argoTargets map[[2]int64]bool
+	current     map[[2]int64]*ReleaseReference
+	lastAttempt map[[2]int64]*EnvironmentDeploymentSummary
+	envNames    map[int64]string
 }
 
 // ProjectReleaseAvailability compares the newest created release with each
@@ -104,8 +157,15 @@ func (r *Repository) ReleaseAvailabilityForPanel(
 	}
 	data.envNames = envNames
 	data.current = make(map[[2]int64]*ReleaseReference)
+	data.lastAttempt = make(map[[2]int64]*EnvironmentDeploymentSummary)
 	for _, row := range rows {
 		key := [2]int64{row.ProjectID, row.Deployment.EnvironmentID}
+		if data.lastAttempt[key] == nil {
+			data.lastAttempt[key] = newEnvironmentDeploymentSummary(
+				row.Deployment,
+				row.Version,
+			)
+		}
 		if data.current[key] == nil && row.Deployment.Status == "succeeded" &&
 			row.IsCheck == 0 && row.IsStepRetry == 0 {
 			data.current[key] = &ReleaseReference{
@@ -128,8 +188,9 @@ func (r *Repository) latestReleaseAvailability(
 	projectIDs []int64,
 ) (releaseAvailabilityData, error) {
 	data := releaseAvailabilityData{
-		latest:    make(map[int64]ReleaseReference),
-		succeeded: make(map[[2]int64]bool),
+		latest:      make(map[int64]ReleaseReference),
+		succeeded:   make(map[[2]int64]bool),
+		argoTargets: make(map[[2]int64]bool),
 	}
 	for ids := range slices.Chunk(projectIDs, 500) {
 		rows, err := r.Queries.ListProjectReleaseAvailability(ctx, ids)
@@ -144,6 +205,18 @@ func (r *Repository) latestReleaseAvailability(
 			if row.EnvironmentID.Valid {
 				data.succeeded[[2]int64{row.ProjectID, row.EnvironmentID.Int64}] = true
 			}
+		}
+		targets, err := r.Queries.ListArgoConnectionEnvironmentIDsByProjects(
+			ctx,
+			ids,
+		)
+		if err != nil {
+			return data, err
+		}
+		for _, target := range targets {
+			data.argoTargets[[2]int64{
+				target.ProjectID, target.EnvironmentID,
+			}] = true
 		}
 	}
 	return data, nil
@@ -165,12 +238,22 @@ func (d releaseAvailabilityData) project(
 		index := slices.IndexFunc(stages, func(s db.LifecycleStage) bool {
 			return s.EnvironmentID == env.ID
 		})
-		if project.LifecycleID.Valid && index < 0 {
+		outsideLifecycle := project.LifecycleID.Valid && index < 0
+		if outsideLifecycle && !d.argoTargets[[2]int64{project.ID, env.ID}] {
 			continue
 		}
-		state := d.environment(project.ID, latest, env, stages, index)
-		summary.UpdatesAvailable = summary.UpdatesAvailable ||
-			state.UpdateAvailable
+		state := d.environment(
+			project.ID,
+			latest,
+			env,
+			stages,
+			index,
+			outsideLifecycle,
+		)
+		if !outsideLifecycle {
+			summary.UpdatesAvailable = summary.UpdatesAvailable ||
+				state.UpdateAvailable
+		}
 		summary.Environments = append(summary.Environments, state)
 	}
 	return summary
@@ -182,10 +265,15 @@ func (d releaseAvailabilityData) environment(
 	env db.Environment,
 	stages []db.LifecycleStage,
 	index int,
+	outsideLifecycle bool,
 ) EnvironmentReleaseAvailability {
 	state := EnvironmentReleaseAvailability{
 		EnvironmentID: env.ID, EnvironmentName: env.Name,
 		CurrentRelease: d.current[[2]int64{projectID, env.ID}],
+		LastDeployment: d.lastAttempt[[2]int64{projectID, env.ID}],
+	}
+	if outsideLifecycle {
+		return state
 	}
 	if index >= 0 {
 		state.RequiresApproval = stages[index].RequiresApproval != 0

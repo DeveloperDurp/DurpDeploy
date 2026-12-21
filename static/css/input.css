@@ -294,6 +294,358 @@ html { scrollbar-gutter: stable; }
 [data-theme="light"] .project-group-panel [data-resource-card] { background: var(--color-base-100); }
 .project-group-panel [data-resource-card] > a { border-radius: inherit; }
 
+/* Project environments: Relaxed (Pipeline Stepper) default + Compact (Status Strips) */
+.project-env-list {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.875rem;
+}
+@media (min-width: 48rem) {
+  .project-env-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 80rem) {
+  .project-env-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+.project-env-stage {
+  --env-accent: color-mix(in oklab, var(--color-base-content) 30%, var(--color-base-300));
+  --env-accent-content: var(--color-base-content);
+  display: flex;
+  flex-direction: row;
+  gap: 0.75rem;
+  min-width: 0;
+}
+@media (min-width: 48rem) {
+  .project-env-stage {
+    flex-direction: column;
+    gap: 0.625rem;
+  }
+}
+.project-env-stage[data-status-tone="success"] {
+  --env-accent: var(--color-success);
+  --env-accent-content: var(--color-success-content);
+}
+.project-env-stage[data-status-tone="error"] {
+  --env-accent: var(--color-error);
+  --env-accent-content: var(--color-error-content);
+}
+.project-env-stage[data-status-tone="warning"] {
+  --env-accent: var(--color-warning);
+  --env-accent-content: var(--color-warning-content);
+}
+.project-env-stage[data-status-tone="info"] {
+  --env-accent: var(--color-info);
+  --env-accent-content: var(--color-info-content);
+}
+.project-env-stage[data-status-tone="muted"] {
+  --env-accent: var(--color-neutral);
+  --env-accent-content: var(--color-neutral-content);
+}
+
+.project-env-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  padding-top: 0.5rem;
+  flex-shrink: 0;
+}
+@media (min-width: 48rem) {
+  .project-env-rail {
+    flex-direction: row;
+    padding-top: 0;
+  }
+}
+
+.project-env-icon {
+  width: 2.125rem;
+  height: 2.125rem;
+  border-radius: 9999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: var(--env-accent);
+  color: var(--env-accent-content);
+  box-shadow: 0 0 0 4px color-mix(in oklab, var(--env-accent) 20%, transparent);
+}
+.project-env-stage[data-status-tone="idle"] .project-env-icon {
+  background: transparent;
+  border: 2px dashed color-mix(in oklab, var(--color-base-content) 28%, transparent);
+  color: color-mix(in oklab, var(--color-base-content) 60%, transparent);
+  box-shadow: none;
+}
+
+.project-env-connector {
+  width: 3px;
+  flex: 1;
+  min-height: 1rem;
+  border-radius: 9999px;
+  background: color-mix(in oklab, var(--color-base-content) 14%, transparent);
+}
+.project-env-stage[data-status-tone="success"] .project-env-connector {
+  background: linear-gradient(180deg, var(--color-success), color-mix(in oklab, var(--color-success) 30%, transparent));
+}
+.project-env-stage[data-status-tone="error"] .project-env-connector {
+  background: repeating-linear-gradient(180deg, color-mix(in oklab, var(--color-error) 75%, transparent) 0 6px, transparent 6px 12px);
+}
+.project-env-stage[data-status-tone="warning"] .project-env-connector,
+.project-env-stage[data-status-tone="info"] .project-env-connector {
+  background: linear-gradient(180deg, var(--env-accent), color-mix(in oklab, var(--env-accent) 30%, transparent));
+}
+@media (min-width: 48rem) {
+  .project-env-connector {
+    width: auto;
+    height: 3px;
+    min-height: 0;
+  }
+  .project-env-stage[data-status-tone="success"] .project-env-connector {
+    background: linear-gradient(90deg, var(--color-success), color-mix(in oklab, var(--color-success) 30%, transparent));
+  }
+  .project-env-stage[data-status-tone="error"] .project-env-connector {
+    background: repeating-linear-gradient(90deg, color-mix(in oklab, var(--color-error) 75%, transparent) 0 6px, transparent 6px 12px);
+  }
+  .project-env-stage[data-status-tone="warning"] .project-env-connector,
+  .project-env-stage[data-status-tone="info"] .project-env-connector {
+    background: linear-gradient(90deg, var(--env-accent), color-mix(in oklab, var(--env-accent) 30%, transparent));
+  }
+}
+.project-env-stage:last-child .project-env-connector {
+  display: none;
+}
+
+.project-env-body {
+  flex: 1;
+  min-width: 0;
+  border-radius: 0.75rem;
+  border: 1px solid color-mix(in oklab, var(--env-accent) 34%, var(--color-base-300));
+  background: color-mix(in oklab, var(--env-accent) 7%, var(--color-base-200));
+  padding: 0.875rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.project-env-stage[data-status-tone="error"] .project-env-body {
+  background: color-mix(in oklab, var(--color-error) 10%, var(--color-base-200));
+  border-color: color-mix(in oklab, var(--color-error) 40%, var(--color-base-300));
+}
+.project-env-stage[data-status-tone="idle"] .project-env-body {
+  border-style: dashed;
+  border-color: color-mix(in oklab, var(--color-base-content) 18%, var(--color-base-300));
+  background: color-mix(in oklab, var(--color-base-200) 75%, var(--color-base-100));
+}
+[data-theme="light"] .project-env-body {
+  background: color-mix(in oklab, var(--env-accent) 9%, var(--color-base-100));
+}
+[data-theme="light"] .project-env-stage[data-status-tone="idle"] .project-env-body {
+  background: var(--color-base-100);
+}
+
+.project-env-head {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+}
+.project-env-version {
+  font-size: 1rem;
+  line-height: 1.3;
+  color: var(--env-accent);
+  text-decoration: none;
+  border-radius: 0.375rem;
+  transition: opacity 150ms ease, background-color 150ms ease, border-color 150ms ease;
+}
+.project-env-version:is(:hover, :focus-visible) {
+  text-decoration: underline;
+  outline: 2px solid var(--env-accent);
+  outline-offset: 2px;
+}
+[data-theme="light"] .project-env-version {
+  color: color-mix(in oklab, var(--env-accent), var(--color-base-content) 48%);
+}
+.project-env-stage[data-status-tone="muted"] .project-env-version {
+  color: var(--color-base-content);
+}
+.project-env-state-pill {
+  background: color-mix(in oklab, var(--env-accent) 18%, var(--color-base-100));
+  border: 1px solid color-mix(in oklab, var(--env-accent) 32%, transparent);
+  border-radius: 9999px;
+  padding: 0.0625rem 0.5rem;
+}
+.project-env-time-dash {
+  display: none;
+}
+.project-env-footer {
+  margin-top: auto;
+  padding-top: 0.625rem;
+  border-top: 1px solid color-mix(in oklab, var(--env-accent) 22%, var(--color-base-300));
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+.project-env-stage[data-status-tone="idle"] .project-env-footer {
+  border-color: color-mix(in oklab, var(--color-base-content) 14%, var(--color-base-300));
+}
+
+/* Compact mode: Option 3 (Compact Status Strips) */
+.project-env-compact .project-env-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  border: 1px solid var(--color-base-300);
+  border-radius: 0.75rem;
+  overflow: hidden;
+  background: var(--color-base-200);
+}
+[data-theme="light"] .project-env-compact .project-env-list {
+  background: var(--color-base-100);
+}
+.project-env-compact .project-env-stage {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.6875rem 1rem;
+  border-bottom: 1px solid var(--color-base-300);
+  border-inline-start: 4px solid var(--env-accent);
+}
+.project-env-compact .project-env-stage:last-child {
+  border-bottom: 0;
+}
+.project-env-compact .project-env-stage[data-status-tone="error"] {
+  background: color-mix(in oklab, var(--color-error) 9%, var(--color-base-200));
+}
+[data-theme="light"] .project-env-compact .project-env-stage[data-status-tone="error"] {
+  background: color-mix(in oklab, var(--color-error) 8%, var(--color-base-100));
+}
+.project-env-compact .project-env-stage[data-status-tone="idle"] {
+  border-inline-start-color: color-mix(in oklab, var(--color-base-content) 22%, transparent);
+}
+.project-env-compact .project-env-rail {
+  flex-direction: row;
+  padding-top: 0;
+}
+.project-env-compact .project-env-connector {
+  display: none;
+}
+.project-env-compact .project-env-icon {
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 0.5rem;
+  box-shadow: none;
+}
+.project-env-compact .project-env-icon svg {
+  width: 1rem;
+  height: 1rem;
+}
+.project-env-compact .project-env-stage[data-status-tone="success"] .project-env-icon {
+  background: color-mix(in oklab, var(--color-success) 18%, transparent);
+  color: var(--color-success);
+}
+[data-theme="light"] .project-env-compact .project-env-stage[data-status-tone="success"] .project-env-icon {
+  color: color-mix(in oklab, var(--color-success), var(--color-base-content) 45%);
+}
+.project-env-compact .project-env-stage[data-status-tone="idle"] .project-env-icon {
+  background: color-mix(in oklab, var(--color-base-content) 10%, var(--color-base-300));
+  border: 0;
+}
+.project-env-compact .project-env-body {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  gap: 0.25rem;
+}
+.project-env-compact .project-env-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.375rem 0.75rem;
+}
+.project-env-compact .project-env-title { order: 1; }
+.project-env-compact .project-env-time {
+  order: 2;
+  justify-self: end;
+  text-align: right;
+}
+.project-env-compact .project-env-meta {
+  order: 3;
+  grid-column: 1 / -1;
+}
+@media (min-width: 48rem) {
+  .project-env-compact .project-env-head {
+    grid-template-columns: minmax(8rem, 13rem) minmax(0, 1fr) auto;
+    gap: 0.5rem 1rem;
+  }
+  .project-env-compact .project-env-title { order: 1; }
+  .project-env-compact .project-env-meta {
+    order: 2;
+    grid-column: auto;
+  }
+  .project-env-compact .project-env-time { order: 3; }
+}
+.project-env-compact .project-env-version {
+  font-size: 0.75rem;
+  padding: 0.125rem 0.5rem;
+  border-radius: 0.375rem;
+  background: color-mix(in oklab, var(--env-accent) 16%, var(--color-base-100));
+  border: 1px solid color-mix(in oklab, var(--env-accent) 38%, transparent);
+}
+.project-env-compact .project-env-version:is(:hover, :focus-visible) {
+  text-decoration: none;
+  background: color-mix(in oklab, var(--env-accent) 26%, var(--color-base-100));
+  border-color: var(--env-accent);
+}
+.project-env-compact .project-env-time-dash {
+  display: inline;
+}
+.project-env-compact .project-env-footer {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.875rem;
+}
+.project-env-compact .project-env-footer [data-environment-release-update] {
+  margin-top: 0;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.5rem;
+}
+@media (prefers-reduced-motion: reduce) {
+  .project-env-version { transition: none; }
+}
+
+.profile-choice-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  border-radius: 0.625rem;
+  border: 1px solid var(--color-base-300);
+  background: var(--color-base-100);
+  padding: 0.875rem 1rem;
+  cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+.profile-choice-card:hover {
+  border-color: color-mix(in oklab, var(--color-primary) 45%, var(--color-base-300));
+}
+@supports selector(:has(*)) {
+  .profile-choice-card:has(input:checked) {
+    border-color: var(--color-primary);
+    background: color-mix(in oklab, var(--color-primary) 10%, var(--color-base-100));
+  }
+  .profile-choice-card:has(input:focus-visible) {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .profile-choice-card { transition: none; }
+}
+
 html:has(#home-deployments) { view-transition-name: none; }
 #home-running { view-transition-name: home-running; }
 #home-attention { view-transition-name: home-attention; }

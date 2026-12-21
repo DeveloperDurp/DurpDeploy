@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
@@ -100,8 +101,10 @@ func serveApplicationWrite(
 		next.ServeHTTP(w, r)
 		return
 	}
-	if r.Method == http.MethodPost &&
-		r.URL.Path == "/api/v1/users/me/password" {
+	if (r.Method == http.MethodPost &&
+		r.URL.Path == "/api/v1/users/me/password") ||
+		((r.Method == http.MethodGet || r.Method == http.MethodPut) &&
+			r.URL.Path == "/api/v1/users/me/preferences") {
 		servePasswordChangeWrite(w, r, next)
 		return
 	}
@@ -121,11 +124,17 @@ func serveApplicationWrite(
 	next.ServeHTTP(w, r)
 }
 
+// IsUnrestrictedGlobalToken reports whether the request context carries a
+// global API token without an explicit role ceiling.
+func IsUnrestrictedGlobalToken(ctx context.Context) bool {
+	token := TokenFromContext(ctx)
+	return token != nil && token.Scope == "global" && token.Role == ""
+}
+
 func servePasswordChangeWrite(
 	w http.ResponseWriter, r *http.Request, next http.Handler,
 ) {
-	token := TokenFromContext(r.Context())
-	if token == nil || token.Scope != "global" || token.Role != "" {
+	if !IsUnrestrictedGlobalToken(r.Context()) {
 		RenderJSONError(w, http.StatusForbidden,
 			"an unrestricted global token is required")
 		return
@@ -188,10 +197,12 @@ func ApiTokenMiddleware(
 			}
 
 			user := &db.User{
-				ID:    row.UserID,
-				Email: row.Email,
-				Name:  row.UserName,
-				Role:  row.Role,
+				ID:        row.UserID,
+				Email:     row.Email,
+				Name:      row.UserName,
+				Role:      row.Role,
+				Theme:     row.Theme,
+				UiDensity: row.UiDensity,
 			}
 			r = SetUser(r, user)
 			r = setTokenAccess(r, row.ID, grant)

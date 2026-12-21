@@ -392,9 +392,28 @@ type swaggerUser struct {
 	Email       string `json:"email"`
 	Name        string `json:"name"`
 	Role        string `json:"role"`
+	Theme       string `json:"theme,omitempty"`
+	UIDensity   string `json:"ui_density,omitempty"`
 	CreatedAt   int64  `json:"created_at"`
 	UpdatedAt   int64  `json:"updated_at"`
 	LastLoginAt *int64 `json:"last_login_at"`
+}
+
+// UserPreferences holds display preferences for the authenticated user.
+// swagger:model UserPreferences
+//
+//nolint:unused // Used by Swagger specification generation.
+type swaggerUserPreferences struct {
+	Theme     string `json:"theme"`
+	UIDensity string `json:"ui_density"`
+}
+
+// swagger:parameters updateCurrentUserPreferences
+//
+//nolint:unused // Used by Swagger specification generation.
+type swaggerUpdateCurrentUserPreferencesParams struct {
+	// in: body
+	Body swaggerUserPreferences
 }
 
 // GlobalNotification holds the global notification settings.

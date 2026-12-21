@@ -9,7 +9,9 @@ import (
 
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/events"
+	"durpdeploy/internal/repository"
 	"golang.org/x/net/html"
+	"time"
 )
 
 type projectPanelFixture struct {
@@ -102,6 +104,7 @@ func newProjectPanelFixture(t *testing.T) projectPanelFixture {
 			t.Fatal(err)
 		}
 	}
+	recent[len(recent)-1].CreatedAt = 100
 	var lifecycle struct{ ID int64 }
 	decodeLifecycleTest(t, f.api(t, "POST", "/api/v1/lifecycles",
 		map[string]string{"name": "Panel lifecycle"}, 201), &lifecycle)
@@ -192,7 +195,7 @@ func (p projectPanelFixture) checkAPIWeb(
 			t.Fatal(err)
 		}
 	}
-	p.checkDeploymentAPI(t)
+	p.checkDeploymentAPI(t, role)
 	p.checkDetail(t)
 	p.checkCards(t)
 	home := f.web(t, "GET", "/", nil, 200)
@@ -222,7 +225,7 @@ func (p projectPanelFixture) checkAPIWeb(
 	}
 }
 
-func (p projectPanelFixture) checkDeploymentAPI(t *testing.T) {
+func (p projectPanelFixture) checkDeploymentAPI(t *testing.T, role string) {
 	t.Helper()
 	f := p.f
 	path := fmt.Sprintf("/projects/%d", f.project.ID)
@@ -273,6 +276,104 @@ func (p projectPanelFixture) checkDeploymentAPI(t *testing.T) {
 		listed.Items[0].ID != p.success.ID {
 		t.Fatalf("project API lost its older success: %+v", listed)
 	}
+	var projResp struct {
+		Availability repository.ProjectReleaseAvailability `json:"release_availability"`
+	}
+	decodeLifecycleTest(t, f.api(t, "GET", "/api/v1"+path, nil, 200), &projResp)
+	var envState *repository.EnvironmentReleaseAvailability
+	for i := range projResp.Availability.Environments {
+		if projResp.Availability.Environments[i].EnvironmentID ==
+			f.environment.ID {
+			envState = &projResp.Availability.Environments[i]
+			break
+		}
+	}
+	if envState == nil || envState.LastDeployment == nil {
+		t.Fatalf("project API missing last_deployment: %+v", projResp)
+	}
+	wantAt := repository.DeploymentTimestamp(p.attempt)
+	if envState.LastDeployment.DeploymentID != p.attempt.ID ||
+		envState.LastDeployment.Status != "failed" ||
+		envState.LastDeployment.Version != "own-attempt" ||
+		envState.LastDeployment.DeployedAt != wantAt {
+		t.Fatalf(
+			"project API last_deployment mismatch: %+v, want id=%d at=%d",
+			envState.LastDeployment,
+			p.attempt.ID,
+			wantAt,
+		)
+	}
+	var emptyResp struct {
+		Availability repository.ProjectReleaseAvailability `json:"release_availability"`
+	}
+	decodeLifecycleTest(
+		t,
+		f.api(
+			t,
+			"GET",
+			fmt.Sprintf("/api/v1/projects/%d", p.empty.ID),
+			nil,
+			200,
+		),
+		&emptyResp,
+	)
+	for _, env := range emptyResp.Availability.Environments {
+		if env.LastDeployment != nil {
+			t.Fatalf("untouched project has last_deployment: %+v", env)
+		}
+	}
+	var listResp struct {
+		Items []struct {
+			ID           int64                                 `json:"id"`
+			Availability repository.ProjectReleaseAvailability `json:"release_availability"`
+		} `json:"items"`
+	}
+	decodeLifecycleTest(
+		t,
+		f.api(t, "GET", "/api/v1/projects?limit=100", nil, 200),
+		&listResp,
+	)
+	var sawMain, sawEmpty, sawOther bool
+	for _, item := range listResp.Items {
+		switch item.ID {
+		case f.project.ID:
+			sawMain = true
+			var envState *repository.EnvironmentReleaseAvailability
+			for i := range item.Availability.Environments {
+				if item.Availability.Environments[i].EnvironmentID ==
+					f.environment.ID {
+					envState = &item.Availability.Environments[i]
+					break
+				}
+			}
+			if envState == nil || envState.LastDeployment == nil ||
+				envState.LastDeployment.DeploymentID != p.attempt.ID ||
+				envState.LastDeployment.Status != "failed" ||
+				envState.LastDeployment.Version != "own-attempt" ||
+				envState.LastDeployment.DeployedAt != wantAt {
+				t.Fatalf("project list last_deployment mismatch: %+v", envState)
+			}
+		case p.empty.ID:
+			sawEmpty = true
+			for _, env := range item.Availability.Environments {
+				if env.LastDeployment != nil {
+					t.Fatalf(
+						"project list untouched project has last_deployment: %+v",
+						env,
+					)
+				}
+			}
+		case p.other.ID:
+			sawOther = true
+		}
+	}
+	if !sawMain || !sawEmpty {
+		t.Fatalf("project list missing expected projects: main=%v empty=%v",
+			sawMain, sawEmpty)
+	}
+	if role != "admin" && sawOther {
+		t.Fatal("non-admin project list leaked unauthorized project")
+	}
 }
 
 func (p projectPanelFixture) checkDetail(t *testing.T) {
@@ -291,10 +392,26 @@ func (p projectPanelFixture) checkDetail(t *testing.T) {
 		strings.Contains(text, "No successful deploys") {
 		t.Fatalf("project detail lost or mixed history: %s", text)
 	}
-	badges := dashboardElements(row, "class", "badge-error")
-	if len(badges) != 1 ||
-		strings.TrimSpace(dashboardText(badges[0])) != "failed" {
+	indicators := dashboardElements(
+		row,
+		"data-project-status-indicator",
+		"failed",
+	)
+	if len(indicators) != 1 ||
+		userFormAttribute(indicators[0], "aria-label") != "failed" {
 		t.Fatal("project detail must show the latest attempt's failed status")
+	}
+	times := dashboardElements(row, "data-project-deployment-time", "")
+	wantRFC3339 := time.Unix(
+		repository.DeploymentTimestamp(p.attempt),
+		0,
+	).Format(time.RFC3339)
+	if len(times) != 1 ||
+		userFormAttribute(times[0], "datetime") != wantRFC3339 {
+		t.Fatalf(
+			"project detail missing or wrong deployment time: len=%d",
+			len(times),
+		)
 	}
 }
 

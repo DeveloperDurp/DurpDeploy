@@ -44,7 +44,7 @@ func checkPermissionRolesUpgrade(t *testing.T, fixture remoteClaimTestDB) {
 		t, goose.UpTo(conn, ".", roleVersion), "repeat startup",
 	)
 	for _, before := range users {
-		assertPermissionRoleUser(t, q, project.ID, before)
+		assertPermissionRoleUser(t, conn, q, project.ID, before)
 	}
 	for _, table := range []string{"oidc_identities", "mfa_totp", "sessions"} {
 		var count int
@@ -56,16 +56,21 @@ func checkPermissionRolesUpgrade(t *testing.T, fixture remoteClaimTestDB) {
 		}
 	}
 	for _, role := range roles.All() {
-		user, err := q.CreateUser(
+		var userID int64
+		err := conn.QueryRowContext(
 			ctx,
-			db.CreateUserParams{Email: role + "@new.test",
-				Name: role, PasswordHash: "hash", Role: role},
-		)
+			`INSERT INTO users (email, password_hash, name, role)
+			VALUES (?, ?, ?, ?) RETURNING id`,
+			role+"@new.test",
+			"hash",
+			role,
+			role,
+		).Scan(&userID)
 		requireNoError(t, err, "create four-level user")
 		requireNoError(
 			t,
 			q.AddProjectMember(ctx, db.AddProjectMemberParams{
-				ProjectID: project.ID, UserID: user.ID, Role: role}),
+				ProjectID: project.ID, UserID: userID, Role: role}),
 			"create four-level membership",
 		)
 		_, err = q.SetApiTokenScope(ctx, db.SetApiTokenScopeParams{
@@ -106,10 +111,26 @@ func seedPermissionRoleUser(
 	t.Helper()
 	q := db.New(conn)
 	ctx := t.Context()
-	user, err := q.CreateUser(ctx, db.CreateUserParams{
-		Email: role + "@upgrade.test", PasswordHash: "retained hash",
-		Name: role, Role: role,
-	})
+	var user db.User
+	err := conn.QueryRowContext(
+		ctx,
+		`INSERT INTO users (email, password_hash, name, role)
+		VALUES (?, ?, ?, ?)
+		RETURNING id, email, password_hash, name, created_at, updated_at, last_login_at, role`,
+		role+"@upgrade.test",
+		"retained hash",
+		role,
+		role,
+	).Scan(
+		&user.ID,
+		&user.Email,
+		&user.PasswordHash,
+		&user.Name,
+		&user.CreatedAt,
+		&user.UpdatedAt,
+		&user.LastLoginAt,
+		&user.Role,
+	)
 	requireNoError(t, err, "seed legacy user")
 	requireNoError(
 		t,
@@ -162,6 +183,7 @@ func seedPermissionRoleUser(
 
 func assertPermissionRoleUser(
 	t *testing.T,
+	conn *sql.DB,
 	q *db.Queries,
 	projectID int64,
 	before db.User,
@@ -172,7 +194,22 @@ func assertPermissionRoleUser(
 	if want.Role == "deployer" {
 		want.Role = "maintainer"
 	}
-	after, err := q.GetUserByID(ctx, before.ID)
+	var after db.User
+	err := conn.QueryRowContext(
+		ctx,
+		`SELECT id, email, password_hash, name, created_at, updated_at, last_login_at, role
+		FROM users WHERE id = ?`,
+		before.ID,
+	).Scan(
+		&after.ID,
+		&after.Email,
+		&after.PasswordHash,
+		&after.Name,
+		&after.CreatedAt,
+		&after.UpdatedAt,
+		&after.LastLoginAt,
+		&after.Role,
+	)
 	requireNoError(t, err, "read upgraded user")
 	if after != want {
 		t.Fatalf("user changed: %+v, want %+v", after, want)
@@ -188,13 +225,17 @@ func assertPermissionRoleUser(
 	if member.Role != "maintainer" {
 		t.Fatal("authoring membership was not preserved")
 	}
-	session, err := q.GetSession(
+	var sessRole, sessCSRF string
+	err = conn.QueryRowContext(
 		ctx,
-		db.GetSessionParams{ID: before.Name, ExpiresAt: 0},
-	)
+		`SELECT u.role, s.csrf_token
+		FROM sessions s JOIN users u ON s.user_id = u.id
+		WHERE s.id = ? AND s.expires_at > ?`,
+		before.Name,
+		0,
+	).Scan(&sessRole, &sessCSRF)
 	requireNoError(t, err, "read retained session")
-	if session.Role != want.Role ||
-		session.CsrfToken != "retained csrf" {
+	if sessRole != want.Role || sessCSRF != "retained csrf" {
 		t.Fatal("session changed")
 	}
 	for _, scope := range []string{"global", "scoped"} {

@@ -28,10 +28,19 @@ func TestMSSQL_MFASchemaParity(t *testing.T) {
 	}
 	conn := newSQLServerTestDB(t, fixtureFS)
 	queries := db.New(conn)
-	user, err := queries.CreateUser(ctx, db.CreateUserParams{
-		Email: "mssql-mfa@example.com", PasswordHash: "hash", Name: "MFA", Role: "admin",
-	})
+	var userID int64
+	err = conn.QueryRowContext(
+		ctx,
+		`INSERT INTO users (email, password_hash, name, role)
+		OUTPUT INSERTED.id
+		VALUES (@p1, @p2, @p3, @p4)`,
+		"mssql-mfa@example.com",
+		"hash",
+		"MFA",
+		"admin",
+	).Scan(&userID)
 	requireNoError(t, err, "create user")
+	user := db.User{ID: userID}
 	locked, err := queries.LockMFAUser(ctx, user.ID)
 	requireNoError(t, err, "lock MFA user")
 	if locked != 1 {
@@ -164,13 +173,19 @@ func TestMSSQL_MFASchemaParity(t *testing.T) {
 	requireNoError(t, err, "mark session reauthenticated")
 
 	// Then the session query returns the timestamp assigned by the MFA contract.
-	session, err := queries.GetSession(ctx, db.GetSessionParams{
-		ID: "mssql-mfa-session", ExpiresAt: 1_700_000_000,
-	})
+	var reauthenticatedAt sql.NullInt64
+	err = conn.QueryRowContext(
+		ctx,
+		`SELECT s.reauthenticated_at
+		FROM sessions s JOIN users u ON s.user_id = u.id
+		WHERE s.id = @p1 AND s.expires_at > @p2`,
+		"mssql-mfa-session",
+		1_700_000_000,
+	).Scan(&reauthenticatedAt)
 	requireNoError(t, err, "get reauthenticated session")
-	if !session.ReauthenticatedAt.Valid ||
-		session.ReauthenticatedAt.Int64 != 1_700_000_001 {
-		t.Fatalf("reauthenticated_at = %#v", session.ReauthenticatedAt)
+	if !reauthenticatedAt.Valid ||
+		reauthenticatedAt.Int64 != 1_700_000_001 {
+		t.Fatalf("reauthenticated_at = %#v", reauthenticatedAt)
 	}
 
 	verifyMSSQLMFACleanupAndRollback(

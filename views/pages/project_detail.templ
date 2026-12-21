@@ -190,7 +190,11 @@ templ DiscordNotificationCard(configured bool) {
 }
 
 templ LifecyclePanelSection(project db.Project, panel LifecyclePanel) {
-	<div id="project-environments" class="mt-8" x-data="environmentFilter">
+	<div
+		id="project-environments"
+		class={ "mt-8", templ.KV("project-env-compact", projectStageIsCompact(ctx)) }
+		x-data="environmentFilter"
+	>
 		<div class="flex items-center mb-2">
 			<h2 class="text-xl font-bold">
 				if panel.Lifecycle.ID == 0 || len(panel.ArgoTargets) > 0 {
@@ -200,85 +204,149 @@ templ LifecyclePanelSection(project db.Project, panel LifecyclePanel) {
 				}
 			</h2>
 		</div>
-		if panel.Lifecycle.ID == 0 && len(panel.ArgoTargets)==0 {
+		if panel.Lifecycle.ID == 0 && len(panel.ArgoTargets) == 0 {
 			<div class="text-sm text-gray-400 mb-2">No lifecycle — this project can deploy to any environment without promotion gates.</div>
 		} else if panel.Lifecycle.ID != 0 {
 			<div class="text-sm text-gray-400 mb-2">{ panel.Lifecycle.Name }</div>
 		}
-		<div class="card bg-base-200 p-4">
+		if len(panel.ArgoTargets) > 0 {
+			<div class="card bg-base-200 p-4">
+				if len(panel.Stages) > 8 {
+					<input type="search" class="input input-bordered input-sm mb-3 w-full sm:max-w-sm" placeholder="Search environments" aria-label="Search project environments" x-model="environmentSearch"/>
+				}
+				@ArgoEnvironmentOverview(project.ID, panel)
+			</div>
+		} else if len(panel.Stages) == 0 {
+			<div class="card bg-base-200 p-6 text-gray-500 italic text-center text-sm">
+				No environments yet.
+			</div>
+		} else {
 			if len(panel.Stages) > 8 {
 				<input type="search" class="input input-bordered input-sm mb-3 w-full sm:max-w-sm" placeholder="Search environments" aria-label="Search project environments" x-model="environmentSearch"/>
+				<p x-show="!hasEnvironmentMatches()" x-cloak class="card bg-base-200 p-4 text-center text-sm opacity-70">No matching environments.</p>
 			}
-			if len(panel.ArgoTargets) > 0 {
-				@ArgoEnvironmentOverview(project.ID, panel)
-			} else {
-			<table class="table table-zebra table-fixed w-full">
-				<thead>
-					<tr>
-						if panel.Lifecycle.ID == 0 {
-							<th class="w-2/5 md:w-1/3">Environment</th>
-							<th class="hidden md:table-cell w-1/3">Deployed release</th>
-						} else {
-							<th class="hidden md:table-cell w-16">Order</th>
-							<th class="w-2/5 md:w-auto">Environment</th>
-							<th class="hidden md:table-cell w-1/3">Deployed release</th>
-						}
-						<th class="w-3/5 md:w-1/3">Status</th>
-					</tr>
-				</thead>
-				<tbody>
-					if len(panel.Stages) > 8 {
-						<tr x-show="!hasEnvironmentMatches()" x-cloak><td if panel.Lifecycle.ID == 0 { colspan="3" } else { colspan="4" } class="text-center opacity-70">No matching environments.</td></tr>
-					}
-					if len(panel.Stages) == 0 {
-						<tr>
-							<td colspan="3" class="text-gray-500 italic text-center py-4">No environments yet.</td>
-						</tr>
-					} else {
-						for i, s := range panel.Stages {
-							@LifecyclePanelRowImpl(i, s, panel.Lifecycle.ID != 0)
-						}
-					}
-				</tbody>
-			</table>
-			}
-		</div>
+			<ol class="project-env-list" role="list" data-project-environment-cards>
+				for i, s := range panel.Stages {
+					@LifecycleStageCard(i, s, panel.Lifecycle.ID != 0)
+				}
+			</ol>
+		}
 	</div>
 }
 
-templ LifecyclePanelRow(index int, s LifecyclePanelStage) {
-	@LifecyclePanelRowImpl(index, s, true)
+templ LifecycleStageCard(index int, s LifecyclePanelStage, hasLifecycle bool) {
+	{{
+		status := projectStageStatus(s)
+		tone := projectStageStatusTone(status)
+		label := projectStageStatusLabel(s)
+		hasFooter := projectStageHasFooter(s)
+	}}
+	<li
+		class="project-env-stage"
+		data-environment-name={ s.Environment.Name }
+		data-project-deployment-status={ status }
+		data-status-tone={ tone }
+		x-show="environmentMatches($el)"
+	>
+		<div class="project-env-rail">
+			@LifecycleStatusIcon(status, tone, label)
+			if hasLifecycle {
+				<span class="project-env-connector" aria-hidden="true"></span>
+			}
+		</div>
+		<div class="project-env-body">
+			<div class="project-env-head">
+				<div class="project-env-title min-w-0 flex items-baseline gap-1.5">
+					if hasLifecycle {
+						<span class="text-xs font-mono opacity-60 shrink-0">{ fmt.Sprintf("%d.", index+1) }</span>
+					}
+					<span class="font-semibold text-base-content break-words" data-project-environment-name>{ s.Environment.Name }</span>
+				</div>
+				<div class="project-env-meta">
+					if s.LatestAttempt != nil {
+						<div class="flex flex-wrap items-center gap-1.5 max-w-full">
+							<a
+								href={ templ.SafeURL(fmt.Sprintf("/deployments/%d", s.LatestAttempt.ID)) }
+								class="project-env-version font-mono font-bold max-w-full break-all"
+								title={ fmt.Sprintf("Deployment #%d · %s", s.LatestAttempt.ID, label) }
+							>{ s.AttemptVersion }</a>
+							if s.LatestDeployment != nil && s.LatestDeployment.ID == s.LatestAttempt.ID && s.LatestDeployment.Forced == 1 {
+								<span class="badge badge-warning badge-xs">Forced</span>
+							}
+							if projectStageNeedsStatusText(status) {
+								<span class="project-env-state-pill text-xs font-medium capitalize">{ label }</span>
+							}
+						</div>
+					} else {
+						<span class="text-xs opacity-65 italic">No successful deploys</span>
+					}
+				</div>
+				<div class="project-env-time text-xs">
+					if s.LatestAttempt != nil {
+						@ProjectDeploymentTime(repository.DeploymentTimestamp(*s.LatestAttempt))
+					} else {
+						<span class="project-env-time-dash opacity-50" aria-hidden="true">—</span>
+					}
+				</div>
+			</div>
+			if hasFooter {
+				<div class="project-env-footer text-xs">
+					if s.LatestAttempt != nil && (s.LatestDeployment == nil || s.LatestDeployment.ID != s.LatestAttempt.ID) {
+						<div class="flex flex-wrap items-center gap-1.5 min-w-0">
+							if s.LatestDeployment != nil {
+								<svg class="w-3.5 h-3.5 text-success shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 13l4 4L19 7"></path></svg>
+								<span class="opacity-70">Live</span>
+								<a
+									href={ templ.SafeURL(fmt.Sprintf("/deployments/%d", s.LatestDeployment.ID)) }
+									class="font-mono font-medium link link-hover break-all"
+								>{ s.LatestVersion }</a>
+								if s.LatestDeployment.Forced == 1 {
+									<span class="badge badge-warning badge-xs">Forced</span>
+								}
+							} else {
+								<span class="opacity-65 italic">No successful deploys</span>
+							}
+						</div>
+					}
+					@EnvironmentReleaseUpdate(s.ReleaseUpdate, s.AvailableVersion, false)
+				</div>
+			}
+		</div>
+	</li>
 }
 
-templ LifecyclePanelRowImpl(index int, s LifecyclePanelStage, hasLifecycle bool) {
-	<tr data-environment-name={ s.Environment.Name } x-show="environmentMatches($el)">
-		if hasLifecycle {
-			<td class="hidden md:table-cell">{ fmt.Sprintf("%d", index+1) }</td>
+templ LifecycleStatusIcon(status, tone, label string) {
+	<span class="project-env-icon" role="img" aria-label={ label } title={ label } data-project-status-indicator={ status }>
+		if tone == "success" {
+			<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 13l4 4L19 7"></path></svg>
+		} else if tone == "error" {
+			<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+		} else if status == "running" {
+			<svg class="w-5 h-5 animate-spin motion-reduce:animate-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.219-8.56"></path></svg>
+		} else if tone == "warning" {
+			<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8v4m0 4h.01"></path><circle cx="12" cy="12" r="9"></circle></svg>
+		} else if tone == "info" {
+			<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>
+		} else if tone == "muted" {
+			<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M5.6 5.6l12.8 12.8"></path></svg>
+		} else {
+			<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 12h12"></path></svg>
 		}
-		<td class="font-medium break-words whitespace-normal md:truncate">
-			if hasLifecycle {
-				<span class="md:hidden">{ fmt.Sprintf("%d. ", index+1) }</span>
-			}
-			<span data-project-environment-name>{ s.Environment.Name }</span>
-		</td>
-		<td class="hidden md:table-cell truncate">
-			if s.LatestDeployment == nil {
-				<span class="text-gray-500 italic">No successful deploys</span>
-			} else {
-				if s.LatestDeployment.Forced == 1 {
-					<span class="badge badge-warning mr-1">Forced</span>
-				}
-				{ s.LatestVersion }
-			}
-		</td>
-		<td>
-			@LifecycleAttempt(s)
-			if s.LatestDeployment != nil {
-				<div class="md:hidden text-xs mt-1 break-all">Deployed release: { s.LatestVersion }</div>
-			}
-			@EnvironmentReleaseUpdate(s.ReleaseUpdate, s.AvailableVersion, false)
-		</td>
-	</tr>
+	</span>
+}
+
+templ ProjectDeploymentTime(ts int64) {
+	if ts > 0 {
+		<span class="inline-flex items-center gap-1 opacity-75 min-w-0">
+			<svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>
+			<time
+				datetime={ projectStageTimeRFC3339(ts) }
+				title={ formatUnixTime(ts) }
+				data-project-deployment-time
+				x-data="argoObservationTime"
+			><span x-text="age">{ formatUnixTime(ts) }</span><span x-show="age" x-cloak class="opacity-75">{ " · " + formatUnixTime(ts) }</span></time>
+		</span>
+	}
 }
 
 templ LifecycleAttempt(stage LifecyclePanelStage, prefix ...string) {
@@ -334,6 +402,11 @@ templ ArgoEnvironmentOverviewRow(projectID int64, stage LifecyclePanelStage, tar
 			</div>
 			if stage.LatestDeployment != nil {
 				<div class="text-xs mt-1 wrap-anywhere" data-project-deployed-version>Deployed { stage.LatestVersion }</div>
+			}
+			if stage.LatestAttempt != nil {
+				<div class="text-xs mt-1">
+					@ProjectDeploymentTime(repository.DeploymentTimestamp(*stage.LatestAttempt))
+				</div>
 			}
 			@EnvironmentReleaseUpdate(stage.ReleaseUpdate, stage.AvailableVersion, target != nil)
 		</div>

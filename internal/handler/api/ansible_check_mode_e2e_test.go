@@ -5,7 +5,6 @@ package api_test
 import (
 	"encoding/json"
 	"fmt"
-	"html"
 	"strings"
 	"testing"
 
@@ -178,15 +177,11 @@ func assertAnsibleLegacyResult(
 func assertAnsibleProjectApplied(t *testing.T, f *artifactE2E, applied bool) {
 	t.Helper()
 	body := f.web(t, "GET", fmt.Sprintf("/projects/%d", f.project.ID), nil, 200)
-	marker := "<span data-project-environment-name>" + html.EscapeString(
-		f.environment.Name,
-	) + "</span>"
-	_, row, found := strings.Cut(body, marker)
-	if !found {
-		t.Fatal("project environment panel missing")
-	}
-	row, _, _ = strings.Cut(row, "</tr>")
-	if strings.Contains(row, "No successful deploys") == applied {
+	row := projectPanelEnvironmentRow(t, body, f.environment.Name)
+	if strings.Contains(
+		dashboardText(row),
+		"No successful deploys",
+	) == applied {
 		t.Fatal("project panel misclassified legacy check or fresh apply")
 	}
 }

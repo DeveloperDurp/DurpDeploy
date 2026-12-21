@@ -90,6 +90,8 @@ var viewerWriteExceptions = map[string]string{
 	"POST /api/lint":                                 "read-only web script validation",
 	"POST /api/v1/lint":                              "read-only API script validation",
 	"POST /api/v1/users/me/password":                 "change the token owner's own password",
+	"PUT /api/v1/users/me/preferences":               "update the token owner's own display preferences",
+	"POST /settings/profile":                         "update the viewer's own display preferences",
 	"POST /settings/security/disable":                "disable the viewer's own factor",
 	"POST /settings/security/password":               "change the viewer's own password",
 	"POST /settings/security/passkeys/begin":         "start passkey registration",

@@ -116,7 +116,7 @@ SET email = ?1,
     role = ?3,
     updated_at = unixepoch()
 WHERE id = ?4 AND role = ?5
-RETURNING id, email, password_hash, name, created_at, updated_at, last_login_at, role
+RETURNING id, email, password_hash, name, created_at, updated_at, last_login_at, role, theme, ui_density
 `
 
 type UpdateOIDCUserParams struct {
@@ -145,6 +145,8 @@ func (q *Queries) UpdateOIDCUser(ctx context.Context, arg UpdateOIDCUserParams) 
 		&i.UpdatedAt,
 		&i.LastLoginAt,
 		&i.Role,
+		&i.Theme,
+		&i.UiDensity,
 	)
 	return i, err
 }

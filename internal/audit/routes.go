@@ -249,6 +249,8 @@ var actionMap = map[string]string{
 	"POST /settings/tokens":                                "create_api_token",
 	"POST /settings/tokens/{id}/scope":                     "update_api_token_scope",
 	"POST /settings/tokens/{id}/revoke":                    "revoke_api_token",
+	"POST /settings/profile":                               "update_user_preferences",
+	"PUT /api/v1/users/me/preferences":                     "update_user_preferences",
 	"POST /settings/security/reauth":                       "reauthenticate",
 	"POST /settings/security/password":                     "change_password",
 	"POST /api/v1/users/me/password":                       "change_password",

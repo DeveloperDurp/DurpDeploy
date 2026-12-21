@@ -1,11 +1,20 @@
 package layouts
 
 import (
+	"context"
 	"strings"
 
 	"durpdeploy/internal/auth"
+	"durpdeploy/internal/repository"
 	"durpdeploy/static"
 )
+
+func initialTheme(ctx context.Context) string {
+	if user := auth.UserFromContext(ctx); user != nil {
+		return repository.NormalizeTheme(user.Theme)
+	}
+	return ""
+}
 
 func isActive(currentPath, prefix string) bool {
 	return currentPath == prefix || strings.HasPrefix(currentPath, prefix+"/")
@@ -19,8 +28,9 @@ func activeClass(currentPath, prefix string) string {
 }
 
 templ Base(title string, currentPath string, skipContent ...bool) {
+	{{ userTheme := initialTheme(ctx) }}
 	<!DOCTYPE html>
-	<html lang="en">
+	<html lang="en" if userTheme != "" { data-theme={ userTheme } }>
 		<head>
 			<meta charset="UTF-8"/>
 			<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
@@ -31,7 +41,11 @@ templ Base(title string, currentPath string, skipContent ...bool) {
 			<link rel="apple-touch-icon" sizes="180x180" href={ static.URL("icons/apple-touch-icon.png") }/>
 			<link rel="stylesheet" href={ static.URL("css/tailwind.min.css") }/>
 			<style>[data-theme="mocha"] .theme-light{display:none}[data-theme="light"] .theme-dark{display:none}</style>
-			<script>document.documentElement.setAttribute('data-theme',localStorage.getItem('theme')||'mocha')</script>
+			if userTheme != "" {
+				<script>try{localStorage.setItem('theme',document.documentElement.getAttribute('data-theme')||'mocha')}catch(_){}</script>
+			} else {
+				<script>document.documentElement.setAttribute('data-theme',localStorage.getItem('theme')||'mocha')</script>
+			}
 			if sess := auth.SessionFromContext(ctx); sess != nil && sess.CsrfToken != "" {
 				<meta name="csrf-token" content={ sess.CsrfToken }/>
 			}
@@ -62,7 +76,7 @@ templ Base(title string, currentPath string, skipContent ...bool) {
 			<script src={ static.URL("js/app.bundle.js") } defer></script>
 		</head>
 		<body class="bg-base-100 text-base-content min-h-screen">
-			<div id="app-navbar" class="navbar bg-base-200 border-b border-base-300" x-data="navbar" @keydown.escape.window="closeFocusedMenu($event)" @click.window="closeOutsideMenu($event)">
+			<div id="app-navbar" class="navbar bg-base-200 border-b border-base-300" data-user-theme={ userTheme } x-data="navbar" @keydown.escape.window="closeFocusedMenu($event)" @click.window="closeOutsideMenu($event)">
 				if len(skipContent) > 0 && skipContent[0] {
 					<a class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 btn btn-primary" href="#page-content">Skip to content</a>
 				}
@@ -92,9 +106,11 @@ templ Base(title string, currentPath string, skipContent ...bool) {
 										</details>
 									</li>
 								}
-								<li>
-									@ThemeToggle("btn btn-ghost btn-sm w-full justify-start")
-								</li>
+								if auth.UserFromContext(ctx) == nil {
+									<li>
+										@ThemeToggle("btn btn-ghost btn-sm w-full justify-start")
+									</li>
+								}
 								if user := auth.UserFromContext(ctx); user != nil {
 									<li>
 									<details data-account-menu data-focus-menu class="dropdown dropdown-end w-full min-w-0">
@@ -115,7 +131,9 @@ templ Base(title string, currentPath string, skipContent ...bool) {
 							</ul>
 						</div>
 						<div class="ml-auto hidden min-w-0 items-center justify-end gap-2 xl:flex">
-							@ThemeToggle("btn btn-ghost btn-sm")
+							if auth.UserFromContext(ctx) == nil {
+								@ThemeToggle("btn btn-ghost btn-sm")
+							}
 							if user := auth.UserFromContext(ctx); user != nil && user.Role == "admin" {
 								<details data-focus-menu class="dropdown dropdown-end shrink-0 self-center">
 									<summary class="btn btn-ghost btn-sm">Admin</summary>
@@ -202,6 +220,7 @@ templ AdminNavLinks() {
 templ AccountMenuItems(currentPath string, role string) {
 	<li><a href="/docs" class={ activeClass(currentPath, "/docs") }>Documentation</a></li>
 	<li><a href="/api/swagger/index.html">API documentation</a></li>
+	<li><a href="/settings/profile" class={ activeClass(currentPath, "/settings/profile") }>Profile</a></li>
 	<li><a href="/settings/security" class={ activeClass(currentPath, "/settings/security") }>Security</a></li>
 	<li><a href="/settings/version" class={ activeClass(currentPath, "/settings/version") }>Version</a></li>
 	if role == "maintainer" || role == "admin" {

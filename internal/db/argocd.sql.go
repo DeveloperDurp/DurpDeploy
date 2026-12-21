@@ -8,6 +8,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"strings"
 )
 
 const cancelArgoSyncRequest = `-- name: CancelArgoSyncRequest :execrows
@@ -327,6 +328,50 @@ type InvalidateReadyArgoSyncRequestsParams struct {
 func (q *Queries) InvalidateReadyArgoSyncRequests(ctx context.Context, arg InvalidateReadyArgoSyncRequestsParams) error {
 	_, err := q.db.ExecContext(ctx, invalidateReadyArgoSyncRequests, arg.ProjectID, arg.EnvironmentID)
 	return err
+}
+
+const listArgoConnectionEnvironmentIDsByProjects = `-- name: ListArgoConnectionEnvironmentIDsByProjects :many
+SELECT project_id, environment_id FROM argocd_connections
+WHERE project_id IN (/*SLICE:project_ids*/?)
+ORDER BY project_id, environment_id
+`
+
+type ListArgoConnectionEnvironmentIDsByProjectsRow struct {
+	ProjectID     int64 `json:"project_id"`
+	EnvironmentID int64 `json:"environment_id"`
+}
+
+func (q *Queries) ListArgoConnectionEnvironmentIDsByProjects(ctx context.Context, projectIds []int64) ([]ListArgoConnectionEnvironmentIDsByProjectsRow, error) {
+	query := listArgoConnectionEnvironmentIDsByProjects
+	var queryParams []interface{}
+	if len(projectIds) > 0 {
+		for _, v := range projectIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:project_ids*/?", strings.Repeat(",?", len(projectIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:project_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListArgoConnectionEnvironmentIDsByProjectsRow
+	for rows.Next() {
+		var i ListArgoConnectionEnvironmentIDsByProjectsRow
+		if err := rows.Scan(&i.ProjectID, &i.EnvironmentID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listArgoConnectionRotationKeys = `-- name: ListArgoConnectionRotationKeys :many

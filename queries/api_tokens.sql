@@ -2,7 +2,7 @@
 INSERT INTO api_tokens (id, user_id, name, token_prefix, token_hash, scope, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING *;
 
 -- name: GetApiTokenByHash :one
-SELECT t.id, t.user_id, t.name, t.token_prefix, t.token_hash, t.scope, t.token_role, t.last_used_at, t.expires_at, t.created_at, t.revoked_at, u.email, u.name AS user_name, u.role FROM api_tokens t JOIN users u ON t.user_id = u.id WHERE t.token_hash = ? AND t.revoked_at IS NULL AND (t.expires_at IS NULL OR t.expires_at > ?);
+SELECT t.id, t.user_id, t.name, t.token_prefix, t.token_hash, t.scope, t.token_role, t.last_used_at, t.expires_at, t.created_at, t.revoked_at, u.email, u.name AS user_name, u.role, u.theme, u.ui_density FROM api_tokens t JOIN users u ON t.user_id = u.id WHERE t.token_hash = ? AND t.revoked_at IS NULL AND (t.expires_at IS NULL OR t.expires_at > ?);
 
 -- name: ListApiTokensByUser :many
 SELECT id, token_prefix, name, scope, token_role, last_used_at, expires_at, created_at, revoked_at FROM api_tokens WHERE user_id = ? ORDER BY created_at DESC;

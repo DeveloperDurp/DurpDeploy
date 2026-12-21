@@ -85,7 +85,7 @@ func (q *Queries) CreateApiToken(ctx context.Context, arg CreateApiTokenParams) 
 }
 
 const getApiTokenByHash = `-- name: GetApiTokenByHash :one
-SELECT t.id, t.user_id, t.name, t.token_prefix, t.token_hash, t.scope, t.token_role, t.last_used_at, t.expires_at, t.created_at, t.revoked_at, u.email, u.name AS user_name, u.role FROM api_tokens t JOIN users u ON t.user_id = u.id WHERE t.token_hash = ? AND t.revoked_at IS NULL AND (t.expires_at IS NULL OR t.expires_at > ?)
+SELECT t.id, t.user_id, t.name, t.token_prefix, t.token_hash, t.scope, t.token_role, t.last_used_at, t.expires_at, t.created_at, t.revoked_at, u.email, u.name AS user_name, u.role, u.theme, u.ui_density FROM api_tokens t JOIN users u ON t.user_id = u.id WHERE t.token_hash = ? AND t.revoked_at IS NULL AND (t.expires_at IS NULL OR t.expires_at > ?)
 `
 
 type GetApiTokenByHashParams struct {
@@ -108,6 +108,8 @@ type GetApiTokenByHashRow struct {
 	Email       string        `json:"email"`
 	UserName    string        `json:"user_name"`
 	Role        string        `json:"role"`
+	Theme       string        `json:"theme"`
+	UiDensity   string        `json:"ui_density"`
 }
 
 func (q *Queries) GetApiTokenByHash(ctx context.Context, arg GetApiTokenByHashParams) (GetApiTokenByHashRow, error) {
@@ -128,6 +130,8 @@ func (q *Queries) GetApiTokenByHash(ctx context.Context, arg GetApiTokenByHashPa
 		&i.Email,
 		&i.UserName,
 		&i.Role,
+		&i.Theme,
+		&i.UiDensity,
 	)
 	return i, err
 }

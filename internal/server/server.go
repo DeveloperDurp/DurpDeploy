@@ -356,6 +356,10 @@ func newRouter(
 		pr.Post("/settings/tokens/{id}/scope", tokensH.MyTokensScope)
 		pr.Post("/settings/tokens/{id}/revoke", tokensH.MyTokensRevoke)
 
+		profileH := handler.NewProfileHandler(repo)
+		pr.Get("/settings/profile", profileH.GetProfile)
+		pr.Post("/settings/profile", profileH.UpdateProfile)
+
 		pr.Get("/settings/security", authHandler.SecurityGet)
 		pr.Post("/settings/security/password", authHandler.SecurityPasswordPost)
 		pr.Get("/settings/version", handler.Version)
@@ -1403,6 +1407,8 @@ func newRouter(
 		// other users.
 		apiUserH := api.NewUserHandler(repo)
 		ar.Get("/users/me", apiUserH.GetCurrentUser)
+		ar.Get("/users/me/preferences", apiUserH.GetCurrentUserPreferences)
+		ar.Put("/users/me/preferences", apiUserH.UpdateCurrentUserPreferences)
 		ar.Post("/users/me/password", authHandler.SecurityPasswordAPI)
 	})
 

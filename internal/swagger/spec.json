@@ -15190,6 +15190,121 @@
         ]
       }
     },
+    "/users/me/preferences": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "users"
+        ],
+        "summary": "Get display preferences for the currently authenticated user.",
+        "operationId": "getCurrentUserPreferences",
+        "responses": {
+          "200": {
+            "description": "User display preferences.",
+            "schema": {
+              "$ref": "#/definitions/UserPreferences"
+            }
+          },
+          "401": {
+            "description": "Unauthorized error response.",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "403": {
+            "description": "Forbidden error response.",
+            "schema": {
+              "$ref": "#/definitions/ForbiddenError"
+            }
+          },
+          "500": {
+            "description": "Server error response.",
+            "schema": {
+              "$ref": "#/definitions/ServerError"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "users"
+        ],
+        "summary": "Update display preferences for the currently authenticated user.",
+        "operationId": "updateCurrentUserPreferences",
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/UserPreferences"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "User display preferences.",
+            "schema": {
+              "$ref": "#/definitions/UserPreferences"
+            }
+          },
+          "400": {
+            "description": "Bad request error response.",
+            "schema": {
+              "$ref": "#/definitions/BadRequestError"
+            }
+          },
+          "401": {
+            "description": "Unauthorized error response.",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "403": {
+            "description": "Forbidden error response.",
+            "schema": {
+              "$ref": "#/definitions/ForbiddenError"
+            }
+          },
+          "413": {
+            "description": "Request entity too large error response.",
+            "schema": {
+              "$ref": "#/definitions/RequestEntityTooLargeError"
+            }
+          },
+          "422": {
+            "description": "Validation error response.",
+            "schema": {
+              "$ref": "#/definitions/ValidationError"
+            }
+          },
+          "500": {
+            "description": "Server error response.",
+            "schema": {
+              "$ref": "#/definitions/ServerError"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/users/me/password": {
       "post": {
         "description": "Require an unrestricted global bearer token and the current password.\nAll roles can change their own password. Project-scoped and explicit-role\ntokens cannot use this operation. Browser sessions and pending MFA challenges\nare invalidated atomically. API tokens and enrolled factors remain valid.\nSSO-only accounts must change their password with their identity provider.\nNew passwords must leave room for all three password fields, email, and CSRF\nwithin the 64 KiB encoded browser form limit. Line breaks are not allowed.",
@@ -18572,6 +18687,55 @@
       "x-go-name": "swaggerEnvironment",
       "x-go-package": "durpdeploy/internal/handler/api"
     },
+    "EnvironmentDeploymentSummary": {
+      "description": "EnvironmentDeploymentSummary describes the most recent deployment attempt\nfor a project environment.",
+      "type": "object",
+      "properties": {
+        "created_at": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "CreatedAt"
+        },
+        "deployed_at": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "DeployedAt"
+        },
+        "deployment_id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "DeploymentID"
+        },
+        "finished_at": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "FinishedAt"
+        },
+        "forced": {
+          "type": "boolean",
+          "x-go-name": "Forced"
+        },
+        "release_id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "ReleaseID"
+        },
+        "started_at": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "StartedAt"
+        },
+        "status": {
+          "type": "string",
+          "x-go-name": "Status"
+        },
+        "version": {
+          "type": "string",
+          "x-go-name": "Version"
+        }
+      },
+      "x-go-package": "durpdeploy/internal/repository"
+    },
     "EnvironmentListResponse": {
       "type": "array",
       "title": "EnvironmentListResponse is a list of environments.",
@@ -18595,6 +18759,9 @@
         "environment_name": {
           "type": "string",
           "x-go-name": "EnvironmentName"
+        },
+        "last_deployment": {
+          "$ref": "#/definitions/EnvironmentDeploymentSummary"
         },
         "ready_to_deploy": {
           "type": "boolean",
@@ -22978,6 +23145,14 @@
           "type": "string",
           "x-go-name": "Role"
         },
+        "theme": {
+          "type": "string",
+          "x-go-name": "Theme"
+        },
+        "ui_density": {
+          "type": "string",
+          "x-go-name": "UIDensity"
+        },
         "updated_at": {
           "type": "integer",
           "format": "int64",
@@ -22986,6 +23161,20 @@
       },
       "x-go-name": "swaggerUser",
       "x-go-package": "durpdeploy/internal/handler/api"
+    },
+    "UserPreferences": {
+      "type": "object",
+      "properties": {
+        "theme": {
+          "type": "string",
+          "x-go-name": "Theme"
+        },
+        "ui_density": {
+          "type": "string",
+          "x-go-name": "UIDensity"
+        }
+      },
+      "x-go-package": "durpdeploy/internal/repository"
     },
     "UserListResponse": {
       "type": "array",

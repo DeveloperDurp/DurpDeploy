@@ -39,7 +39,14 @@ type userResponse struct {
 	Email           string `json:"email"`
 	Name            string `json:"name"`
 	Role            string `json:"role"`
+	Theme           string `json:"theme,omitempty"`
+	UIDensity       string `json:"ui_density,omitempty"`
 	OneTimePassword string `json:"one_time_password,omitempty"`
+}
+
+type userPreferencesRequest struct {
+	Theme     *string `json:"theme"`
+	UIDensity *string `json:"ui_density"`
 }
 
 // swagger:route GET /admin/users admin-users adminListUsers
@@ -377,14 +384,128 @@ func (h *UserHandler) GetCurrentUser(w http.ResponseWriter, r *http.Request) {
 		RespondError(w, http.StatusUnauthorized, "Not authenticated")
 		return
 	}
-	RespondJSON(
-		w,
-		http.StatusOK,
-		userResponse{
-			ID:    user.ID,
-			Email: user.Email,
-			Name:  user.Name,
-			Role:  user.Role,
+	resp := userResponse{
+		ID:    user.ID,
+		Email: user.Email,
+		Name:  user.Name,
+		Role:  user.Role,
+	}
+	if auth.IsUnrestrictedGlobalToken(r.Context()) {
+		resp.Theme = repository.NormalizeTheme(user.Theme)
+		resp.UIDensity = repository.NormalizeUIDensity(user.UiDensity)
+	}
+	RespondJSON(w, http.StatusOK, resp)
+}
+
+// swagger:route GET /users/me/preferences users getCurrentUserPreferences
+//
+// Get display preferences for the currently authenticated user.
+//
+//	Produces:
+//	- application/json
+//
+//
+//	Security:
+//	  bearer:
+//
+//	Responses:
+//	  200: body:UserPreferences
+//	  401: body:UnauthorizedError
+//	  403: body:ForbiddenError
+//	  500: body:ServerError
+func (h *UserHandler) GetCurrentUserPreferences(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	user := auth.UserFromContext(r.Context())
+	if user == nil {
+		RespondError(w, http.StatusUnauthorized, "Not authenticated")
+		return
+	}
+	RespondJSON(w, http.StatusOK, repository.UserPreferences{
+		Theme:     repository.NormalizeTheme(user.Theme),
+		UIDensity: repository.NormalizeUIDensity(user.UiDensity),
+	})
+}
+
+// swagger:route PUT /users/me/preferences users updateCurrentUserPreferences
+//
+// Update display preferences for the currently authenticated user.
+//
+//	Consumes:
+//	- application/json
+//
+//	Produces:
+//	- application/json
+//
+//
+//	Security:
+//	  bearer:
+//
+//	Responses:
+//	  413: body:RequestEntityTooLargeError
+//	  200: body:UserPreferences
+//	  400: body:BadRequestError
+//	  401: body:UnauthorizedError
+//	  403: body:ForbiddenError
+//	  422: body:ValidationError
+//	  500: body:ServerError
+func (h *UserHandler) UpdateCurrentUserPreferences(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	user := auth.UserFromContext(r.Context())
+	if user == nil {
+		RespondError(w, http.StatusUnauthorized, "Not authenticated")
+		return
+	}
+	var req userPreferencesRequest
+	if !readJSONBool(w, r, &req) {
+		return
+	}
+	var themeParam, densityParam sql.NullString
+	if req.Theme != nil {
+		theme := trimSpace(*req.Theme)
+		if !repository.ValidTheme(theme) {
+			RespondError(
+				w,
+				http.StatusUnprocessableEntity,
+				"theme must be mocha or light",
+			)
+			return
+		}
+		themeParam = sql.NullString{String: theme, Valid: true}
+	}
+	if req.UIDensity != nil {
+		density := trimSpace(*req.UIDensity)
+		if !repository.ValidUIDensity(density) {
+			RespondError(
+				w,
+				http.StatusUnprocessableEntity,
+				"ui_density must be relaxed or compact",
+			)
+			return
+		}
+		densityParam = sql.NullString{String: density, Valid: true}
+	}
+	updated, err := h.repo.Queries.UpdateUserPreferences(
+		r.Context(),
+		db.UpdateUserPreferencesParams{
+			Theme:     themeParam,
+			UiDensity: densityParam,
+			ID:        user.ID,
 		},
 	)
+	if err != nil {
+		RespondError(
+			w,
+			http.StatusInternalServerError,
+			"could not save preferences",
+		)
+		return
+	}
+	RespondJSON(w, http.StatusOK, repository.UserPreferences{
+		Theme:     repository.NormalizeTheme(updated.Theme),
+		UIDensity: repository.NormalizeUIDensity(updated.UiDensity),
+	})
 }

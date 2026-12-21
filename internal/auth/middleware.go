@@ -111,10 +111,12 @@ func sessionMiddleware(
 			}
 
 			user := &db.User{
-				ID:    session.UserID,
-				Email: session.Email,
-				Name:  session.Name,
-				Role:  session.Role,
+				ID:        session.UserID,
+				Email:     session.Email,
+				Name:      session.Name,
+				Role:      session.Role,
+				Theme:     session.Theme,
+				UiDensity: session.UiDensity,
 			}
 			r = SetUser(r, user)
 

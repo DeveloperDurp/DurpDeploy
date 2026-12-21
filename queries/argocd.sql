@@ -15,6 +15,11 @@ LEFT JOIN lifecycle_stages s ON s.lifecycle_id = p.lifecycle_id AND s.environmen
 WHERE c.project_id = ?
 ORDER BY CASE WHEN s.sort_order IS NULL THEN 1 ELSE 0 END, s.sort_order, c.environment_id;
 
+-- name: ListArgoConnectionEnvironmentIDsByProjects :many
+SELECT project_id, environment_id FROM argocd_connections
+WHERE project_id IN (sqlc.slice('project_ids'))
+ORDER BY project_id, environment_id;
+
 -- name: CreateArgoConnection :exec
 INSERT INTO argocd_connections(project_id, environment_id, config_ciphertext, identity_json, revision, updated_at)
 VALUES (?, ?, ?, ?, 1, ?);

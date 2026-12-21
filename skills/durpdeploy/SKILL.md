@@ -570,7 +570,10 @@ The default limit is 100 and the maximum is 1000.
 Set `updates_available=true` to list projects with a newer release for an environment.
 GET project responses include `release_availability`.
 Read `latest_release`, `updates_available`, and `environments` from that object.
-Each environment includes `current_release`, `update_available`, `ready_to_deploy`, `reason`, and `requires_approval`.
+Each environment includes `current_release`, `last_deployment`, `update_available`, `ready_to_deploy`, `reason`, and `requires_approval`.
+`last_deployment` is null when the environment has no deployments.
+When present, `last_deployment` includes `deployment_id`, `release_id`, `version`, `status`, `deployed_at`, `created_at`, `started_at`, `finished_at`, and `forced`.
+`deployed_at` uses `finished_at`, then `started_at`, then `created_at`.
 The latest release uses creation time and release ID.
 Version labels do not determine order.
 Only successful deployments update the current release.
@@ -672,6 +675,11 @@ api_post() { curl -s -H "Authorization: Bearer $TOKEN" -H "Content-Type: applica
                   -X POST -d "$1" "$2"; }
 api_get "$BASE/api/v1/users/me"    # sanity check: who am I
 ```
+
+Use `GET /api/v1/users/me/preferences` and `PUT /api/v1/users/me/preferences` to read or update your own display preferences.
+Send an unrestricted global bearer token and JSON fields `theme` (`mocha` or `light`) and `ui_density` (`relaxed` or `compact`).
+All roles can update their own display preferences.
+Project-scoped tokens and tokens with a permission ceiling receive `403`.
 
 Use `POST /api/v1/users/me/password` to change your own local password.
 Send an unrestricted global bearer token and these JSON fields:

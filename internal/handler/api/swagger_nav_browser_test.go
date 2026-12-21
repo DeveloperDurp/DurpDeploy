@@ -31,16 +31,22 @@ func TestSwaggerNavigationBrowserE2E(t *testing.T) {
 	) != "true" {
 		t.Fatal("shared layout broke Swagger authorization normalization")
 	}
-	b.evaluate(
-		t,
-		`Alpine.$data(document.querySelector('#app-navbar')).theme='mocha'; true`,
-	)
 	b.wait(t, `document.documentElement.dataset.theme === 'mocha'`)
-	b.evaluate(
+	if string(
+		b.evaluate(
+			t,
+			`!document.querySelector('#app-navbar [aria-label="Toggle theme"]') && !!document.querySelector('#app-navbar [data-account-menu] a[href="/settings/profile"]')`,
+		),
+	) != "true" {
+		t.Fatal("signed-in navbar must move theme toggle into Profile")
+	}
+	f.api(
 		t,
-		`[...document.querySelectorAll('#app-navbar [aria-label="Toggle theme"]')].find(el=>el.getClientRects().length).click(); true`,
+		"PUT",
+		"/api/v1/users/me/preferences",
+		map[string]string{"theme": "light"},
+		200,
 	)
-	b.wait(t, `document.documentElement.dataset.theme === 'light'`)
 	b.navigateBackTest(t, f.baseURL+"/api/swagger/index.html")
 	b.wait(t, `window.ui && document.documentElement.dataset.theme === 'light'`)
 	b.captureNavigation(t, "swagger-shared-navigation")

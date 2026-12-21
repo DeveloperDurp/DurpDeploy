@@ -1,0 +1,162 @@
+package pages
+
+import (
+	"durpdeploy/internal/db"
+	"durpdeploy/internal/repository"
+	"durpdeploy/views/layouts"
+)
+
+templ ProfilePage(user db.User, errorMsg string, currentPath string) {
+	@layouts.Base("Profile", currentPath) {
+		@ProfileContent(user, errorMsg)
+	}
+}
+
+templ ProfileContent(user db.User, errorMsg string) {
+	{{
+		theme := repository.NormalizeTheme(user.Theme)
+		density := repository.NormalizeUIDensity(user.UiDensity)
+	}}
+	<div
+		id="profile-settings"
+		class="space-y-6"
+		data-saved-theme={ theme }
+		data-saved-density={ density }
+		x-data="profilePreferences"
+	>
+		<div>
+			<h1 class="text-[26px] font-bold leading-tight">Profile</h1>
+			<p class="mt-1.5 text-xs opacity-70">Manage your account details and display preferences.</p>
+		</div>
+		<div class="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]">
+			<section aria-labelledby="profile-account-title" class="card min-w-0 rounded-[10px] border border-base-300 bg-base-200">
+				<div class="border-b border-base-300 px-[18px] py-4">
+					<h2 id="profile-account-title" class="text-sm font-semibold">Account</h2>
+				</div>
+				<div class="px-[18px] py-4 space-y-4">
+					<dl class="space-y-3 text-sm">
+						<div>
+							<dt class="text-xs opacity-65">Name</dt>
+							<dd class="font-medium break-words mt-0.5">{ user.Name }</dd>
+						</div>
+						<div>
+							<dt class="text-xs opacity-65">Email</dt>
+							<dd class="font-mono text-xs break-all mt-0.5">{ user.Email }</dd>
+						</div>
+						<div>
+							<dt class="text-xs opacity-65">Role</dt>
+							<dd class="mt-1"><span class="badge badge-outline badge-sm capitalize">{ user.Role }</span></dd>
+						</div>
+					</dl>
+					<div class="border-t border-base-300 pt-3">
+						<a href="/settings/security" class="btn btn-outline btn-sm h-8 min-h-8 text-xs">Security settings</a>
+					</div>
+				</div>
+			</section>
+			<section aria-labelledby="profile-display-title" class="card min-w-0 rounded-[10px] border border-base-300 bg-base-200">
+				<div class="border-b border-base-300 px-[18px] py-4">
+					<h2 id="profile-display-title" class="text-sm font-semibold">Display preferences</h2>
+					<p class="mt-1 text-xs opacity-70">Saved to your account and synced across devices.</p>
+				</div>
+				<form
+					method="post"
+					action="/settings/profile"
+					hx-boost="true"
+					hx-target="#page-content"
+					hx-select="#page-content"
+					hx-select-oob="#app-navbar"
+					hx-swap="outerHTML"
+					data-toast-success="Preferences saved"
+					class="px-[18px] py-5 space-y-6"
+				>
+					if errorMsg != "" {
+						<div role="alert" class="alert alert-error text-sm" data-form-error>{ errorMsg }</div>
+					}
+					<fieldset class="space-y-2.5">
+						<legend class="text-sm font-semibold">Theme</legend>
+						<p class="text-xs opacity-70">Choose your color theme across DurpDeploy.</p>
+						<div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+							<label class="profile-choice-card">
+								<input
+									type="radio"
+									name="theme"
+									value={ repository.ThemeMocha }
+									checked?={ theme == repository.ThemeMocha }
+									class="radio radio-primary radio-sm mt-0.5 shrink-0"
+									@change="previewTheme($event.target.value)"
+								/>
+								<span class="min-w-0 flex-1">
+									<span class="flex items-center gap-2 font-semibold text-sm">
+										<svg class="w-4 h-4 shrink-0 opacity-80" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z"></path></svg>
+										Dark (Mocha)
+									</span>
+									<span class="block text-xs opacity-70 mt-0.5">Low-glare dark workspace.</span>
+								</span>
+							</label>
+							<label class="profile-choice-card">
+								<input
+									type="radio"
+									name="theme"
+									value={ repository.ThemeLight }
+									checked?={ theme == repository.ThemeLight }
+									class="radio radio-primary radio-sm mt-0.5 shrink-0"
+									@change="previewTheme($event.target.value)"
+								/>
+								<span class="min-w-0 flex-1">
+									<span class="flex items-center gap-2 font-semibold text-sm">
+										<svg class="w-4 h-4 shrink-0 opacity-80" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"></path></svg>
+										Light
+									</span>
+									<span class="block text-xs opacity-70 mt-0.5">Bright high-contrast theme.</span>
+								</span>
+							</label>
+						</div>
+					</fieldset>
+					<div class="border-t border-base-300 pt-5">
+					<fieldset class="space-y-2.5">
+						<legend class="text-sm font-semibold">Project environment layout</legend>
+						<p class="text-xs opacity-70">Choose how environments are displayed on project pages.</p>
+						<div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+							<label class="profile-choice-card">
+								<input
+									type="radio"
+									name="ui_density"
+									value={ repository.UIDensityRelaxed }
+									checked?={ density == repository.UIDensityRelaxed }
+									class="radio radio-primary radio-sm mt-0.5 shrink-0"
+								/>
+								<span class="min-w-0 flex-1">
+									<span class="flex items-center gap-2 font-semibold text-sm">
+										<svg class="w-4 h-4 shrink-0 opacity-80" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="2.5"></circle><circle cx="18" cy="6" r="2.5"></circle><path d="M8.5 6h7"></path><rect x="3" y="12" width="7" height="8" rx="1.5"></rect><rect x="14" y="12" width="7" height="8" rx="1.5"></rect></svg>
+										Relaxed
+									</span>
+									<span class="block text-xs opacity-70 mt-0.5">Pipeline stepper with connected status nodes.</span>
+								</span>
+							</label>
+							<label class="profile-choice-card">
+								<input
+									type="radio"
+									name="ui_density"
+									value={ repository.UIDensityCompact }
+									checked?={ density == repository.UIDensityCompact }
+									class="radio radio-primary radio-sm mt-0.5 shrink-0"
+								/>
+								<span class="min-w-0 flex-1">
+									<span class="flex items-center gap-2 font-semibold text-sm">
+										<svg class="w-4 h-4 shrink-0 opacity-80" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="4" rx="1"></rect><rect x="3" y="10" width="18" height="4" rx="1"></rect><rect x="3" y="16" width="18" height="4" rx="1"></rect></svg>
+										Compact
+									</span>
+									<span class="block text-xs opacity-70 mt-0.5">Slim full-width status strips for dense views.</span>
+								</span>
+							</label>
+						</div>
+					</fieldset>
+					</div>
+					<div class="flex items-center justify-end gap-2 border-t border-base-300 pt-4">
+						<button type="submit" class="btn btn-primary btn-sm">Save preferences</button>
+					</div>
+				</form>
+			</section>
+		</div>
+	</div>
+}

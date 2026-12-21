@@ -16,6 +16,14 @@ UPDATE users SET name = ?, role = ?, updated_at = unixepoch() WHERE id = ?;
 -- name: UpdateUserPassword :exec
 UPDATE users SET password_hash = ?, updated_at = unixepoch() WHERE id = ?;
 
+-- name: UpdateUserPreferences :one
+UPDATE users
+SET theme = COALESCE(sqlc.narg('theme'), theme),
+    ui_density = COALESCE(sqlc.narg('ui_density'), ui_density),
+    updated_at = unixepoch()
+WHERE id = sqlc.arg('id')
+RETURNING theme, ui_density;
+
 -- name: DeleteUser :exec
 DELETE FROM users WHERE id = ?;
 

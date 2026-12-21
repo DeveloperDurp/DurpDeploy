@@ -988,6 +988,8 @@ type User struct {
 	UpdatedAt    int64         `json:"updated_at"`
 	LastLoginAt  sql.NullInt64 `json:"last_login_at"`
 	Role         string        `json:"role"`
+	Theme        string        `json:"theme"`
+	UiDensity    string        `json:"ui_density"`
 }
 
 type Variable struct {

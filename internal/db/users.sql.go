@@ -22,7 +22,7 @@ func (q *Queries) CountAdministrators(ctx context.Context) (int64, error) {
 }
 
 const createUser = `-- name: CreateUser :one
-INSERT INTO users (email, password_hash, name, role) VALUES (?, ?, ?, ?) RETURNING id, email, password_hash, name, created_at, updated_at, last_login_at, role
+INSERT INTO users (email, password_hash, name, role) VALUES (?, ?, ?, ?) RETURNING id, email, password_hash, name, created_at, updated_at, last_login_at, role, theme, ui_density
 `
 
 type CreateUserParams struct {
@@ -49,6 +49,8 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.UpdatedAt,
 		&i.LastLoginAt,
 		&i.Role,
+		&i.Theme,
+		&i.UiDensity,
 	)
 	return i, err
 }
@@ -72,7 +74,7 @@ func (q *Queries) DeleteUser(ctx context.Context, id int64) error {
 }
 
 const getUserByEmail = `-- name: GetUserByEmail :one
-SELECT id, email, password_hash, name, created_at, updated_at, last_login_at, role FROM users WHERE email = ?
+SELECT id, email, password_hash, name, created_at, updated_at, last_login_at, role, theme, ui_density FROM users WHERE email = ?
 `
 
 func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error) {
@@ -87,12 +89,14 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error
 		&i.UpdatedAt,
 		&i.LastLoginAt,
 		&i.Role,
+		&i.Theme,
+		&i.UiDensity,
 	)
 	return i, err
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, email, password_hash, name, created_at, updated_at, last_login_at, role FROM users WHERE id = ?
+SELECT id, email, password_hash, name, created_at, updated_at, last_login_at, role, theme, ui_density FROM users WHERE id = ?
 `
 
 func (q *Queries) GetUserByID(ctx context.Context, id int64) (User, error) {
@@ -107,6 +111,8 @@ func (q *Queries) GetUserByID(ctx context.Context, id int64) (User, error) {
 		&i.UpdatedAt,
 		&i.LastLoginAt,
 		&i.Role,
+		&i.Theme,
+		&i.UiDensity,
 	)
 	return i, err
 }
@@ -164,4 +170,31 @@ type UpdateUserPasswordParams struct {
 func (q *Queries) UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) error {
 	_, err := q.db.ExecContext(ctx, updateUserPassword, arg.PasswordHash, arg.ID)
 	return err
+}
+
+const updateUserPreferences = `-- name: UpdateUserPreferences :one
+UPDATE users
+SET theme = COALESCE(?1, theme),
+    ui_density = COALESCE(?2, ui_density),
+    updated_at = unixepoch()
+WHERE id = ?3
+RETURNING theme, ui_density
+`
+
+type UpdateUserPreferencesParams struct {
+	Theme     sql.NullString `json:"theme"`
+	UiDensity sql.NullString `json:"ui_density"`
+	ID        int64          `json:"id"`
+}
+
+type UpdateUserPreferencesRow struct {
+	Theme     string `json:"theme"`
+	UiDensity string `json:"ui_density"`
+}
+
+func (q *Queries) UpdateUserPreferences(ctx context.Context, arg UpdateUserPreferencesParams) (UpdateUserPreferencesRow, error) {
+	row := q.db.QueryRowContext(ctx, updateUserPreferences, arg.Theme, arg.UiDensity, arg.ID)
+	var i UpdateUserPreferencesRow
+	err := row.Scan(&i.Theme, &i.UiDensity)
+	return i, err
 }

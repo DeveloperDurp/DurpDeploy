@@ -1,10 +1,51 @@
 package repository
 
 import (
+	"database/sql"
 	"testing"
 
 	"durpdeploy/internal/db"
 )
+
+func TestDeploymentTimestamp(t *testing.T) {
+	cases := []struct {
+		name string
+		dep  db.Deployment
+		want int64
+	}{
+		{
+			name: "prefers finished_at",
+			dep: db.Deployment{
+				CreatedAt:  100,
+				StartedAt:  sql.NullInt64{Int64: 200, Valid: true},
+				FinishedAt: sql.NullInt64{Int64: 300, Valid: true},
+			},
+			want: 300,
+		},
+		{
+			name: "falls back to started_at",
+			dep: db.Deployment{
+				CreatedAt: 100,
+				StartedAt: sql.NullInt64{Int64: 200, Valid: true},
+			},
+			want: 200,
+		},
+		{
+			name: "falls back to created_at",
+			dep: db.Deployment{
+				CreatedAt: 100,
+			},
+			want: 100,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := DeploymentTimestamp(tc.dep); got != tc.want {
+				t.Fatalf("DeploymentTimestamp() = %d, want %d", got, tc.want)
+			}
+		})
+	}
+}
 
 func TestReleaseAvailabilityAcrossDatabases(t *testing.T) {
 	forEachDeploymentCreationEngine(t, checkReleaseAvailabilityEngine)

@@ -488,9 +488,12 @@ window.showToast = (msg, type, source) => {
 };
 
 Alpine.data('navbar', () => ({
-	theme: localStorage.getItem('theme') || 'mocha',
+	theme: '',
 	init() {
+		const serverTheme = this.$el.dataset.userTheme;
+		this.theme = serverTheme || localStorage.getItem('theme') || 'mocha';
 		document.documentElement.dataset.theme = this.theme;
+		localStorage.setItem('theme', this.theme);
 		this.$watch('theme', (value) => {
 			document.documentElement.dataset.theme = value;
 			localStorage.setItem('theme', value);
@@ -534,6 +537,23 @@ function environmentFilter() {
 	};
 }
 Alpine.data('environmentFilter', environmentFilter);
+
+Alpine.data('profilePreferences', () => ({
+	savedTheme: 'mocha',
+	init() {
+		this.savedTheme = this.$el.dataset.savedTheme || 'mocha';
+		document.documentElement.dataset.theme = this.savedTheme;
+		localStorage.setItem('theme', this.savedTheme);
+	},
+	previewTheme(value) {
+		if (value === 'mocha' || value === 'light') {
+			document.documentElement.dataset.theme = value;
+		}
+	},
+	destroy() {
+		document.documentElement.dataset.theme = this.savedTheme;
+	},
+}));
 
 Alpine.data('inventorySearch', () => ({
 	query: '',
