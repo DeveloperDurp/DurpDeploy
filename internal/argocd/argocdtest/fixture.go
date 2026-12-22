@@ -37,6 +37,7 @@ type Fixture struct {
 	mu                sync.Mutex
 	app               map[string]any
 	clusterServers    []string
+	extraClusters     []argocd.Destination
 	clusterNamespaces []string
 	mode              string
 	posts             int
@@ -218,6 +219,14 @@ func (f *Fixture) SetClusterServers(servers ...string) {
 	f.clusterServers = servers
 }
 
+func (f *Fixture) AddCluster(name, server string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.extraClusters = append(f.extraClusters, argocd.Destination{
+		Name: name, Server: server,
+	})
+}
+
 func (f *Fixture) SetClusterNamespaces(namespaces ...string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -351,27 +360,31 @@ func (f *Fixture) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		items := []map[string]any{}
 		name := r.URL.Query().Get("name")
-		if name == "" || name == ClusterName {
-			for _, server := range f.clusterServers {
-				item := map[string]any{
-					"name": ClusterName, "server": server,
-				}
-				if f.mode == "namespace-scoped-cluster" {
-					item["namespaces"] = []string{destinationNamespace}
-				}
-				if f.mode == "namespace-scoped-cluster-resources" {
-					item["namespaces"] = []string{destinationNamespace}
-					item["clusterResources"] = true
-				}
-				if len(f.clusterNamespaces) > 0 {
-					item["namespaces"] = f.clusterNamespaces
-				}
-				items = append(items, item)
-				// ArgoCD's name filter returns the first registration.
-				if name != "" {
-					break
-				}
+		appendCluster := func(clusterName, server string) {
+			// ArgoCD's name filter returns the first registration.
+			if name != "" && (name != clusterName || len(items) != 0) {
+				return
 			}
+			item := map[string]any{
+				"name": clusterName, "server": server,
+			}
+			if f.mode == "namespace-scoped-cluster" {
+				item["namespaces"] = []string{destinationNamespace}
+			}
+			if f.mode == "namespace-scoped-cluster-resources" {
+				item["namespaces"] = []string{destinationNamespace}
+				item["clusterResources"] = true
+			}
+			if len(f.clusterNamespaces) > 0 {
+				item["namespaces"] = f.clusterNamespaces
+			}
+			items = append(items, item)
+		}
+		for _, server := range f.clusterServers {
+			appendCluster(ClusterName, server)
+		}
+		for _, extra := range f.extraClusters {
+			appendCluster(extra.Name, extra.Server)
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"items": items})
 		return

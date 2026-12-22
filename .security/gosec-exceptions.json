@@ -102,7 +102,7 @@
     "rule": "G101",
     "file": "internal/argocd/argocdtest/fixture.go",
     "line": "29",
-    "source_sha256": "a0a4d82a2d9215a60c6ac96a73ac4f146fc13eec3f680ea016cd0fc0e77b44c5",
+    "source_sha256": "6ff6ed1275a209d29fb8981243c1c9802bcd6904d6e931d8a601b57c83b45c7d",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "Synthetic bearer value authenticates only the isolated argocdtest HTTPS fixture. All importers are *_test.go files. It is not a running ArgoCD credential. Evidence: Fixture.New/serve and the ArgoCD repository, API, and browser tests."

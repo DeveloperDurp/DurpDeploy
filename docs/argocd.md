@@ -56,7 +56,10 @@ To roll back a database with instance bindings, restore the pre-upgrade backup a
 5. Configure the destination for each stage.
 6. Use **Manage targets** to add the remaining stages.
 
-Use different workload namespace names for stages with in-cluster addresses or registered cluster names.
+Stages on different clusters can share the same workload namespace.
+If two stages target the same cluster, use different workload namespace names.
+On one ArgoCD instance, an in-cluster destination can share a workload namespace with a distinct remote cluster.
+When two stages use separate ArgoCD instances, each instance can target its own in-cluster address in the same namespace.
 
 Create the package release once.
 On the release page, select **Deploy** and choose `dev`.

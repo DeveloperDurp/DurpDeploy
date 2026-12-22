@@ -264,7 +264,15 @@ func (r *Repository) saveArgoPackageSettings(
 	if old.ProjectID != 0 && pending != 0 && !unchanged {
 		return argocd.ErrChanged
 	}
-	if err := r.checkArgoTargetIdentity(ctx, q, target, input.Config, identity); err != nil {
+	if err := r.checkArgoTargetIdentity(
+		ctx,
+		q,
+		target,
+		input.Config,
+		identity,
+		settings.OwnerKey,
+		settings.ActiveBundleID,
+	); err != nil {
 		return err
 	}
 	if err := r.ensureArgoPackageSource(ctx, q, target, origin); err != nil {

@@ -456,7 +456,9 @@ func (r *Repository) saveExistingArgoConnection(
 		return argocd.ErrChanged
 	}
 	target := argoTargetKey{ProjectID: projectID, EnvironmentID: environmentID}
-	if err := r.checkArgoTargetIdentity(ctx, q, target, resolved.Config, identity); err != nil {
+	if err := r.checkArgoTargetIdentity(
+		ctx, q, target, resolved.Config, identity, "", "",
+	); err != nil {
 		return err
 	}
 	if old.ProjectID != 0 {
@@ -554,7 +556,20 @@ func (r *Repository) checkArgoTargetIdentity(
 	target argoTargetKey,
 	config argocd.Config,
 	identity argocd.Identity,
+	ownerKey, activeBundleID string,
 ) error {
+	var candidateServers []string
+	if identity.Destination.Server == "" && activeBundleID != "" {
+		active, recorded, err := argoBundleDestination(
+			ctx, q, target.ProjectID, ownerKey, activeBundleID,
+		)
+		if err != nil {
+			return err
+		}
+		if identity.Destination == active {
+			candidateServers = recorded
+		}
+	}
 	rows, err := q.ListArgoConnections(ctx, target.ProjectID)
 	if err != nil {
 		return err
@@ -570,28 +585,43 @@ func (r *Repository) checkArgoTargetIdentity(
 		if identity.UID != "" && identity.UID == peer.UID {
 			return ErrArgoDuplicateTarget
 		}
-		if argoDestinationConflict(identity.Destination, peer.Destination) {
-			return ErrArgoDuplicateTarget
-		}
-		active, err := argoActivePackageDestination(ctx, q, row)
+		active, activeServers, err := argoActivePackageDestination(ctx, q, row)
 		if err != nil {
 			return err
 		}
-		if argoDestinationConflict(identity.Destination, active) {
-			return ErrArgoDuplicateTarget
-		}
-		if identity.Name != peer.Name || identity.Namespace != peer.Namespace {
+		sameNamespace := identity.Destination.Namespace != "" &&
+			(identity.Destination.Namespace == peer.Destination.Namespace ||
+				identity.Destination.Namespace == active.Namespace)
+		sameApplication := identity.Name == peer.Name &&
+			identity.Namespace == peer.Namespace
+		if !sameNamespace && !sameApplication {
 			continue
 		}
 		peerConfig, err := r.argoConnectionConfig(ctx, q, row)
 		if err != nil {
 			return err
 		}
-		if argoEndpointIdentity(
+		sameController := argoEndpointIdentity(
 			peerConfig.URL,
 		) == argoEndpointIdentity(
 			config.URL,
-		) {
+		)
+		if sameApplication && sameController {
+			return ErrArgoDuplicateTarget
+		}
+		if argoDestinationConflict(
+			identity.Destination,
+			active,
+			candidateServers,
+			activeServers,
+			sameController,
+		) || (peer.Destination != active && argoDestinationConflict(
+			identity.Destination,
+			peer.Destination,
+			candidateServers,
+			nil,
+			sameController,
+		)) {
 			return ErrArgoDuplicateTarget
 		}
 	}
@@ -600,39 +630,132 @@ func (r *Repository) checkArgoTargetIdentity(
 
 func argoActivePackageDestination(
 	ctx context.Context, q *db.Queries, row db.ArgocdConnection,
-) (argocd.Destination, error) {
-	var definition argocd.ManagedDefinition
+) (argocd.Destination, []string, error) {
 	settings, err := q.GetArgoPackageConfig(ctx, db.GetArgoPackageConfigParams{
 		ProjectID: row.ProjectID, EnvironmentID: row.EnvironmentID,
 	})
 	if errors.Is(err, sql.ErrNoRows) {
-		return definition.Destination, nil
+		return argocd.Destination{}, nil, nil
 	}
 	if err != nil || settings.ActiveBundleID == "" {
-		return definition.Destination, err
+		return argocd.Destination{}, nil, err
 	}
-	bundle, err := q.GetArgoPackageBundle(ctx, settings.ActiveBundleID)
-	if err != nil {
-		return definition.Destination, err
-	}
-	if bundle.ProjectID != row.ProjectID ||
-		json.Unmarshal([]byte(bundle.DefinitionJson), &definition) != nil ||
-		definition.Owner != settings.OwnerKey {
-		return argocd.Destination{}, argocd.ErrChanged
-	}
-	return definition.Destination, nil
+	return argoBundleDestination(
+		ctx, q, row.ProjectID, settings.OwnerKey, settings.ActiveBundleID,
+	)
 }
 
-func argoDestinationConflict(left, right argocd.Destination) bool {
-	if left.Namespace == "" || left.Namespace != right.Namespace {
+func argoBundleDestination(
+	ctx context.Context,
+	q *db.Queries,
+	projectID int64,
+	ownerKey, bundleID string,
+) (argocd.Destination, []string, error) {
+	var definition argocd.ManagedDefinition
+	bundle, err := q.GetArgoPackageBundle(ctx, bundleID)
+	if err != nil {
+		return definition.Destination, nil, err
+	}
+	if bundle.ProjectID != projectID ||
+		json.Unmarshal([]byte(bundle.DefinitionJson), &definition) != nil ||
+		definition.Owner != ownerKey {
+		return argocd.Destination{}, nil, argocd.ErrChanged
+	}
+	var recorded []string
+	if definition.Destination.Server == "" &&
+		definition.Destination.Namespace != "" {
+		recorded = argoDefinitionRecordedServers(definition)
+	}
+	return definition.Destination, recorded, nil
+}
+
+func argoDefinitionRecordedServers(
+	definition argocd.ManagedDefinition,
+) []string {
+	var servers []string
+	add := func(server string) {
+		if server != "" && !slices.Contains(servers, server) {
+			servers = append(servers, server)
+		}
+	}
+	add(definition.NamespaceServer)
+	if definition.AppProject != nil {
+		add(definition.AppProject.Server)
+	}
+	if definition.AppProjectUpdate != nil {
+		add(definition.AppProjectUpdate.Server)
+	}
+	return servers
+}
+
+func argoDestinationConflict(
+	candidate, peer argocd.Destination,
+	candidateServers, peerServers []string,
+	sameController bool,
+) bool {
+	if candidate.Namespace == "" || candidate.Namespace != peer.Namespace {
 		return false
 	}
-	leftServer := argoEndpointIdentity(left.Server)
-	rightServer := argoEndpointIdentity(right.Server)
-	const inClusterServer = "https://kubernetes.default.svc:443"
-	// In-cluster addresses and registered names are relative to the controller.
-	return leftServer == rightServer || leftServer == "" || rightServer == "" ||
-		leftServer == inClusterServer || rightServer == inClusterServer
+	candidateServer := argoEndpointIdentity(candidate.Server)
+	peerServer := argoEndpointIdentity(peer.Server)
+	if candidateServer != "" && peerServer != "" {
+		return argoServerConflict(candidateServer, peerServer, sameController)
+	}
+	if sameController {
+		if candidateServer == "" && peerServer == "" {
+			return candidate.Name == "" || peer.Name == "" ||
+				candidate.Name == peer.Name
+		}
+		return true
+	}
+	// Across controllers, compare resolved server URLs (configured or
+	// recorded by a retained active bundle). Any side without a resolved
+	// server URL cannot be proven distinct from the other cluster.
+	leftServers := argoResolvedServers(candidateServer, candidateServers)
+	rightServers := argoResolvedServers(peerServer, peerServers)
+	if len(leftServers) == 0 || len(rightServers) == 0 {
+		return true
+	}
+	for _, left := range leftServers {
+		for _, right := range rightServers {
+			if argoServerConflict(left, right, false) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func argoResolvedServers(server string, recorded []string) []string {
+	if server != "" {
+		return []string{server}
+	}
+	resolved := make([]string, 0, len(recorded))
+	for _, value := range recorded {
+		if normalized := argoEndpointIdentity(value); normalized != "" {
+			resolved = append(resolved, normalized)
+		}
+	}
+	return resolved
+}
+
+func argoServerConflict(
+	leftServer, rightServer string,
+	sameController bool,
+) bool {
+	if leftServer == "" || rightServer == "" {
+		return true
+	}
+	// In-cluster addresses are relative to their ArgoCD controller.
+	if argoInClusterServer(leftServer) && argoInClusterServer(rightServer) {
+		return sameController
+	}
+	return leftServer == rightServer
+}
+
+func argoInClusterServer(server string) bool {
+	return server == "https://kubernetes.default.svc:443" ||
+		server == "https://kubernetes.default.svc.cluster.local:443"
 }
 
 func argoEndpointIdentity(address string) string {

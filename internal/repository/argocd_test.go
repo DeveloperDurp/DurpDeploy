@@ -444,3 +444,327 @@ func assertArgoSubmissionClaim(
 		}
 	}
 }
+
+func TestArgoDestinationConflict(t *testing.T) {
+	const (
+		inCluster      = "https://kubernetes.default.svc"
+		inClusterLocal = "https://kubernetes.default.svc.cluster.local"
+		dmzCluster     = "https://dmz.k8s.example:6443"
+		coreCluster    = "https://core.k8s.example:6443"
+	)
+	for _, tc := range []struct {
+		name             string
+		candidate        argocd.Destination
+		peer             argocd.Destination
+		candidateServers []string
+		peerServers      []string
+		sameController   bool
+		want             bool
+	}{
+		{
+			name: "different namespaces",
+			candidate: argocd.Destination{
+				Server: inCluster, Namespace: "authentik",
+			},
+			peer: argocd.Destination{
+				Server: inCluster, Namespace: "authentik-outpost",
+			},
+			sameController: true,
+			want:           false,
+		},
+		{
+			name:      "empty namespace",
+			candidate: argocd.Destination{Server: inCluster},
+			peer: argocd.Destination{
+				Server: inCluster, Namespace: "authentik",
+			},
+			sameController: true,
+			want:           false,
+		},
+		{
+			name: "same controller in-cluster and remote cluster",
+			candidate: argocd.Destination{
+				Server: inCluster, Namespace: "authentik",
+			},
+			peer: argocd.Destination{
+				Server: dmzCluster, Namespace: "authentik",
+			},
+			sameController: true,
+			want:           false,
+		},
+		{
+			name: "different controllers in-cluster and remote cluster",
+			candidate: argocd.Destination{
+				Server: inCluster, Namespace: "authentik",
+			},
+			peer: argocd.Destination{
+				Server: dmzCluster, Namespace: "authentik",
+			},
+			sameController: false,
+			want:           false,
+		},
+		{
+			name: "same controller both in-cluster",
+			candidate: argocd.Destination{
+				Server: inCluster, Namespace: "authentik",
+			},
+			peer: argocd.Destination{
+				Server: inCluster + ":443/", Namespace: "authentik",
+			},
+			sameController: true,
+			want:           true,
+		},
+		{
+			name: "same controller in-cluster cluster.local alias",
+			candidate: argocd.Destination{
+				Server: inCluster, Namespace: "authentik",
+			},
+			peer: argocd.Destination{
+				Server: inClusterLocal, Namespace: "authentik",
+			},
+			sameController: true,
+			want:           true,
+		},
+		{
+			name: "different controllers both in-cluster",
+			candidate: argocd.Destination{
+				Server: inCluster, Namespace: "authentik",
+			},
+			peer: argocd.Destination{
+				Server: inCluster, Namespace: "authentik",
+			},
+			sameController: false,
+			want:           false,
+		},
+		{
+			name: "same external server different spelling",
+			candidate: argocd.Destination{
+				Server: "https://k8s.example", Namespace: "authentik",
+			},
+			peer: argocd.Destination{
+				Server: "https://K8S.example:443/", Namespace: "authentik",
+			},
+			sameController: false,
+			want:           true,
+		},
+		{
+			name: "different external servers",
+			candidate: argocd.Destination{
+				Server: coreCluster, Namespace: "authentik",
+			},
+			peer: argocd.Destination{
+				Server: dmzCluster, Namespace: "authentik",
+			},
+			sameController: true,
+			want:           false,
+		},
+		{
+			name: "same controller distinct cluster names",
+			candidate: argocd.Destination{
+				Name: "in-cluster", Namespace: "authentik",
+			},
+			peer: argocd.Destination{
+				Name: "dmz", Namespace: "authentik",
+			},
+			sameController: true,
+			want:           false,
+		},
+		{
+			name: "same controller distinct cluster names with active recorded server",
+			candidate: argocd.Destination{
+				Name: "in-cluster", Namespace: "authentik",
+			},
+			peer: argocd.Destination{
+				Name: "dmz", Namespace: "authentik",
+			},
+			peerServers:    []string{dmzCluster},
+			sameController: true,
+			want:           false,
+		},
+		{
+			name: "same controller identical cluster name",
+			candidate: argocd.Destination{
+				Name: "dmz", Namespace: "authentik",
+			},
+			peer: argocd.Destination{
+				Name: "dmz", Namespace: "authentik",
+			},
+			sameController: true,
+			want:           true,
+		},
+		{
+			name: "same controller unresolved name and server",
+			candidate: argocd.Destination{
+				Server: inCluster, Namespace: "authentik",
+			},
+			peer: argocd.Destination{
+				Name: "in-cluster", Namespace: "authentik",
+			},
+			sameController: true,
+			want:           true,
+		},
+		{
+			name: "same controller server candidate and named peer with recorded server",
+			candidate: argocd.Destination{
+				Server: dmzCluster, Namespace: "authentik",
+			},
+			peer: argocd.Destination{
+				Name: "dmz", Namespace: "authentik",
+			},
+			peerServers:    []string{dmzCluster},
+			sameController: true,
+			want:           true,
+		},
+		{
+			name: "different controllers unresolved named candidate against recorded server",
+			candidate: argocd.Destination{
+				Name: "dmz-alias", Namespace: "authentik",
+			},
+			peer: argocd.Destination{
+				Name: "dmz", Namespace: "authentik",
+			},
+			peerServers:    []string{dmzCluster},
+			sameController: false,
+			want:           true,
+		},
+		{
+			name: "different controllers unresolved named candidate against server",
+			candidate: argocd.Destination{
+				Name: "registered", Namespace: "authentik",
+			},
+			peer: argocd.Destination{
+				Server: coreCluster, Namespace: "authentik",
+			},
+			sameController: false,
+			want:           true,
+		},
+		{
+			name: "different controllers server candidate against unresolved peer without recorded server",
+			candidate: argocd.Destination{
+				Server: coreCluster, Namespace: "authentik",
+			},
+			peer: argocd.Destination{
+				Name: "dmz", Namespace: "authentik",
+			},
+			sameController: false,
+			want:           true,
+		},
+		{
+			name: "different controllers matching server candidate against active recorded server",
+			candidate: argocd.Destination{
+				Server: dmzCluster + "/", Namespace: "authentik",
+			},
+			peer: argocd.Destination{
+				Name: "dmz", Namespace: "authentik",
+			},
+			peerServers:    []string{dmzCluster},
+			sameController: false,
+			want:           true,
+		},
+		{
+			name: "different controllers distinct server candidate against active recorded server",
+			candidate: argocd.Destination{
+				Server: coreCluster, Namespace: "authentik",
+			},
+			peer: argocd.Destination{
+				Name: "dmz", Namespace: "authentik",
+			},
+			peerServers:    []string{dmzCluster},
+			sameController: false,
+			want:           false,
+		},
+		{
+			name: "different controllers in-cluster candidate against active in-cluster recorded server",
+			candidate: argocd.Destination{
+				Server: inCluster, Namespace: "authentik",
+			},
+			peer: argocd.Destination{
+				Name: "in-cluster", Namespace: "authentik",
+			},
+			peerServers:    []string{inCluster},
+			sameController: false,
+			want:           false,
+		},
+		{
+			name: "different controllers active named candidate against distinct server peer",
+			candidate: argocd.Destination{
+				Name: "dmz", Namespace: "authentik",
+			},
+			peer: argocd.Destination{
+				Server: coreCluster, Namespace: "authentik",
+			},
+			candidateServers: []string{dmzCluster},
+			sameController:   false,
+			want:             false,
+		},
+		{
+			name: "different controllers active named candidate against matching server peer",
+			candidate: argocd.Destination{
+				Name: "dmz", Namespace: "authentik",
+			},
+			peer: argocd.Destination{
+				Server: dmzCluster + "/", Namespace: "authentik",
+			},
+			candidateServers: []string{dmzCluster},
+			sameController:   false,
+			want:             true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := argoDestinationConflict(
+				tc.candidate,
+				tc.peer,
+				tc.candidateServers,
+				tc.peerServers,
+				tc.sameController,
+			); got != tc.want {
+				t.Fatalf(
+					"argoDestinationConflict(%+v, %+v, %v, %v, %v) = %v, want %v",
+					tc.candidate,
+					tc.peer,
+					tc.candidateServers,
+					tc.peerServers,
+					tc.sameController,
+					got,
+					tc.want,
+				)
+			}
+			if got := argoDestinationConflict(
+				tc.peer,
+				tc.candidate,
+				tc.peerServers,
+				tc.candidateServers,
+				tc.sameController,
+			); got != tc.want {
+				t.Fatalf(
+					"symmetric argoDestinationConflict(%+v, %+v, %v, %v, %v) = %v, want %v",
+					tc.peer,
+					tc.candidate,
+					tc.peerServers,
+					tc.candidateServers,
+					tc.sameController,
+					got,
+					tc.want,
+				)
+			}
+		})
+	}
+}
+
+func TestArgoDefinitionRecordedServers(t *testing.T) {
+	const (
+		first  = "https://dmz.k8s.example:6443"
+		second = "https://other.k8s.example:6443"
+	)
+	got := argoDefinitionRecordedServers(argocd.ManagedDefinition{
+		NamespaceServer: first,
+		AppProject:      &argocd.ManagedAppProject{Server: first},
+		AppProjectUpdate: &argocd.ManagedAppProjectUpdate{
+			Server: second,
+		},
+	})
+	if len(got) != 2 || got[0] != first || got[1] != second {
+		t.Fatalf("argoDefinitionRecordedServers() = %v, want [%s %s]",
+			got, first, second)
+	}
+}
