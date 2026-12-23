@@ -24,6 +24,21 @@ type ReleaseStep struct {
 	ApprovalArtifactPath    string   `json:"approval_artifact_path"`
 	RequiresPreviousStaging *bool    `json:"requires_previous_staging,omitempty"`
 	VariableNames           []string `json:"variable_names"`
+
+	ApprovalReviewFormat      string `json:"approval_review_format"`
+	SkipApprovalWhenNoChanges bool   `json:"skip_approval_when_no_changes"`
+}
+
+templ terraformApprovalPolicy(step ReleaseStep) {
+	if step.ApprovalReviewFormat == "terraform" {
+		<span class="block text-sm">
+			if step.SkipApprovalWhenNoChanges {
+				Skip approval when the Terraform plan has no changes.
+			} else {
+				This step requires approval for every Terraform plan.
+			}
+		</span>
+	}
 }
 
 func (s ReleaseStep) RequiresStagingFromPrevious() bool {
@@ -324,6 +339,7 @@ templ ReleaseDetail(project db.Project, release db.Release, variables []db.Relea
 							</tr>
 							<tr class="block md:table-row">
 								<td colspan="4" class="block md:table-cell">
+									@terraformApprovalPolicy(step)
 									<details class="min-w-0" data-release-script data-release-script-index={ strconv.Itoa(index) }>
 										<summary class="cursor-pointer text-primary min-h-12 py-3 break-all">View full script: { step.Name }</summary>
 										<dl class="space-y-1 pb-2 text-sm">

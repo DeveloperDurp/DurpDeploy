@@ -16,7 +16,6 @@ import (
 const (
 	ArtifactDecisionManual             = "manual"
 	ArtifactDecisionAutomaticNoChanges = "automatic_no_changes"
-	ArtifactDecisionReasonNoChanges    = "terraform_plan_no_changes"
 	AuditActionArtifactApprovalSkipped = "artifact_approval_skipped"
 )
 
@@ -302,7 +301,7 @@ func (r *Repository) AutoApproveNoChangeArtifact(
 					StepIndex:      stepIndex,
 					Revision:       revision,
 					ArtifactSha256: checksum,
-					DecisionReason: ArtifactDecisionReasonNoChanges,
+					DecisionReason: gate.ClassificationReason,
 					Now:            now,
 					ApprovedAt:     sql.NullInt64{Int64: now, Valid: true},
 				},
@@ -380,7 +379,7 @@ func recordArtifactApprovalSkippedAudit(
 		NoChangeClassification: artifact.ClassificationNoChanges,
 		ClassificationReason:   classificationReason,
 		DecisionKind:           ArtifactDecisionAutomaticNoChanges,
-		DecisionReason:         ArtifactDecisionReasonNoChanges,
+		DecisionReason:         classificationReason,
 	})
 	if err != nil {
 		return err

@@ -3289,7 +3289,8 @@
         "tags": [
           "deployments"
         ],
-        "summary": "List checksum-bound artifact reviews. Sensitive contents are omitted.",
+        "summary": "List artifact reviews and approval settings for this deployment.",
+        "description": "Check skip_approval_when_no_changes and classification_reason to see why a plan requires approval. The response omits sensitive contents.",
         "operationId": "listArtifactGates",
         "parameters": [
           {
@@ -17116,6 +17117,11 @@
         "sha256": {
           "type": "string",
           "x-go-name": "SHA256"
+        },
+        "skip_approval_when_no_changes": {
+          "description": "The deployment snapshot can differ from the refreshed release.",
+          "type": "boolean",
+          "x-go-name": "SkipApprovalWhenNoChanges"
         },
         "status": {
           "type": "string",

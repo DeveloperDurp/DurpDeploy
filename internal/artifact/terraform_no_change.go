@@ -10,6 +10,7 @@ const (
 
 const (
 	ReasonTerraformPlanNoChanges  = "terraform_plan_no_changes"
+	ReasonOpenTofuPlanNoChanges   = "opentofu_plan_no_changes"
 	ReasonPlanApplyable           = "plan_applyable"
 	ReasonResourceChangesPresent  = "resource_changes_present"
 	ReasonResourceMoved           = "resource_moved"
@@ -56,6 +57,7 @@ const (
 	topBitComplete
 	topBitErrored
 	topBitApplyable
+	topBitOpenTofuExitCode
 	topBitResourceChanges
 	topBitOutputChanges
 	topBitResourceDrift
@@ -67,7 +69,6 @@ type terraformNoChangeClassifier struct {
 	seenTop uint32
 
 	formatVersion string
-	hasFormat     bool
 
 	hasComplete  bool
 	complete     bool
@@ -118,13 +119,22 @@ func (c *terraformNoChangeClassifier) result() GateClassification {
 			Reason:         c.indeterminateReason,
 		}
 	}
-	if !c.hasFormat || c.formatVersion != "1.2" {
+	if c.formatVersion != "1.2" {
 		return GateClassification{
 			Classification: ClassificationIndeterminate,
 			Reason:         ReasonUnsupportedFormat,
 		}
 	}
-	if !c.hasComplete || !c.hasErrored || !c.hasApplyable {
+	// OpenTofu omits complete and applyable. Only use the producer's
+	// explicit -detailed-exitcode result for this pair of missing flags.
+	openTofu := c.seenTop&topBitOpenTofuExitCode != 0
+	if openTofu && (c.hasComplete || c.hasApplyable) {
+		return GateClassification{
+			Classification: ClassificationIndeterminate,
+			Reason:         ReasonInvalidStatusFlag,
+		}
+	}
+	if !c.hasErrored || (!openTofu && (!c.hasComplete || !c.hasApplyable)) {
 		return GateClassification{
 			Classification: ClassificationIndeterminate,
 			Reason:         ReasonMissingStatusFlags,
@@ -136,7 +146,7 @@ func (c *terraformNoChangeClassifier) result() GateClassification {
 			Reason:         ReasonPlanErrored,
 		}
 	}
-	if !c.complete {
+	if !openTofu && !c.complete {
 		return GateClassification{
 			Classification: ClassificationIndeterminate,
 			Reason:         ReasonPlanIncomplete,
@@ -151,9 +161,13 @@ func (c *terraformNoChangeClassifier) result() GateClassification {
 			Reason:         c.changeReason,
 		}
 	}
+	reason := ReasonTerraformPlanNoChanges
+	if openTofu {
+		reason = ReasonOpenTofuPlanNoChanges
+	}
 	return GateClassification{
 		Classification: ClassificationNoChanges,
-		Reason:         ReasonTerraformPlanNoChanges,
+		Reason:         reason,
 	}
 }
 
@@ -234,6 +248,7 @@ func (s *reviewJSON) classifyTopField(
 		"complete",
 		"errored",
 		"applyable",
+		"opentofu_plan_exit_code",
 		"output_changes",
 		"resource_drift",
 		"deferred_changes",
@@ -272,6 +287,18 @@ func (s *reviewJSON) classifyTopField(
 		return s.classifyBoolTopField(
 			key, "applyable", topBitApplyable, c, &c.hasApplyable, &c.applyable,
 		)
+	case "opentofu_plan_exit_code":
+		c.recordTopKey(key, "opentofu_plan_exit_code", topBitOpenTofuExitCode)
+		// Only a single JSON digit can be a successful detailed exit code.
+		var code int
+		omitted, err := s.decodeBounded(&code, 1)
+		if omitted || (code != 0 && code != 2) {
+			c.markIndeterminate(ReasonInvalidStatusFlag)
+		} else if code == 2 {
+			// Let result use the generic reason only if no specific change was found.
+			c.applyable = true
+		}
+		return err
 	case "output_changes":
 		c.recordTopKey(key, "output_changes", topBitOutputChanges)
 		return s.classifyOutputChanges(c)

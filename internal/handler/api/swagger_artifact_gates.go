@@ -7,7 +7,9 @@ import (
 
 // swagger:route GET /deployments/{id}/artifact-gates deployments listArtifactGates
 //
-// List checksum-bound artifact reviews. Sensitive contents are omitted.
+// List artifact reviews and approval settings for this deployment.
+//
+// Check skip_approval_when_no_changes and classification_reason to see why a plan requires approval. The response omits sensitive contents.
 //
 // Security:
 //   bearer:

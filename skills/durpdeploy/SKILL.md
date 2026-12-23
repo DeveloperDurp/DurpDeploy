@@ -1960,10 +1960,20 @@ gates use `approval_artifact_path`, `approval_review_path`, and
 `skip_approval_when_no_changes: true` on non-gated steps, `summary` gates,
 agent steps, and runbooks. Release and deployment snapshots preserve this
 setting.
+After a step edit, refresh the release and start a new deployment.
+**Re-run** keeps the original deployment steps.
 
-When enabled, the server skips manual artifact approval after cleanup if the
-`format_version: "1.2"` Terraform plan reports `complete: true`, `errored: false`,
-and `applyable: false`. All resource and output actions must be `["no-op"]`,
+Automatic approval requires `format_version: "1.2"` and `errored: false`.
+Terraform must report `complete: true` and `applyable: false`.
+OpenTofu 1.13 omits both fields.
+For OpenTofu, add the numeric `tofu plan -detailed-exitcode` result to the saved plan review as `opentofu_plan_exit_code`.
+Only exit code `0` permits automatic approval.
+Exit code `2` requires approval.
+For other exit codes, fail the producer step.
+Never infer the result from log text or resource counts.
+If the gate reports `missing_status_flags`, check the plan producer and the review JSON.
+
+All resource and output actions must be `["no-op"]`,
 with no drift, moves, imports, deferred changes, or failed checks. The server
 continues the deployment with the exact saved artifact and sets
 `decision_kind: "automatic_no_changes"` with no human approver. It also records
@@ -1996,7 +2006,8 @@ Sparse staging files are rejected before export.
 Runtime staging capacity, scratch capacity, disk space, and memory still constrain execution.
 If approval publication fails, the generation step reports `failed`.
 Read the `Artifact approval failed:` diagnostic in `GET /api/v1/deployments/{id}/logs.txt`.
-`GET /api/v1/deployments/{id}/artifact-gates` returns counts, checksums,
+Read `skip_approval_when_no_changes` in `GET /api/v1/deployments/{id}/artifact-gates` to check the deployment snapshot.
+The endpoint also returns counts, checksums,
 revision, expiry, status, `no_change_classification`, `classification_reason`,
 `decision_kind`, `decision_reason`, and approver metadata, including
 `decision_ready` (true only while the deployment is waiting for a decision

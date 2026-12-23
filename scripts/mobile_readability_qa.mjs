@@ -723,14 +723,12 @@ async function mobileInteractionFailure(page, target, viewport) {
 			if (usesMobileLayout(target, viewport)) {
 				const summary = page.locator("[data-mobile-nav] > summary");
 				const panel = page.locator("[data-mobile-nav] > ul");
-				const themeToggle = page.locator(
-					"[data-mobile-nav] > ul > li > button",
-				);
+				const account = panel.locator("[data-account-menu] > summary");
 				if (
 					(await menu.count()) !== 1 ||
 					(await summary.count()) !== 1 ||
 					(await panel.count()) !== 1 ||
-					(await themeToggle.count()) !== 1
+					(await account.count()) !== 1
 				) {
 					return "navbar mobile controls are missing or ambiguous";
 				}
@@ -739,27 +737,13 @@ async function mobileInteractionFailure(page, target, viewport) {
 				}
 				await summary.focus();
 				await summary.press("Space");
-				await panel.waitFor({ state: "visible", timeout: 2_000 });
-				if (!(await themeToggle.isVisible())) {
-					return "navbar mobile theme control is not visible";
-				}
-				const beforeTheme = await page
-					.locator("html")
-					.getAttribute("data-theme");
-				await themeToggle.click();
-				const afterTheme = await page
-					.locator("html")
-					.getAttribute("data-theme");
+				await account.click({ trial: true, timeout: 2_000 });
 				const bounds = await panel.evaluate((element) => {
 					const rect = element.getBoundingClientRect();
 					return { left: rect.left, right: rect.right, width: innerWidth };
 				});
-				if (
-					beforeTheme === afterTheme ||
-					bounds.left < 0 ||
-					bounds.right > bounds.width
-				) {
-					return "navbar menu did not toggle the theme or stay right-aligned";
+				if (bounds.left < 0 || bounds.right > bounds.width) {
+					return "navbar menu extends outside the viewport";
 				}
 				await writeNavbarScreenshot(page, viewport, "open");
 				await page.keyboard.press("Escape");
@@ -771,6 +755,19 @@ async function mobileInteractionFailure(page, target, viewport) {
 				if (await menu.evaluate((element) => element.open)) {
 					return "navbar menu did not close on outside click";
 				}
+				await summary.click();
+				await account.click();
+				await panel.locator('a[href="/settings/profile"]').click();
+				const html = page.locator("html");
+				const nextTheme =
+					(await html.getAttribute("data-theme")) === "mocha" ? "light" : "mocha";
+				await page
+					.locator(`#profile-settings input[name="theme"][value="${nextTheme}"]`)
+					.check();
+				if ((await html.getAttribute("data-theme")) !== nextTheme) {
+					return "mobile Profile did not preview the selected theme";
+				}
+				await page.goBack();
 				return null;
 			}
 			if ((await menu.count()) !== 1) {

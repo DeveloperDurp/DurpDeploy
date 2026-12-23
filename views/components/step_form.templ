@@ -503,6 +503,17 @@ func stepReviewFormatValue(raw string) string {
 	}
 }
 
+templ PlanApprovalHelp() {
+	<p class="text-sm opacity-80" x-cloak x-show="kind !== 'ansible' && reviewFormat === 'terraform'">
+		Automatic approval requires the full plan JSON (format 1.2) with <code>errored=false</code>.
+		Terraform must report <code>complete=true</code> and <code>applyable=false</code>.
+		For OpenTofu, include the numeric result of <code>tofu plan -detailed-exitcode</code> as <code>opentofu_plan_exit_code</code>.
+		Only exit code 0 can skip approval.
+		Changes, drift, failed checks, and incomplete results require review.
+		The server trusts the step to describe the saved plan accurately.
+	</p>
+}
+
 templ StepArtifactFields(step db.Step, isNew bool) {
 	<fieldset class="space-y-3 xl:col-span-7" x-cloak x-show="executionTarget === 'local'" x-bind:disabled="executionTarget !== 'local'">
 		<details
@@ -525,7 +536,7 @@ templ StepArtifactFields(step db.Step, isNew bool) {
 				<span>Skip approval when the Terraform plan has no changes</span>
 			</span>
 		</label>
-		<p class="text-sm opacity-80" x-cloak x-show="kind !== 'ansible' && reviewFormat === 'terraform'">Automatic continuation uses the step-supplied Terraform show JSON (format_version 1.2 with complete=true, errored=false, applyable=false, and only no-op resource and output changes). Checksums bind the saved files together but do not independently verify the plan; plans with changes, output changes, drift, moves, imports, failed checks, or missing flags still require manual approval.</p>
+		@PlanApprovalHelp()
 		<p class="text-sm">Paths are relative to DURPDEPLOY_STAGE_DIR. A gate pauses after this step; subsequent steps use DURPDEPLOY_APPROVED_DIR. Gated deployments require local execution and zero retries.</p>
 		</details>
 	</fieldset>

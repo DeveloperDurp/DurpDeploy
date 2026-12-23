@@ -114,7 +114,7 @@ func (s *reviewJSON) skip() error {
 	}
 }
 
-func (s *reviewJSON) decodePreview(target any, limit int) (bool, error) {
+func (s *reviewJSON) decodeBounded(target any, limit int) (bool, error) {
 	if err := s.space(); err != nil {
 		return false, err
 	}

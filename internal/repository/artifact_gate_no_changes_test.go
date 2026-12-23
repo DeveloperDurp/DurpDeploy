@@ -175,7 +175,7 @@ func TestArtifactGateAutoApproveNoChangesAcrossDatabases(t *testing.T) {
 		}
 		if gate.Status != "approved" ||
 			gate.DecisionKind != ArtifactDecisionAutomaticNoChanges ||
-			gate.DecisionReason != ArtifactDecisionReasonNoChanges ||
+			gate.DecisionReason != artifact.ReasonTerraformPlanNoChanges ||
 			gate.ApprovedBy.Valid || !gate.ApprovedAt.Valid {
 			t.Fatalf("unexpected gate row: %+v", gate)
 		}

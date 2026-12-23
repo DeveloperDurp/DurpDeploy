@@ -303,6 +303,51 @@ func TestTerraformNoChangeClassifier(t *testing.T) {
 	}
 }
 
+func TestOpenTofuPlanClassification(t *testing.T) {
+	const plan = `{"format_version":"1.2","terraform_version":"1.13.12",` +
+		`"planned_values":{"root_module":{}},"configuration":{"root_module":{}},` +
+		`"timestamp":"2026-12-23T00:00:00Z",`
+	const ok = `"errored":false,"opentofu_plan_exit_code":0`
+	const changed = `"errored":false,"opentofu_plan_exit_code":2`
+	const output = `"output_changes":{"out":{"actions":["update"]}}`
+	for _, tc := range []struct {
+		fields, classification, reason string
+	}{
+		{ok, ClassificationNoChanges, ReasonOpenTofuPlanNoChanges},
+		{`"errored":false`, ClassificationIndeterminate, ReasonMissingStatusFlags},
+		{`"opentofu_plan_exit_code":0`, ClassificationIndeterminate, ReasonMissingStatusFlags},
+		{`"errored":true,"opentofu_plan_exit_code":0`, ClassificationIndeterminate, ReasonPlanErrored},
+		{changed, ClassificationChanges, ReasonPlanApplyable},
+		{changed + "," + output, ClassificationChanges, ReasonOutputChangesPresent},
+		{output + "," + changed, ClassificationChanges, ReasonOutputChangesPresent},
+		{ok + `,"complete":false`, ClassificationIndeterminate, ReasonInvalidStatusFlag},
+		{ok + `,"applyable":true`, ClassificationIndeterminate, ReasonInvalidStatusFlag},
+		{ok + `,"opentofu_plan_exit_code":0`, ClassificationIndeterminate, ReasonDuplicateField},
+		{ok + `,"resource_changes":[{"change":{"actions":["read"]}}]`, ClassificationChanges, ReasonResourceChangesPresent},
+		{ok + "," + output, ClassificationChanges, ReasonOutputChangesPresent},
+		{ok + `,"resource_drift":[{}]`, ClassificationChanges, ReasonResourceDriftPresent},
+		{ok + `,"checks":[{"status":"unknown"}]`, ClassificationChanges, ReasonChecksNotPassed},
+	} {
+		_, got, err := ParseGateReviewWithClassificationReader(
+			strings.NewReader(plan+tc.fields+"}"), "terraform",
+		)
+		if err != nil || got.Classification != tc.classification ||
+			got.Reason != tc.reason {
+			t.Errorf("%s: got %+v, %v", tc.fields, got, err)
+		}
+	}
+	for _, code := range []string{"null", "false", `"0"`, "1", "-1", "0.0", "[]"} {
+		raw := plan + `"errored":false,"opentofu_plan_exit_code":` + code + "}"
+		_, got, err := ParseGateReviewWithClassificationReader(
+			strings.NewReader(raw), "terraform",
+		)
+		if err != nil || got.Classification != ClassificationIndeterminate ||
+			got.Reason != ReasonInvalidStatusFlag {
+			t.Errorf("exit code %s: got %+v, %v", code, got, err)
+		}
+	}
+}
+
 func TestTerraformNoChangeClassifierRejectsMalformedAndTrailing(t *testing.T) {
 	for _, raw := range []string{
 		`{"format_version":"1.2","complete":true,"errored":false,"applyable":false} {}`,

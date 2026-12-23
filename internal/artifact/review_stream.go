@@ -54,7 +54,7 @@ func (s *reviewJSON) terraform(
 				if isStr {
 					version = val
 					if ok {
-						classifier.formatVersion, classifier.hasFormat = val, true
+						classifier.formatVersion = val
 					}
 				} else if !isNull {
 					return ErrGateConfig
@@ -392,7 +392,7 @@ func (s *reviewJSON) resourceValue(
 		return s.skip()
 	}
 	*target = nil
-	omitted, err := s.decodePreview(target, previewValueBytes)
+	omitted, err := s.decodeBounded(target, previewValueBytes)
 	resource.markOmitted(field, omitted)
 	return err
 }
@@ -407,7 +407,7 @@ func (s *reviewJSON) resourceAddress(resource *terraformResource) error {
 	if b, _ := s.peek(); b != '"' {
 		return ErrGateConfig
 	}
-	omitted, err := s.decodePreview(&resource.Address, previewAddressBytes)
+	omitted, err := s.decodeBounded(&resource.Address, previewAddressBytes)
 	resource.markOmitted("address", omitted)
 	if omitted {
 		resource.Address = terraformOmitted

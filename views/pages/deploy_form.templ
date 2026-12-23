@@ -546,6 +546,7 @@ templ DeployStepSelection(release *db.Release) {
 									<span class="badge badge-ghost badge-xs">Independent staging</span>
 								}
 							</span>
+							@terraformApprovalPolicy(step)
 							<span class="block text-xs opacity-75">
 								if protectedStart >= 0 && i >= protectedStart {
 									Part of the protected artifact approval segment (steps { strconv.Itoa(protectedStart + 1) }–{ strconv.Itoa(len(steps)) }).

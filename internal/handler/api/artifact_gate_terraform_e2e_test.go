@@ -132,11 +132,8 @@ test -f .terraform.lock.hcl
 dd if=/dev/zero of=/tmp/scratch bs=1M count=70
 terraform apply -input=false "$DURPDEPLOY_APPROVED_DIR/context/tfplan"`,
 	}, 201)
-	deployment := verificationDeploy(
-		t,
-		f,
-		verificationRelease(t, f, "terraform-network"),
-	)
+	release := verificationRelease(t, f, "terraform-network")
+	deployment := verificationDeploy(t, f, release)
 	f.completion(t, deployment.ID, events.ArtifactAwaitingApproval)
 	var gates []pages.ArtifactGateInfo
 	if err := json.Unmarshal(
@@ -186,9 +183,8 @@ terraform apply -input=false "$DURPDEPLOY_APPROVED_DIR/context/tfplan"`,
 	f.completion(t, deployment.ID, events.DeploymentSucceeded)
 	verifyTerraformGateBackendResult(t, f, deployment.ID, &backendState)
 
-	// Re-running with skip_approval_when_no_changes enabled against the now-
-	// converged state must classify Terraform's real show JSON as no_changes
-	// and continue automatically without manual approval.
+	// Enable the toggle and refresh the same release. A new deployment
+	// must continue automatically against the now-converged state.
 	var steps []struct {
 		ID   int64  `json:"id"`
 		Name string `json:"name"`
@@ -248,11 +244,17 @@ cp -a /tmp/context "$DURPDEPLOY_STAGE_DIR/context"`,
 		},
 		200,
 	)
-	noopDeploy := verificationDeploy(
+	refresh := fmt.Sprintf("%s/releases/%d/refresh", f.base(), release.ID)
+	f.api(t, "POST", refresh, nil, 200)
+	decodeLifecycleTest(
 		t,
-		f,
-		verificationRelease(t, f, "terraform-network-noop"),
+		f.api(t, "GET", gateAPIPath(deployment.ID), nil, 200),
+		&gates,
 	)
+	if len(gates) != 1 || gates[0].SkipApprovalWhenNoChanges {
+		t.Fatal("refresh changed the previous deployment's approval setting")
+	}
+	noopDeploy := verificationDeploy(t, f, release)
 	// Automatic approval runs plan and apply in one wait. Give each
 	// the same budget as the two separate waits above.
 	f.completionTimeout *= 2
@@ -264,7 +266,8 @@ cp -a /tmp/context "$DURPDEPLOY_STAGE_DIR/context"`,
 	); err != nil || len(noopGates) != 1 {
 		t.Fatalf("noop gates=%+v err=%v", noopGates, err)
 	}
-	if noopGates[0].NoChangeClassification != artifact.ClassificationNoChanges ||
+	if !noopGates[0].SkipApprovalWhenNoChanges ||
+		noopGates[0].NoChangeClassification != artifact.ClassificationNoChanges ||
 		noopGates[0].DecisionKind != repository.ArtifactDecisionAutomaticNoChanges ||
 		noopGates[0].ApprovedBy != 0 {
 		t.Fatalf("real terraform no-change gate=%+v", noopGates[0])

@@ -30,13 +30,31 @@ const (
 	tfChangedPlanJSON   = `{"format_version":"1.2","terraform_version":"1.13.5","complete":true,"errored":false,"applyable":true,"resource_changes":[{"address":"terraform_data.demo","change":{"actions":["create"]}}]}`
 	tfOutputOnlyJSON    = `{"format_version":"1.2","terraform_version":"1.13.5","complete":true,"errored":false,"applyable":true,"resource_changes":[],"output_changes":{"endpoint":{"actions":["update"],"before":"a","after":"b"}}}`
 	tfIndeterminateJSON = `{"format_version":"1.2","resource_changes":[]}`
+	tofuPlanJSON        = `{"format_version":"1.2","terraform_version":"1.13.13","planned_values":{"root_module":{}},"configuration":{"root_module":{}},"timestamp":"2026-12-23T00:00:00Z","errored":false}`
 )
 
 func TestArtifactGateNoChangesAPIWebE2E(t *testing.T) {
 	t.Run("toggle persistence and validation", testNoChangeTogglePersistence)
 	t.Run(
 		"enabled no-change continues with exact artifact",
-		testNoChangeAutoContinue,
+		func(t *testing.T) {
+			testNoChangeAutoContinue(
+				t,
+				tfNoChangePlanJSON,
+				artifact.ReasonTerraformPlanNoChanges,
+			)
+		},
+	)
+	t.Run(
+		"OpenTofu detailed exit code confirms no changes",
+		func(t *testing.T) {
+			plan := `{"opentofu_plan_exit_code":0,` + tofuPlanJSON[1:]
+			testNoChangeAutoContinue(
+				t,
+				plan,
+				artifact.ReasonOpenTofuPlanNoChanges,
+			)
+		},
 	)
 	t.Run(
 		"disabled no-change waits for manual approval",
@@ -469,12 +487,13 @@ func addPlanApplySteps(
 	}, 201)
 }
 
-func testNoChangeAutoContinue(t *testing.T) {
+func testNoChangeAutoContinue(t *testing.T, plan, reason string) {
+	t.Helper()
 	f := newArtifactE2E(t)
 	planScript := fmt.Sprintf(`set -eu
 printf 'exact-no-change-plan-bytes' > "$DURPDEPLOY_STAGE_DIR/tfplan"
 printf '%%s' '%s' > "$DURPDEPLOY_STAGE_DIR/review.json"
-`, tfNoChangePlanJSON)
+`, plan)
 	applyScript := `set -eu
 test "$(cat "$DURPDEPLOY_APPROVED_DIR/tfplan")" = exact-no-change-plan-bytes
 echo continuation-consumed-exact-plan`
@@ -493,10 +512,11 @@ echo continuation-consumed-exact-plan`
 	}
 	gate := gates[0]
 	if gate.Status != "approved" ||
+		!gate.SkipApprovalWhenNoChanges ||
 		gate.NoChangeClassification != artifact.ClassificationNoChanges ||
-		gate.ClassificationReason != artifact.ReasonTerraformPlanNoChanges ||
+		gate.ClassificationReason != reason ||
 		gate.DecisionKind != repository.ArtifactDecisionAutomaticNoChanges ||
-		gate.DecisionReason != repository.ArtifactDecisionReasonNoChanges ||
+		gate.DecisionReason != reason ||
 		gate.ApprovedBy != 0 ||
 		gate.ApprovedAt == 0 ||
 		gate.ReviewVerified ||
@@ -529,30 +549,35 @@ echo continuation-consumed-exact-plan`
 		t.Fatalf("continuation log missing: %s", logs)
 	}
 
-	// Verify audit event exists with NULL user_id and no review content.
+	assertNoChangeAudit(t, f, deployment.ID, reason)
+}
+
+func assertNoChangeAudit(
+	t *testing.T, f *artifactE2E, deploymentID int64, reason string,
+) {
+	t.Helper()
 	auditRows, err := f.h.repo.Queries.ListAuditLogs(t.Context(), 50)
 	if err != nil {
 		t.Fatal(err)
 	}
 	found := false
 	for _, row := range auditRows {
-		if row.Action == repository.AuditActionArtifactApprovalSkipped &&
-			row.EntityType == "deployment" &&
-			row.EntityID.Valid && row.EntityID.Int64 == deployment.ID {
-			found = true
-			if row.UserID.Valid {
-				t.Fatalf("human user recorded in skip audit: %+v", row)
-			}
-			if strings.Contains(
-				row.Details.String,
-				"exact-no-change-plan-bytes",
-			) ||
-				strings.Contains(row.Details.String, "terraform_data.noop") {
-				t.Fatalf(
-					"audit details leaked review content: %s",
-					row.Details.String,
-				)
-			}
+		if row.Action != repository.AuditActionArtifactApprovalSkipped ||
+			row.EntityType != "deployment" ||
+			!row.EntityID.Valid || row.EntityID.Int64 != deploymentID {
+			continue
+		}
+		found = true
+		if row.UserID.Valid {
+			t.Fatalf("human user recorded in skip audit: %+v", row)
+		}
+		details := row.Details.String
+		if !strings.Contains(details, `"decision_reason":"`+reason+`"`) {
+			t.Fatal("skip audit recorded the wrong plan reason")
+		}
+		if strings.Contains(details, "exact-no-change-plan-bytes") ||
+			strings.Contains(details, "terraform_data.noop") {
+			t.Fatalf("audit details leaked review content: %s", details)
 		}
 	}
 	if !found {
@@ -580,6 +605,7 @@ printf '%%s' '%s' > "$DURPDEPLOY_STAGE_DIR/review.json"
 		t.Fatalf("gates=%+v err=%v", gates, err)
 	}
 	if gates[0].Status != "awaiting" ||
+		gates[0].SkipApprovalWhenNoChanges ||
 		gates[0].NoChangeClassification != artifact.ClassificationNoChanges ||
 		gates[0].DecisionKind != "" {
 		t.Fatalf("disabled toggle should wait manually: %+v", gates[0])
@@ -592,6 +618,10 @@ printf '%%s' '%s' > "$DURPDEPLOY_STAGE_DIR/review.json"
 		200,
 	)
 	if !strings.Contains(gateHTML, "Approve and continue") ||
+		!strings.Contains(
+			gateHTML,
+			"requires approval for every Terraform plan",
+		) ||
 		!strings.Contains(gateHTML, "Reject") ||
 		strings.Contains(gateHTML, "Approval skipped: no changes") {
 		t.Fatalf(
@@ -611,6 +641,7 @@ func testNoChangeManualFallbacks(t *testing.T) {
 		planScript         string
 		wantEvent          events.Type
 		wantClassification string
+		wantReason         string
 	}{
 		{
 			name: "changed resource plan",
@@ -620,6 +651,7 @@ func testNoChangeManualFallbacks(t *testing.T) {
 			),
 			wantEvent:          events.ArtifactAwaitingApproval,
 			wantClassification: artifact.ClassificationChanges,
+			wantReason:         artifact.ReasonResourceChangesPresent,
 		},
 		{
 			name: "output-only change plan",
@@ -629,6 +661,7 @@ func testNoChangeManualFallbacks(t *testing.T) {
 			),
 			wantEvent:          events.ArtifactAwaitingApproval,
 			wantClassification: artifact.ClassificationChanges,
+			wantReason:         artifact.ReasonOutputChangesPresent,
 		},
 		{
 			name: "indeterminate missing flags plan",
@@ -638,6 +671,37 @@ func testNoChangeManualFallbacks(t *testing.T) {
 			),
 			wantEvent:          events.ArtifactAwaitingApproval,
 			wantClassification: artifact.ClassificationIndeterminate,
+			wantReason:         artifact.ReasonMissingStatusFlags,
+		},
+		{
+			name: "OpenTofu without detailed exit code",
+			planScript: fmt.Sprintf(
+				`printf plan > "$DURPDEPLOY_STAGE_DIR/tfplan" && printf '%%s' '%s' > "$DURPDEPLOY_STAGE_DIR/review.json"`,
+				tofuPlanJSON,
+			),
+			wantEvent:          events.ArtifactAwaitingApproval,
+			wantClassification: artifact.ClassificationIndeterminate,
+			wantReason:         artifact.ReasonMissingStatusFlags,
+		},
+		{
+			name: "OpenTofu changes with empty counts",
+			planScript: fmt.Sprintf(
+				`printf plan > "$DURPDEPLOY_STAGE_DIR/tfplan" && printf '%%s' '%s' > "$DURPDEPLOY_STAGE_DIR/review.json"`,
+				`{"opentofu_plan_exit_code":2,`+tofuPlanJSON[1:],
+			),
+			wantEvent:          events.ArtifactAwaitingApproval,
+			wantClassification: artifact.ClassificationChanges,
+			wantReason:         artifact.ReasonPlanApplyable,
+		},
+		{
+			name: "OpenTofu output-only change with exit code first",
+			planScript: fmt.Sprintf(
+				`printf plan > "$DURPDEPLOY_STAGE_DIR/tfplan" && printf '%%s' '%s' > "$DURPDEPLOY_STAGE_DIR/review.json"`,
+				`{"opentofu_plan_exit_code":2,"output_changes":{"out":{"actions":["update"]}},`+tofuPlanJSON[1:],
+			),
+			wantEvent:          events.ArtifactAwaitingApproval,
+			wantClassification: artifact.ClassificationChanges,
+			wantReason:         artifact.ReasonOutputChangesPresent,
 		},
 		{
 			name: "failed producer script",
@@ -716,7 +780,9 @@ exit 1`,
 				return
 			}
 			if len(gates) != 1 || gates[0].Status != "awaiting" ||
+				!gates[0].SkipApprovalWhenNoChanges ||
 				gates[0].NoChangeClassification != sc.wantClassification ||
+				gates[0].ClassificationReason != sc.wantReason ||
 				gates[0].DecisionKind != "" {
 				t.Fatalf("unexpected fallback gate: %+v", gates)
 			}
@@ -727,7 +793,12 @@ exit 1`,
 				nil,
 				200,
 			)
+			if sc.wantReason == artifact.ReasonMissingStatusFlags &&
+				!strings.Contains(gateHTML, "status fields") {
+				t.Fatal("missing explanation of incomplete plan status")
+			}
 			if !strings.Contains(gateHTML, "Approve and continue") ||
+				!strings.Contains(gateHTML, sc.wantReason) ||
 				!strings.Contains(gateHTML, "Reject") ||
 				strings.Contains(gateHTML, "Approval skipped: no changes") {
 				t.Fatalf(

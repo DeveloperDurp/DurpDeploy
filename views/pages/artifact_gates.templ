@@ -35,6 +35,14 @@ templ ArtifactGates(gates []ArtifactGateInfo) {
 				</div>
 				if gate.DecisionKind == "automatic_no_changes" {
 					<p class="text-sm font-semibold" data-artifact-auto-approved>Approval skipped: no changes</p>
+				} else if gate.DecisionReady && gate.ReviewFormat == "terraform" {
+					if !gate.SkipApprovalWhenNoChanges {
+						<p class="text-sm">This step requires approval for every Terraform plan. Automatic approval is off in this deployment.</p>
+					} else if gate.ClassificationReason == artifact.ReasonMissingStatusFlags {
+						<p class="text-sm">Automatic approval is on, but the plan JSON lacks required status fields (<code>{ gate.ClassificationReason }</code>). Check <code>errored</code> and the Terraform fields <code>complete</code> and <code>applyable</code>. For OpenTofu, include the result of <code>tofu plan -detailed-exitcode</code> as <code>opentofu_plan_exit_code</code>.</p>
+					} else if gate.NoChangeClassification != artifact.ClassificationNoChanges && gate.ClassificationReason != "" {
+						<p class="text-sm">This deployment skips approval only for plans with no changes. The plan did not qualify (<code>{ gate.ClassificationReason }</code>).</p>
+					}
 				}
 				<p class="text-sm">Review the generated changes before continuing. Sensitive values in this review are masked.</p>
 				<p class="text-sm"><strong>Unverified summary supplied by the deployment step.</strong> The server does not verify that these counts describe the artifact. Download and independently inspect the exact artifact before approval; checksums identify bytes, not their meaning.</p>

@@ -35,6 +35,9 @@ type ArtifactGateInfo struct {
 	ExpiresAt              int64               `json:"expires_at"`
 	ApprovedBy             int64               `json:"approved_by,omitempty"`
 	ApprovedAt             int64               `json:"approved_at,omitempty"`
+
+	// The deployment snapshot can differ from the refreshed release.
+	SkipApprovalWhenNoChanges bool `json:"skip_approval_when_no_changes"`
 }
 
 type artifactDecisionWarningKey struct{}

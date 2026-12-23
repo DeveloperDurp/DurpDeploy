@@ -141,15 +141,21 @@ The server rejects this setting on non-gated steps, `summary` gates, Ansible ste
 Release and deployment snapshots preserve the configured value.
 Existing releases without this field continue to require manual approval.
 
-When `skip_approval_when_no_changes` is `true`, the server classifies the complete streamed Terraform plan JSON at capture time.
+After you change the setting, refresh the release.
+Start a new deployment from the release or project.
+**Re-run** keeps the original deployment steps.
+The release page and deployment form show the approval setting for each Terraform step.
+
+The server classifies the complete streamed Terraform plan JSON at capture time.
 The classifier does not use preview output or displayed action counts.
-Automatic continuation requires a successful producer step, valid bundle capture, confirmed container cleanup, and a `no_changes` classification.
-To classify as `no_changes`, the plan JSON must use `format_version` `1.2` and declare `complete: true`, `errored: false`, and `applyable: false`.
+Automatic continuation requires `skip_approval_when_no_changes: true`, a successful producer step, valid bundle capture, confirmed container cleanup, and a `no_changes` classification.
+The plan JSON must use `format_version` `1.2` and declare `errored: false`.
+Terraform must also report `complete: true` and `applyable: false`.
 
 Every `resource_changes` entry and every `output_changes` entry must specify only `["no-op"]`.
 The classifier requires manual approval for resource changes, output-only changes, reads, moves, imports, action reasons, resource drift, deferred changes, and failed or unknown checks.
 Unknown resource actions fail artifact capture.
-Missing or null status flags, duplicate decision fields, unknown output actions, and unknown top-level plan fields produce `indeterminate`.
+Missing or null required status fields, duplicate decision fields, unknown output actions, and unknown top-level plan fields produce `indeterminate`.
 Plans with more than 1,024 output entries or older Terraform formats also produce `indeterminate` and fall back to manual approval.
 
 The server retains `review_source: "step_output"` and `review_verified: false` for automatic decisions.
@@ -161,9 +167,38 @@ The deployment page shows `Approval skipped: no changes`.
 The continuation consumes the same immutable saved artifact and retains the same project/environment queue slot.
 Lifecycle approvals and pre-deployment approvals remain unchanged.
 
+### OpenTofu plans
+
+OpenTofu 1.13 omits `complete` and `applyable` from `tofu show -json`.
+Without the detailed exit code, the gate reports `missing_status_flags` even when the log says `No changes`.
+Use the `terraform` review format.
+In the plan step, include the numeric result from [`tofu plan -detailed-exitcode`](https://opentofu.org/docs/cli/commands/plan/) in the review JSON.
+Use the same saved plan for the review and the apply step.
+
+```bash
+set -euo pipefail
+plan_status=0
+tofu plan -input=false -lock-timeout=5m -no-color -detailed-exitcode -out=tfplan || plan_status=$?
+case "$plan_status" in
+    0|2) ;;
+    *) exit "$plan_status" ;;
+esac
+tofu show -json tfplan |
+    sed "1s/^{/{\"opentofu_plan_exit_code\":$plan_status,/" > review.json
+```
+
+Exit code `0` permits automatic approval only if all other plan checks pass.
+Exit code `2` requires approval even when all four resource counts are zero.
+Any other exit code fails the step.
+The server rejects automatic approval if the review combines `opentofu_plan_exit_code` with `complete` or `applyable`.
+If you import steps from Git, set `skip_approval_when_no_changes: true` on the plan step in `.durpdeploy/steps.yaml`.
+
+### Artifact gate API
+
 API routes under `/api/v1/deployments/{id}/artifact-gates`:
 
-- `GET /`: review metadata, counts, `no_change_classification`, `classification_reason`, `decision_kind`, and `decision_reason`.
+- `GET /` returns review metadata, counts, `skip_approval_when_no_changes`, `no_change_classification`, `classification_reason`, `decision_kind`, and `decision_reason`.
+  The setting comes from the deployment snapshot.
 - `GET /{stepIndex}/artifact`: exact binary download, with `Cache-Control: no-store`.
 - `GET /{stepIndex}/review`: writer-only redacted Terraform resource changes,
   with `review_source: "step_output"`, `review_verified: false`, and
@@ -174,4 +209,6 @@ API routes under `/api/v1/deployments/{id}/artifact-gates`:
 
 Step indices start at zero. Decisions require an administrator API token or
 an administrator session with CSRF. Duplicate or stale decisions return 409.
-Changing steps requires a new release and deployment; approval is never reused.
+After you change steps, create or refresh the release.
+Start a new deployment.
+The server never reuses approval.

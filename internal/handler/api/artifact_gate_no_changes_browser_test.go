@@ -5,8 +5,6 @@ package api_test
 import (
 	"fmt"
 	"testing"
-
-	"durpdeploy/internal/events"
 )
 
 func TestArtifactGateNoChangesBrowserE2E(t *testing.T) {
@@ -53,7 +51,8 @@ func TestArtifactGateNoChangesBrowserE2E(t *testing.T) {
 	})()`)
 	browser.wait(
 		t,
-		`!document.querySelector('#template-skip-no-changes').disabled`,
+		`!document.querySelector('#template-skip-no-changes').disabled &&
+			document.body.innerText.includes('opentofu_plan_exit_code')`,
 	)
 	browser.evaluate(t, `(() => {
 		const cb = document.querySelector('#template-skip-no-changes');
@@ -63,7 +62,7 @@ func TestArtifactGateNoChangesBrowserE2E(t *testing.T) {
 	})()`)
 	browser.screenshot(t, "artifact-no-change-template-form")
 
-	// 2. Create a Terraform gated step with the auto-skip toggle in the UI.
+	// Create a release that requires manual approval for all Terraform plans.
 	projectURL := fmt.Sprintf(
 		"%s/projects/%d/steps-page",
 		f.baseURL,
@@ -116,14 +115,36 @@ func TestArtifactGateNoChangesBrowserE2E(t *testing.T) {
 	browser.evaluate(t, fillStep)
 	browser.wait(
 		t,
-		`!document.querySelector('[name="skip_approval_when_no_changes"]').disabled`,
+		`!document.querySelector('[name="skip_approval_when_no_changes"]').disabled &&
+			document.querySelector('[data-step-add-form]').innerText.includes('opentofu_plan_exit_code')`,
 	)
+	browser.evaluate(
+		t,
+		`document.querySelector('[data-step-add-form]').requestSubmit()`,
+	)
+	browser.wait(t, `!document.querySelector('#step-edit-dialog').open &&
+		document.querySelector('[data-step-action="edit"]') &&
+		!document.querySelector('.htmx-settling')`)
+	f.api(t, "POST", f.base()+"/steps", map[string]any{
+		"name":            "Terraform apply",
+		"container_image": e2eBashImage(),
+		"script_body":     `test "$(cat "$DURPDEPLOY_APPROVED_DIR/tfplan")" = browser-no-change-plan && echo applied-ok`,
+	}, 201)
+	release := verificationRelease(t, f, "browser-no-change")
+
+	// Change only the checkbox on the saved step.
+	browser.evaluate(
+		t,
+		`document.querySelector('[data-step-action="edit"]').click()`,
+	)
+	browser.wait(t, `document.querySelector('#step-edit-dialog').open &&
+		document.querySelector('[data-step-edit-form] [name="skip_approval_when_no_changes"]:enabled:not(:checked)') &&
+		!document.querySelector('.htmx-settling')`)
 	browser.evaluate(
 		t,
 		`(() => {
 			const cb = document.querySelector('[name="skip_approval_when_no_changes"]');
-			cb.checked = true;
-			cb.dispatchEvent(new Event('change', { bubbles: true }));
+			cb.click();
 			cb.scrollIntoView({ block: 'center', behavior: 'instant' });
 			return true;
 		})()`,
@@ -139,29 +160,40 @@ func TestArtifactGateNoChangesBrowserE2E(t *testing.T) {
 			document.querySelector('#step-list')?.textContent.includes('Terraform plan')`,
 	)
 
-	// Add the continuation apply step via API, create a release, and deploy.
-	f.api(t, "POST", f.base()+"/steps", map[string]any{
-		"name":            "Terraform apply",
-		"container_image": e2eBashImage(),
-		"script_body":     `test "$(cat "$DURPDEPLOY_APPROVED_DIR/tfplan")" = browser-no-change-plan && echo applied-ok`,
-	}, 201)
-
-	release := verificationRelease(t, f, "browser-no-change")
-	deployment := verificationDeploy(t, f, release)
-	f.completion(t, deployment.ID, events.DeploymentSucceeded)
-
-	// 2. Verify the deployment page shows Approval skipped: no changes and no
-	// human approver or decision buttons.
-	deployURL := fmt.Sprintf("%s/deployments/%d", f.baseURL, deployment.ID)
-	browser.call(
+	browser.navigateBackTest(t, fmt.Sprintf("%s/projects/%d/releases/%d",
+		f.baseURL, f.project.ID, release.ID))
+	const snapshot = `document.querySelector('[data-release-step-snapshot]')?.innerText`
+	const enabled = `.includes('Skip approval when the Terraform plan has no changes')`
+	browser.wait(
 		t,
-		"Page.navigate",
-		map[string]string{"url": deployURL},
-		&struct{}{},
+		snapshot+`.includes('This step requires approval for every Terraform plan')`,
+	)
+	confirmArgoBrowserAction(t, browser, `form[action$="/refresh"] button`)
+	browser.wait(
+		t,
+		snapshot+enabled+` && !document.querySelector('.htmx-settling')`,
+	)
+	browser.evaluate(
+		t,
+		`document.querySelector('a[href*="/deploy?release_id="]').click()`,
 	)
 	browser.wait(
 		t,
+		`document.querySelector('[data-step-selection]')?.innerText`+enabled,
+	)
+	browser.evaluate(t, fmt.Sprintf(`(() => {
+		const env = document.querySelector('#deploy-environment');
+		env.value = %q;
+		env.dispatchEvent(new Event('change', {bubbles: true}));
+		env.form.requestSubmit();
+	})()`, fmt.Sprint(f.environment.ID)))
+
+	// Verify the deployment page shows Approval skipped: no changes and no
+	// human approver or decision buttons.
+	browser.waitFor(
+		t,
 		`document.querySelector('[data-artifact-auto-approved]')?.innerText.includes('Approval skipped: no changes')`,
+		f.completionTimeout,
 	)
 	browser.wait(
 		t,

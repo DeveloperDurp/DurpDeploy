@@ -62,8 +62,9 @@ func (h *ArtifactGateHandler) Review(w http.ResponseWriter, r *http.Request) {
 }
 
 type artifactReviewStep struct {
-	ReviewPath   string `json:"approval_review_path"`
-	ReviewFormat string `json:"approval_review_format"`
+	ReviewPath                string `json:"approval_review_path"`
+	ReviewFormat              string `json:"approval_review_format"`
+	SkipApprovalWhenNoChanges bool   `json:"skip_approval_when_no_changes"`
 }
 
 func (h *ArtifactGateHandler) artifactGateInfo(
@@ -97,7 +98,9 @@ func (h *ArtifactGateHandler) artifactGateInfo(
 			gate.ExpiresAt > now
 		item.Publishing = deployment.Status == "publishing_artifact"
 		if gate.StepIndex >= 0 && gate.StepIndex < int64(len(steps)) {
-			item.ReviewFormat = steps[gate.StepIndex].ReviewFormat
+			step := steps[gate.StepIndex]
+			item.ReviewFormat = step.ReviewFormat
+			item.SkipApprovalWhenNoChanges = step.SkipApprovalWhenNoChanges
 		}
 		info = append(info, item)
 	}
