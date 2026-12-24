@@ -1,16 +1,49 @@
 package components
 
 import (
+ "context"
  "encoding/json"
  "fmt"
+ "maps"
+ "slices"
  "strings"
  "durpdeploy/internal/stepdefinition"
 )
+
+type ansibleBundleRevisionKey struct{}
+
+// WithAnsibleBundleRevision preserves the stored bundle revision across
+// validation-error form re-renders instead of recomputing it from edited text.
+func WithAnsibleBundleRevision(ctx context.Context, rev string) context.Context {
+ if rev == "" {
+  return ctx
+ }
+ return context.WithValue(ctx, ansibleBundleRevisionKey{}, rev)
+}
+
+func ansibleBundleRevision(ctx context.Context, a stepdefinition.Ansible) string {
+ if rev, ok := ctx.Value(ansibleBundleRevisionKey{}).(string); ok && rev != "" {
+  return rev
+ }
+ return a.BundleRevision()
+}
 
 func ansibleFields(raw string) stepdefinition.Ansible {
  a, _ := stepdefinition.DecodeAnsible(raw)
  if a == nil { return stepdefinition.Ansible{} }
  return *a
+}
+
+func ansibleBundlePaths(a stepdefinition.Ansible) []string {
+ return slices.Sorted(maps.Keys(a.Files))
+}
+
+func ansibleBundleBytes(a stepdefinition.Ansible) int {
+ total := 0
+ for _, body := range a.Files {
+  total += len(body)
+ }
+ return total
 }
 
 func ansibleMappings(a stepdefinition.Ansible) string {
@@ -21,6 +54,10 @@ func ansibleMappings(a stepdefinition.Ansible) string {
 
 templ AnsibleFields(raw string, projectID int64, prefix string) {
  {{ a := ansibleFields(raw) }}
+ {{ bundleRev := ansibleBundleRevision(ctx, a) }}
+ if bundleRev != "" {
+  <input type="hidden" name="ansible_bundle_revision" value={ bundleRev }/>
+ }
  <div class="form-control xl:col-span-7">
   <label for={ prefix+"-kind" } class="label">Step type</label>
   <select id={ prefix+"-kind" } name="kind" x-model="kind" x-on:change="changeKind" class="select select-bordered">
@@ -32,6 +69,26 @@ templ AnsibleFields(raw string, projectID int64, prefix string) {
   <p>Select an image with ansible-playbook, Python, and the required collections. SSH connections also require OpenSSH.</p>
   <div class="form-control"><label for={ prefix+"-connection" } class="label">Connection</label><select id={ prefix+"-connection" } name="ansible_connection" class="select select-bordered"><option value="ssh" selected?={ a.Connection != "local" }>SSH</option><option value="local" selected?={ a.Connection == "local" }>Local (server container)</option></select><p>Local connections run inside the execution container. Use localhost inventory and leave SSH fields empty.</p></div>
   <div class="form-control"><label for={ prefix+"-playbook" } class="label">YAML playbook</label><textarea id={ prefix+"-playbook" } name="ansible_playbook" rows="12" spellcheck="false" class="textarea textarea-bordered font-mono">{ a.Playbook }</textarea></div>
+  if a.HasProjectBundle() {
+   <div class="rounded-box border border-base-300 bg-base-200/50 p-3 text-sm space-y-1" data-ansible-bundle-summary>
+    <p class="font-medium">Bundled Ansible project files</p>
+    <p class="text-xs opacity-80">
+     Playbook path: <code>{ a.EffectivePlaybookPath() }</code>
+     { fmt.Sprintf(" · %d supporting files (%d bytes)", len(a.Files), ansibleBundleBytes(a)) }
+    </p>
+    if len(a.Files) > 0 {
+     <details class="mt-1">
+      <summary class="cursor-pointer text-xs link">View bundled file list</summary>
+      <ul class="mt-1 list-disc pl-5 text-xs font-mono">
+       for _, relPath := range ansibleBundlePaths(a) {
+        <li>{ relPath }</li>
+       }
+      </ul>
+     </details>
+    }
+    <p class="text-xs opacity-70">Bundled files are managed through Git Sync or the API and are preserved when saving this form.</p>
+   </div>
+  }
   <div class="form-control"><label for={ prefix+"-inventory" } class="label">Static YAML inventory</label><textarea id={ prefix+"-inventory" } name="ansible_inventory" rows="8" spellcheck="false" class="textarea textarea-bordered font-mono">{ a.Inventory }</textarea></div>
   <div class="form-control"><label for={ prefix+"-mappings" } class="label">Extra variable mappings</label><textarea id={ prefix+"-mappings" } name="ansible_extra_vars" rows="4" class="textarea textarea-bordered font-mono">{ ansibleMappings(a) }</textarea><p>Use a JSON object: Ansible variable name to DurpDeploy variable name. Empty mappings pass no user variables.</p></div>
   <div class="form-control"><label for={ prefix+"-credential" } class="label">SSH credential reference</label><input id={ prefix+"-credential" } name="ansible_ssh_key_variable" value={ a.SSHKeyVariable } list={ prefix+"-credentials" } class="input input-bordered"/>

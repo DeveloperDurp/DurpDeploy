@@ -17,6 +17,11 @@ func Revision(data []byte) string {
 func StepsRevision(steps []stepdefinition.Definition) (string, error) {
 	canonical := slices.Clone(steps)
 	for i, step := range canonical {
+		if step.Ansible != nil {
+			cloned := *step.Ansible
+			cloned.Normalize()
+			canonical[i].Ansible = &cloned
+		}
 		selectors := slices.Clone(step.AgentSelectors)
 		slices.Sort(selectors)
 		canonical[i].AgentSelectors = selectors

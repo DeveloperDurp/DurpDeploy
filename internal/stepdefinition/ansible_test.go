@@ -118,3 +118,138 @@ func TestAnsibleKindBoundaries(t *testing.T) {
 		t.Fatal("legacy script rejected", err)
 	}
 }
+
+func TestAnsibleBundleValidation(t *testing.T) {
+	a := testAnsible(t)
+	a.PlaybookPath = "playbooks/site.yml"
+	a.Files = map[string]string{
+		"tasks/deploy.yml":         "- ansible.builtin.debug: {msg: ok}\n",
+		"templates/app.conf.j2":    "value={{ message }}\n",
+		"roles/app/tasks/main.yml": "- ansible.builtin.debug: {msg: role}\n",
+		"vars/empty.yml":           "",
+	}
+	if _, err := a.Targets(); err != nil {
+		t.Fatalf("valid bundle rejected: %v", err)
+	}
+	if !a.HasProjectBundle() ||
+		a.EffectivePlaybookPath() != "playbooks/site.yml" {
+		t.Fatalf("unexpected bundle metadata: has=%v path=%q",
+			a.HasProjectBundle(), a.EffectivePlaybookPath())
+	}
+
+	tooMany := make(map[string]string, MaxAnsibleBundleFiles+1)
+	for i := range MaxAnsibleBundleFiles + 1 {
+		tooMany[strings.Repeat("f", 1)+string(rune('a'+(i%26)))+"/"+strings.Repeat("x", 1)+strings.Repeat("0", 0)+string(rune('0'+(i/100)%10))+string(rune('0'+(i/10)%10))+string(rune('0'+i%10))+".yml"] = "x"
+	}
+	oversizedBundle := make(map[string]string, 9)
+	for i := range 9 {
+		oversizedBundle["part-"+string(rune('a'+i))+".txt"] = strings.Repeat(
+			"a",
+			MaxAnsibleBundleFileBytes,
+		)
+	}
+	// Playbook + supporting files exactly at 2 MiB must pass; +1 byte must fail.
+	exactBoundary := testAnsible(t)
+	exactBoundary.PlaybookPath = "site.yml"
+	exactBoundary.Files = make(map[string]string, 8)
+	rem := MaxAnsibleBundleTotalBytes - len(exactBoundary.Playbook)
+	for i := 0; rem > 0; i++ {
+		chunk := min(rem, MaxAnsibleBundleFileBytes)
+		exactBoundary.Files["part-"+string(rune('a'+i))+".txt"] = strings.Repeat(
+			"a",
+			chunk,
+		)
+		rem -= chunk
+	}
+	if _, err := exactBoundary.Targets(); err != nil {
+		t.Fatalf("exact 2 MiB bundle (including playbook) rejected: %v", err)
+	}
+	overByOne := exactBoundary
+	overByOne.Files = make(BundleFiles, len(exactBoundary.Files)+1)
+	for k, v := range exactBoundary.Files {
+		overByOne.Files[k] = v
+	}
+	overByOne.Files["extra.txt"] = "x"
+	if _, err := overByOne.Targets(); err == nil {
+		t.Fatal("2 MiB + 1 byte bundle (including playbook) accepted")
+	}
+
+	// Deeply nested 256 files exceeding 500 combined file+directory entries.
+	tooManyEntries := make(BundleFiles, 200)
+	for i := range 200 {
+		tooManyEntries["roles/r"+string(rune('0'+(i/100)%10))+string(rune('0'+(i/10)%10))+string(rune('0'+i%10))+"/tasks/setup/main.yml"] = "x"
+	}
+
+	// Strict JSON decoding rejects null map, null values, raw invalid UTF-8,
+	// and lone UTF-16 surrogates in keys or values (even beside valid U+FFFD).
+	for _, rawJSON := range []string{
+		`{"playbook":"- hosts: all\n","inventory":"all: {hosts: {localhost: {}}}","connection":"local","files":null}`,
+		`{"playbook":"- hosts: all\n","inventory":"all: {hosts: {localhost: {}}}","connection":"local","files":{"a.txt":null}}`,
+		`{"playbook":"- hosts: all\n","inventory":"all: {hosts: {localhost: {}}}","connection":"local","files":{"a.txt":"\ud800"}}`,
+		`{"playbook":"- hosts: all\n","inventory":"all: {hosts: {localhost: {}}}","connection":"local","files":{"a.txt":"\ufffd\ud800"}}`,
+		`{"playbook":"- hosts: all\n","inventory":"all: {hosts: {localhost: {}}}","connection":"local","files":{"\ud800.txt":"ok"}}`,
+		"{\"playbook\":\"- hosts: all\\n\",\"inventory\":\"all: {hosts: {localhost: {}}}\",\"connection\":\"local\",\"files\":{\"a.txt\":\"\xff\xfe\"}}",
+	} {
+		if _, err := DecodeAnsible(rawJSON); err == nil {
+			t.Fatalf("invalid BundleFiles JSON accepted: %q", rawJSON)
+		}
+	}
+	// Valid surrogate pair (emoji) and legitimate U+FFFD must decode cleanly.
+	if decoded, err := DecodeAnsible(`{"playbook":"- hosts: all\n","inventory":"all: {hosts: {localhost: {}}}","connection":"local","files":{"a.txt":"\ud83d\ude00\ufffd"}}`); err != nil ||
+		decoded.Files["a.txt"] != "😀\ufffd" {
+		t.Fatalf("valid UTF-8 surrogate pair rejected: %+v %v", decoded, err)
+	}
+
+	for name, mutate := range map[string]func(*Ansible){
+		"too many files and directories": func(a *Ansible) {
+			a.Files = tooManyEntries
+		},
+		"playbook_path traversal": func(a *Ansible) { a.PlaybookPath = "../site.yml" },
+		"playbook_path absolute":  func(a *Ansible) { a.PlaybookPath = "/site.yml" },
+		"file path traversal":     func(a *Ansible) { a.Files = map[string]string{"../secret": "x"} },
+		"file path absolute":      func(a *Ansible) { a.Files = map[string]string{"/etc/passwd": "x"} },
+		"file path backslash":     func(a *Ansible) { a.Files = map[string]string{`tasks\a.yml`: "x"} },
+		"file path colon":         func(a *Ansible) { a.Files = map[string]string{"tasks:a.yml": "x"} },
+		"duplicate playbook_path": func(a *Ansible) {
+			a.PlaybookPath = "site.yml"
+			a.Files = map[string]string{"site.yml": "dup"}
+		},
+		"duplicate default playbook": func(a *Ansible) {
+			a.PlaybookPath = ""
+			a.Files = map[string]string{"playbook.yml": "dup"}
+		},
+		"file directory collision": func(a *Ansible) {
+			a.Files = map[string]string{
+				"roles":                    "file",
+				"roles/app/tasks/main.yml": "nested",
+			}
+		},
+		"playbook directory collision": func(a *Ansible) {
+			a.PlaybookPath = "tasks"
+			a.Files = map[string]string{"tasks/deploy.yml": "nested"}
+		},
+		"nul byte": func(a *Ansible) {
+			a.Files = map[string]string{"files/bin": "abc\x00def"}
+		},
+		"invalid utf8": func(a *Ansible) {
+			a.Files = map[string]string{"files/bad": string([]byte{0xff, 0xfe})}
+		},
+		"oversized single file": func(a *Ansible) {
+			a.Files = map[string]string{"files/big.txt": strings.Repeat("a", MaxAnsibleBundleFileBytes+1)}
+		},
+		"too many files": func(a *Ansible) {
+			a.Files = tooMany
+		},
+		"oversized total bundle": func(a *Ansible) {
+			a.Files = oversizedBundle
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			bad := testAnsible(t)
+			mutate(&bad)
+			if _, err := bad.Targets(); err == nil {
+				t.Fatalf("invalid bundle case %q accepted", name)
+			}
+		})
+	}
+}

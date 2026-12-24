@@ -7,6 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
+	"maps"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -17,6 +20,7 @@ import (
 
 const ansibleMount = "/ansible"
 const ansibleStagingBytes = 8 << 20
+const ansibleStagingNodes = 512
 
 const ansibleSSHArgs = "-F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/ansible/known_hosts -o GlobalKnownHostsFile=/dev/null -o IdentitiesOnly=yes -o IdentityAgent=none -o ForwardAgent=no -o ProxyCommand=none -o ProxyJump=none -o ControlMaster=no"
 
@@ -84,16 +88,28 @@ func (r *DeploymentRunner) prepareAnsibleAttempt(
 	if err != nil {
 		return prepared, err
 	}
-	files := map[string]string{
-		"playbook.yml": a.Playbook, "inventory.yml": a.Inventory,
-		"vars.json": string(
-			encoded,
-		),
-		"ansible.cfg": ansibleConfig,
-	}
+	cfg := ansibleConfig
 	if a.Connection == "local" {
-		files["ansible.cfg"] = ansibleLocalConfig
+		cfg = ansibleLocalConfig
+	}
+	files := map[string]string{
+		"inventory.yml": a.Inventory,
+		"vars.json":     string(encoded),
+	}
+	playbookArg := ansibleMount + "/playbook.yml"
+	if a.HasProjectBundle() {
+		playbookRel := "project/" + a.EffectivePlaybookPath()
+		files[playbookRel] = a.Playbook
+		for relPath, body := range a.Files {
+			files["project/"+relPath] = body
+		}
+		playbookArg = ansibleMount + "/" + playbookRel
+		cfg = ansibleBundleConfig(cfg)
 	} else {
+		files["playbook.yml"] = a.Playbook
+	}
+	files["ansible.cfg"] = cfg
+	if a.Connection != "local" {
 		key, err := r.ansibleSSHKey(ctx, request)
 		if err != nil {
 			return prepared, err
@@ -143,7 +159,7 @@ func (r *DeploymentRunner) prepareAnsibleAttempt(
 		return prepared, err
 	}
 	prepared.args = []string{
-		"/ansible/playbook.yml",
+		playbookArg,
 		"--inventory",
 		"/ansible/inventory.yml",
 		"--extra-vars",
@@ -247,14 +263,51 @@ func (request localStepAttempt) ansibleVariable(source string) (string, bool) {
 	return value, exists
 }
 
+func ansibleBundleConfig(base string) string {
+	return strings.Replace(
+		base,
+		"[defaults]\n",
+		"[defaults]\nroles_path = /ansible/project/roles\n",
+		1,
+	)
+}
+
 func ansibleArchive(files map[string]string) ([]byte, error) {
 	var buffer bytes.Buffer
 	writer := tar.NewWriter(&buffer)
 	names := make([]string, 0, len(files))
+	dirs := make(map[string]struct{})
 	for name := range files {
+		if !fs.ValidPath(name) || name == "." {
+			return nil, fmt.Errorf("invalid Ansible staging path %q", name)
+		}
 		names = append(names, name)
+		for dir := path.Dir(name); dir != "." && dir != "/"; dir = path.Dir(dir) {
+			dirs[dir] = struct{}{}
+		}
+	}
+	if len(names)+len(dirs) > ansibleStagingNodes {
+		return nil, errors.New(
+			"ansible inputs exceed private staging entry limit",
+		)
 	}
 	slices.Sort(names)
+	for _, dir := range slices.Sorted(maps.Keys(dirs)) {
+		if buffer.Len()+2048 > ansibleStagingBytes {
+			return nil, errors.New(
+				"ansible inputs exceed private staging capacity",
+			)
+		}
+		if err := writer.WriteHeader(&tar.Header{
+			Name:     dir + "/",
+			Typeflag: tar.TypeDir,
+			Mode:     0700,
+			Uid:      65534,
+			Gid:      65534,
+		}); err != nil {
+			return nil, err
+		}
+	}
 	for _, name := range names {
 		body := files[name]
 		if len(body) > ansibleStagingBytes-buffer.Len()-2048 {
@@ -279,6 +332,11 @@ func ansibleArchive(files map[string]string) ([]byte, error) {
 	}
 	if err := writer.Close(); err != nil {
 		return nil, err
+	}
+	if buffer.Len() > ansibleStagingBytes {
+		return nil, errors.New(
+			"ansible inputs exceed private staging capacity",
+		)
 	}
 	return buffer.Bytes(), nil
 }

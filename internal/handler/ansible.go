@@ -44,6 +44,41 @@ func formAnsible(r *http.Request) (*stepdefinition.Ansible, error) {
 	return a, nil
 }
 
+func preserveAnsibleBundle(
+	target *stepdefinition.Ansible,
+	existingJSON string,
+) {
+	if target == nil || existingJSON == "" {
+		return
+	}
+	existing, err := stepdefinition.DecodeAnsible(existingJSON)
+	if err != nil || existing == nil || !existing.HasProjectBundle() {
+		return
+	}
+	target.PlaybookPath = existing.PlaybookPath
+	target.Files = existing.Files
+}
+
+func isStaleAnsibleBundle(existingJSON, submittedRev string) bool {
+	currentRev := ""
+	if existingJSON != "" {
+		existing, err := stepdefinition.DecodeAnsible(existingJSON)
+		if err == nil && existing != nil {
+			currentRev = existing.BundleRevision()
+		}
+	}
+	return currentRev != submittedRev
+}
+
+func preservedAnsibleErrorJSON(r *http.Request, existingJSON string) string {
+	a, _ := formAnsible(r)
+	if a == nil {
+		return existingJSON
+	}
+	preserveAnsibleBundle(a, existingJSON)
+	return a.JSON()
+}
+
 func formInterpreter(r *http.Request) (string, error) {
 	if r.FormValue("kind") == stepdefinition.AnsibleKind {
 		return "", nil

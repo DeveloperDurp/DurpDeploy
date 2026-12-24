@@ -288,7 +288,7 @@ func (p gitExportPayload) buildFiles() (
 	}
 	files = make(map[string][]byte)
 	if p.includeSteps {
-		stepFiles, err := gitsteps.ExportFiles(p.steps)
+		stepFiles, err := gitsteps.ExportFilesForFolder(folder, p.steps)
 		if err != nil {
 			return nil, nil, nil, err
 		}
@@ -299,14 +299,15 @@ func (p gitExportPayload) buildFiles() (
 			}
 			files[fullPath] = []byte(content)
 		}
-		if folder != "." {
-			replaceFolders = append(replaceFolders, folder)
-			if !p.includeArgo {
-				preservePaths = append(
-					preservePaths,
-					path.Join(folder, gitargocd.ManifestFile),
-				)
-			}
+		replaceFolders = append(
+			replaceFolders,
+			gitsteps.ExportReplaceFolders(folder, stepFiles)...,
+		)
+		if folder != "." && !p.includeArgo {
+			preservePaths = append(
+				preservePaths,
+				path.Join(folder, gitargocd.ManifestFile),
+			)
 		}
 	}
 	if p.includeArgo {

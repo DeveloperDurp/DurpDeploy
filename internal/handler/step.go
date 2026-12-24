@@ -16,6 +16,7 @@ import (
 	"durpdeploy/internal/containerenv"
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/repository"
+	"durpdeploy/internal/stepdefinition"
 	"durpdeploy/views/components"
 	"durpdeploy/views/pages"
 )
@@ -482,8 +483,16 @@ func writeStepFormError(
 	labels []string,
 	agentLabel, errorMsg string,
 ) {
-	a, _ := formAnsible(r)
-	step.Kind, step.AnsibleJson = r.FormValue("kind"), a.JSON()
+	if !isNew {
+		r = r.WithContext(
+			components.WithAnsibleBundleRevision(
+				r.Context(),
+				r.FormValue("ansible_bundle_revision"),
+			),
+		)
+	}
+	step.Kind = r.FormValue("kind")
+	step.AnsibleJson = preservedAnsibleErrorJSON(r, step.AnsibleJson)
 	if r.FormValue("dialog") == "1" {
 		step.Interpreter = r.FormValue("interpreter")
 		step.ContainerImage = r.FormValue("container_image")
@@ -500,6 +509,19 @@ func writeStepFormError(
 		)
 		_, names, _ := parseStepContainerConfig(r, step.ExecutionTarget)
 		step.VariableNames = marshalStepVariableNames(names)
+	}
+	renderStepFormError(w, r, step, isNew, labels, agentLabel, errorMsg)
+}
+
+func renderStepFormError(
+	w http.ResponseWriter,
+	r *http.Request,
+	step db.Step,
+	isNew bool,
+	labels []string,
+	agentLabel, errorMsg string,
+) {
+	if r.FormValue("dialog") == "1" {
 		w.Header().Set(hxRetargetHeader, "#step-edit-content")
 		w.Header().Set("HX-Reswap", "innerHTML")
 		w.WriteHeader(http.StatusUnprocessableEntity)
@@ -647,6 +669,21 @@ func (h *StepHandler) UpdateStep(w http.ResponseWriter, r *http.Request) {
 	if len(selected) > 0 {
 		selectedLabel = selected[0]
 	}
+	if isStaleAnsibleBundle(
+		existing.AnsibleJson,
+		r.FormValue("ansible_bundle_revision"),
+	) {
+		renderStepFormError(
+			w,
+			r,
+			existing,
+			false,
+			labels,
+			selectedLabel,
+			repository.ErrStaleAnsibleBundle.Error(),
+		)
+		return
+	}
 	target, agentLabel, placementErr := parseStepPlacement(r, labels)
 
 	name := strings.TrimSpace(r.FormValue("name"))
@@ -669,6 +706,7 @@ func (h *StepHandler) UpdateStep(w http.ResponseWriter, r *http.Request) {
 		ScriptBody:      script,
 		SortOrder:       sortOrder,
 		ExecutionTarget: r.FormValue("execution_target"),
+		AnsibleJson:     existing.AnsibleJson,
 	}, target, placementErr)
 	if formError != "" {
 		writeStepFormError(w, r, formStep, false, labels, agentLabel, formError)
@@ -691,10 +729,27 @@ func (h *StepHandler) UpdateStep(w http.ResponseWriter, r *http.Request) {
 	if target == "agent" && agentLabel == selectedLabel {
 		selectors = selected
 	}
-	_, err = h.repo.UpdateStepWithPlacement(
-		r.Context(), params, target, selectors,
+	_, err = h.repo.UpdateStepWithPlacementPreservingAnsibleBundle(
+		r.Context(),
+		projectID,
+		params,
+		target,
+		selectors,
+		r.FormValue("ansible_bundle_revision"),
 	)
 	if err != nil {
+		if errors.Is(err, repository.ErrStaleAnsibleBundle) {
+			renderStepFormError(
+				w, r, existing, false, labels, selectedLabel, err.Error(),
+			)
+			return
+		}
+		if errors.Is(err, stepdefinition.ErrInvalidAnsible) {
+			writeStepFormError(
+				w, r, formStep, false, labels, agentLabel, err.Error(),
+			)
+			return
+		}
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}

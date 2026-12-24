@@ -16398,6 +16398,13 @@
           },
           "x-go-name": "ExtraVars"
         },
+        "files": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "x-go-name": "Files"
+        },
         "inventory": {
           "type": "string",
           "x-go-name": "Inventory"
@@ -16416,6 +16423,10 @@
         "playbook": {
           "type": "string",
           "x-go-name": "Playbook"
+        },
+        "playbook_path": {
+          "type": "string",
+          "x-go-name": "PlaybookPath"
         },
         "ssh_key_variable": {
           "type": "string",
@@ -19751,6 +19762,54 @@
         }
       }
     },
+    "GitAnsibleBundleFileChange": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "x-go-name": "Action"
+        },
+        "diff": {
+          "type": "string",
+          "x-go-name": "Diff"
+        },
+        "path": {
+          "type": "string",
+          "x-go-name": "Path"
+        },
+        "size_bytes": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "SizeBytes"
+        }
+      },
+      "x-go-name": "gitAnsibleBundleFileChange",
+      "x-go-package": "durpdeploy/internal/handler/api"
+    },
+    "GitAnsibleBundleSummary": {
+      "type": "object",
+      "properties": {
+        "file_changes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/GitAnsibleBundleFileChange"
+          },
+          "x-go-name": "FileChanges"
+        },
+        "file_count": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "FileCount"
+        },
+        "total_bytes": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "TotalBytes"
+        }
+      },
+      "x-go-name": "gitAnsibleBundleSummary",
+      "x-go-package": "durpdeploy/internal/handler/api"
+    },
     "GitStepChange": {
       "type": "object",
       "properties": {
@@ -19763,6 +19822,9 @@
             "reorder"
           ],
           "x-go-name": "Action"
+        },
+        "ansible_bundle": {
+          "$ref": "#/definitions/GitAnsibleBundleSummary"
         },
         "diff": {
           "type": "string",

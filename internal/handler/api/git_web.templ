@@ -379,6 +379,39 @@ templ gitStepChangesList(changes []gitStepChange) {
 						</pre>
 					</details>
 				}
+				if change.AnsibleBundle != nil {
+					<div class="mt-1 space-y-1 text-xs" data-git-ansible-bundle>
+						<p class="opacity-80">
+							{ fmt.Sprintf("Ansible bundle: %d supporting files (%d bytes)", change.AnsibleBundle.FileCount, change.AnsibleBundle.TotalBytes) }
+						</p>
+						if len(change.AnsibleBundle.FileChanges) > 0 {
+							<ul class="list-disc pl-5 space-y-1">
+								for _, fc := range change.AnsibleBundle.FileChanges {
+									<li class="break-words">
+										<code>{ fc.Path }</code>
+										if fc.SizeBytes > 0 {
+											{ fmt.Sprintf(" (%s, %d bytes)", fc.Action, fc.SizeBytes) }
+										} else {
+											{ fmt.Sprintf(" (%s)", fc.Action) }
+										}
+										if fc.Diff != "" {
+											<details class="mt-1">
+												<summary class="cursor-pointer text-xs link">View file diff</summary>
+												<pre class="mt-1 min-w-0 overflow-x-auto whitespace-pre-wrap wrap-anywhere rounded-box bg-base-100 p-2 font-mono text-xs">
+													<code>
+														for line := range strings.Lines(fc.Diff) {
+															<span class={ templ.KV("bg-success text-success-content", strings.HasPrefix(line, "+") && !strings.HasPrefix(line, "+++")), templ.KV("bg-error text-error-content", strings.HasPrefix(line, "-") && !strings.HasPrefix(line, "---")) }>{ line }</span>
+														}
+													</code>
+												</pre>
+											</details>
+										}
+									</li>
+								}
+							</ul>
+						}
+					</div>
+				}
 			</li>
 		}
 	</ul>

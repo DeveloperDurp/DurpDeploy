@@ -126,7 +126,7 @@ func (r *DeploymentRunner) createStage(
 		nodes = limits.Entries
 	}
 	if mount == ansibleMount {
-		capacity, nodes = ansibleStagingBytes, 16
+		capacity, nodes = ansibleStagingBytes, ansibleStagingNodes
 	}
 	r.mu.Lock()
 	r.staging[deploymentID] = append(r.staging[deploymentID], stage)
@@ -312,7 +312,7 @@ func (r *DeploymentRunner) verifyAttemptStages(
 	if request.ansible.input != nil {
 		expected[request.ansible.stage.volume] = boundedStageTmpfs(
 			ansibleStagingBytes,
-			16,
+			ansibleStagingNodes,
 		)
 	}
 	args := []string{"volume", "inspect"}

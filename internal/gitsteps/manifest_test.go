@@ -105,3 +105,204 @@ steps:
 		t.Fatal("shared file expansion exceeded MaxTotalBytes without error")
 	}
 }
+
+func TestReadManifestAnsibleProjectBundle(t *testing.T) {
+	folderFiles := map[string]string{
+		"steps.yaml": `version: 1
+steps:
+  - name: Deploy App
+    kind: ansible
+    container_image: example/ansible:1
+    network_mode: none
+    ansible:
+      connection: local
+      project_dir: ansible
+      playbook: site.yml
+      inventory: inventory.yml
+  - name: Secondary
+    kind: ansible
+    container_image: example/ansible:1
+    network_mode: none
+    ansible:
+      connection: local
+      project_dir: ansible
+      playbook: playbooks/other.yml
+      inventory: inventory.yml
+`,
+		"inventory.yml": "all: {hosts: {localhost: {}}}\n",
+		"site.yml":      "- hosts: localhost\n  tasks: []\n",
+	}
+	bundleTree := map[string]string{
+		"site.yml":            "- hosts: localhost\n  tasks: []\n",
+		"playbooks/other.yml": "- hosts: localhost\n  tasks: []\n",
+		"tasks/deploy.yml":    "- ansible.builtin.debug: {msg: hi}\n",
+		"templates/config.j2": "k=v\n",
+	}
+	bundleReads := 0
+	steps, err := readStepsWithBundle(
+		func(name string, limit int) (string, error) {
+			return checkText(name, []byte(folderFiles[name]), limit)
+		},
+		func(dir string) (map[string]string, error) {
+			if dir != "ansible" {
+				return nil, errors.New("unexpected dir")
+			}
+			bundleReads++
+			return bundleTree, nil
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bundleReads != 1 || len(steps) != 2 {
+		t.Fatalf("got %d steps and %d bundle reads", len(steps), bundleReads)
+	}
+	first := steps[0].Ansible
+	if first.PlaybookPath != "site.yml" ||
+		first.Playbook != bundleTree["site.yml"] ||
+		len(first.Files) != 3 ||
+		first.Files["tasks/deploy.yml"] != bundleTree["tasks/deploy.yml"] {
+		t.Fatalf("unexpected first bundle: %+v", first)
+	}
+	if _, duplicated := first.Files["site.yml"]; duplicated {
+		t.Fatal("entrypoint playbook was duplicated into files")
+	}
+	second := steps[1].Ansible
+	if second.PlaybookPath != "playbooks/other.yml" ||
+		second.Files["site.yml"] != bundleTree["site.yml"] {
+		t.Fatalf("unexpected second bundle: %+v", second)
+	}
+
+	for name, badYAML := range map[string]string{
+		"inline files rejected": `version: 1
+steps:
+  - name: Bad
+    kind: ansible
+    ansible:
+      connection: local
+      playbook: site.yml
+      inventory: inventory.yml
+      files:
+        tasks/a.yml: "x"
+`,
+		"empty inline files rejected": `version: 1
+steps:
+  - name: Bad
+    kind: ansible
+    ansible:
+      connection: local
+      playbook: site.yml
+      inventory: inventory.yml
+      files: {}
+`,
+		"null inline files rejected": `version: 1
+steps:
+  - name: Bad
+    kind: ansible
+    ansible:
+      connection: local
+      playbook: site.yml
+      inventory: inventory.yml
+      files: null
+`,
+		"empty inline playbook_path rejected": `version: 1
+steps:
+  - name: Bad
+    kind: ansible
+    ansible:
+      connection: local
+      playbook: site.yml
+      playbook_path: ""
+      inventory: inventory.yml
+`,
+		"inline playbook_path rejected": `version: 1
+steps:
+  - name: Bad
+    kind: ansible
+    ansible:
+      connection: local
+      playbook: site.yml
+      playbook_path: site.yml
+      inventory: inventory.yml
+`,
+		"project_dir traversal": `version: 1
+steps:
+  - name: Bad
+    kind: ansible
+    ansible:
+      connection: local
+      project_dir: ../ansible
+      playbook: site.yml
+      inventory: inventory.yml
+`,
+		"missing playbook in project_dir": `version: 1
+steps:
+  - name: Bad
+    kind: ansible
+    ansible:
+      connection: local
+      project_dir: ansible
+      playbook: missing.yml
+      inventory: inventory.yml
+`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := readStepsWithBundle(
+				func(file string, limit int) (string, error) {
+					if file == "steps.yaml" {
+						return badYAML, nil
+					}
+					return checkText(file, []byte(folderFiles[file]), limit)
+				},
+				func(string) (map[string]string, error) {
+					return bundleTree, nil
+				},
+			)
+			if err == nil {
+				t.Fatalf("expected error for %s", name)
+			}
+			if strings.Contains(name, "inline") &&
+				!strings.Contains(err.Error(), "use ansible.project_dir") {
+				t.Fatalf("%s failed for wrong reason: %v", name, err)
+			}
+		})
+	}
+
+	// Two 256 KiB bundled playbooks plus inventories must NOT trip the 512 KiB
+	// non-bundle limit (they count only against the 2 MiB bundle budget).
+	bigPlaybook := "- hosts: localhost\n  tasks: []\n#" +
+		strings.Repeat(
+			"a",
+			MaxFileBytes-len("- hosts: localhost\n  tasks: []\n#"),
+		)
+	twoBigManifest := `version: 1
+steps:
+  - name: Bundle One
+    kind: ansible
+    ansible:
+      connection: local
+      project_dir: b1
+      playbook: site.yml
+      inventory: inventory.yml
+  - name: Bundle Two
+    kind: ansible
+    ansible:
+      connection: local
+      project_dir: b2
+      playbook: site.yml
+      inventory: inventory.yml
+`
+	if _, err := readStepsWithBundle(
+		func(file string, limit int) (string, error) {
+			if file == "steps.yaml" {
+				return twoBigManifest, nil
+			}
+			return checkText(file, []byte(folderFiles[file]), limit)
+		},
+		func(string) (map[string]string, error) {
+			return map[string]string{"site.yml": bigPlaybook}, nil
+		},
+	); err != nil {
+		t.Fatalf("two 256 KiB bundled playbooks hit non-bundle limit: %v", err)
+	}
+}

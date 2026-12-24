@@ -436,6 +436,11 @@ Container commands still use a startup-resolved binary and separate arguments.
 Artifact downloads still read authenticated, checksum-verified canonical TAR data through `tar.Reader`.
 The refreshed entries retain their rules, reasons, owners, and expiration dates.
 
+Issue #311 re-reviewed two entries after changing `internal/gitsteps/remote.go` and `internal/handler/step.go`.
+`CommitReader.ListTree` and `CommitReader.Blob` validate relative paths and object IDs before `remoteGit.run` executes Git.
+`StepHandler.ListSteps` still builds its same-origin redirect path from the parsed `int64` project ID.
+The refreshed entries retain their rules, owners, and expiration dates.
+
 The split-prefix tests use fixed, inert AWS-format and Slack-format canaries.
 Their exceptions require the exact rule, test path, and literal or complete source line.
 The Slack rule extracts only part of the canary, so its exceptions match complete source lines.

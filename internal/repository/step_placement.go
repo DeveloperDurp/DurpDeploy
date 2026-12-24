@@ -8,6 +8,7 @@ import (
 
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/mssqldriver"
+	"durpdeploy/internal/stepdefinition"
 
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -36,16 +37,12 @@ func (r *Repository) WithProjectStepsTx(
 	})
 }
 
-// WithProjectStepApprovalTx reads the step list and placement and variable
-// catalogs in the same serializable transaction that applies the revision.
-func (r *Repository) WithProjectStepApprovalTx(
-	ctx context.Context, projectID int64, fn func(*db.Queries) error,
+func (r *Repository) withSerializableRetryTx(
+	ctx context.Context, fn func(*db.Queries) error,
 ) error {
 	return mssqldriver.RetryDeadlock(ctx, func() error {
 		for attempt := 0; ; attempt++ {
-			err := r.withSerializableTx(ctx, func(q *db.Queries) error {
-				return withProjectStepsLock(ctx, q, projectID, fn)
-			})
+			err := r.withSerializableTx(ctx, fn)
 			var conflict *pgconn.PgError
 			if attempt >= 2 || !errors.As(err, &conflict) ||
 				conflict.Code != "40001" {
@@ -55,6 +52,16 @@ func (r *Repository) WithProjectStepApprovalTx(
 				return ctx.Err()
 			}
 		}
+	})
+}
+
+// WithProjectStepApprovalTx reads the step list and placement and variable
+// catalogs in the same serializable transaction that applies the revision.
+func (r *Repository) WithProjectStepApprovalTx(
+	ctx context.Context, projectID int64, fn func(*db.Queries) error,
+) error {
+	return r.withSerializableRetryTx(ctx, func(q *db.Queries) error {
+		return withProjectStepsLock(ctx, q, projectID, fn)
 	})
 }
 
@@ -143,6 +150,84 @@ func (r *Repository) UpdateStepWithPlacement(
 		},
 	)
 	return step, err
+}
+
+var ErrStaleAnsibleBundle = errors.New(
+	"the Ansible bundle changed after this form was opened; reload the form and try again",
+)
+
+func (r *Repository) UpdateStepWithPlacementPreservingAnsibleBundle(
+	ctx context.Context,
+	projectID int64,
+	params db.UpdateStepParams,
+	target string,
+	selectors []string,
+	expectedBundleRevision string,
+) (db.Step, error) {
+	var step db.Step
+	err := r.WithProjectStepsTx(
+		ctx,
+		projectID,
+		func(q *db.Queries) error {
+			current, err := q.GetStep(ctx, params.ID)
+			if err != nil {
+				return err
+			}
+			if current.ProjectID != projectID {
+				return sql.ErrNoRows
+			}
+			merged, err := mergePreservedAnsibleBundle(
+				params.Kind,
+				params.AnsibleJson,
+				current.AnsibleJson,
+				expectedBundleRevision,
+			)
+			if err != nil {
+				return err
+			}
+			params.AnsibleJson = merged
+			step, err = UpdatePlacedStep(ctx, q, params, target, selectors)
+			return err
+		},
+	)
+	return step, err
+}
+
+func mergePreservedAnsibleBundle(
+	kind, incomingJSON, existingJSON, expectedBundleRevision string,
+) (string, error) {
+	var existing *stepdefinition.Ansible
+	currentRev := ""
+	if existingJSON != "" {
+		var err error
+		existing, err = stepdefinition.DecodeAnsible(existingJSON)
+		if err == nil && existing != nil {
+			currentRev = existing.BundleRevision()
+		}
+	}
+	if currentRev != expectedBundleRevision {
+		return "", ErrStaleAnsibleBundle
+	}
+	if kind != stepdefinition.AnsibleKind || incomingJSON == "" {
+		return incomingJSON, nil
+	}
+	incoming, err := stepdefinition.DecodeAnsible(incomingJSON)
+	if err != nil || incoming == nil {
+		return incomingJSON, err
+	}
+	// Derive bundle state exclusively from the locked database row so stale
+	// form state can never resurrect a concurrently removed bundle.
+	incoming.PlaybookPath = ""
+	incoming.Files = nil
+	if existing != nil && existing.HasProjectBundle() {
+		incoming.PlaybookPath = existing.PlaybookPath
+		incoming.Files = existing.Files
+	}
+	incoming.Normalize()
+	if _, err := incoming.Targets(); err != nil {
+		return "", errors.Join(stepdefinition.ErrInvalidAnsible, err)
+	}
+	return incoming.JSON(), nil
 }
 
 func UpdatePlacedStep(

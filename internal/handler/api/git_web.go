@@ -154,6 +154,7 @@ func (h *StepHandler) gitPanelState(
 	}
 	if err == nil {
 		redactGitArgoPreviewForReader(ctx, preview.ArgoCD)
+		redactGitStepPreviewForReader(ctx, &preview)
 		state.preview = preview
 	}
 	return state

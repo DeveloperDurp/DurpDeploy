@@ -994,6 +994,8 @@ Use `network_mode: "bridge"` for local API access or `"none"` for offline work.
 Local mode preserves container isolation and does not execute on the server host.
 Map `ARTIFACT_PATH` and `DURPDEPLOY_STAGE_DIR` to extra variables for packaged playbooks and generated output.
 Import a packaged playbook with `- ansible.builtin.import_playbook: '{{ package_dir }}/playbooks/export.yml'`.
+For multi-file Ansible projects without a package repository, set `ansible.playbook_path` and `ansible.files` (up to 256 supporting UTF-8 files, 500 files and directories combined, 256 KiB/file, 2 MiB total including playbook), or use `ansible.project_dir` in `.durpdeploy/steps.yaml` via Git Sync.
+Bundled files stage read-only under `/ansible/project/` with `roles_path = /ansible/project/roles` while `/ansible/ansible.cfg` stays enforced via `ANSIBLE_CONFIG`.
 Write generated kubeconfig files under the mapped staging directory for subsequent steps.
 Use writable `/tmp` paths for tool caches.
 Replace secret environment lookups with explicit mappings and preserve separate handoff operations.
@@ -1168,6 +1170,7 @@ DurpDeploy periodically checks the branch and stages a preview.
 Read the source status and drift flag at `GET /api/v1/projects/$PID/steps/git-source`.
 Schedule an immediate check with `POST /api/v1/projects/$PID/steps/git-check` (`202 Accepted`).
 Read the preview and step diffs at `GET /api/v1/projects/$PID/steps/git-preview`.
+For bundled Ansible steps (`ansible.project_dir` in `steps.yaml`), each step change includes `ansible_bundle` (`file_count`, `total_bytes`, and per-file `file_changes` with bounded diffs).
 Send its `preview_token` to `POST /api/v1/projects/$PID/steps/git-import` to approve it.
 Review removals and replacements before setting `confirm_replacement: true`.
 If a concurrent change returns `409`, read the current preview again.

@@ -25,6 +25,9 @@ func PrepareStepFields(
 	if err := agentexecution.ValidateLimitsWithPolicy(step.TimeoutSeconds, step.MaxRetries, limits); err != nil {
 		return step, err
 	}
+	if step.Ansible != nil {
+		step.Ansible.Normalize()
+	}
 	if err := step.ValidateWrite(); err != nil {
 		return step, err
 	}

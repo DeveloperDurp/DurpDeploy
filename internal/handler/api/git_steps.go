@@ -7,12 +7,16 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf16"
+	"unicode/utf8"
 
+	"durpdeploy/internal/auth"
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/gitsteps"
 	"durpdeploy/internal/handler"
@@ -28,6 +32,11 @@ const (
 	maxStepDiffInputLines = 1000
 	maxPreviewDiffBytes   = 256 << 10
 	gitDiffOmittedMessage = "Diff omitted because step content exceeds preview diff limits."
+	gitBundleRedactedMsg  = "Diff redacted because file contains private key material."
+)
+
+var gitBundlePrivateKeyPattern = regexp.MustCompile(
+	`-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----`,
 )
 
 // swagger:model GitStepApproval
@@ -36,14 +45,30 @@ type gitStepsRequest struct {
 	ConfirmReplacement bool   `json:"confirm_replacement,omitempty"`
 }
 
+// swagger:model GitAnsibleBundleFileChange
+type gitAnsibleBundleFileChange struct {
+	Path      string `json:"path"`
+	Action    string `json:"action"`
+	SizeBytes int    `json:"size_bytes,omitempty"`
+	Diff      string `json:"diff,omitempty"`
+}
+
+// swagger:model GitAnsibleBundleSummary
+type gitAnsibleBundleSummary struct {
+	FileCount   int                          `json:"file_count"`
+	TotalBytes  int                          `json:"total_bytes"`
+	FileChanges []gitAnsibleBundleFileChange `json:"file_changes,omitempty"`
+}
+
 // swagger:model GitStepChange
 type gitStepChange struct {
-	Name         string `json:"name"`
-	StepID       int64  `json:"step_id,omitempty"`
-	Action       string `json:"action"`
-	FromPosition int    `json:"from_position,omitempty"`
-	ToPosition   int    `json:"to_position,omitempty"`
-	Diff         string `json:"diff,omitempty"`
+	Name          string                   `json:"name"`
+	StepID        int64                    `json:"step_id,omitempty"`
+	Action        string                   `json:"action"`
+	FromPosition  int                      `json:"from_position,omitempty"`
+	ToPosition    int                      `json:"to_position,omitempty"`
+	Diff          string                   `json:"diff,omitempty"`
+	AnsibleBundle *gitAnsibleBundleSummary `json:"ansible_bundle,omitempty"`
 }
 
 // swagger:model GitStepsResult
@@ -146,8 +171,27 @@ func (h *StepHandler) gitSteps(
 	result, err := h.processGitSteps(r.Context(), projectID, input, apply)
 	if err == nil && !apply {
 		redactGitArgoPreviewForReader(r.Context(), result.ArgoCD)
+		redactGitStepPreviewForReader(r.Context(), &result)
 	}
 	writeGitStepResult(w, result, err)
+}
+
+func redactGitStepPreviewForReader(
+	ctx context.Context,
+	result *gitStepsResult,
+) {
+	if result == nil || auth.CanAuthor(ctx) {
+		return
+	}
+	for i := range result.Changes {
+		if result.Changes[i].AnsibleBundle == nil {
+			continue
+		}
+		result.Changes[i].Diff = ""
+		for j := range result.Changes[i].AnsibleBundle.FileChanges {
+			result.Changes[i].AnsibleBundle.FileChanges[j].Diff = ""
+		}
+	}
 }
 
 type releaseGitImportErr struct {
@@ -423,6 +467,7 @@ func validateGitStepPayload(steps []stepdefinition.Definition) error {
 		)
 	}
 	total := 0
+	bundleTotal := 0
 	for i, step := range steps {
 		if step.SortOrder != 0 {
 			return fmt.Errorf("steps[%d].sort_order: use array order", i)
@@ -430,16 +475,23 @@ func validateGitStepPayload(steps []stepdefinition.Definition) error {
 		if step.StepKind() == stepdefinition.Script && step.ScriptBody == "" {
 			return fmt.Errorf("steps[%d].script_body is required", i)
 		}
-		size, err := gitStepContentBytes(i, step)
+		size, bundleSize, err := gitStepContentBytes(i, step)
 		if err != nil {
 			return err
 		}
 		total += size
+		bundleTotal += bundleSize
 	}
 	if total > gitsteps.MaxTotalBytes {
 		return fmt.Errorf(
 			"combined step content exceeds %d bytes",
 			gitsteps.MaxTotalBytes,
+		)
+	}
+	if bundleTotal > stepdefinition.MaxAnsibleBundleTotalBytes {
+		return fmt.Errorf(
+			"combined Ansible bundle content exceeds %d bytes",
+			stepdefinition.MaxAnsibleBundleTotalBytes,
 		)
 	}
 	return nil
@@ -448,10 +500,12 @@ func validateGitStepPayload(steps []stepdefinition.Definition) error {
 func gitStepContentBytes(
 	index int,
 	step stepdefinition.Definition,
-) (int, error) {
+) (int, int, error) {
 	fields := map[string]string{"script_body": step.ScriptBody}
 	if step.Ansible != nil {
-		fields["ansible.playbook"] = step.Ansible.Playbook
+		if !step.Ansible.HasProjectBundle() {
+			fields["ansible.playbook"] = step.Ansible.Playbook
+		}
 		fields["ansible.inventory"] = step.Ansible.Inventory
 		fields["ansible.known_hosts"] = step.Ansible.KnownHosts
 	}
@@ -459,12 +513,39 @@ func gitStepContentBytes(
 	for field, value := range fields {
 		if len(value) > gitsteps.MaxFileBytes ||
 			strings.ContainsRune(value, 0) {
-			return 0, fmt.Errorf("steps[%d].%s: require text up to %d bytes",
-				index, field, gitsteps.MaxFileBytes)
+			return 0, 0, fmt.Errorf(
+				"steps[%d].%s: require text up to %d bytes",
+				index, field, gitsteps.MaxFileBytes,
+			)
 		}
 		total += len(value)
 	}
-	return total, nil
+	bundleTotal := 0
+	if step.Ansible != nil && step.Ansible.HasProjectBundle() {
+		if len(step.Ansible.Playbook) > gitsteps.MaxFileBytes ||
+			!utf8.ValidString(step.Ansible.Playbook) ||
+			strings.ContainsRune(step.Ansible.Playbook, 0) {
+			return 0, 0, fmt.Errorf(
+				"steps[%d].ansible.playbook: require text up to %d bytes",
+				index, gitsteps.MaxFileBytes,
+			)
+		}
+		bundleTotal += len(step.Ansible.Playbook)
+		for relPath, content := range step.Ansible.Files {
+			if len(content) > stepdefinition.MaxAnsibleBundleFileBytes ||
+				!utf8.ValidString(content) ||
+				strings.ContainsRune(content, 0) {
+				return 0, 0, fmt.Errorf(
+					"steps[%d].ansible.files[%q]: require UTF-8 text up to %d bytes",
+					index,
+					relPath,
+					stepdefinition.MaxAnsibleBundleFileBytes,
+				)
+			}
+			bundleTotal += len(content)
+		}
+	}
+	return total, bundleTotal, nil
 }
 
 func prepareGitSteps(
@@ -535,6 +616,9 @@ func prepareGitStep(
 		return step, err
 	}
 	if step.Ansible != nil {
+		if len(step.Ansible.Files) == 0 {
+			step.Ansible.Files = nil
+		}
 		return step, repo.ValidateAnsibleReferences(
 			ctx,
 			projectID,
@@ -604,7 +688,8 @@ func planGitSteps(
 			if err != nil {
 				return plan, err
 			}
-			plan.addChange(step, 0, "add", 0, i+1, diff)
+			bundle := plan.diffAnsibleBundle(nil, &step)
+			plan.addChange(step, 0, "add", 0, i+1, diff, bundle)
 			continue
 		}
 		delete(byName, step.Name)
@@ -618,10 +703,11 @@ func planGitSteps(
 			if err != nil {
 				return plan, err
 			}
+			bundle := plan.diffAnsibleBundle(&row.Definition, nil)
 			plan.removals = append(plan.removals, row.ID)
 			plan.result.Changes = append(plan.result.Changes, gitStepChange{
 				Name: row.Definition.Name, StepID: row.ID, Action: "remove",
-				FromPosition: index + 1, Diff: diff,
+				FromPosition: index + 1, Diff: diff, AnsibleBundle: bundle,
 			})
 			plan.result.RequiresConfirmation = true
 		}
@@ -696,10 +782,20 @@ func (plan *gitStepPlan) matchStep(
 		if err != nil {
 			return err
 		}
+		bundle := plan.diffAnsibleBundle(&before, &nextCanon)
 		plan.result.RequiresConfirmation = true
-		plan.addChange(nextCanon, stored.ID, "update", from+1, to+1, diff)
+		plan.addChange(
+			nextCanon,
+			stored.ID,
+			"update",
+			from+1,
+			to+1,
+			diff,
+			bundle,
+		)
 	} else if from != to {
-		plan.addChange(nextCanon, stored.ID, "reorder", from+1, to+1, "")
+		bundle := plan.diffAnsibleBundle(&before, &nextCanon)
+		plan.addChange(nextCanon, stored.ID, "reorder", from+1, to+1, "", bundle)
 	} else if sortOrderChanged {
 		// Store canonical sort values for the release revision without
 		// reporting a reorder when the steps stay in the same positions.
@@ -714,26 +810,108 @@ func (plan *gitStepPlan) addChange(
 	action string,
 	from, to int,
 	diff string,
+	bundle *gitAnsibleBundleSummary,
 ) {
 	plan.result.Changes = append(plan.result.Changes, gitStepChange{
 		Name: step.Name, StepID: id, Action: action,
 		FromPosition: from, ToPosition: to, Diff: diff,
+		AnsibleBundle: bundle,
 	})
 	plan.writes = append(plan.writes, gitStepRow{ID: id, Definition: step})
 }
 
-func (plan *gitStepPlan) diffStep(
+func hasAnsibleBundle(before, after *stepdefinition.Definition) bool {
+	return (before != nil && before.Ansible != nil &&
+		before.Ansible.HasProjectBundle()) ||
+		(after != nil && after.Ansible != nil &&
+			after.Ansible.HasProjectBundle())
+}
+
+func (plan *gitStepPlan) diffAnsibleBundle(
 	before, after *stepdefinition.Definition,
+) *gitAnsibleBundleSummary {
+	if !hasAnsibleBundle(before, after) {
+		return nil
+	}
+	var beforeFiles, afterFiles map[string]string
+	if before != nil && before.Ansible != nil {
+		beforeFiles = before.Ansible.Files
+	}
+	if after != nil && after.Ansible != nil {
+		afterFiles = after.Ansible.Files
+	}
+	totalBytes := 0
+	for _, body := range afterFiles {
+		totalBytes += len(body)
+	}
+	summary := &gitAnsibleBundleSummary{
+		FileCount:  len(afterFiles),
+		TotalBytes: totalBytes,
+	}
+	allPaths := make(map[string]struct{}, len(beforeFiles)+len(afterFiles))
+	for relPath := range beforeFiles {
+		allPaths[relPath] = struct{}{}
+	}
+	for relPath := range afterFiles {
+		allPaths[relPath] = struct{}{}
+	}
+	for _, relPath := range slices.Sorted(maps.Keys(allPaths)) {
+		beforeBody, hadBefore := beforeFiles[relPath]
+		afterBody, hasAfter := afterFiles[relPath]
+		if hadBefore && hasAfter && beforeBody == afterBody {
+			continue
+		}
+		action, fromFile, toFile, size := "modified", "a/"+relPath, "b/"+relPath, len(
+			afterBody,
+		)
+		if !hadBefore {
+			action, fromFile = "added", "/dev/null"
+		} else if !hasAfter {
+			action, toFile, size = "removed", "/dev/null", 0
+		}
+		diff := ""
+		if plan.includeDiff {
+			if gitBundlePrivateKeyPattern.MatchString(beforeBody) ||
+				gitBundlePrivateKeyPattern.MatchString(afterBody) {
+				diff = gitBundleRedactedMsg
+			} else {
+				diff, _ = plan.boundedUnifiedDiff(
+					fromFile, toFile, beforeBody, afterBody,
+				)
+			}
+		}
+		summary.FileChanges = append(
+			summary.FileChanges,
+			gitAnsibleBundleFileChange{
+				Path: relPath, Action: action, SizeBytes: size, Diff: diff,
+			},
+		)
+	}
+	return summary
+}
+
+func (plan *gitStepPlan) boundedUnifiedDiff(
+	fromFile, toFile, before, after string,
 ) (string, error) {
-	if !plan.includeDiff {
+	if before == after {
 		return "", nil
 	}
-	if plan.diffBudget <= 0 {
+	if plan.diffBudget <= 0 ||
+		len(before)+len(after) > maxStepDiffInputBytes {
 		return gitDiffOmittedMessage, nil
 	}
-	diff, err := gitStepDiff(before, after)
-	if err != nil || diff == "" || diff == gitDiffOmittedMessage {
-		return diff, err
+	beforeLines := splitDiffLines(before)
+	afterLines := splitDiffLines(after)
+	if len(beforeLines) > maxStepDiffInputLines ||
+		len(afterLines) > maxStepDiffInputLines {
+		return gitDiffOmittedMessage, nil
+	}
+	diff, err := difflib.GetUnifiedDiffString(difflib.UnifiedDiff{
+		A: beforeLines, B: afterLines,
+		FromFile: fromFile, ToFile: toFile, Context: 3,
+	})
+	if err != nil {
+		return "", err
 	}
 	if len(diff) > plan.diffBudget {
 		plan.diffBudget = 0
@@ -743,49 +921,39 @@ func (plan *gitStepPlan) diffStep(
 	return diff, nil
 }
 
-func gitStepDiff(
+func (plan *gitStepPlan) diffStep(
 	before, after *stepdefinition.Definition,
 ) (string, error) {
-	var (
-		beforeYAML string
-		afterYAML  string
-		err        error
-	)
+	if !plan.includeDiff {
+		return "", nil
+	}
+	var beforeYAML, afterYAML string
+	var err error
 	if before != nil {
-		beforeYAML, err = formatStepForDiff(*before)
-		if err != nil {
+		if beforeYAML, err = formatStepForDiff(*before); err != nil {
 			return "", err
 		}
 	}
 	if after != nil {
-		afterYAML, err = formatStepForDiff(*after)
-		if err != nil {
+		if afterYAML, err = formatStepForDiff(*after); err != nil {
 			return "", err
 		}
 	}
-	if beforeYAML == afterYAML {
-		return "", nil
+	if hasAnsibleBundle(before, after) &&
+		(gitBundlePrivateKeyPattern.MatchString(beforeYAML) ||
+			gitBundlePrivateKeyPattern.MatchString(afterYAML)) {
+		return gitBundleRedactedMsg, nil
 	}
-	if len(beforeYAML)+len(afterYAML) > maxStepDiffInputBytes {
-		return gitDiffOmittedMessage, nil
-	}
-	beforeLines := splitDiffLines(beforeYAML)
-	afterLines := splitDiffLines(afterYAML)
-	if len(beforeLines) > maxStepDiffInputLines ||
-		len(afterLines) > maxStepDiffInputLines {
-		return gitDiffOmittedMessage, nil
-	}
-	return difflib.GetUnifiedDiffString(difflib.UnifiedDiff{
-		A:        beforeLines,
-		B:        afterLines,
-		FromFile: "current",
-		ToFile:   "git",
-		Context:  3,
-	})
+	return plan.boundedUnifiedDiff("current", "git", beforeYAML, afterYAML)
 }
 
 func formatStepForDiff(step stepdefinition.Definition) (string, error) {
 	step.SortOrder = 0
+	if step.Ansible != nil && len(step.Ansible.Files) > 0 {
+		trimmed := *step.Ansible
+		trimmed.Files = nil
+		step.Ansible = &trimmed
+	}
 	raw, err := json.Marshal(step)
 	if err != nil {
 		return "", err
@@ -839,6 +1007,9 @@ func splitDiffLines(text string) []string {
 	lines := strings.SplitAfter(text, "\n")
 	if len(lines) > 0 && lines[len(lines)-1] == "" {
 		lines = lines[:len(lines)-1]
+	}
+	if len(lines) > 0 && !strings.HasSuffix(lines[len(lines)-1], "\n") {
+		lines[len(lines)-1] += "\n\\ No newline at end of file\n"
 	}
 	return lines
 }

@@ -320,6 +320,71 @@ func TestPushExportPreservesArgoCDManifest(t *testing.T) {
 	if sawStale {
 		t.Fatal("expected .durpdeploy/stale.sh to be pruned")
 	}
+
+	// A bundled Ansible file named argocd.yaml inside steps/NNN/project must
+	// still be staged and updated rather than skipped by */argocd.yaml.
+	remote.Commit(t, map[string]string{
+		".durpdeploy/steps/001/project/tasks/argocd.yaml": "- ansible.builtin.debug: {msg: old}\n",
+	})
+	bundleSteps := []stepdefinition.Definition{
+		{
+			Name:            "Deploy Bundle",
+			Kind:            stepdefinition.AnsibleKind,
+			ExecutionTarget: "local",
+			ContainerImage:  "example/ansible:1",
+			NetworkMode:     "none",
+			Ansible: &stepdefinition.Ansible{
+				Connection:   "local",
+				Playbook:     "- hosts: localhost\n  tasks: []\n",
+				PlaybookPath: "site.yml",
+				Inventory:    "all: {hosts: {localhost: {}}}\n",
+				Files: stepdefinition.BundleFiles{
+					"tasks/argocd.yaml": "- ansible.builtin.debug: {msg: new}\n",
+				},
+			},
+		},
+	}
+	res2, err := PushExport(
+		t.Context(),
+		remote.Transport,
+		bundleSteps,
+		PushRequest{
+			Source: Source{
+				RepositoryURL: remote.URL,
+				Branch:        "main",
+				Folder:        DefaultFolder,
+			},
+			TargetBranch: "durpdeploy/export-bundle-argocd-task",
+			Credential:   HTTPSCredential{Username: user, Password: pass},
+		},
+	)
+	if err != nil {
+		t.Fatalf("PushExport bundle with tasks/argocd.yaml failed: %v", err)
+	}
+	if got := remote.ReadBranchFile(
+		t, res2.Branch, ".durpdeploy/steps/001/project/tasks/argocd.yaml",
+	); got != "- ansible.builtin.debug: {msg: new}" {
+		t.Fatalf("bundled tasks/argocd.yaml was not updated: %q", got)
+	}
+	if got := remote.ReadBranchFile(
+		t, res2.Branch, ".durpdeploy/argocd.yaml",
+	); got != strings.TrimSpace(argoManifest) {
+		t.Fatalf(".durpdeploy/argocd.yaml was not preserved: %q", got)
+	}
+	if !isPreservedPath(
+		"deploy/steps/custom/project/argocd.yaml",
+		[]string{"*/argocd.yaml"},
+		[]string{"deploy/steps/custom/project"},
+	) {
+		t.Fatal("custom manifest folder argocd.yaml must stay preserved")
+	}
+	if isPreservedPath(
+		"deploy/steps/custom/project/steps/001/project/tasks/argocd.yaml",
+		[]string{"*/argocd.yaml"},
+		[]string{"deploy/steps/custom/project"},
+	) {
+		t.Fatal("generated bundle tasks/argocd.yaml must not be skipped")
+	}
 }
 
 func TestPushFilesPreservesExecutableMode(t *testing.T) {

@@ -11,6 +11,7 @@ import (
 
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/repository"
+	"durpdeploy/internal/stepdefinition"
 	"durpdeploy/views/components"
 	"durpdeploy/views/pages"
 )
@@ -294,6 +295,19 @@ func (h *StepTemplateHandler) UpdateTemplate(
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	if isStaleAnsibleBundle(
+		existing.AnsibleJson,
+		r.FormValue("ansible_bundle_revision"),
+	) {
+		msg := repository.ErrStaleAnsibleBundle.Error()
+		WriteFormError(
+			w,
+			r,
+			pages.TemplateFormFragment(&existing, false, msg),
+			pages.TemplateForm(&existing, false, msg, r.URL.Path),
+		)
+		return
+	}
 	target := r.FormValue("execution_target")
 	if target == "" {
 		target = existing.ExecutionTarget
@@ -327,13 +341,15 @@ func (h *StepTemplateHandler) UpdateTemplate(
 			containerErr = invalidRequiresPreviousStagingMessage
 		}
 	}
-	if containerErr != "" {
-		tpl := &db.StepTemplate{
+	errorTemplate := func() *db.StepTemplate {
+		return &db.StepTemplate{
 			ID:   id,
 			Name: name,
-			Kind: r.FormValue(
-				"kind",
-			), AnsibleJson: formStepFields(r).Ansible.JSON(),
+			Kind: r.FormValue("kind"),
+			AnsibleJson: preservedAnsibleErrorJSON(
+				r,
+				existing.AnsibleJson,
+			),
 			ScriptBody:           script,
 			Interpreter:          selectedInterpreter,
 			ContainerImage:       containerImage,
@@ -352,9 +368,18 @@ func (h *StepTemplateHandler) UpdateTemplate(
 			),
 			VariableNames: marshalStepVariableNames(variableNames),
 		}
+	}
+	errReq := r.WithContext(
+		components.WithAnsibleBundleRevision(
+			r.Context(),
+			r.FormValue("ansible_bundle_revision"),
+		),
+	)
+	if containerErr != "" {
+		tpl := errorTemplate()
 		WriteFormError(
 			w,
-			r,
+			errReq,
 			pages.TemplateFormFragment(tpl, false, containerErr),
 			pages.TemplateForm(tpl, false, containerErr, r.URL.Path),
 		)
@@ -362,33 +387,10 @@ func (h *StepTemplateHandler) UpdateTemplate(
 	}
 
 	if name == "" {
-		tpl := &db.StepTemplate{
-			ID:   id,
-			Name: name,
-			Kind: r.FormValue(
-				"kind",
-			), AnsibleJson: formStepFields(r).Ansible.JSON(),
-			ScriptBody:           script,
-			Interpreter:          selectedInterpreter,
-			ContainerImage:       containerImage,
-			AgentExecutionMode:   r.FormValue("agent_execution_mode"),
-			ExecutionTarget:      target,
-			NetworkMode:          r.FormValue("network_mode"),
-			ApprovalArtifactPath: r.FormValue("approval_artifact_path"),
-			ApprovalReviewPath:   r.FormValue("approval_review_path"),
-			ApprovalReviewFormat: r.FormValue("approval_review_format"),
-			SkipApprovalWhenNoChanges: formBoolInt(
-				r.FormValue("skip_approval_when_no_changes"),
-			),
-			RequiresPreviousStaging: formBoolDefaultTrueInt(
-				r,
-				"requires_previous_staging",
-			),
-			VariableNames: marshalStepVariableNames(variableNames),
-		}
+		tpl := errorTemplate()
 		WriteFormError(
 			w,
-			r,
+			errReq,
 			pages.TemplateFormFragment(tpl, false, templateNameRequired),
 			pages.TemplateForm(tpl, false, templateNameRequired, r.URL.Path),
 		)
@@ -411,52 +413,34 @@ func (h *StepTemplateHandler) UpdateTemplate(
 		return
 	}
 
-	updated, err := h.repo.UpdateStepTemplateWithPlacement(
+	updated, err := h.repo.UpdateStepTemplateWithPlacementPreservingAnsibleBundle(
 		r.Context(),
 		params,
 		target,
 		selectors,
+		r.FormValue("ansible_bundle_revision"),
 	)
 	if err != nil {
-		if IsUniqueViolation(err) {
-			tpl := &db.StepTemplate{
-				ID:   id,
-				Name: name,
-				Kind: r.FormValue(
-					"kind",
-				), AnsibleJson: formStepFields(r).Ansible.JSON(),
-				ScriptBody:           script,
-				Interpreter:          selectedInterpreter,
-				ContainerImage:       containerImage,
-				AgentExecutionMode:   r.FormValue("agent_execution_mode"),
-				ExecutionTarget:      target,
-				NetworkMode:          r.FormValue("network_mode"),
-				ApprovalArtifactPath: r.FormValue("approval_artifact_path"),
-				ApprovalReviewPath:   r.FormValue("approval_review_path"),
-				ApprovalReviewFormat: r.FormValue("approval_review_format"),
-				SkipApprovalWhenNoChanges: formBoolInt(
-					r.FormValue("skip_approval_when_no_changes"),
-				),
-				RequiresPreviousStaging: formBoolDefaultTrueInt(
-					r,
-					"requires_previous_staging",
-				),
-				VariableNames: marshalStepVariableNames(variableNames),
+		if IsUniqueViolation(err) ||
+			errors.Is(err, stepdefinition.ErrInvalidAnsible) ||
+			errors.Is(err, repository.ErrStaleAnsibleBundle) {
+			msg := templateNameConflict
+			if !IsUniqueViolation(err) {
+				msg = err.Error()
+			}
+			var tpl *db.StepTemplate
+			renderReq := errReq
+			if errors.Is(err, repository.ErrStaleAnsibleBundle) {
+				tpl = &existing
+				renderReq = r
+			} else {
+				tpl = errorTemplate()
 			}
 			WriteFormError(
 				w,
-				r,
-				pages.TemplateFormFragment(
-					tpl,
-					false,
-					templateNameConflict,
-				),
-				pages.TemplateForm(
-					tpl,
-					false,
-					templateNameConflict,
-					r.URL.Path,
-				),
+				renderReq,
+				pages.TemplateFormFragment(tpl, false, msg),
+				pages.TemplateForm(tpl, false, msg, r.URL.Path),
 			)
 			return
 		}

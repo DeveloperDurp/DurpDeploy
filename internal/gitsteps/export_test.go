@@ -125,3 +125,46 @@ func TestExportScriptExtensions(t *testing.T) {
 		}
 	}
 }
+
+func TestExportAnsibleBundleRoundTrip(t *testing.T) {
+	step := stepdefinition.Definition{
+		Name:            "Multi-file Ansible",
+		Kind:            stepdefinition.AnsibleKind,
+		ExecutionTarget: "local",
+		ContainerImage:  "example/ansible:1",
+		NetworkMode:     "none",
+		Ansible: &stepdefinition.Ansible{
+			Connection:   "local",
+			Playbook:     "- hosts: localhost\n  tasks:\n    - ansible.builtin.import_tasks: tasks/run.yml\n",
+			PlaybookPath: "site.yml",
+			Inventory:    "all: {hosts: {localhost: {}}}\n",
+			Files: map[string]string{
+				"tasks/run.yml":    "- ansible.builtin.debug: {msg: ok}\n",
+				"templates/app.j2": "ok=true\n",
+			},
+		},
+	}
+	for _, folder := range []string{DefaultFolder, "deploy", "."} {
+		t.Run(folder, func(t *testing.T) {
+			exported, err := ExportFilesForFolder(
+				folder,
+				[]stepdefinition.Definition{step},
+			)
+			if err != nil {
+				t.Fatalf("export failed: %v", err)
+			}
+			if _, ok := exported["steps/001/project/site.yml"]; !ok {
+				t.Fatalf("missing exported playbook in %v", exported)
+			}
+			if _, ok := exported["steps/001/project/tasks/run.yml"]; !ok {
+				t.Fatalf("missing exported task file in %v", exported)
+			}
+			if !strings.Contains(exported["steps.yaml"], "project_dir:") {
+				t.Fatalf(
+					"steps.yaml missing project_dir: %s",
+					exported["steps.yaml"],
+				)
+			}
+		})
+	}
+}

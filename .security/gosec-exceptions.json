@@ -353,11 +353,11 @@
   {
     "rule": "G204",
     "file": "internal/gitsteps/remote.go",
-    "line": "426",
-    "source_sha256": "c12114d29c3846c6b313620106c74dd04558b8598716b1fdd2f24f40f019713f",
+    "line": "486",
+    "source_sha256": "3d70c086ade78c7f542f4ca065a0eeadaa7fd25d38acdec0ae15c31045218f7d",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
-    "reason": "Fixed Bash code sets process limits and execs Git with quoted positional arguments. The server resolves both binaries from its operator PATH. Git communicates only through a private TLS loopback relay and uses validated refs, commit IDs, and literal paths. See Fetch, PushExport, remoteGit.file, and TestFetchSelectedGitBranch."
+    "reason": "Fixed Bash code sets process limits and execs Git with quoted positional arguments. The server resolves both binaries from its operator PATH. Git communicates only through a private TLS loopback relay and uses validated refs, commit IDs, and literal paths. See Fetch, PushExport, remoteGit.file, CommitReader.ListTree, CommitReader.Blob, and TestFetchSelectedGitBranch."
   },
   {
     "rule": "G204",
@@ -542,8 +542,8 @@
   {
     "rule": "G710",
     "file": "internal/handler/step.go",
-    "line": "238",
-    "source_sha256": "128f08edc61e35c52f79f4632d4fe8006f438241502f2a501357433cd3bc09a5",
+    "line": "239",
+    "source_sha256": "4efc3ec95d542088863714b0b1ddbef9d56df6950d1ec92b217ce7901415ab95",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "The redirect uses the fixed /projects/ prefix and /steps-page suffix. parseProjectID parses the only variable as int64. Evidence: StepHandler.ListSteps and parseProjectID."

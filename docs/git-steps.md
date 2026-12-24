@@ -38,14 +38,37 @@ Omit `sort_order` and `script_body`.
 For `kind: ansible`, set `ansible.playbook` and `ansible.inventory` to file paths.
 For SSH connections, set `ansible.known_hosts` to a file path.
 Keep the other Ansible fields under `ansible` as in the public step API.
-Use self-contained playbooks and static inventories supported by native Ansible steps.
 Keep variable values and SSH private keys in DurpDeploy.
 
-Resolve all references from the selected folder.
+To bundle a multi-file Ansible project directly from Git, set `ansible.project_dir` to a repository-root relative directory.
+When `ansible.project_dir` is set, DurpDeploy resolves `ansible.playbook` inside `ansible.project_dir`.
+Keep `ansible.inventory` and `ansible.known_hosts` relative to the selected manifest folder.
+Do not overlap `ansible.project_dir` with an ArgoCD `workload_path`.
+Do not set inline `ansible.files` or `ansible.playbook_path` in `steps.yaml`.
+
+```yaml
+version: 1
+steps:
+  - name: Deploy Service
+    kind: ansible
+    execution_target: local
+    container_image: registry.example/ansible@sha256:REPLACE_WITH_DIGEST
+    network_mode: bridge
+    ansible:
+      connection: ssh
+      project_dir: ansible
+      playbook: site.yml
+      inventory: inventory.yml
+      ssh_key_variable: SSH_KEY
+      known_hosts: known_hosts
+```
+
+Resolve non-bundle references from the selected folder.
 Use forward slashes and omit absolute paths and `.` or `..` components.
-DurpDeploy reads regular Git blobs and rejects links, submodules, and invalid UTF-8.
+DurpDeploy reads regular Git blobs and rejects links, submodules, NUL bytes, and invalid UTF-8.
 The manifest rejects unknown fields.
-The limits are 64 steps, 128 distinct content files, 256 KiB per file, and 512 KiB of combined content.
+The limits are 64 steps, 128 distinct single-file references, 256 KiB per file, and 512 KiB of combined non-bundle content.
+Ansible project bundles permit up to 256 supporting UTF-8 files per step, 500 files and directories combined, 256 KiB per file, and 2 MiB of combined bundle content including the playbook.
 The manifest limit is 64 KiB.
 
 ## Ownership and release snapshots
@@ -170,6 +193,8 @@ curl --fail -H "$auth" "$api/git-preview"
 
 Review the commit SHA, the proposed changes, and each step diff.
 The preview reports names, step IDs, actions, one-based positions, and unified YAML diffs.
+For bundled Ansible steps, each change also includes `ansible_bundle` with file count, byte size, and per-file diffs.
+Bundle diffs redact private key blocks and omit raw file diffs for non-author readers.
 Pass its `preview_token` to approve and apply that revision.
 
 ```bash

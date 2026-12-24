@@ -165,13 +165,13 @@ func PushExport(
 	if err := req.normalize(); err != nil {
 		return PushResult{}, err
 	}
-	files, err := exportFiles(steps)
-	if err != nil {
-		return PushResult{}, err
-	}
 	folder := req.Source.Folder
 	if folder == "" {
 		folder = DefaultFolder
+	}
+	files, err := exportFiles(folder, steps)
+	if err != nil {
+		return PushResult{}, err
 	}
 	repoFiles := make(map[string][]byte, len(files))
 	for relPath, content := range files {
@@ -181,10 +181,9 @@ func PushExport(
 		}
 		repoFiles[fullPath] = []byte(content)
 	}
-	var replaceFolders []string
+	replaceFolders := ExportReplaceFolders(folder, files)
 	var preservePaths []string
 	if folder != "." {
-		replaceFolders = []string{folder}
 		preservePaths = []string{"*/argocd.yaml"}
 	}
 	return PushFiles(
@@ -523,7 +522,7 @@ func buildExportCommit(
 			if len(entry) == 0 {
 				continue
 			}
-			if isPreservedPath(string(entry), preservePaths) {
+			if isPreservedPath(string(entry), preservePaths, replaceFolders) {
 				continue
 			}
 			removals.WriteString("0 ")
@@ -546,7 +545,7 @@ func buildExportCommit(
 		}
 	}
 	for _, fullPath := range slices.Sorted(maps.Keys(files)) {
-		if isPreservedPath(fullPath, preservePaths) {
+		if isPreservedPath(fullPath, preservePaths, replaceFolders) {
 			continue
 		}
 		oidBytes, _, err := command.runWithIO(
@@ -748,9 +747,16 @@ func readBaseExecutablePaths(
 	return execPaths
 }
 
-func isPreservedPath(entry string, preserved []string) bool {
+func isPreservedPath(
+	entry string,
+	preserved []string,
+	replaceFolders []string,
+) bool {
 	for _, p := range preserved {
 		if strings.HasPrefix(p, "*/") {
+			if isGeneratedAnsibleProjectPath(entry, replaceFolders) {
+				continue
+			}
 			if path.Base(entry) == strings.TrimPrefix(p, "*/") {
 				return true
 			}
@@ -761,4 +767,34 @@ func isPreservedPath(entry string, preserved []string) bool {
 		}
 	}
 	return false
+}
+
+func isGeneratedAnsibleProjectPath(
+	entry string,
+	replaceFolders []string,
+) bool {
+	for _, folder := range replaceFolders {
+		rel, ok := strings.CutPrefix(entry, folder+"/")
+		if !ok {
+			continue
+		}
+		parts := strings.Split(rel, "/")
+		if len(parts) >= 4 && parts[0] == "steps" &&
+			isStepIndexSegment(parts[1]) && parts[2] == "project" {
+			return true
+		}
+	}
+	return false
+}
+
+func isStepIndexSegment(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := range len(s) {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
 }

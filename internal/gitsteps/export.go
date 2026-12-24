@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"path"
 	"slices"
+	"strings"
 
 	"durpdeploy/internal/stepdefinition"
 
@@ -21,21 +23,35 @@ type exportStep struct {
 
 // Export packages prepared steps in the same manifest format the poller reads.
 func Export(steps []stepdefinition.Definition) ([]byte, error) {
-	files, err := exportFiles(steps)
+	files, err := exportFiles(DefaultFolder, steps)
 	if err != nil {
 		return nil, err
 	}
 	return zipGitFiles(files)
 }
 
-// ExportFiles returns folder-relative step manifest and script files.
+// ExportFiles returns folder-relative step manifest and script files for the
+// default manifest folder.
 func ExportFiles(
 	steps []stepdefinition.Definition,
 ) (map[string]string, error) {
-	return exportFiles(steps)
+	return exportFiles(DefaultFolder, steps)
+}
+
+// ExportFilesForFolder returns folder-relative step manifest, script, and
+// Ansible bundle files for the configured manifest folder.
+func ExportFilesForFolder(
+	folder string,
+	steps []stepdefinition.Definition,
+) (map[string]string, error) {
+	if folder == "" {
+		folder = DefaultFolder
+	}
+	return exportFiles(folder, steps)
 }
 
 func exportFiles(
+	folder string,
 	steps []stepdefinition.Definition,
 ) (map[string]string, error) {
 	files := gitExportFiles{
@@ -45,6 +61,7 @@ func exportFiles(
 	entries := make([]exportStep, 0, len(steps))
 	for i, step := range steps {
 		entry := exportStep{sourceStep: sourceStep{Definition: step}}
+		entry.Definition.Ansible = nil
 		prefix := fmt.Sprintf("steps/%03d/", i+1)
 		if step.StepKind() == stepdefinition.AnsibleKind {
 			if step.Ansible == nil {
@@ -53,11 +70,30 @@ func exportFiles(
 					i,
 				)
 			}
-			config := *step.Ansible
-			config.Playbook = files.add(
-				prefix+"playbook.yml",
-				config.Playbook,
-			)
+			config := sourceAnsible{Ansible: *step.Ansible}
+			if config.HasProjectBundle() {
+				playbookPath := config.EffectivePlaybookPath()
+				relDir := prefix + "project"
+				repoDir := relDir
+				if folder != "." {
+					repoDir = path.Join(folder, relDir)
+				}
+				files.byPath[relDir+"/"+playbookPath] = config.Playbook
+				for _, rel := range slices.Sorted(maps.Keys(config.Ansible.Files)) {
+					files.byPath[relDir+"/"+rel] = config.Ansible.Files[rel]
+				}
+				config.ProjectDir = repoDir
+				config.Playbook = playbookPath
+				config.PlaybookPath = nil
+				config.Files = nil
+				config.Ansible.PlaybookPath = ""
+				config.Ansible.Files = nil
+			} else {
+				config.Playbook = files.add(
+					prefix+"playbook.yml",
+					config.Playbook,
+				)
+			}
 			config.Inventory = files.add(
 				prefix+"inventory.yml",
 				config.Inventory,
@@ -82,9 +118,36 @@ func exportFiles(
 		return nil, err
 	}
 	files.byPath["steps.yaml"] = string(body)
-	if _, err := readSteps(func(name string, limit int) (string, error) {
-		return checkText(name, []byte(files.byPath[name]), limit)
-	}); err != nil {
+	if _, err := readStepsWithBundle(
+		func(name string, limit int) (string, error) {
+			return checkText(name, []byte(files.byPath[name]), limit)
+		},
+		func(dir string) (map[string]string, error) {
+			relDir := dir
+			if folder != "." {
+				var ok bool
+				relDir, ok = strings.CutPrefix(dir, folder+"/")
+				if !ok {
+					return nil, fmt.Errorf("cannot find folder %q", dir)
+				}
+			}
+			prefix := relDir + "/"
+			out := make(map[string]string)
+			for p, content := range files.byPath {
+				if rel, ok := strings.CutPrefix(p, prefix); ok {
+					text, err := checkBundleText(p, []byte(content), MaxFileBytes)
+					if err != nil {
+						return nil, err
+					}
+					out[rel] = text
+				}
+			}
+			if len(out) == 0 {
+				return nil, fmt.Errorf("cannot find folder %q", dir)
+			}
+			return out, nil
+		},
+	); err != nil {
 		return nil, err
 	}
 	return files.byPath, nil
@@ -131,6 +194,28 @@ func encodeGitManifest(entries []exportStep) ([]byte, error) {
 		return json.Marshal(document)
 	}
 	return body, nil
+}
+
+// ExportReplaceFolders returns the repository-relative directories that a
+// push should clear before staging exported step files. For non-root manifest
+// folders this is the folder itself; for root-folder exports it clears each
+// generated Ansible bundle directory (steps/NNN/project) without touching
+// unrelated repository files.
+func ExportReplaceFolders(folder string, files map[string]string) []string {
+	if folder == "" {
+		folder = DefaultFolder
+	}
+	if folder != "." {
+		return []string{folder}
+	}
+	dirs := make(map[string]struct{})
+	for relPath := range files {
+		parts := strings.Split(relPath, "/")
+		if len(parts) >= 4 && parts[0] == "steps" && parts[2] == "project" {
+			dirs[path.Join(parts[0], parts[1], parts[2])] = struct{}{}
+		}
+	}
+	return slices.Sorted(maps.Keys(dirs))
 }
 
 func zipGitFiles(files map[string]string) ([]byte, error) {

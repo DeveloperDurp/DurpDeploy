@@ -1,16 +1,23 @@
 package stepdefinition
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"net"
+	"path"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf16"
+	"unicode/utf8"
 
 	"go.yaml.in/yaml/v3"
 	"golang.org/x/crypto/ssh"
@@ -18,6 +25,114 @@ import (
 
 const Script = "script"
 const AnsibleKind = "ansible"
+
+const (
+	MaxAnsibleBundleFileBytes  = 256 << 10
+	MaxAnsibleBundleFiles      = 256
+	MaxAnsibleBundleEntries    = 500
+	MaxAnsibleBundleTotalBytes = 2 << 20
+)
+
+// BundleFiles decodes UTF-8 string-valued bundle files strictly, rejecting
+// null values, malformed UTF-8 bytes, and lone UTF-16 surrogate escapes.
+type BundleFiles map[string]string
+
+func (f *BundleFiles) UnmarshalJSON(data []byte) error {
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return errors.New("Ansible bundle files must be a JSON object")
+	}
+	if err := validateRawJSONUTF8(trimmed); err != nil {
+		return err
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(trimmed, &raw); err != nil {
+		return err
+	}
+	if len(raw) == 0 {
+		*f = nil
+		return nil
+	}
+	out := make(BundleFiles, len(raw))
+	for k, rawVal := range raw {
+		valBytes := bytes.TrimSpace(rawVal)
+		if len(valBytes) < 2 || valBytes[0] != '"' ||
+			valBytes[len(valBytes)-1] != '"' {
+			return fmt.Errorf("Ansible bundle file %q must be a string", k)
+		}
+		var val string
+		if err := json.Unmarshal(valBytes, &val); err != nil {
+			return err
+		}
+		out[k] = val
+	}
+	*f = out
+	return nil
+}
+
+// validateRawJSONUTF8 rejects raw invalid UTF-8 bytes and unpaired UTF-16
+// surrogate escapes (\uD800..\uDFFF) anywhere in JSON keys or values before
+// encoding/json can silently replace them with U+FFFD.
+func validateRawJSONUTF8(data []byte) error {
+	if !utf8.Valid(data) {
+		return errors.New("Ansible bundle files must contain valid UTF-8")
+	}
+	inString := false
+	for i := 0; i < len(data); i++ {
+		if !inString {
+			if data[i] == '"' {
+				inString = true
+			}
+			continue
+		}
+		if data[i] == '"' {
+			inString = false
+			continue
+		}
+		if data[i] != '\\' {
+			continue
+		}
+		if i+1 >= len(data) {
+			return errors.New("invalid JSON string escape")
+		}
+		if data[i+1] != 'u' {
+			i++
+			continue
+		}
+		r1, ok := parseJSONUnicodeEscape(data, i)
+		if !ok {
+			return errors.New("invalid JSON unicode escape")
+		}
+		i += 5
+		if !utf16.IsSurrogate(r1) {
+			continue
+		}
+		if r1 >= 0xDC00 {
+			return errors.New(
+				"Ansible bundle files cannot contain unpaired Unicode surrogates",
+			)
+		}
+		r2, ok := parseJSONUnicodeEscape(data, i+1)
+		if !ok || r2 < 0xDC00 || r2 > 0xDFFF {
+			return errors.New(
+				"Ansible bundle files cannot contain unpaired Unicode surrogates",
+			)
+		}
+		i += 6
+	}
+	return nil
+}
+
+func parseJSONUnicodeEscape(data []byte, start int) (rune, bool) {
+	if start+6 > len(data) || data[start] != '\\' || data[start+1] != 'u' {
+		return 0, false
+	}
+	v, err := strconv.ParseUint(string(data[start+2:start+6]), 16, 16)
+	if err != nil {
+		return 0, false
+	}
+	return rune(v), true
+}
 
 var ErrInvalidAnsible = errors.New("invalid Ansible configuration")
 
@@ -28,15 +143,60 @@ type Ansible struct {
 	// Enum: ssh,local
 	Connection     string            `json:"connection,omitempty"`
 	Playbook       string            `json:"playbook"`
+	PlaybookPath   string            `json:"playbook_path,omitempty"`
 	Inventory      string            `json:"inventory"`
 	ExtraVars      map[string]string `json:"extra_vars"`
 	SSHKeyVariable string            `json:"ssh_key_variable"`
 	KnownHosts     string            `json:"known_hosts"`
 	Tags           []string          `json:"tags"`
 	Limit          []string          `json:"limit"`
+	Files          BundleFiles       `json:"files,omitempty"`
 	// Check decodes historical step snapshots. New writes use run options.
 	// swagger:ignore
 	Check *bool `json:"check,omitempty"`
+}
+
+func (a *Ansible) Normalize() {
+	if a == nil {
+		return
+	}
+	if len(a.Files) == 0 {
+		a.Files = nil
+	}
+	if len(a.Files) > 0 && a.PlaybookPath == "" {
+		a.PlaybookPath = "playbook.yml"
+	}
+}
+
+func (a Ansible) HasProjectBundle() bool {
+	return len(a.Files) > 0 || a.PlaybookPath != ""
+}
+
+func (a Ansible) EffectivePlaybookPath() string {
+	if a.PlaybookPath != "" {
+		return a.PlaybookPath
+	}
+	return "playbook.yml"
+}
+
+// BundleRevision hashes the stored playbook, playbook path, and bundled files
+// so web form updates reject stale saves after any concurrent bundle change.
+func (a Ansible) BundleRevision() string {
+	if !a.HasProjectBundle() {
+		return ""
+	}
+	a.Normalize()
+	raw, _ := json.Marshal(struct {
+		Playbook     string      `json:"playbook"`
+		PlaybookPath string      `json:"playbook_path"`
+		Files        BundleFiles `json:"files,omitempty"`
+	}{
+		Playbook:     a.Playbook,
+		PlaybookPath: a.PlaybookPath,
+		Files:        a.Files,
+	})
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
 }
 
 var ansibleIdentifier = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
@@ -70,6 +230,7 @@ func DecodeAnsible(raw string) (*Ansible, error) {
 	if decoder.Decode(new(any)) != io.EOF {
 		return nil, errors.New("invalid Ansible configuration")
 	}
+	result.Normalize()
 	return &result, nil
 }
 
@@ -255,6 +416,100 @@ func (a Ansible) validateOptions() error {
 	for _, tag := range a.Tags {
 		if !inventoryIdentifier.MatchString(tag) || len(tag) > 128 {
 			return errors.New("invalid Ansible tag")
+		}
+	}
+	return a.validateBundle()
+}
+
+func validBundlePath(name string) bool {
+	if len(name) == 0 || len(name) > 1024 || !fs.ValidPath(name) ||
+		name == "." || strings.ContainsAny(name, "\\:") {
+		return false
+	}
+	return !strings.ContainsFunc(name, func(r rune) bool {
+		return r < ' ' || r == 0x7f
+	})
+}
+
+func (a Ansible) validateBundle() error {
+	if a.PlaybookPath != "" && !validBundlePath(a.PlaybookPath) {
+		return errors.New(
+			"playbook_path must be a clean relative repository path",
+		)
+	}
+	if len(a.Files) > MaxAnsibleBundleFiles {
+		return fmt.Errorf(
+			"Ansible bundle exceeds %d files",
+			MaxAnsibleBundleFiles,
+		)
+	}
+	if !a.HasProjectBundle() {
+		return nil
+	}
+	playbookPath := a.EffectivePlaybookPath()
+	dirs := make(map[string]bool)
+	recordParents := func(relPath string) {
+		for dir := path.Dir(relPath); dir != "." && dir != "/"; dir = path.Dir(dir) {
+			dirs[dir] = true
+		}
+	}
+	recordParents(playbookPath)
+	total := len(a.Playbook)
+	if total > MaxAnsibleBundleTotalBytes {
+		return fmt.Errorf(
+			"Ansible bundle exceeds %d bytes",
+			MaxAnsibleBundleTotalBytes,
+		)
+	}
+	for relPath, content := range a.Files {
+		if !validBundlePath(relPath) {
+			return fmt.Errorf(
+				"invalid Ansible bundle path %q",
+				relPath,
+			)
+		}
+		if relPath == playbookPath {
+			return fmt.Errorf(
+				"Ansible bundle path %q conflicts with playbook_path",
+				relPath,
+			)
+		}
+		if len(content) > MaxAnsibleBundleFileBytes ||
+			!utf8.ValidString(content) ||
+			strings.ContainsRune(content, 0) {
+			return fmt.Errorf(
+				"Ansible bundle file %q must contain up to %d bytes of UTF-8 text without NUL bytes",
+				relPath,
+				MaxAnsibleBundleFileBytes,
+			)
+		}
+		total += len(content)
+		if total > MaxAnsibleBundleTotalBytes {
+			return fmt.Errorf(
+				"Ansible bundle exceeds %d bytes",
+				MaxAnsibleBundleTotalBytes,
+			)
+		}
+		recordParents(relPath)
+	}
+	if len(a.Files)+1+len(dirs) > MaxAnsibleBundleEntries {
+		return fmt.Errorf(
+			"Ansible bundle exceeds %d files and directories",
+			MaxAnsibleBundleEntries,
+		)
+	}
+	if dirs[playbookPath] {
+		return fmt.Errorf(
+			"Ansible playbook_path %q conflicts with a bundle directory",
+			playbookPath,
+		)
+	}
+	for relPath := range a.Files {
+		if dirs[relPath] {
+			return fmt.Errorf(
+				"Ansible bundle path %q conflicts with a bundle directory",
+				relPath,
+			)
 		}
 	}
 	return nil

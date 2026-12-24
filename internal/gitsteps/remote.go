@@ -104,8 +104,9 @@ var ErrStepPathDenied = errors.New(
 	"step file must not reference ArgoCD workload path",
 )
 
-// ReadSteps reads and validates steps.yaml plus its referenced scripts from a
-// fetched commit, rejecting any file reference that resolves into denyPaths.
+// ReadSteps reads and validates steps.yaml plus its referenced scripts and
+// Ansible project bundles from a fetched commit, rejecting any file reference
+// or bundle directory that overlaps denyPaths.
 func ReadSteps(
 	reader *CommitReader,
 	folder string,
@@ -114,16 +115,79 @@ func ReadSteps(
 	if folder == "" {
 		folder = DefaultFolder
 	}
-	return readSteps(func(name string, limit int) (string, error) {
-		full := path.Join(folder, name)
-		for _, denied := range denyPaths {
-			if denied != "" &&
-				(full == denied || strings.HasPrefix(full, denied+"/")) {
-				return "", ErrStepPathDenied
+	return readStepsWithBundle(
+		func(name string, limit int) (string, error) {
+			full := path.Join(folder, name)
+			for _, denied := range denyPaths {
+				if denied != "" &&
+					(full == denied || strings.HasPrefix(full, denied+"/")) {
+					return "", ErrStepPathDenied
+				}
 			}
+			return reader.File(folder, name, limit)
+		},
+		func(dir string) (map[string]string, error) {
+			return readCommitBundle(reader, dir, denyPaths)
+		},
+	)
+}
+
+func readCommitBundle(
+	reader *CommitReader,
+	dir string,
+	denyPaths []string,
+) (map[string]string, error) {
+	for _, denied := range denyPaths {
+		if denied != "" &&
+			(dir == denied || strings.HasPrefix(dir, denied+"/") ||
+				strings.HasPrefix(denied, dir+"/")) {
+			return nil, ErrStepPathDenied
 		}
-		return reader.File(folder, name, limit)
-	})
+	}
+	entries, err := reader.ListTree(
+		dir,
+		stepdefinition.MaxAnsibleBundleFiles+1,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if len(entries) == 0 {
+		return nil, fmt.Errorf("cannot find Git folder %q", dir)
+	}
+	files := make(map[string]string, len(entries))
+	prefix := dir + "/"
+	remaining := stepdefinition.MaxAnsibleBundleTotalBytes
+	for _, entry := range entries {
+		relPath, ok := strings.CutPrefix(entry.Path, prefix)
+		if !ok {
+			return nil, fmt.Errorf("%q must be a Git directory", dir)
+		}
+		if !validPath(relPath) {
+			return nil, fmt.Errorf("invalid bundle file path %q", relPath)
+		}
+		if remaining < 0 {
+			return nil, fmt.Errorf(
+				"folder %q exceeds %d bytes",
+				dir,
+				stepdefinition.MaxAnsibleBundleTotalBytes,
+			)
+		}
+		blobLimit := min(MaxFileBytes, remaining)
+		data, err := reader.Blob(entry.OID, blobLimit)
+		if err != nil {
+			return nil, fmt.Errorf(
+				"cannot read %q within bundle size limits",
+				entry.Path,
+			)
+		}
+		text, err := checkBundleText(entry.Path, data, MaxFileBytes)
+		if err != nil {
+			return nil, err
+		}
+		remaining -= len(data)
+		files[relPath] = text
+	}
+	return files, nil
 }
 
 func (r *CommitReader) ListTree(
@@ -239,11 +303,7 @@ func Fetch(
 		ctx, transport, source, knownSHA, credential,
 		func(_ string, reader *CommitReader) error {
 			var readErr error
-			steps, readErr = readSteps(
-				func(name string, limit int) (string, error) {
-					return reader.File(folder, name, limit)
-				},
-			)
+			steps, readErr = ReadSteps(reader, folder)
 			return readErr
 		},
 	)
