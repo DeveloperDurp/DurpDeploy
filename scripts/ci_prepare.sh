@@ -11,8 +11,10 @@ capture_baseline() {
     echo 'CI build diagnostics unavailable' >&2
   fi
 }
-case ${CI_RUNTIME:-docker} in
-  none) exit 0 ;;
+case ${CI_RUNTIME:-none} in
+  none)
+    capture_baseline
+    exit 0 ;;
   docker)
     export DOCKER_HOST=unix:///var/run/docker.sock
     mtu=$(cat /sys/class/net/eth0/mtu)

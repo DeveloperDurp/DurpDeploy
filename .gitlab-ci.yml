@@ -83,7 +83,7 @@ variables:
   DURPDEPLOY_DOCKERHUB_MIRROR: harbor.durp.info/dockerhub
   DURPDEPLOY_MCR_MIRROR: harbor.durp.info/microsoft
   NODE_PATH: /opt/mobile-browser/node_modules
-  CI_RUNTIME: docker
+  CI_RUNTIME: none
   CI_JOB_TEMP: /tmp/durpdeploy-ci
   DOCKER_HOST: unix:///var/run/docker.sock
   DURPDEPLOY_CONTAINER_URL: unix:///var/run/docker.sock

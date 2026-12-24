@@ -31,6 +31,7 @@ for mtu in 68 1450 1500 65535; do
     grep -Fxq -- "--mtu=$mtu" "$CI_TEST_DOCKER_ARGS"
     grep -Fxq -- "bridge=com.docker.network.driver.mtu=$mtu" "$CI_TEST_DOCKER_ARGS"
     grep -Fxq -- '--host=unix:///var/run/docker.sock' "$CI_TEST_DOCKER_ARGS"
+    grep -Fxq -- "--data-root=$CI_BUILDS_DIR/.durpdeploy-ci-docker" "$CI_TEST_DOCKER_ARGS"
     grep -Fq 'CI build diagnostics unavailable' "$private/output"
 done
 for mtu in 0 67 65536 -1 01450 invalid '1450 --host=tcp://0.0.0.0:2375'; do
@@ -40,6 +41,11 @@ for mtu in 0 67 65536 -1 01450 invalid '1450 --host=tcp://0.0.0.0:2375'; do
     [[ $status == 2 && ! -e $CI_TEST_DOCKER_ARGS ]]
 done
 rm -f "$CI_TEST_DOCKER_ARGS" "$CI_TEST_DOCKER_READY"
-(cd "$private"; CI_RUNTIME=none bash "$root/scripts/ci_prepare.sh")
+(cd "$private"; CI_RUNTIME=none bash "$root/scripts/ci_prepare.sh") > "$private/output" 2>&1
 [[ ! -e $CI_TEST_DOCKER_ARGS ]]
-echo 'CI pod MTU propagation, invalid input, and optional diagnostic failure: PASS'
+grep -Fq 'CI build diagnostics unavailable' "$private/output"
+rm -f "$CI_TEST_DOCKER_ARGS" "$CI_TEST_DOCKER_READY"
+(cd "$private"; unset CI_RUNTIME; bash "$root/scripts/ci_prepare.sh") > "$private/output" 2>&1
+[[ ! -e $CI_TEST_DOCKER_ARGS ]]
+grep -Fq 'CI build diagnostics unavailable' "$private/output"
+echo 'CI pod MTU propagation, invalid input, default runtime, and optional diagnostic failure: PASS'

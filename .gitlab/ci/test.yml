@@ -224,6 +224,7 @@ fuzz:
     - version
     - images
   variables:
+    CI_RUNTIME: docker
     DURPDEPLOY_E2E_IMAGE: localhost/durpdeploy-e2e:$CI_JOB_ID
     DURPDEPLOY_E2E_BINARY: $CI_PROJECT_DIR/.cache/e2e-app/durpdeploy
   before_script:
@@ -259,6 +260,7 @@ argocd-stock:
     # Account for the Kind control plane and both Argo CD installations.
     KUBERNETES_CPU_REQUEST: "2"
     KUBERNETES_MEMORY_REQUEST: 2Gi
+    CI_RUNTIME: docker
     DURPDEPLOY_CONTAINER_RUNTIME: docker
     ARGOCD_STOCK_CACHE_DIR: .cache/argocd-stock
     CACHE_COMPRESSION_FORMAT: tarzstd
@@ -289,6 +291,7 @@ existing-server-e2e:
     - browser-test-binary
     - sqlite-test-template
   variables:
+    CI_RUNTIME: docker
     DURPDEPLOY_PACKAGE_UI_EVIDENCE: $CI_PROJECT_DIR/artifacts/package-ui/existing-server
     DURPDEPLOY_E2E_BROWSER_BINARY: $CI_PROJECT_DIR/artifacts/browser-bin/api.test
     DURPDEPLOY_E2E_SKIP_REPEATED: "1"
@@ -314,6 +317,7 @@ agent-rollout-gate:
     - test-assets
     - sqlite-test-template
   variables:
+    CI_RUNTIME: docker
     CI_USE_SQLITE_TEMPLATE: "true"
   timeout: 45 minutes
   script:
@@ -464,6 +468,7 @@ backup-restore-native:
   cache: []
   variables:
     CI_JOB_TEMP: /tmp/durpdeploy-ci
+    CI_RUNTIME: docker
     DURPDEPLOY_CONTAINER_RUNTIME: docker
     DURPDEPLOY_PACKAGE_UI_EVIDENCE: $CI_PROJECT_DIR/artifacts/package-ui/$BROWSER_SHARD
   script:
@@ -512,6 +517,7 @@ agent-rollout:
   variables:
     CI_USE_SQLITE_TEMPLATE: "true"
     CI_JOB_TEMP: /tmp/durpdeploy-ci
+    CI_RUNTIME: docker
     DURPDEPLOY_CONTAINER_RUNTIME: docker
     DURPDEPLOY_ROLLOUT_API_TEST_BINARY: $CI_PROJECT_DIR/artifacts/browser-bin/api.test
   script:
@@ -604,6 +610,7 @@ backup-restore:
     paths: []
   variables:
     CI_JOB_TEMP: /tmp/durpdeploy-ci
+    CI_RUNTIME: docker
     DURPDEPLOY_CONTAINER_RUNTIME: docker
     DURPDEPLOY_CI_API_TEST_BINARY: $CI_PROJECT_DIR/artifacts/browser-bin/api.test
     DURPDEPLOY_RESTORE_SERVER_BINARY: $CI_PROJECT_DIR/artifacts/backup-restore-bin/durpdeploy
@@ -708,6 +715,7 @@ pre-commit:
     - if: '$CI_FULL_TESTS == "true" && ($CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "schedule")'
   timeout: 30 minutes
   variables:
+    CI_RUNTIME: docker
     CI_JOB_TEMP: /tmp/durpdeploy-ci
   script:
   # Start the private registry early. Keep signal handling for cleanup tests.
@@ -759,6 +767,7 @@ artifact-stress:
       - STRESS_CASE: [capacity, crash-recovery]
   variables:
     CI_JOB_TEMP: /tmp/durpdeploy-ci
+    CI_RUNTIME: docker
     DURPDEPLOY_CONTAINER_RUNTIME: docker
   script:
   - &artifact_stress_setup |-
@@ -788,6 +797,7 @@ database-tls:
   timeout: 20 minutes
   variables:
     CI_JOB_TEMP: /tmp/durpdeploy-ci
+    CI_RUNTIME: docker
     DURPDEPLOY_CI_API_TEST_BINARY: $CI_PROJECT_DIR/artifacts/browser-bin/api.test
   parallel:
     matrix:
@@ -805,6 +815,7 @@ auth-mfa-parity:
     - if: '($DURPDEPLOY_AUTH_MFA_PARITY_REQUIRED == "1" || $DURPDEPLOY_AUTH_MFA_PARITY_FORCE_FAILURE == "1") && $CI_FULL_TESTS == "true" && ($CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "schedule")'
   timeout: 30 minutes
   variables:
+    CI_RUNTIME: docker
     CI_JOB_TEMP: /tmp/durpdeploy-ci
   script:
   - make swagger-ui-copy auth-mfa-e2e-postgres auth-mfa-e2e-mssql
@@ -838,6 +849,7 @@ artifact-stress-large-bundle:
     - test-assets
   variables:
     CI_JOB_TEMP: /tmp/durpdeploy-ci
+    CI_RUNTIME: docker
     DURPDEPLOY_CONTAINER_RUNTIME: docker
   script:
   - *artifact_stress_setup
@@ -858,6 +870,8 @@ agent-image:
     - job: ansible-test-image
       artifacts: false
   timeout: 30 minutes
+  variables:
+    CI_RUNTIME: docker
   script:
     - bash scripts/ci_agent_image.sh build
   artifacts:

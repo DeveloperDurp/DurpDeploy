@@ -116,6 +116,7 @@ transport-security:
   variables:
     CACHE_COMPRESSION_FORMAT: tarzstd
     CACHE_COMPRESSION_LEVEL: fast
+    CI_RUNTIME: docker
     DEV_STACK_RUNTIME: docker
     DEV_STACK_SOCKET: /var/run/docker.sock
     DURPDEPLOY_CONTAINER_RUNTIME: docker
@@ -152,6 +153,7 @@ resilience-calibration:
   timeout: 25 minutes
   resource_group: resilience-calibration
   variables:
+    CI_RUNTIME: docker
     TESTCONTAINERS_RYUK_DISABLED: "true"
   rules:
     - if: '$CI_RESILIENCE_ONLY == "true" && ($CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "schedule")'

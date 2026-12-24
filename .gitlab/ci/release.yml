@@ -176,6 +176,7 @@ images:
   timeout: 30 minutes
   variables:
     GIT_DEPTH: "0"
+    CI_RUNTIME: docker
   script:
     - bash scripts/ci_image.sh
   artifacts:

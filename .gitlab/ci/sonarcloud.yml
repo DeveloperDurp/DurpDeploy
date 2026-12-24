@@ -18,6 +18,7 @@ coverage-repository:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true" && $CI_PROJECT_PATH == "durfy/apps/durpdeploy"'
   variables:
+    CI_RUNTIME: docker
     KUBERNETES_CPU_REQUEST: "2"
   needs: &coverage_source
     - test-assets
@@ -80,6 +81,7 @@ coverage-server:
   rules: [*full_coverage_mr, *full_coverage_manual]
   needs: *coverage_source
   variables:
+    CI_RUNTIME: docker
     KUBERNETES_MEMORY_REQUEST: 2Gi
     KUBERNETES_CPU_REQUEST: "2"
   parallel:
@@ -98,6 +100,7 @@ coverage:
   needs: *coverage_source
   # This job compiles packages and runs database containers in the same pod.
   variables:
+    CI_RUNTIME: docker
     KUBERNETES_CPU_REQUEST: "2"
     KUBERNETES_MEMORY_REQUEST: 2Gi
   rules: *coverage_rules
@@ -129,6 +132,7 @@ coverage-migrations:
   cache: *coverage_build_cache
   before_script: *restore_coverage_build
   variables:
+    CI_RUNTIME: docker
     KUBERNETES_MEMORY_REQUEST: 2Gi
     KUBERNETES_CPU_REQUEST: "2"
   rules: *coverage_rules
@@ -156,6 +160,7 @@ coverage-api:
   cache: []
   timeout: 45 minutes
   variables:
+    CI_RUNTIME: docker
     KUBERNETES_CPU_REQUEST: 750m
   parallel:
     matrix:
@@ -199,6 +204,8 @@ ansible-test-image:
   extends: .test
   stage: prepare
   needs: []
+  variables:
+    CI_RUNTIME: docker
   rules: *coverage_rules
   script:
     - mkdir -p artifacts/ansible-test-image
@@ -247,7 +254,10 @@ coverage-handlers:
   timeout: 45 minutes
   parallel:
     matrix:
-      - COVERAGE_SHARD: [handlers, handlers-2]
+      - COVERAGE_SHARD: [handlers]
+        CI_RUNTIME: [docker]
+      - COVERAGE_SHARD: [handlers-2]
+        CI_RUNTIME: [none]
   script:
     - if [[ $COVERAGE_SHARD != handlers-2 ]]; then make ci-coverage-database; fi
     - *paired_coverage

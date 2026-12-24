@@ -19,6 +19,8 @@ agent-canary-server:
   needs: [agent-canary-server]
   resource_group: agent-canary-runtime
   timeout: 45 minutes
+  variables:
+    CI_RUNTIME: docker
   before_script:
     - !reference [default, before_script]
     - make ci-browser-prepare
