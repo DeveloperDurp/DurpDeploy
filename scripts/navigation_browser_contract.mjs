@@ -165,8 +165,7 @@ export async function navigationLoadingContract(context, url, artifactDir) {
 			await route.continue();
 		});
 		try {
-			await page.locator('button', { hasText: "Project menu" }).click();
-			await page.locator('#project-menu-dialog a', { hasText: "Variables" }).click();
+			await page.locator('[data-project-subnav-tabs] a', { hasText: "Variables" }).click();
 			await page.locator("#navigation-loading").waitFor({ state: "visible" });
 			await loadingFavicon(page, artifactDir, false);
 		} finally {

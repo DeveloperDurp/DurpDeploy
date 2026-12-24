@@ -3,20 +3,18 @@ package pages
 import (
 	"durpdeploy/internal/artifact"
 	"durpdeploy/internal/db"
-	"durpdeploy/views/components"
 	"durpdeploy/views/layouts"
 	"fmt"
 	"strconv"
 )
 
 templ ArtifactRepositoryPage(project db.Project, source db.PackageRepository, result artifact.Pin, errorMessage string, currentPath string, fromArgo ArgoSetupReturn) {
-	@layouts.Base("Package repository", currentPath) {
-		@components.Breadcrumbs([]components.Crumb{{Label: "Projects", Href: "/projects"}, {Label: project.Name, Href: fmt.Sprintf("/projects/%d", project.ID)}, {Label: "Package repository"}})
+	@layouts.Base("Packages — "+project.Name, currentPath) {
 		<div class="space-y-6">
 			<div class="page-header flex-wrap">
-				<h1 class="text-3xl font-bold">Package repository — { project.Name }</h1>
-				<div class="flex flex-wrap gap-2 ml-auto">
-					if CanWrite(ctx) {
+				<h1 class="text-3xl font-bold">{ project.Name }</h1>
+				if CanWrite(ctx) {
+					<div class="flex flex-wrap gap-2 ml-auto">
 						if fromArgo.Enabled && source.ID != 0 {
 							<a href={ fromArgo.WithTarget(fmt.Sprintf("/projects/%d/argocd/application", project.ID)) } class="btn btn-primary btn-sm">Continue ArgoCD setup</a>
 						}
@@ -27,11 +25,10 @@ templ ArtifactRepositoryPage(project db.Project, source db.PackageRepository, re
 								Edit repository
 							}
 						</a>
-					}
-					<a href={ fmt.Sprintf("/projects/%d", project.ID) } class="btn btn-ghost btn-sm" x-data="backNavigation" @click="back">Back</a>
-					<a href={ fmt.Sprintf("/projects/%d/credentials", project.ID) } class="btn btn-outline btn-sm">Credentials</a>
-				</div>
+					</div>
+				}
 			</div>
+			@ProjectSubNav(project.ID, "packages", "")
 			<div class="card bg-base-200 shadow"><div class="card-body space-y-4">
 				<h2 class="card-title">Release package</h2>
 				if source.ID == 0 {
@@ -80,15 +77,18 @@ templ ArtifactRepositoryForm(project db.Project, source db.PackageRepository, er
 	if !CanWrite(ctx) {
 		@ViewerForbiddenMessage("Package repository", "edit", "the package repository", fmt.Sprintf("/projects/%d/package-repository", project.ID), currentPath)
 	} else {
-		@layouts.Base("Package repository", currentPath) {
+		@layouts.Base("Packages — "+project.Name, currentPath) {
 			<div class="space-y-6">
-				<h1 class="text-3xl font-bold">
-					if fromArgo.Enabled && source.ID == 0 {
-						Set up ZIP package repository
-					} else {
-						Configure package repository
-					}
-				</h1>
+				<div class="page-header">
+					<h1 class="text-3xl font-bold">
+						if fromArgo.Enabled && source.ID == 0 {
+							Set up ZIP package repository
+						} else {
+							Configure package repository
+						}
+					</h1>
+				</div>
+				@ProjectSubNav(project.ID, "packages", "")
 				<div class="card bg-base-200 shadow"><div class="card-body space-y-4">
 					if errorMessage != "" {
 						<div class="alert alert-error" role="alert">{ errorMessage }</div>

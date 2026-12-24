@@ -77,11 +77,11 @@ assert result["total"] == (1 if sys.argv[1].startswith("limit=") else 0)
             echo "FAIL: $role web list/dropdowns leak or omit metadata"; return 1;
         }
         body=$(curl -fsS -b "$jar" -H 'HX-Request: true' "$BASE/deployments?limit=1&offset=1")
-        [[ "$body" != *'href="/deployments/'* && "$body" != *'Load more'* ]] || {
+        [[ "$body" != *'data-deployment-id='* && "$body" != *'Load more'* ]] || {
             echo "FAIL: $role HTMX pagination includes foreign rows"; return 1;
         }
         body=$(curl -fsS -b "$jar" "$BASE/deployments?project_id=$foreign")
-        [[ "$body" != *'href="/deployments/'* && "$body" != *"$project_prefix-foreign"* ]] || {
+        [[ "$body" != *'data-deployment-id='* && "$body" != *"$project_prefix-foreign"* ]] || {
             echo "FAIL: $role foreign project filter reveals deployments"; return 1;
         }
     done

@@ -190,7 +190,7 @@ templ VariablesTable(project db.Project, variables []db.Variable, environments V
 			</tr>
 			if len(unscoped) == 0 {
 				<tr>
-					<td colspan="5" class="text-gray-500 italic text-center py-4">No unscoped variables.</td>
+					<td colspan="5" class="text-base-content/75 italic text-center py-4">No unscoped variables.</td>
 				</tr>
 			} else {
 				for _, v := range unscoped {
@@ -204,7 +204,7 @@ templ VariablesTable(project db.Project, variables []db.Variable, environments V
 			</tr>
 			if len(groups) == 0 {
 				<tr>
-					<td colspan="5" class="text-gray-500 italic text-center py-4">No environment-scoped variables.</td>
+					<td colspan="5" class="text-base-content/75 italic text-center py-4">No environment-scoped variables.</td>
 				</tr>
 			}
 		</tbody>
@@ -216,7 +216,7 @@ templ VariablesTable(project db.Project, variables []db.Variable, environments V
 		<section class="space-y-3" aria-labelledby="mobile-global-variables">
 			<h2 id="mobile-global-variables" class="font-bold">Global Defaults</h2>
 			if len(unscoped) == 0 {
-				<p class="text-gray-500 italic text-center py-4">No unscoped variables.</p>
+				<p class="text-base-content/75 italic text-center py-4">No unscoped variables.</p>
 			} else {
 				<ul class="space-y-3" aria-label="Global variables">
 					for _, variable := range unscoped {
@@ -228,7 +228,7 @@ templ VariablesTable(project db.Project, variables []db.Variable, environments V
 		<section class="space-y-3" aria-labelledby="mobile-scoped-variables">
 			<h2 id="mobile-scoped-variables" class="font-bold">Per-Environment Overrides</h2>
 			if len(groups) == 0 {
-				<p class="text-gray-500 italic text-center py-4">No environment-scoped variables.</p>
+				<p class="text-base-content/75 italic text-center py-4">No environment-scoped variables.</p>
 			} else {
 				<ul class="space-y-3" aria-label="Environment-scoped variables">
 					for _, group := range groups {

@@ -193,7 +193,7 @@ func openNewReleaseFromHistory(t *testing.T, b *packageBrowser, path string) {
  return !form.querySelector('details').open && form.querySelector('summary').textContent === 'Source details (optional)' &&
  [...form.querySelectorAll('[required]')].map(field => field.name).join() === 'version' &&
  dialog.matches(':modal') && dialog.getAttribute('aria-label') === 'New Release' &&
- document.title === 'Releases' &&
+ document.title.startsWith('Releases — ') &&
  document.activeElement === form.elements.version &&
  create?.form === form && create.textContent.trim() === 'Create Release' &&
  cancel?.pathname === location.pathname && cancel.textContent.trim() === 'Cancel' &&
@@ -216,7 +216,7 @@ func checkReleaseDialogDismissal(t *testing.T, b *packageBrowser, path string) {
 		}, &struct{}{})
 	}
 	dismissed := fmt.Sprintf(
-		`location.pathname === %q && document.title === 'Releases' && !document.querySelector('dialog[open], #release-create-form') && document.activeElement === document.querySelector('a[href=%q]')`,
+		`location.pathname === %q && document.title.startsWith('Releases — ') && !document.querySelector('dialog[open], #release-create-form') && document.activeElement === document.querySelector('a[href=%q]')`,
 		path,
 		path+"/new",
 	)

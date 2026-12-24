@@ -128,23 +128,18 @@ func checkVariableScopeBrowserCase(
 	b.navigateBackTest(t, f.baseURL+path+"/variables")
 	if boosted {
 		b.navigateBackTest(t, f.baseURL+path)
-		b.evaluate(t, `window.variableScopeNavigation = true;
-document.querySelector('.page-header button[aria-controls="project-menu-dialog"]').click(); true`)
-		b.wait(
-			t,
-			`document.querySelector('#project-menu-dialog').matches(':modal')`,
-		)
-		b.evaluate(t, fmt.Sprintf(
-			`document.querySelector('#project-menu-dialog a[href=%q]').click(); true`,
+		b.evaluate(t, fmt.Sprintf(`window.variableScopeNavigation = true;
+document.querySelector('[data-project-subnav] a[href=%q]').click(); true`,
 			path+"/variables",
 		))
 		b.waitBackTestURL(t, f.baseURL+path+"/variables")
 		if string(b.evaluate(
 			t,
-			`window.variableScopeNavigation === true`,
+			`window.variableScopeNavigation === true &&
+ document.querySelector('[data-project-subnav] a[href$="/variables"]')?.getAttribute('aria-current') === 'page'`,
 		)) != "true" {
 			t.Fatal(
-				"Variables navigation reloaded the document",
+				"Variables navigation reloaded the document or lost active tab",
 			)
 		}
 	}

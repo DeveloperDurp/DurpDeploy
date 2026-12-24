@@ -214,12 +214,12 @@ templ Base(title string, currentPath string, skipContent ...bool) {
 }
 
 templ PrimaryNavLinks(currentPath string) {
-	<li><a href="/projects" class={ activeClass(currentPath, "/projects") }>Projects</a></li>
-	<li><a href="/environments" class={ activeClass(currentPath, "/environments") }>Environments</a></li>
-	<li><a href="/lifecycles" class={ activeClass(currentPath, "/lifecycles") }>Lifecycles</a></li>
-	<li><a href="/deployments" class={ activeClass(currentPath, "/deployments") }>Deployments</a></li>
-	<li><a href="/statistics" class={ activeClass(currentPath, "/statistics") }>Statistics</a></li>
-	<li><a href="/templates" class={ activeClass(currentPath, "/templates") }>Templates</a></li>
+	<li><a href="/projects" class={ activeClass(currentPath, "/projects") } if isActive(currentPath, "/projects") { aria-current="page" }>Projects</a></li>
+	<li><a href="/environments" class={ activeClass(currentPath, "/environments") } if isActive(currentPath, "/environments") { aria-current="page" }>Environments</a></li>
+	<li><a href="/lifecycles" class={ activeClass(currentPath, "/lifecycles") } if isActive(currentPath, "/lifecycles") { aria-current="page" }>Lifecycles</a></li>
+	<li><a href="/deployments" class={ activeClass(currentPath, "/deployments") } if isActive(currentPath, "/deployments") { aria-current="page" }>Deployments</a></li>
+	<li><a href="/statistics" class={ activeClass(currentPath, "/statistics") } if isActive(currentPath, "/statistics") { aria-current="page" }>Statistics</a></li>
+	<li><a href="/templates" class={ activeClass(currentPath, "/templates") } if isActive(currentPath, "/templates") { aria-current="page" }>Templates</a></li>
 }
 
 templ AdminNavLinks() {
@@ -234,13 +234,13 @@ templ AdminNavLinks() {
 }
 
 templ AccountMenuItems(currentPath string, role string) {
-	<li><a href="/docs" class={ activeClass(currentPath, "/docs") }>Documentation</a></li>
+	<li><a href="/docs" class={ activeClass(currentPath, "/docs") } if isActive(currentPath, "/docs") { aria-current="page" }>Documentation</a></li>
 	<li><a href="/api/swagger/index.html">API documentation</a></li>
-	<li><a href="/settings/profile" class={ activeClass(currentPath, "/settings/profile") }>Profile</a></li>
-	<li><a href="/settings/security" class={ activeClass(currentPath, "/settings/security") }>Security</a></li>
-	<li><a href="/settings/version" class={ activeClass(currentPath, "/settings/version") }>Version</a></li>
+	<li><a href="/settings/profile" class={ activeClass(currentPath, "/settings/profile") } if isActive(currentPath, "/settings/profile") { aria-current="page" }>Profile</a></li>
+	<li><a href="/settings/security" class={ activeClass(currentPath, "/settings/security") } if isActive(currentPath, "/settings/security") { aria-current="page" }>Security</a></li>
+	<li><a href="/settings/version" class={ activeClass(currentPath, "/settings/version") } if isActive(currentPath, "/settings/version") { aria-current="page" }>Version</a></li>
 	if role == "maintainer" || role == "admin" {
-		<li><a href="/settings/tokens" class={ activeClass(currentPath, "/settings/tokens") }>Tokens</a></li>
+		<li><a href="/settings/tokens" class={ activeClass(currentPath, "/settings/tokens") } if isActive(currentPath, "/settings/tokens") { aria-current="page" }>Tokens</a></li>
 	} else {
 		<li><p class="text-sm">API tokens require a global Maintainer or Admin role.</p></li>
 	}

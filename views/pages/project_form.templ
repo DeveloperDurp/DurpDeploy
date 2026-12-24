@@ -34,7 +34,11 @@ templ ProjectForm(project db.Project, isEdit bool, errorMsg string, lifecycles [
 		<div class="page-header">
 			<h1 class="text-3xl font-bold">
 				if isEdit {
-					Edit Project
+					if project.Name != "" {
+						{ project.Name }
+					} else {
+						Edit Project
+					}
 				} else {
 					New Project
 				}
@@ -42,7 +46,6 @@ templ ProjectForm(project db.Project, isEdit bool, errorMsg string, lifecycles [
 			if isEdit {
 				<div class="flex flex-wrap gap-2">
 					<button type="submit" form={ projectFormID(project, isEdit) } class="btn btn-primary md:btn-sm">Save</button>
-					<a href={ fmt.Sprintf("/projects/%d", project.ID) } class="btn btn-ghost md:btn-sm" x-data="backNavigation" @click="back">Back</a>
 				</div>
 			} else {
 				<div class="flex gap-2">
@@ -52,6 +55,7 @@ templ ProjectForm(project db.Project, isEdit bool, errorMsg string, lifecycles [
 			}
 		</div>
 		if isEdit {
+			@ProjectSubNav(project.ID, "edit", "")
 			<div class="space-y-3">
 				@ProjectSettingsSection("project-details", "Project Details", true) {
 					@projectFields(project, isEdit, errorMsg, lifecycles, groups, canManage, autoDeploy)
@@ -287,15 +291,19 @@ templ resourceFormDialog(title string, selector string, width string) {
 
 templ ProjectFormPage(project db.Project, isEdit bool, errorMsg string, lifecycles []db.Lifecycle, groups []db.ListAccessibleProjectGroupsRow, members []db.ListProjectMembersRow, availableUsers []db.ListUsersRow, canManage bool, currentPath string, gitSteps templ.Component, autoDeploy repository.ProjectAutoDeployStatus) {
 	if !CanWrite(ctx) {
-		@ViewerForbiddenMessage(
-			projectFormTitle(isEdit),
-			projectFormAction(isEdit),
-			"a project",
-			projectFormBackHref(isEdit),
-			currentPath,
-		) {
-			if isEdit {
-				<div class="mt-4 space-y-3">
+		if isEdit {
+			@layouts.Base("Members — "+project.Name, currentPath) {
+				<div class="space-y-4">
+					<div class="page-header">
+						<h1 class="text-3xl font-bold">{ project.Name }</h1>
+					</div>
+					@ProjectSubNav(project.ID, "edit", "")
+					<div class="alert bg-base-200 border border-base-300 text-sm" role="status" data-permission-denial>
+						<div>
+							<p>Project settings are read-only for your role.</p>
+							@PermissionHelp("maintainer")
+						</div>
+					</div>
 					if gitSteps != nil {
 						@gitSteps
 					}
@@ -304,12 +312,30 @@ templ ProjectFormPage(project db.Project, isEdit bool, errorMsg string, lifecycl
 					}
 				</div>
 			}
+		} else {
+			@ViewerForbiddenMessage(
+				projectFormTitle(isEdit),
+				projectFormAction(isEdit),
+				"a project",
+				projectFormBackHref(isEdit),
+				currentPath,
+			)
 		}
 	} else {
-		@layouts.Base("Project Form", currentPath) {
+		@layouts.Base(projectFormPageTitle(project, isEdit), currentPath) {
 			@ProjectForm(project, isEdit, errorMsg, lifecycles, groups, members, availableUsers, canManage, gitSteps, autoDeploy)
 		}
 	}
+}
+
+func projectFormPageTitle(project db.Project, isEdit bool) string {
+	if isEdit {
+		if project.Name != "" {
+			return "Edit Project — " + project.Name
+		}
+		return "Edit Project"
+	}
+	return "New Project"
 }
 
 func projectFormTitle(isEdit bool) string {

@@ -19,13 +19,7 @@ type ScheduledDeploymentListItem struct {
 }
 
 templ ScheduledDeploymentsListPage(project db.Project, page ScheduleListPage, currentPath string) {
-	@layouts.Base("Schedules - "+project.Name, currentPath) {
-		@components.Breadcrumbs([]components.Crumb{
-			{Label: "Home", Href: "/"},
-			{Label: "Projects", Href: "/projects"},
-			{Label: project.Name, Href: fmt.Sprintf("/projects/%d", project.ID)},
-			{Label: "Schedules"},
-		})
+	@layouts.Base("Schedules — "+project.Name, currentPath) {
 		@ScheduledDeploymentsContent(project, page)
 	}
 }
@@ -33,14 +27,14 @@ templ ScheduledDeploymentsListPage(project db.Project, page ScheduleListPage, cu
 templ ScheduledDeploymentsContent(project db.Project, page ScheduleListPage) {
 	<div class="space-y-6">
 		<div class="page-header">
-			<h1 class="text-3xl font-bold">Schedules — { project.Name }</h1>
-			<div class="flex gap-2 ml-auto">
-				if CanWrite(ctx) {
+			<h1 class="text-3xl font-bold">{ project.Name }</h1>
+			if CanWrite(ctx) {
+				<div class="flex gap-2 ml-auto">
 					<a href={ fmt.Sprintf("/projects/%d/schedules/new?offset=%d", project.ID, page.Offset) } class="btn btn-primary btn-sm">New Schedule</a>
-				}
-				<a href={ fmt.Sprintf("/projects/%d", project.ID) } class="btn btn-ghost btn-sm" x-data="backNavigation" @click="back">Back</a>
-			</div>
+				</div>
+			}
 		</div>
+		@ProjectSubNav(project.ID, "schedules", "")
 		@ScheduledDeploymentsList(project, page)
 	</div>
 }
@@ -49,7 +43,12 @@ templ ScheduledDeploymentsList(project db.Project, page ScheduleListPage) {
 	<div id="schedules-content" data-schedule-offset={ strconv.FormatInt(page.Offset, 10) }>
 		if len(page.Items) == 0 {
 			<div class="card bg-base-200 p-8 text-center">
-				<p class="text-gray-400">No schedules yet. Create one to run a release on a cron.</p>
+				<p class="text-base-content/75">
+					No schedules yet.
+					if CanWrite(ctx) {
+						{ " Create one to run a release on a cron." }
+					}
+				</p>
 			</div>
 		} else {
 			<table class="hidden! md:table! table table-zebra table-fixed w-full">
@@ -92,7 +91,7 @@ templ ScheduledDeploymentRow(projectID int64, item ScheduledDeploymentListItem) 
 	<tr id={ fmt.Sprintf("schedule-row-%d", item.Schedule.ID) } x-data="{ editing: false }">
 		<td class="truncate">
 			<span class="font-medium">{ item.ReleaseVersion }</span>
-			<span class="text-gray-500"> → </span>
+			<span class="text-base-content/75"> → </span>
 			{ item.EnvironmentName }
 		</td>
 		<td class="truncate font-mono text-sm">{ item.Schedule.Cron }</td>
@@ -198,20 +197,20 @@ templ ScheduledDeploymentQuickEditForm(projectID int64, item ScheduledDeployment
 templ ScheduledDeploymentMobileRecord(projectID int64, item ScheduledDeploymentListItem) {
 	<li class="card bg-base-200 p-4 space-y-3" data-mobile-schedule={ strconv.FormatInt(item.Schedule.ID, 10) } x-data="{ editing: false }">
 		<div class="min-w-0">
-			<p class="text-sm text-gray-400">Schedule</p>
+			<p class="text-sm text-base-content/75">Schedule</p>
 			<h2 class="font-medium break-words">{ item.ReleaseVersion } → { item.EnvironmentName }</h2>
 		</div>
 		<dl class="space-y-2 text-sm">
 			<div>
-				<dt class="text-gray-400">Cron</dt>
+				<dt class="text-base-content/75">Cron</dt>
 				<dd class="font-mono break-all">{ item.Schedule.Cron }</dd>
 			</div>
 			<div>
-				<dt class="text-gray-400">Next run</dt>
+				<dt class="text-base-content/75">Next run</dt>
 				<dd>{ formatUnixTime(item.Schedule.NextRunAt) }</dd>
 			</div>
 			<div>
-				<dt class="text-gray-400">Enabled</dt>
+				<dt class="text-base-content/75">Enabled</dt>
 				<dd>
 					if item.Schedule.Enabled == 1 {
 						<span class="badge badge-success">On</span>
@@ -292,6 +291,7 @@ templ ScheduledDeploymentFormPage(project db.Project, releases []db.Release, env
 				{Label: "Schedules", Href: ScheduleListURL(project.ID, offset)},
 				{Label: scheduleLabel(schedule)},
 			})
+			@ProjectSubNav(project.ID, "schedules", "")
 			@ScheduledDeploymentForm(project, releases, envs, schedule, errorMsg, offset)
 		}
 	}

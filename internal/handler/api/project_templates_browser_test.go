@@ -24,24 +24,24 @@ func TestProjectTemplatesBrowserE2E(t *testing.T) {
 	}
 	b.evaluate(
 		t,
-		`document.querySelector('button[aria-controls="project-menu-dialog"]').click(); true`,
+		`document.querySelector('[data-project-more] > summary').click(); true`,
 	)
 	b.wait(
 		t,
-		`document.querySelector('#project-menu-dialog').matches(':modal')`,
+		`document.querySelector('[data-project-more]').open`,
 	)
-	b.screenshot(t, "project-template-save-flyout")
+	b.screenshot(t, "project-template-save-menu")
 	if string(
 		b.evaluate(
 			t,
-			`document.querySelector('#project-menu-dialog a[href$="/project-templates/new"]').closest('ul').querySelector('.menu-title').textContent`,
+			`!!document.querySelector('[data-project-more] a[href$="/project-templates/new"]')`,
 		),
-	) != `"Settings"` {
-		t.Fatal("Save as Template is outside project Settings")
+	) != "true" {
+		t.Fatal("Save as Template is missing from project More menu")
 	}
 	b.evaluate(
 		t,
-		`document.querySelector('#project-menu-dialog a[href$="/project-templates/new"]').click(); true`,
+		`document.querySelector('[data-project-more] a[href$="/project-templates/new"]').click(); true`,
 	)
 	b.wait(t, `document.querySelector('[data-save-project-template]')`)
 	b.evaluate(

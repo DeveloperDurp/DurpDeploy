@@ -43,6 +43,9 @@ templ TemplateLibraryPage(entries []repository.LibraryTemplate, projectID int64,
 templ TemplateLibraryContent(entries []repository.LibraryTemplate, projectID int64) {
 	<div id="templates-content" class="space-y-4" data-template-library>
 		<h1 class="text-3xl font-bold">Template Library</h1>
+		if projectID != 0 {
+			@ProjectSubNav(projectID, "steps", "")
+		}
 		@TemplateNavigation("library")
 		<p>Preview and configure curated templates. Applying a template adds editable copies and starts no deployment.</p>
 		if projectID != 0 {
@@ -80,6 +83,9 @@ templ LibraryTemplatePage(data LibraryTemplateFormData, currentPath string) {
 				<h1 class="text-3xl font-bold break-words">{ data.Entry.Snapshot.Name }</h1>
 				<a class="btn btn-ghost" href="/templates?type=library">Template Library</a>
 			</div>
+			if data.ProjectID != 0 {
+				@ProjectSubNav(data.ProjectID, "steps", "")
+			}
 			<p>{ data.Entry.Snapshot.Description }</p>
 			<p>Version { data.Entry.Version }. Type: { data.Entry.Kind }. Applying this template starts no deployment.</p>
 			if data.Error != "" {

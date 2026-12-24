@@ -25,7 +25,9 @@ templ ProjectMembersSection(project db.Project, members []db.ListProjectMembersR
 						<th class="w-1/5">Name</th>
 						<th class="w-auto">Email</th>
 						<th class="w-1/5">Role</th>
-						<th class="w-48">Actions</th>
+						if canManage && CanWrite(ctx) {
+							<th class="w-48">Actions</th>
+						}
 					</tr>
 				</thead>
 				<tbody class="block md:table-row-group">
@@ -57,8 +59,8 @@ templ ProjectMembersSection(project db.Project, members []db.ListProjectMembersR
 									</div>
 								}
 							</td>
-							<td class="col-span-2 whitespace-nowrap">
-								if canManage && CanWrite(ctx) {
+							if canManage && CanWrite(ctx) {
+								<td class="col-span-2 whitespace-nowrap">
 									<button type="button" x-ref="editButton" class="btn md:btn-xs" x-show="!editing" @click="edit">Edit role</button>
 									<button type="submit" class="btn btn-primary md:btn-xs" form={ fmt.Sprintf("member-role-%d", m.UserID) } x-show="editing" x-cloak>Save</button>
 									<button type="button" class="btn btn-ghost md:btn-xs" x-show="editing" x-cloak @click="cancel">Cancel</button>
@@ -72,8 +74,8 @@ templ ProjectMembersSection(project db.Project, members []db.ListProjectMembersR
 									>
 										Remove
 									</button>
-								}
-							</td>
+								</td>
+							}
 						</tr>
 					}
 				</tbody>
@@ -87,20 +89,20 @@ templ ProjectMembersSection(project db.Project, members []db.ListProjectMembersR
 				class="flex flex-wrap gap-2 items-end"
 			>
 				<div class="form-control grow min-w-0 max-w-full overflow-hidden">
-					<label class="label">
+					<label class="label" for={ fmt.Sprintf("add-member-user-%d", project.ID) }>
 						<span class="label-text">User</span>
 					</label>
-					<select name="user_id" class="select select-bordered md:select-sm w-full max-w-full truncate">
+					<select id={ fmt.Sprintf("add-member-user-%d", project.ID) } name="user_id" class="select select-bordered md:select-sm w-full max-w-full truncate">
 						for _, u := range availableUsers {
 							<option value={ fmt.Sprintf("%d", u.ID) }>{ u.Name } ({ u.Email })</option>
 						}
 					</select>
 				</div>
 				<div class="form-control">
-					<label class="label">
+					<label class="label" for={ fmt.Sprintf("add-member-role-%d", project.ID) }>
 						<span class="label-text">Role</span>
 					</label>
-					<select name="role" class="select select-bordered md:select-sm">
+					<select id={ fmt.Sprintf("add-member-role-%d", project.ID) } name="role" class="select select-bordered md:select-sm">
 						<option value="viewer">viewer</option>
 						<option value="deployer">deployer</option>
 						<option value="maintainer">maintainer</option>

@@ -14,25 +14,28 @@ import (
 
 func openArgoProjectMenu(t *testing.T, browser *packageBrowser) {
 	t.Helper()
-	browser.wait(t, `!!document.querySelector('#project-detail')?._x_dataStack`)
+	browser.wait(
+		t,
+		`!!document.querySelector('[data-project-subnav]')?._x_dataStack`,
+	)
 	if string(browser.evaluate(t, `(() => {
  const links = document.querySelectorAll('#project-detail a[href$="/argocd"]');
- return links.length === 1 && !!links[0].closest('#project-menu-dialog');
+ return links.length === 1 && !!links[0].closest('[data-project-more]');
 })()`)) != "true" {
 		t.Fatal(
-			"project ArgoCD navigation must appear only in the project menu",
+			"project ArgoCD navigation must appear only in the project More menu",
 		)
 	}
-	browser.screenshot(t, "argocd-project-menu-only-overview")
+	browser.screenshot(t, "argocd-project-subnav-overview")
 	browser.evaluate(
 		t,
-		`document.querySelector('[aria-controls="project-menu-dialog"]').click()`,
+		`document.querySelector('[data-project-more] > summary').click()`,
 	)
-	browser.wait(t, `document.querySelector('#project-menu-dialog').open`)
-	browser.screenshot(t, "argocd-project-menu-navigation")
+	browser.wait(t, `document.querySelector('[data-project-more]').open`)
+	browser.screenshot(t, "argocd-project-more-navigation")
 	browser.evaluate(
 		t,
-		`document.querySelector('#project-menu-dialog a[href$="/argocd"]').click()`,
+		`document.querySelector('[data-project-more] a[href$="/argocd"]').click()`,
 	)
 	browser.wait(t, `location.pathname.endsWith('/argocd')`)
 }
@@ -175,7 +178,7 @@ func TestArgoOnboardingBrowserE2E(t *testing.T) {
 	)
 	browser.evaluate(
 		t,
-		`document.querySelector('a[aria-label="Back to project"]').click()`,
+		`document.querySelector('[data-project-subnav-tabs] a').click()`,
 	)
 	browser.wait(
 		t,

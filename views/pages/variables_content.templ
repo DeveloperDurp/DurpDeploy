@@ -3,9 +3,7 @@ package pages
 import (
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/repository"
-	"durpdeploy/views/components"
 	"durpdeploy/views/layouts"
-	"fmt"
 )
 
 type VariableEnvironments struct {
@@ -16,13 +14,7 @@ type VariableEnvironments struct {
 }
 
 templ VariablesPage(project db.Project, variables []db.Variable, environments VariableEnvironments, errorMsg string, currentPath string) {
-	@layouts.Base("Variables", currentPath) {
-		@components.Breadcrumbs([]components.Crumb{
-			{Label: "Home", Href: "/"},
-			{Label: "Projects", Href: "/projects"},
-			{Label: project.Name, Href: fmt.Sprintf("/projects/%d", project.ID)},
-			{Label: "Variables"},
-		})
+	@layouts.Base("Variables — "+project.Name, currentPath) {
 		@VariablesContent(project, variables, environments, errorMsg)
 	}
 }
@@ -30,13 +22,12 @@ templ VariablesPage(project db.Project, variables []db.Variable, environments Va
 templ VariablesContent(project db.Project, variables []db.Variable, environments VariableEnvironments, errorMsg string) {
 	<div class="space-y-6">
 		<div class="page-header">
-			<h1 class="min-w-0 w-full break-words sm:w-auto sm:flex-1 text-3xl font-bold">Variables — { project.Name }</h1>
+			<h1 class="min-w-0 w-full break-words sm:w-auto sm:flex-1 text-3xl font-bold">{ project.Name }</h1>
 			<div class="flex gap-2">
-				<a href={ fmt.Sprintf("/projects/%d", project.ID) } class="btn btn-ghost btn-sm" x-data="backNavigation" @click="back">Back</a>
 				@SecretExportButton("project", project.ID)
-				<a href={ fmt.Sprintf("/projects/%d/credentials", project.ID) } class="btn btn-outline btn-sm">Credentials</a>
 			</div>
 		</div>
+		@ProjectSubNav(project.ID, "variables", "")
 		@VariablesFragment(project, variables, environments, errorMsg)
 	</div>
 }

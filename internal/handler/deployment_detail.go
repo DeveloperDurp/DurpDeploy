@@ -22,14 +22,57 @@ func (h *DeploymentHandler) GetDeployment(
 	if !ok {
 		return
 	}
+	h.renderDeploymentDetail(w, r, deployment, 0)
+}
+
+func (h *DeploymentHandler) GetProjectDeployment(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	projectID, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if err != nil {
+		http.Error(w, "Invalid project ID", http.StatusBadRequest)
+		return
+	}
+	depID, err := strconv.ParseInt(chi.URLParam(r, "deploymentId"), 10, 64)
+	if err != nil {
+		http.Error(w, "Invalid deployment ID", http.StatusBadRequest)
+		return
+	}
+	deployment, err := h.repo.Queries.GetDeployment(r.Context(), depID)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			http.Error(w, "Deployment not found", http.StatusNotFound)
+		} else {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+		}
+		return
+	}
+	h.renderDeploymentDetail(w, r, deployment, projectID)
+}
+
+func (h *DeploymentHandler) renderDeploymentDetail(
+	w http.ResponseWriter,
+	r *http.Request,
+	deployment db.Deployment,
+	scopeProjectID int64,
+) {
 	id := deployment.ID
 
+	if scopeProjectID > 0 && deployment.Kind != "deployment" {
+		http.NotFound(w, r)
+		return
+	}
 	release, err := h.repo.Queries.GetDeploymentRelease(
 		r.Context(),
 		deployment.ReleaseID,
 	)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if scopeProjectID > 0 && release.ProjectID != scopeProjectID {
+		http.NotFound(w, r)
 		return
 	}
 	stepSource, err := h.repo.Queries.GetDeploymentStepSource(r.Context(), id)
@@ -147,13 +190,25 @@ func (h *DeploymentHandler) GetDeployment(
 		return
 	}
 	rollbackID := h.rollbackActionID(queueCtx, deployment)
-	content := pages.DeploymentDetailPage(project, release, environment,
-		deployment, logs, waiting != 0, rollbackID, rolloutID, r.URL.Path)
+	inProject := scopeProjectID > 0
 	if isFragmentRequest(r) {
-		content = pages.DeploymentDetail(project, release, environment,
-			deployment, logs, waiting != 0, rollbackID, rolloutID)
+		if err := pages.DeploymentDetail(
+			project, release, environment, deployment, logs,
+			waiting != 0, rollbackID, rolloutID, inProject,
+		).Render(queueCtx, w); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+		}
+		return
 	}
-	if err := content.Render(queueCtx, w); err != nil {
+	pageComponent := pages.DeploymentDetailPage(project, release, environment,
+		deployment, logs, waiting != 0, rollbackID, rolloutID, r.URL.Path)
+	if inProject {
+		pageComponent = pages.ProjectDeploymentDetailPage(
+			project, release, environment, deployment, logs,
+			waiting != 0, rollbackID, rolloutID, r.URL.Path,
+		)
+	}
+	if err := pageComponent.Render(queueCtx, w); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
 }
@@ -211,9 +266,30 @@ func (h *DeploymentHandler) GetDeploymentStatus(
 		}
 		queueCtx = pages.WithDeploymentStepRetry(queueCtx, retryView)
 	}
+	var scopeProjectID int64
+	if raw := r.URL.Query().Get("project_id"); raw != "" &&
+		deployment.Kind == "deployment" {
+		if pid, err := strconv.ParseInt(raw, 10, 64); err == nil && pid > 0 {
+			release, err := h.repo.Queries.GetDeploymentRelease(
+				r.Context(),
+				deployment.ReleaseID,
+			)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			if release.ProjectID == pid {
+				scopeProjectID = pid
+			}
+		}
+	}
 	rollbackID := h.rollbackActionID(queueCtx, deployment)
-	if err := pages.DeploymentStatusUpdate(deployment, waiting != 0, rollbackID).
-		Render(queueCtx, w); err != nil {
+	if err := pages.DeploymentStatusUpdate(
+		deployment,
+		waiting != 0,
+		rollbackID,
+		scopeProjectID,
+	).Render(queueCtx, w); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
 }

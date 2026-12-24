@@ -90,6 +90,9 @@ templ ProjectTemplatesPage(rows []db.ListAccessibleProjectTemplatesRow, offset, 
 templ ProjectTemplatesListContent(rows []db.ListAccessibleProjectTemplatesRow, offset, total int64, currentPath string) {
 	<div id="templates-content" class="space-y-4" x-data="formDialogHost" x-on:htmx:after-settle.camel="afterSettle" x-on:htmx:before-swap.camel="beforeSwap" x-on:form-saved="saved">
 		@TemplatesHeader(true)
+		if pid, ok := auth.ProjectIDFromContext(ctx); ok && pid != 0 {
+			@ProjectSubNav(pid, "save-template", "")
+		}
 		<div class="space-y-4" data-project-templates>
 			if len(rows) == 0 {
 				<p>No accessible project templates.</p>
@@ -135,55 +138,81 @@ templ ProjectTemplateSourcesPage(projects []db.Project, currentPath string) {
 	}
 }
 
+func projectTemplatePageTitle(data ProjectTemplateFormData) string {
+	if data.Template.ID == 0 {
+		return "Save as Template — " + data.Snapshot.Name
+	}
+	return data.Template.Name
+}
+
 templ ProjectTemplatePage(data ProjectTemplateFormData, currentPath string) {
 	if data.Template.ID == 0 && !CanWrite(ctx) {
 		@ViewerForbiddenMessage("Save Project Template", "save", "a project template", "/projects", currentPath)
 	} else {
-		@layouts.Base("Project Template", currentPath) {
-			<div class="page-header">
-				if data.Template.ID == 0 {
-					<h1 class="text-3xl font-bold">Save as Template</h1>
-				} else {
-					<h1 class="text-3xl font-bold break-words">{ data.Template.Name }</h1>
+		@layouts.Base(projectTemplatePageTitle(data), currentPath) {
+			<div class="space-y-6">
+				<div class="page-header">
+					if data.Template.ID == 0 {
+						<h1 class="text-3xl font-bold break-words">{ data.Snapshot.Name }</h1>
+						if strings.HasPrefix(data.ReturnTo, "/templates") {
+							<div class="flex flex-wrap gap-2">
+								<a href={ templ.SafeURL(data.ReturnTo) } class="btn btn-ghost btn-sm">Cancel</a>
+							</div>
+						}
+					} else {
+						<h1 class="text-3xl font-bold break-words">{ data.Template.Name }</h1>
+						<div class="flex flex-wrap gap-2">
+							<a href="/templates?type=projects" class="btn btn-ghost btn-sm">Templates</a>
+						</div>
+					}
+				</div>
+				if data.ProjectID != 0 {
+					if data.Template.ID == 0 {
+						@ProjectSubNav(data.ProjectID, "save-template", "")
+					} else {
+						@ProjectSubNav(data.ProjectID, "", "")
+					}
 				}
-				if data.Template.ID == 0 {
-					<a href={ templ.SafeURL(data.ReturnTo) } class="btn btn-ghost">Cancel</a>
+				if data.Template.ID != 0 {
+					<p>{ data.Template.Description }</p>
+				}
+				if data.Error != "" {
+					<div class="alert alert-error" role="alert" data-template-error>{ data.Error }</div>
+				}
+				<div class="alert"><p>Secret values and credentials are excluded. Review scripts and copied non-secret defaults before reuse.
+					if data.Template.ID == 0 && CanWrite(ctx) {
+						{ " " }<a class="link lg:hidden" href="#included-config">Jump to included configuration</a>
+					}
+				</p></div>
+				if data.Template.ID == 0 && CanWrite(ctx) {
+					<div class="grid gap-6 lg:grid-cols-2 items-start">
+						<form method="post" action={ fmt.Sprintf("/projects/%d/project-templates", data.ProjectID) } hx-boost="false" class="card bg-base-200" data-save-project-template>
+							<input type="hidden" name="return_to" value={ data.ReturnTo }/>
+							<div class="card-body space-y-4">
+								<h2 class="card-title">Save project template</h2>
+								<label class="form-control" for="template-name"><span class="label-text">Template name</span><input id="template-name" name="name" value={ data.Input.Name } maxlength="255" required class="input input-bordered w-full"/></label>
+								<label class="form-control" for="template-description"><span class="label-text">Template description</span><textarea id="template-description" name="description" class="textarea textarea-bordered w-full">{ templateDescription(data) }</textarea></label>
+								<p class="text-sm text-base-content/75">The source project owns this template. Its members can preview it. Maintainers can create independent projects from it.</p>
+								<button class="btn btn-primary" type="submit">Save Template</button>
+							</div>
+						</form>
+						@ProjectTemplatePreview(data.Snapshot)
+					</div>
 				} else {
-					<a href="/templates?type=projects" class="btn btn-ghost">Templates</a>
+					@ProjectTemplatePreview(data.Snapshot)
+					if CanWrite(ctx) {
+						@ApplyProjectTemplateForm(data)
+					} else {
+						<p class="mt-4">Creating projects from this template requires Maintainer access to the source project.</p>
+					}
 				}
 			</div>
-			if data.Template.ID != 0 {
-				<p class="mb-4">{ data.Template.Description }</p>
-			}
-			if data.Error != "" {
-				<div class="alert alert-error mb-4" role="alert" data-template-error>{ data.Error }</div>
-			}
-			<div class="alert mb-4"><p>Secret values and credentials are excluded. Review scripts and copied non-secret defaults before reuse.</p></div>
-			@ProjectTemplatePreview(data.Snapshot)
-			if CanWrite(ctx) {
-				if data.Template.ID == 0 {
-					<form method="post" action={ fmt.Sprintf("/projects/%d/project-templates", data.ProjectID) } hx-boost="false" class="card bg-base-200 mt-6" data-save-project-template>
-						<input type="hidden" name="return_to" value={ data.ReturnTo }/>
-						<div class="card-body space-y-4">
-							<h2 class="card-title">Save project template</h2>
-							<label class="form-control" for="template-name"><span class="label-text">Template name</span><input id="template-name" name="name" value={ data.Input.Name } maxlength="255" required class="input input-bordered w-full"/></label>
-							<label class="form-control" for="template-description"><span class="label-text">Template description</span><textarea id="template-description" name="description" class="textarea textarea-bordered w-full">{ templateDescription(data) }</textarea></label>
-							<p>The source project owns this template. Its members can preview it. Maintainers can create independent projects from it.</p>
-							<button class="btn btn-primary" type="submit">Save Template</button>
-						</div>
-					</form>
-				} else {
-					@ApplyProjectTemplateForm(data)
-				}
-			} else {
-				<p class="mt-4">Creating projects from this template requires Maintainer access to the source project.</p>
-			}
 		}
 	}
 }
 
 templ ProjectTemplatePreview(snapshot repository.ProjectTemplateSnapshot) {
-	<section class="space-y-4" aria-label="Template configuration" data-template-preview>
+	<section id="included-config" class="space-y-4" aria-label="Template configuration" data-template-preview>
 		<h2 class="text-xl font-bold">Included configuration</h2>
 		<p>Project: { snapshot.Name }. { snapshot.Description }</p>
 		if snapshot.LifecycleName != "" {

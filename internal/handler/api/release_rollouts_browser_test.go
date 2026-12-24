@@ -65,7 +65,7 @@ func TestReleaseRolloutBrowserE2E(t *testing.T) {
 		if i == 1 {
 			b.wait(
 				t,
-				`document.querySelector('[data-project-rollouts]').offsetWidth > 0`,
+				`document.querySelector('#project-subnav-rollouts').offsetWidth > 0`,
 			)
 			b.screenshot(t, "06-manual-promotion")
 		}
@@ -325,7 +325,7 @@ func TestReleaseRolloutBrowserE2E(t *testing.T) {
 		`Array.from(document.querySelectorAll('[data-environment-release-update]')).some(el => el.innerText.includes('2.0.1'))`,
 	)))
 	b.screenshot(t, "15-selected-release")
-	click(`[data-project-rollouts]`)
+	click(`#project-subnav-rollouts`)
 	b.wait(
 		t,
 		fmt.Sprintf(

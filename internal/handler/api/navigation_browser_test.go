@@ -54,7 +54,11 @@ func TestPageNavigationBrowserE2E(t *testing.T) {
 		t.Fatal("navigation reloaded bundles or saved protected page markup")
 	}
 	b.clickPageNavigation(t, "/deployments", "Deployments")
-	path := fmt.Sprintf("/deployments/%d", deployment.ID)
+	path := fmt.Sprintf(
+		"/projects/%d/deployments/%d",
+		f.project.ID,
+		deployment.ID,
+	)
 	b.wait(
 		t,
 		fmt.Sprintf(

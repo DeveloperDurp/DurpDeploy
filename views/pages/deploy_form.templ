@@ -103,13 +103,13 @@ func deployStepSelectionInitialSummary(ctx context.Context, steps []ReleaseStep)
 // available as a quick alternative.
 templ DeployFormPage(project db.Project, releases []db.Release, selectedRelease *db.Release, envs []AvailableEnv, currentPath string, scriptMode bool) {
 	{{ formState := getDeployFormState(ctx) }}
-	@DeployPage(project, currentPath, "") {
+	@DeployPage(project, releaseIDFromPtr(selectedRelease), currentPath, "") {
 		@DeployFormContent(project, releases, selectedRelease, envs, scriptMode, false, formState.EnvironmentID, formState.Message)
 	}
 }
 
 templ ArgoDeployFormPage(project db.Project, releases []db.Release, selectedRelease *db.Release, envs []AvailableEnv, currentPath string, environmentID int64, message string, showScriptAction bool) {
-	@DeployPage(project, currentPath, "", "") {
+	@DeployPage(project, releaseIDFromPtr(selectedRelease), currentPath, "", "") {
 		@DeployFormContent(project, releases, selectedRelease, envs, false, true, environmentID, message)
 		if showScriptAction && len(releases) > 0 {
 			{{ scriptPath := fmt.Sprintf("/projects/%d/deploy?operation=script", project.ID)
@@ -119,13 +119,13 @@ templ ArgoDeployFormPage(project db.Project, releases []db.Release, selectedRele
 	}
 }
 
-templ DeployErrorPage(project db.Project, currentPath, backPath, message string) {
-	@DeployPage(project, currentPath, backPath) {
+templ DeployErrorPage(project db.Project, releaseID int64, currentPath, backPath, message string) {
+	@DeployPage(project, releaseID, currentPath, backPath, "") {
 		<div class="alert alert-error" role="alert">{ message }</div>
 	}
 }
 
-templ DeployPage(project db.Project, currentPath, backPath string, argoHeading ...string) {
+templ DeployPage(project db.Project, releaseID int64, currentPath, backPath string, argoHeading ...string) {
 	if !CanDeploy(ctx) {
 		@RoleForbiddenMessage(
 			"Deploy "+project.Name,
@@ -160,6 +160,9 @@ templ DeployPage(project db.Project, currentPath, backPath string, argoHeading .
 						</div>
 					}
 				</div>
+				{{ activeSection := "deployments"
+				   if argoMode { activeSection = "argocd" } }}
+				@ProjectSubNav(project.ID, activeSection, releaseQueryForID(releaseID))
 				{ children... }
 			</div>
 		}

@@ -182,7 +182,7 @@ case ${1:?usage: ci_test_shard.sh SUITE} in
     api_checks=(
       '^TestSwaggerTokensBrowserE2E$'
       '^TestStaticAssetsBrowserE2E$'
-      '^Test(DeploymentMobile|DeploymentListMobile|ResourceListMobile|HomeMobile|HomeRunningPoll|HomeChartTimer|MainPagePattern)BrowserE2E$'
+      '^Test(DeploymentMobile|DeploymentListMobile|ResourceListMobile|ProjectSubNavRoles|HomeMobile|HomeRunningPoll|HomeChartTimer|MainPagePattern)BrowserE2E$'
     )
     ;;
   browser-settings)

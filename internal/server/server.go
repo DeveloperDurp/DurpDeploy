@@ -602,6 +602,11 @@ func newRouter(
 			ppr.Post("/projects/{id}/package-repository/test", artifactH.Test)
 
 			ppr.Get("/projects/{id}", ph.GetProject)
+			ppr.Get("/projects/{id}/deployments", dh.ListProjectDeployments)
+			ppr.Get(
+				"/projects/{id}/deployments/{deploymentId}",
+				dh.GetProjectDeployment,
+			)
 			ppr.Post("/projects/{id}/group", ph.MoveProjectGroup)
 			ppr.Get("/projects/{id}/edit", ph.EditProject)
 			ppr.Put("/projects/{id}", ph.UpdateProject)

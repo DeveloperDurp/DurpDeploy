@@ -12,13 +12,7 @@ import (
 // layout with breadcrumbs and the "Add Step" / "Insert from Template"
 // buttons that used to live on the project overview.
 templ StepsPage(project db.Project, steps []db.Step, currentPath string) {
-	@layouts.Base("Steps - "+project.Name, currentPath) {
-		@components.Breadcrumbs([]components.Crumb{
-			{Label: "Home", Href: "/"},
-			{Label: "Projects", Href: "/projects"},
-			{Label: project.Name, Href: fmt.Sprintf("/projects/%d", project.ID)},
-			{Label: "Steps"},
-		})
+	@layouts.Base("Steps — "+project.Name, currentPath) {
 		@StepsContent(project, steps)
 	}
 }
@@ -35,12 +29,12 @@ templ StepsContent(project db.Project, steps []db.Step) {
 		x-on:htmx:before-swap.camel="beforeSwap"
 	>
 		<div class="page-header">
-			<h1 class="min-w-0 w-full break-words sm:w-auto sm:flex-1 text-3xl font-bold">Steps for { project.Name }</h1>
+			<h1 class="min-w-0 w-full break-words sm:w-auto sm:flex-1 text-3xl font-bold">{ project.Name }</h1>
 			<div class="flex gap-2">
 				@components.StepVariablesButton()
-				<a href={ fmt.Sprintf("/projects/%d", project.ID) } class="btn btn-ghost btn-sm" x-data="backNavigation" @click="back">Back</a>
 			</div>
 		</div>
+		@ProjectSubNav(project.ID, "steps", "")
 		<div class="card bg-base-200 p-4">
 			<div class="flex justify-between items-center mb-2">
 				<h2 class="text-lg font-bold">Deployment Process</h2>

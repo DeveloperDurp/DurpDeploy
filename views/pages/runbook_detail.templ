@@ -108,6 +108,7 @@ templ RunbookDetailPage(project db.Project, book db.Runbook, versions []db.Runbo
 					<a class="btn btn-ghost btn-sm" href={ fmt.Sprintf("/projects/%d/runbooks", project.ID) } x-data="backNavigation" @click="back">Back</a>
 				</div>
 			</div>
+			@ProjectSubNav(project.ID, "runbooks", "")
 			<div class="card bg-base-200 p-4">
 				<h2 class="text-xl font-bold mb-3">Versions</h2>
 				<table class="table table-zebra table-fixed w-full">
@@ -307,6 +308,7 @@ templ RunbookExecutionPage(project db.Project, book db.Runbook, execution db.Get
 					>Back</a>
 				</div>
 			</div>
+			@ProjectSubNav(project.ID, "runbooks", "")
 			<div
 				class="card bg-base-200 p-4"
 				if book.DeletedAt.Valid {

@@ -63,7 +63,7 @@ func checkNotificationCredentialForm(
 	if string(
 		b.evaluate(
 			t,
-			`document.querySelector('[name=slack_webhook_url]').closest('.form-control').textContent.includes('configured')`,
+			`document.querySelector('[name=slack_webhook_url]').closest('.form-control').textContent.includes('Configured.')`,
 		),
 	) != "true" {
 		t.Fatal("credential state disappeared")
@@ -131,7 +131,7 @@ func checkNotificationCredentialForm(
 	)
 	b.wait(
 		t,
-		`document.readyState==='complete' && [...document.querySelectorAll('[name=slack_webhook_url],[name=gotify_token],[name=discord_webhook_url]')].every(e=>e.closest('.form-control').textContent.includes('not configured'))`,
+		`document.readyState==='complete' && [...document.querySelectorAll('[name=slack_webhook_url],[name=gotify_token],[name=discord_webhook_url]')].every(e=>e.closest('.form-control').textContent.includes('Not configured.'))`,
 	)
 	b.screenshot(t, "notification-credentials-cleared")
 	if err := json.Unmarshal(
@@ -199,7 +199,7 @@ func TestNotificationCardsViewerBrowserE2E(t *testing.T) {
 	if string(b.evaluate(t, `(() => {
 const main = document.querySelector('main');
 return !main.querySelector('form, input, button[type=submit]') &&
-['Slack','Email','Gotify','Discord'].every(name => [...main.querySelectorAll('h3')].some(h => h.textContent === name)) &&
+['Slack','Email','Gotify','Discord'].every(name => [...main.querySelectorAll('h2')].some(h => h.textContent === name)) &&
 main.textContent.includes('ops@example.com') && !main.innerHTML.includes('viewer-card-secret');
 })()`)) != "true" {
 		t.Fatal(

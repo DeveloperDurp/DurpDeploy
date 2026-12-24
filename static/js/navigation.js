@@ -9,7 +9,9 @@ export function initNavigationFavicon() {
 	if (!context) return;
 	const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 	let timer;
+	let delayTimer;
 	function update() {
+		clearTimeout(delayTimer);
 		clearInterval(timer);
 		if (!indicator?.classList.contains('htmx-request')) {
 			icon.setAttribute('href', originalHref);
@@ -31,8 +33,11 @@ export function initNavigationFavicon() {
 			icon.setAttribute('href', canvas.toDataURL('image/png'));
 			angle += Math.PI / 6;
 		};
-		draw();
-		if (!reducedMotion.matches) timer = setInterval(draw, 100);
+		delayTimer = setTimeout(() => {
+			if (!indicator?.classList.contains('htmx-request')) return;
+			draw();
+			if (!reducedMotion.matches) timer = setInterval(draw, 100);
+		}, 180);
 	}
 	// HTMX counts outstanding requests on this shared indicator, including aborts.
 	const observer = new MutationObserver(update);
@@ -46,6 +51,7 @@ export function initNavigationFavicon() {
 	document.addEventListener('htmx:historyRestore', observeIndicator);
 	reducedMotion.addEventListener('change', update);
 	window.addEventListener('pagehide', () => {
+		clearTimeout(delayTimer);
 		clearInterval(timer);
 		icon.setAttribute('href', originalHref);
 	});
@@ -69,4 +75,9 @@ export function handleBoostedError(event) {
 	const message = xhr.getResponseHeader('Content-Type')?.startsWith('text/plain')
 		? xhr.responseText.trim() : 'The request failed. Please try again.';
 	window.showToast(message, 'error', event.detail.elt);
+}
+
+export function handleBoostedSendError(event) {
+	if (!isBoostedRequest(event.detail?.requestConfig)) return;
+	window.showToast('Could not load the page. Check your connection and try again.', 'error', event.detail.elt);
 }

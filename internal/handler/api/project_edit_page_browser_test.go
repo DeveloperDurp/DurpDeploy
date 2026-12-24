@@ -49,19 +49,19 @@ func TestProjectEditPageBrowserE2E(t *testing.T) {
  const name = document.querySelector('#project-name').getBoundingClientRect();
  const description = document.querySelector('#project-description').getBoundingClientRect();
  const title = page.querySelector('.page-header h1').getBoundingClientRect();
- const back = page.querySelector('.page-header a').getBoundingClientRect();
+ const save = page.querySelector('.page-header button').getBoundingClientRect();
  return sections.length === 4 && [...sections].every(section =>
    section.matches('.collapse.collapse-arrow') &&
    section.firstElementChild.matches('summary.collapse-title')) &&
    document.documentElement.scrollWidth <= innerWidth &&
-   (innerWidth >= 768 || back.top >= title.bottom) &&
+   (innerWidth >= 768 || save.top >= title.bottom) &&
    (innerWidth < 1024 ? name.left === description.left :
      page.clientWidth >= innerWidth * 0.9 && name.right < description.left);
 })()`)
 	})
-	// Back returns to the overview without saving the draft.
+	// Navigating to Overview discards the unsaved draft.
 	b.evaluate(t, `document.querySelector('#project-name').value = 'discard';
- document.querySelector('[data-project-form] a[x-data="backNavigation"]').click(); true`)
+ document.querySelector('[data-project-form] [data-project-subnav-tabs] a').click(); true`)
 	b.waitBackTestURL(t, f.server.URL+path)
 	b.wait(t, `document.querySelector('#project-detail')`)
 	var project struct {
@@ -70,7 +70,7 @@ func TestProjectEditPageBrowserE2E(t *testing.T) {
 	}
 	decodeStepLogTest(t, apiRequest("GET", path, "", 200), &project)
 	if project.Name != original.Name {
-		t.Fatal("Back saved unsaved project fields")
+		t.Fatal("Leaving edit page saved unsaved project fields")
 	}
 	open()
 	// Server validation keeps the draft on the edit page.
@@ -218,21 +218,23 @@ return toast.visible && toast.type === 'success' &&
 	apiRequest("GET", path, "", 404)
 }
 
-// openProjectEditor follows the project menu link from the overview.
+// openProjectEditor follows the project sub-navigation link from the overview.
 func openProjectEditor(t *testing.T, b *packageBrowser, overview string) {
 	t.Helper()
 	b.wait(t, `!document.querySelector('.htmx-request, .htmx-settling')`)
 	b.evaluate(
 		t,
-		`document.querySelector('[aria-controls="project-menu-dialog"]').click(); true`,
+		`document.querySelector('[data-project-more] > summary').click(); true`,
 	)
 	b.wait(
 		t,
-		`document.querySelector('#project-menu-dialog')?.matches(':modal')`,
+		`document.querySelector('[data-project-more]')?.open`,
 	)
-	b.evaluate(t, `[...document.querySelectorAll('#project-menu-dialog a')]
- .find(link => link.textContent === 'Edit Project').click(); true`)
+	b.evaluate(t, `[...document.querySelectorAll('[data-project-more] a')]
+ .find(link => link.textContent.trim() === 'Edit Project').click(); true`)
 	b.waitBackTestURL(t, overview+"/edit")
 	b.wait(t, `document.querySelector('main [data-project-form] form') &&
+ document.querySelector('[data-project-subnav-tabs] a[href$="/edit"][aria-current="page"]') &&
+ !document.querySelector('[data-project-more] a[href$="/edit"]') &&
  !document.querySelector('#project-edit-dialog, #project-menu-dialog, .htmx-settling')`)
 }

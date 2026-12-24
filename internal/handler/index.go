@@ -133,6 +133,21 @@ func (h *IndexHandler) dashboardRows(
 			EnvironmentName: row.EnvironmentName,
 		}
 	}
+	if len(items) > 0 {
+		var projects []db.Project
+		if admin == 1 {
+			projects, err = h.repo.Queries.ListProjects(r.Context())
+		} else {
+			projects, err = h.repo.Queries.ListProjectsForUser(
+				r.Context(),
+				userID,
+			)
+		}
+		if err != nil {
+			return nil, false, err
+		}
+		assignProjectIDs(items, projects)
+	}
 	return items, capped, nil
 }
 

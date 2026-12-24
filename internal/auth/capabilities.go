@@ -21,6 +21,10 @@ func ProjectRoleFromContext(ctx context.Context) string {
 	return role
 }
 
+func WithProjectRole(ctx context.Context, role string) context.Context {
+	return context.WithValue(ctx, projectRoleKey{}, role)
+}
+
 func CanAuthor(ctx context.Context) bool {
 	return roles.AtLeast(ProjectRoleFromContext(ctx), "maintainer")
 }

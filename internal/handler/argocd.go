@@ -611,6 +611,7 @@ func (h *ArgoHandler) renderSyncError(
 			w.WriteHeader(code)
 			_ = pages.DeployErrorPage(
 				project,
+				input.ReleaseID,
 				r.URL.Path,
 				pages.ArgoDeployPath(
 					projectID,

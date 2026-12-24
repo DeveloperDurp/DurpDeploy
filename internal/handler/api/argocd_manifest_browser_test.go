@@ -151,7 +151,7 @@ func assertArgoManifestBrowserView(
 ) string {
 	t.Helper()
 	browser.wait(t, fmt.Sprintf(`
-		document.querySelector('[data-argo-manifest] a[aria-current=page]')?.textContent.trim() === %q &&
+		document.querySelector('[data-argo-manifest] nav[aria-label="YAML views"] a[aria-current=page]')?.textContent.trim() === %q &&
 		document.querySelector('[data-argo-manifest] pre code') &&
 		document.documentElement.scrollWidth <= innerWidth
 	`, active))
@@ -170,7 +170,7 @@ func assertArgoManifestBrowserEmptyDiff(
 ) {
 	t.Helper()
 	browser.wait(t, fmt.Sprintf(`
-		document.querySelector('[data-argo-manifest] a[aria-current=page]')?.textContent.trim() === 'Diff' &&
+		document.querySelector('[data-argo-manifest] nav[aria-label="YAML views"] a[aria-current=page]')?.textContent.trim() === 'Diff' &&
 		!document.querySelector('[data-argo-manifest] pre code') &&
 		document.querySelector('[data-argo-manifest]')?.innerText.includes(%q)
 	`, message))

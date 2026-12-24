@@ -168,7 +168,7 @@ func TestArgoEnvironmentPromotionBrowserE2E(t *testing.T) {
 		"argocd-new-application-target-menu-phone",
 	)
 	clickArgoDeployBrowser(t, browser,
-		`[data-argocd-status] a[aria-label="Back to project"]`)
+		`[data-project-subnav-tabs] a`)
 	browser.wait(t, fmt.Sprintf(`!!document.querySelector(%q)`,
 		argoProjectDeployLink))
 	clickArgoDeployBrowser(t, browser, argoProjectDeployLink)

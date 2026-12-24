@@ -125,7 +125,7 @@ func TestPackageRepositoryBrowserE2E(t *testing.T) {
 	)
 	// The save redirect keeps the edit form as the previous page.
 	repositoryURL := strings.TrimSuffix(formURL, "/edit")
-	browser.clickBackTest(t)
+	browser.evaluate(t, "history.back(); true")
 	browser.waitBackTestURL(t, formURL)
 	browser.evaluate(t, "history.forward(); true")
 	browser.waitBackTestURL(t, repositoryURL)
@@ -174,7 +174,7 @@ func TestPackageRepositoryBrowserE2E(t *testing.T) {
 		"document.querySelector('#package-test-result [role=alert]') !== null",
 	)
 	browser.screenshot(t, "result-error")
-	browser.clickBackTest(t)
+	browser.evaluate(t, "history.back(); true")
 	browser.waitBackTestURL(t, formURL)
 	assertRejectedRepositoryURLCleared(t, f, browser)
 }

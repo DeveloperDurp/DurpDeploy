@@ -58,6 +58,7 @@ templ ArgoComponentPage(project db.Project, data repository.ArgoComponentDetails
 				<h1 class="text-3xl font-bold wrap-anywhere">{ title }</h1>
 				@ArgoObservationTime(data.ReconciledAt)
 			</header>
+			@ProjectSubNav(project.ID, "argocd", "")
 			if message != "" {
 				<div class="alert alert-warning" role="alert">{ message }</div>
 			} else {

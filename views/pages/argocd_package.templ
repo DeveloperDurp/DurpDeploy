@@ -16,6 +16,7 @@ templ ArgoPackageForm(project db.Project, settings repository.ArgoPackageSetting
 			{{ legacy := setup.Draft == nil && argoLegacyTargetForm(settings.Connection, instances) }}
 			<div class="space-y-6">
 				<h1 class="text-3xl font-bold">Configure Application — { project.Name }</h1>
+				@ProjectSubNav(project.ID, "argocd", "")
 				if message != "" && (setup.Feedback.Message == "" || len(setup.Catalog) == 0) {
 					<div class="alert alert-error" role="alert">{ message }</div>
 				}
@@ -122,6 +123,7 @@ templ ArgoPackageFolderForm(project db.Project, settings repository.ArgoPackageS
 	} else {
 		@layouts.Base("Edit YAML folder", currentPath) {
 			<h1 class="text-3xl font-bold mb-6">Edit YAML folder</h1>
+			@ProjectSubNav(project.ID, "argocd", releaseQueryForID(releaseID))
 			<form method="post" action={ argoPackageFormAction(project.ID, releaseID, settings.Connection.EnvironmentID) } class="space-y-4" data-argocd-package-form
 				if shared {
 					hx-boost="false"
@@ -166,6 +168,7 @@ templ ArgoPackageDeployForm(project db.Project, settings repository.ArgoPackageS
 						<a class="btn btn-ghost" href={ ArgoEnvironmentPath(fmt.Sprintf("/projects/%d/argocd", project.ID), settings.Connection.EnvironmentID) }>Back to Application</a>
 					</div>
 				</div>
+				@ProjectSubNav(project.ID, "argocd", releaseQueryForID(selectedID))
 				if !canRecover && message!="" {
 					<div class="alert alert-error" role="alert"><span class="break-words">{ message }</span></div>
 				}
@@ -224,13 +227,13 @@ templ ArgoSharedPackageReview(project db.Project, settings repository.ArgoPackag
 	{{ backPath := ArgoDeployPath(project.ID, plan.ReleaseID, plan.EnvironmentID) + ArgoDeployFocus
 	   heading := "Review deployment"
 	   if state.AlreadyDeployed && plan.Action == "update" { heading = "Review redeploy" } }}
-	@DeployPage(project, currentPath, "", heading) {
+	@DeployPage(project, plan.ReleaseID, currentPath, "", heading) {
 		@ArgoPackageReviewContent(project, settings, plan, plan.ID, backPath, state, liveState, true)
 	}
 }
 
 templ ArgoSharedPackageError(project db.Project, settings repository.ArgoPackageSettings, releaseID int64, message string, folders []string, currentPath string, canRepairFolder bool) {
-	@DeployPage(project, currentPath, ArgoDeployPath(project.ID, releaseID, settings.Connection.EnvironmentID) + ArgoDeployFocus, "") {
+	@DeployPage(project, releaseID, currentPath, ArgoDeployPath(project.ID, releaseID, settings.Connection.EnvironmentID) + ArgoDeployFocus, "") {
 		if len(folders) > 0 && CanWrite(ctx) {
 			@ArgoPackageFolderOptions(project.ID, settings, releaseID, folders, message, true)
 		} else {

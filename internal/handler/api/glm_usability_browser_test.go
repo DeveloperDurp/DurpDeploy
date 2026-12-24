@@ -41,21 +41,10 @@ func TestGLMUsabilityBrowserE2E(t *testing.T) {
 	) != "true" {
 		t.Fatal("project overview includes redundant navigation or role copy")
 	}
-	b.evaluate(
-		t,
-		`document.querySelector('[aria-controls="project-menu-dialog"]').click(); true`,
-	)
 	b.wait(
 		t,
-		`document.querySelector('#project-menu-dialog').matches(':modal')`,
-	)
-	b.wait(
-		t,
-		`['steps-page','variables','releases'].every(section => document.querySelector('#project-menu-dialog a[href$="/'+section+'"]'))`,
-	)
-	b.evaluate(
-		t,
-		`document.querySelector('#project-menu-dialog [aria-label="Close project menu"]').click(); true`,
+		`!document.querySelector('#project-menu-dialog') &&
+ ['steps-page','variables','releases','rollouts'].every(section => document.querySelector('[data-project-subnav] a[href$="/'+section+'"]'))`,
 	)
 	b.navigateBackTest(t, f.baseURL+project+"/steps-page")
 	b.wait(

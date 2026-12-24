@@ -32,6 +32,7 @@ templ ArgoManifestPage(project db.Project, data repository.ArgoComponentManifest
 			<a class="btn btn-ghost btn-sm" href={ back } hx-boost="false">Back to component</a>
 			<header class="space-y-2">
 				<h1 class="text-3xl font-bold">Compare YAML</h1>
+				@ProjectSubNav(project.ID, "argocd", "")
 				if message == "" {
 					<p class="font-semibold wrap-anywhere">{ data.Resource.Kind } { data.Resource.Name }</p>
 					@ArgoObservationTime(data.ReconciledAt)

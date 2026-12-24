@@ -324,6 +324,48 @@ func TestDeploymentStepRetryBrowserE2E(t *testing.T) {
 		t.Fatalf("unexpected source history content: %+v", sourceCheck)
 	}
 	browser.screenshot(t, "step-retry-source-history")
+
+	// Scoped project detail keeps status polling, retry lineage, and log history
+	// URLs inside /projects/{id}/deployments/.
+	scopedSource := fmt.Sprintf(
+		"%s/projects/%d/deployments/%d",
+		f.baseURL,
+		f.project.ID,
+		source.ID,
+	)
+	browser.call(
+		t,
+		"Page.navigate",
+		map[string]string{"url": scopedSource},
+		&struct{}{},
+	)
+	browser.wait(
+		t,
+		fmt.Sprintf(
+			`document.querySelector('#status-badge')?.getAttribute('hx-get') === '/deployments/%d/status?project_id=%d' &&
+			document.querySelector('[data-step-retry-history] a')?.getAttribute('href')?.startsWith('/projects/%d/deployments/')`,
+			source.ID,
+			f.project.ID,
+			f.project.ID,
+		),
+	)
+	browser.evaluate(
+		t,
+		`document.querySelector('[data-step-retry-history] a').click(); true`,
+	)
+	browser.wait(
+		t,
+		fmt.Sprintf(
+			`location.pathname.startsWith('/projects/%d/deployments/') &&
+			document.querySelector('[data-step-retry-parent] a')?.getAttribute('href') === '/projects/%d/deployments/%d' &&
+			[...document.querySelectorAll('a[href*="?before="]')].every(a => a.pathname === location.pathname) &&
+			document.querySelector('#status-badge')?.getAttribute('hx-get')?.endsWith('?project_id=%d')`,
+			f.project.ID,
+			f.project.ID,
+			source.ID,
+			f.project.ID,
+		),
+	)
 }
 
 func TestDeploymentStepRetryContinueBrowserE2E(t *testing.T) {

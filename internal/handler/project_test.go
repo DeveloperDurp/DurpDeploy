@@ -509,14 +509,15 @@ func TestStepsPage_RendersFullPage(t *testing.T) {
 		"first-step", "echo+a",
 		"second-step", "echo+b",
 		"Add Step", "Insert from Template",
-		fmt.Sprintf(
-			`<a href="/projects/%d" class="btn btn-ghost btn-sm" x-data="backNavigation" @click="back">Back</a>`,
-			proj.ID,
-		),
+		"data-project-subnav",
+		fmt.Sprintf(`href="/projects/%d"`, proj.ID),
 	} {
 		if !strings.Contains(body, marker) {
 			t.Errorf("steps page missing %q", marker)
 		}
+	}
+	if strings.Contains(body, `x-data="backNavigation"`) {
+		t.Error("steps page unexpectedly kept a Back navigation control")
 	}
 }
 
@@ -627,9 +628,12 @@ func TestUpdateProject_AfterSubmitLandsOnProject(t *testing.T) {
 	if !strings.Contains(body, cancelHref) {
 		t.Errorf("edit form Cancel link should contain %s", cancelHref)
 	}
-	if !strings.Contains(body, `>Back</a>`) ||
-		!strings.Contains(body, `@click="back"`) {
-		t.Error("edit form should use the shared Back navigation control")
+	if !strings.Contains(body, "data-project-subnav") {
+		t.Error("edit form should render the project sub-navigation")
+	}
+	if strings.Contains(body, `>Back</a>`) ||
+		strings.Contains(body, `@click="back"`) {
+		t.Error("edit form should not render the removed Back control")
 	}
 
 	wantRedirect := fmt.Sprintf("/projects/%d", proj.ID)

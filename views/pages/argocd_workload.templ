@@ -15,6 +15,7 @@ templ ArgoWorkloadPage(project db.Project, data repository.ArgoDeploymentDetails
 		<div class="space-y-4" data-argo-workload>
 			@argoComponentNavigation(project.ID, data.EnvironmentID, argoWorkloadPath(project.ID, data.EnvironmentID, name))
 			<h1 class="text-3xl font-bold wrap-anywhere">Deployment { name }</h1>
+			@ProjectSubNav(project.ID, "argocd", "")
 			if message != "" {
 				<div class="alert alert-warning" role="alert">{ message }</div>
 			} else {

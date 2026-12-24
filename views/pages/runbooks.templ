@@ -17,23 +17,17 @@ func runbookSaveURL(projectID, runbookID int64) string {
 }
 
 templ RunbooksPage(project db.Project, books []db.Runbook, executions []db.ListRunbookExecutionsRow, offset int64, pageLimit int64, total int64, currentPath string) {
-	@layouts.Base("Runbooks", currentPath) {
-		@components.Breadcrumbs([]components.Crumb{
-			{Label: "Home", Href: "/"},
-			{Label: "Projects", Href: "/projects"},
-			{Label: project.Name, Href: fmt.Sprintf("/projects/%d", project.ID)},
-			{Label: "Runbooks"},
-		})
+	@layouts.Base("Runbooks — "+project.Name, currentPath) {
 		<div class="space-y-6">
 			<div class="page-header">
-				<h1 class="text-3xl font-bold">Runbooks — { project.Name }</h1>
-				<div class="flex flex-wrap items-center gap-2">
-					if CanWrite(ctx) {
+				<h1 class="text-3xl font-bold">{ project.Name }</h1>
+				if CanWrite(ctx) {
+					<div class="flex flex-wrap items-center gap-2">
 						<a class="btn btn-primary btn-sm" href={ fmt.Sprintf("/projects/%d/runbooks/new", project.ID) }>New runbook</a>
-					}
-					<a href={ fmt.Sprintf("/projects/%d", project.ID) } class="btn btn-ghost btn-sm" x-data="backNavigation" @click="back">Back</a>
-				</div>
+					</div>
+				}
 			</div>
+			@ProjectSubNav(project.ID, "runbooks", "")
 			<div class="space-y-3">
 				<h2 class="text-xl font-bold mb-3">Saved procedures</h2>
 				for _, book := range books {
@@ -101,6 +95,7 @@ templ RunbookFormPage(project db.Project, book db.Runbook, stepsJSON string, art
 					</h1>
 					<div class="flex gap-2"><button type="submit" form="runbook-version-form" class="btn btn-primary btn-sm">Create new version</button><a class="btn btn-ghost btn-sm" href={ fmt.Sprintf("/projects/%d/runbooks", project.ID) } x-data="backNavigation" @click="back">Back</a></div>
 				</div>
+				@ProjectSubNav(project.ID, "runbooks", "")
 				if errorMessage != "" {
 					<div class="alert alert-error">{ errorMessage }</div>
 				}

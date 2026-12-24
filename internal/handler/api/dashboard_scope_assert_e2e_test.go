@@ -61,12 +61,15 @@ func verifyDashboardSection(
 			if attr.Key != "href" {
 				continue
 			}
-			id, err := strconv.ParseInt(
-				strings.TrimPrefix(attr.Val, "/deployments/"),
-				10,
-				64,
+			rest, hasProject := strings.CutPrefix(attr.Val, "/projects/")
+			projectPart, idPart, hasDeployment := strings.Cut(
+				rest,
+				"/deployments/",
 			)
-			if err != nil {
+			projectID, perr := strconv.ParseInt(projectPart, 10, 64)
+			id, err := strconv.ParseInt(idPart, 10, 64)
+			if !hasProject || !hasDeployment || perr != nil || err != nil ||
+				projectID <= 0 || id <= 0 {
 				t.Fatalf("invalid deployment link %q", attr.Val)
 			}
 			badges := dashboardElements(

@@ -51,7 +51,7 @@ templ RoleForbiddenMessage(title string, action string, what string, backHref st
 
 templ PermissionHelp(requiredRole string) {
 	for _, help := range auth.RoleRecoveryHelp(ctx, requiredRole) {
-		<p class="text-sm">
+		<p class="text-sm" data-permission-help>
 			{ help.Message } <a class="link" href={ templ.SafeURL(help.Href) }>{ help.Label }</a>.
 		</p>
 	}

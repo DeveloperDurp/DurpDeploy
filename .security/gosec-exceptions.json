@@ -417,7 +417,7 @@
     "rule": "G710",
     "file": "internal/handler/release_rollouts.go",
     "line": "359",
-    "source_sha256": "014443fefcb401c8ea19ec396f082faad56f1f92a3bed98f0946d513a15da6d2",
+    "source_sha256": "55cbaa791b5cb79c7339afab07024926362f6bab35051af9c082ee2551a3d3d5",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "The redirect uses a fixed /projects/%d/rollouts/%d same-origin path with int64 IDs parsed by parseProjectID/parseWebRolloutParams or created by CreateReleaseRollout. Evidence: internal/handler/release_rollouts.go and TestReleaseRolloutBrowserE2E."
@@ -498,7 +498,7 @@
     "rule": "G710",
     "file": "internal/handler/deployment.go",
     "line": "100",
-    "source_sha256": "afc521ddda8bf1bdf1f1cc7d11f737929d0531dd5e849e9b10ed0403d4c1dde8",
+    "source_sha256": "0ffc1ed7cea4a90186264547f79ea33e2b3ea061a0ed4deb1cfd1f42a0cdc798",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "The redirect uses the fixed project Deploy path with numeric project, release, and environment IDs. It query-escapes the optional plan ID. The only other query value is a fixed review flag. TestArgoOnboardingDeploymentAPIWebE2E checks the shared flow."
@@ -722,8 +722,8 @@
   {
     "rule": "G710",
     "file": "internal/handler/argocd.go",
-    "line": "681",
-    "source_sha256": "638d4ce22f91c4957aa243216280cebd4928eab8407943f89fdfc23ad3224b8e",
+    "line": "682",
+    "source_sha256": "5d1ff0353701502cbc2a35026481765a4731509fce0b82fc452939ab1ed69a3b",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "Connection updates redirect to a fixed same-origin project path. The selected environment query uses a positive numeric target ID or is omitted. The destination is never supplied as a URL."

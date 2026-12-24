@@ -19,7 +19,7 @@ Check that Production waits for approval.
 Check that the project has no new rollout.
 For ArgoCD, check the target on the review page before you confirm the sync.
 
-Open **Rollouts** from the project menu.
+Open **Rollouts** in the project sub-navigation bar.
 If the project has more than 50 rollouts, use **Older** and **Newer** to inspect the other pages.
 Select the other release.
 Select **Start manual rollout**.
@@ -53,7 +53,7 @@ Enter the instance details and scoped token.
 Select **Trust invalid cert** for a test server with a self-signed certificate.
 Select **Register instance**.
 Check that **Certificate trust** shows a pinned certificate after registration.
-As a global administrator, open **Project menu → ArgoCD → Connect existing Application** in each test project.
+As a global administrator, open **More → ArgoCD → Connect existing Application** in each test project.
 Select the environment and the shared instance.
 Enter the AppProject, Application name, cluster, and workload namespace.
 Select **Connect Application** to save each project's target.
@@ -256,15 +256,15 @@ Keep created projects, releases, and deployments for manual review.
 2. Open agent Details and verify health.
 3. Deploy a retained release and inspect its step logs.
 4. As a developer, create a project with its labeled Name field.
-5. Open Project menu, select Steps, and add a script.
-6. Open Project menu and create a release through Releases.
+5. Select **Steps** in the project sub-navigation bar and add a script.
+6. Select **Releases** in the project sub-navigation bar and create a release.
 7. Select Deploy release and verify the selected release.
 8. Open API documentation from the account menu.
 9. Open deployment history from the main menu.
 10. Filter failed deployments and expand a failed step.
 11. Confirm or cancel Re-run in its confirmation dialog.
 
-Expect readable approval statuses, working Project menu links, and accessible form labels.
+Expect readable approval statuses, working project sub-navigation links, and accessible form labels.
 Expect log limits and package details inside expandable disclosures.
 Record task results and separate scores for usability, cleanliness, ease of use, and aesthetics.
 
@@ -491,7 +491,7 @@ Submit a name containing 256 ASCII characters.
 Confirm that the form shows the 255 UTF-16 code unit limit.
 Confirm that the form keeps the submitted description.
 Correct the name and create the project.
-Open **Project menu**, then select **Edit Project**.
+Open **More**, then select **Edit Project**.
 Repeat the rejection and correction on the edit page.
 
 Create and update projects through `POST /api/v1/projects` and `PUT /api/v1/projects/{id}`.
@@ -522,7 +522,7 @@ Confirm that the indicator disappears when the Projects page loads.
 Confirm that the tab icon shows a rotating loading ring during navigation.
 Confirm that the DurpDeploy tab icon returns after completion or failure.
 Repeat with the mobile navigation menu and both themes.
-Open a project and repeat with Variables in the Project menu.
+Open a project and repeat with **Variables** in the project sub-navigation bar.
 Enable reduced motion and confirm that the loading bar remains visible without animation.
 
 Confirm that the tab loading ring does not rotate with reduced motion enabled.
@@ -1094,12 +1094,12 @@ Select **New step template** to open the step template form.
 Select **Save from project** to choose a source project.
 Select its card to open the **Save as Template** form directly.
 After saving, confirm that this route returns to **Project Templates**.
-After saving from a project's **Project menu**, confirm that the form returns to that project.
+After saving from a project's **More** menu, confirm that the form returns to that project.
 Select **How templates work** to open the help dialog.
 Switch between template types and confirm that the header and cards keep their vertical positions.
 
 1. Open the retained source project as a Maintainer or administrator.
-2. Open **Project menu** and select **Save as Template** under **Settings**.
+2. Open **More** and select **Save as Template**.
 3. Review the ordered steps, scripts, execution settings, variable definitions, and copied non-secret defaults.
 4. Confirm that secret values and package credentials are absent.
 5. Enter a unique template name and description.
@@ -1705,7 +1705,7 @@ bash scripts/go_test.sh -tags=e2e,packagebrowser -count=1 -run '^TestSwaggerInst
 ## Project saves after permission changes
 
 Use a project Maintainer and an administrator in separate browser sessions.
-As the Maintainer, open **Project menu**.
+As the Maintainer, open **More** in the project sub-navigation bar.
 Select **Edit Project**.
 Enter an unsaved description.
 
@@ -1836,7 +1836,7 @@ Open the editor again and confirm that the saved role remains selected.
 Select `admin`, then select **Save**.
 Confirm that the role changes and a success message appears.
 Repeat with `viewer`, `deployer`, and `maintainer`.
-Open the project overview, then open **Project menu**.
+Open the project overview, then open **More** in the project sub-navigation bar.
 Select **Edit Project** and confirm that the editor opens as a page.
 Repeat at a phone viewport width.
 Confirm that unsaved project settings remain unchanged.
@@ -2619,7 +2619,7 @@ Set `scripts/first.sh` to `echo git-steps-original-bash`.
 Set `scripts/second.py` to `print("git-steps-original-python")`.
 Open the printed Git steps, Git release, and Git deployment links.
 Check that the project Bash step contains `git-steps-later-edit`.
-Open **Project menu**.
+Open **More** in the project sub-navigation bar.
 Under **Settings**, select **Edit Project**.
 Expand **Git Steps**.
 Check that Git Steps opens inside Edit Project.
@@ -2945,9 +2945,9 @@ Use only the disposable E2E examples for edits and deletion checks.
 
 | Scenario | Retained example and manual action | Expected result |
 |---|---|---|
-| Releases list | Open `TestProject` → Project menu → Releases. Create a new release and open its version link. Repeat on a phone. Use the project’s Deploy action to start a deployment. | The list has Version, Created At, and Actions columns, with no environment selector or Deploy/Force controls. Creation, snapshot details, and deletion still work. Deployment choices remain on the Deploy page. |
+| Releases list | Open `TestProject` → Releases. Create a new release and open its version link. Repeat on a phone. Use the project’s Deploy action to start a deployment. | The list has Version, Created At, and Actions columns, with no environment selector or Deploy/Force controls. Creation, snapshot details, and deletion still work. Deployment choices remain on the Deploy page. |
 | Mobile form focus | On a phone, open New Project, Environment and Template forms, New Lifecycle, project steps, runbook steps, and the fullscreen script editor. Open Variables and add a variable. Tap a field, then dismiss and reopen the form. Repeat with a desktop mouse and keyboard. | Modals open with a header control focused, and variable forms do not select a field on load or refresh. The phone keyboard stays closed until a field is tapped. Desktop forms retain initial field focus, Tab navigation works, and dismissal restores focus to the opener. |
-| Project menu and deployment history | Open `TestProject`, open Project menu, and select Deployment history. Also dismiss the menu with Close, Escape, and an outside click. Repeat as a project viewer and on a phone, resize with the drawer open, then enable reduced motion. Open Runbooks and use Back. | The drawer and its backdrop stay below the top bar and fill the remaining screen height. It slides from the right and back out on dismissal; reduced motion disables travel. Dismissal restores focus to Project menu. Selection opens deployments filtered to TestProject. Viewers have no Deploy or Schedules control. Runbooks has Back as its last header action and returns to the previous page. |
+| Project sub-navigation and deployment history | Open `TestProject` and select Deployments in the project sub-navigation bar. Open `More`, navigate with Tab, Enter, Space, and Escape, and dismiss with an outside click. Repeat as a project viewer and on a phone (`375 px`, `768 px`, `1280 px`). Open Runbooks from `More` and return via Overview. | The horizontal sub-navigation bar persists across project sub-pages with `aria-current="page"` on the active section. Escape closes `More` and restores focus to the trigger. Selection opens `/projects/{id}/deployments` under Projects without the project filter. Viewers have no Deploy, Schedules, Save as Template, or Edit Project control and keep Members and read-only guidance. Project tabs omit breadcrumbs and Back buttons and show only the project name in the header. |
 | Delete agent (#143) | In Admin > Agents, pair a disposable idle agent. Cancel Delete once on its detail page, then confirm. Repeat from the list with a previously revoked disposable agent. Recreate a disposable agent to retain a repeatable example. For the API, call `DELETE /api/v1/admin/agents/{id}` with an admin token. Drain and finish any work and log delivery first. | Cancellation leaves it visible; confirmation returns to the list and removes it. Detail GET and repeated DELETE return 404; successful API delete is 204 and audited as `delete_agent`. Historical deployments remain. Unresolved execution/cleanup or buffered logs block deletion (API 409, web error toast) and leave the agent unchanged. Viewer/deployer access is forbidden. |
 | Rejoin deleted agent (#143) | Stop the disposable deleted agent after reconciling work. Move only its private `state.json` aside, keep its identity keys, and restart. Try an incorrect code, then pair from Admin > Agents with the current code and unchanged fingerprint; repeat through `POST /api/v1/admin/agents/pair`. | The listener rejects incorrect codes. Approved pairing creates a new registration and agent ID and allows polling again. The old ID remains absent; historical deployments remain with agent references cleared. |
 | Pairing recovery during database contention | Run `bash scripts/go_test.sh -race -run 'TestPrepareAgentPairingRecovery|TestAgentPairingRecoveryContentionAPIWebE2E' ./internal/repository ./internal/agentserver`. Repeat the disposable agent rejoin check above. | Temporary SQLite write contention retries within the existing limit. API pairing returns 201, and web confirmation redirects to the recovered agent. Cancellation preserves the previous pairing. Invalid codes and identity conflicts remain rejected. |
@@ -2976,19 +2976,19 @@ Use only the disposable E2E examples for edits and deletion checks.
 | Required user role (#98) | Send `PUT /api/v1/admin/users/{id}` with a name and an omitted, empty, null, or unknown role. Include a replacement password. Repeat with each valid role. Inspect `/admin/users/{id}/edit` after a valid update. | Invalid roles return 422 before account writes. Rejected updates preserve the profile, password, sessions, MFA challenges, API tokens, and successful audit count. Each valid role returns 200. The browser form shows the saved role. |
 | Final administrator (#105) | Use a disposable instance with one administrator. Submit a demotion through the API and user form. Create a replacement administrator before retrying. Race demotions and mutual deletions without project memberships. Test host recovery separately. | Sole-admin demotion returns 422 and preserves account and authentication state. The form shows the error and retains the draft. Concurrent local mutations leave one usable administrator. Handoff succeeds after creating the replacement. OIDC mappings remain provider-authoritative. Host recovery remains available. |
 | Consistent release capture (#104) | Create a release from an agent step. Edit its script and selectors together through the API. Inspect the release through the API and browser. Refresh it and inspect it again. Repeat with selector removal and a Local target. | The original release keeps its complete source version. Refresh captures one complete version. Concurrent edits cannot combine an old script with new selectors. Existing deployment snapshots remain frozen. |
-| Modal keyboard scrolling | On a phone, open a user, resource, or runbook step modal. Open the keyboard and scroll to the bottom fields. Repeat in the token project picker and fullscreen script editor. Check notification details, confirmation dialogs, and the project menu. Close the keyboard. | Content scrolls within the visible screen. Fixed controls remain visible. Closing the keyboard restores the modal height. |
+| Modal keyboard scrolling | On a phone, open a user, resource, or runbook step modal. Open the keyboard and scroll to the bottom fields. Repeat in the token project picker and fullscreen script editor. Check notification details, confirmation dialogs, and the project `More` menu. Close the keyboard. | Content scrolls within the visible screen. Fixed controls remain visible. Closing the keyboard restores the modal height. |
 | User form validation | Open New user from `/admin/users`. Submit empty fields. Enter an invalid email and submit again. Repeat with an empty Name in Edit. Correct each input. | A red warning remains beside the fixed controls. Red messages identify invalid fields. Correction clears the messages. Rejected submissions do not save. |
 | User form modal scrolling | Open New user from `/admin/users`. Set the viewport height to 520 pixels. Scroll to the bottom fields. Submit mismatched passwords. Correct the input and create the account. Repeat with Edit. | The fields scroll inside the modal. Create or Save and Cancel remain visible. Errors stay in the modal. The modal fits the viewport. |
 | Modal error feedback | Submit a duplicate project, environment, lifecycle, or template name. Submit an empty step name. Submit mismatched user passwords. Repeat in the Environment and Template edit dialogs. | Each rejected request shows one error inside its modal. No error toast appears behind the modal. Focus moves to the error. Submitted drafts remain available. Corrected submissions still save. |
-| Project edit error feedback | Open **Project menu**, then select **Edit Project**. Submit a duplicate project name. Submit an invalid member role. In another admin session, downgrade the editor's project role. Submit the open form. | Errors appear on the edit page. Submitted drafts remain available. Corrected submissions save after permissions are restored. |
+| Project edit error feedback | Open **More**, then select **Edit Project**. Submit a duplicate project name. Submit an invalid member role. In another admin session, downgrade the editor's project role. Submit the open form. | Errors appear on the edit page. Submitted drafts remain available. Corrected submissions save after permissions are restored. |
 | Global role changes during modal edits | Open a new-user or edit-user dialog. Submit mismatched passwords and confirm one focused error. Correct the passwords. In another administrator session, downgrade the editor's global role to Viewer. Submit the open form. Restore the global role and sign in again. | The browser navigates to login. The rejected request creates no user and changes no account fields. The existing API token uses the new role and cannot list users. A fresh login restores permitted access. |
 | Audit identities (A08) | Open `/admin/audit` as an admin at 390 and 1280 pixels. Filter by an exact current name or uppercase email. Combine the filter with User ID. Follow an existing user or project target. Inspect a deleted target. Request `/api/v1/admin/audit?user=EMAIL` with an administrator token. | Actor names, emails, and IDs remain visible. Target links open existing records. Deleted targets retain IDs without links. Filters preserve values. The API includes `actor_name`, `actor_email`, and `target_url`. Non-admin access remains forbidden. |
 | Ambiguous audit targets (A08) | Create a release in a disposable project. Inspect its `create_release` entry in `/admin/audit` and `/api/v1/admin/audit?action=create_release`. | The entry retains its recorded ID without a target link. Older creation events can contain enclosing project IDs. Release refresh, deployment creation, runbook creation, and runbook execution also suppress ambiguous links. |
 | Users on phones (A04) | Open `/admin/users` as an admin. Set the viewport to 390 pixels. Use a disposable account with a long email and name. Open Reset MFA. Check the target email. Select Cancel. Open Edit. Close it with Cancel, Escape, and the backdrop. Submit mismatched passwords. Correct the input and save. | Full identities wrap. Roles and actions do not overlap. Each action stays with its account. Edit opens the correct account in a modal. Dismissal returns focus to Edit. Validation keeps the modal open and focuses the error. Save returns to the updated list. Self-reset and self-delete are absent. |
 | New user role (A05) | Open `/admin/users/new` as an admin. Create a disposable user without changing Role. Check the account through `/api/v1/admin/users`. Repeat with Admin selected. Submit mismatched passwords before correcting them. | The initial role is Viewer. The API confirms the saved role. Admin requires an explicit selection. Validation preserves that selection. Role explanations remain visible. Existing edit forms retain their roles. |
 | User form accessibility (A06) | Open `/admin/users/new` as an admin at 390 and 1280 pixels. Click Email, then press Tab. Inspect control names in the accessibility tree. Submit mismatched passwords. Correct the passwords and create the account. Repeat validation from its Edit page. Check the saved account through `/api/v1/admin/users`. | Every control has an associated label and accessible name. Email receives focus when its label is clicked. Tab moves to Name. The error summary has the alert role and receives focus. Rejected forms retain non-secret values and clear passwords. Corrected submissions save successfully. Rejected edits do not change the account. |
-| Permission guidance (A07) | Open a project as a global Deployer with project Admin membership. Inspect Steps, Releases, the project menu, and the account menu. Repeat as a global Maintainer with project Viewer membership. Follow Project member settings. Compare `/api/v1/users/me` and `/api/v1/projects/{id}/members`. Try a rejected configuration write. | The effective role follows the lower role. The overview has no permission summary. Missing actions have explanations on their relevant pages. Restricted members can read the roster but cannot change roles. API roles remain available. Rejected writes do not persist. |
-| Read-only menu explanation (A07 follow-up) | Open the project menu as a Viewer or Deployer. Hover over the settings explanation. Use Tab to move through links. Select Members. Repeat at 390 px and 1280 px. Repeat as an Admin. | The explanation has no hover highlight or button cursor. It is outside the tab order. Clicking it keeps the menu open. Members opens the member settings. An Admin sees no read-only explanation. |
+| Permission guidance (A07) | Open a project as a global Deployer with project Admin membership. Inspect Steps, Releases, the project sub-navigation `More` menu, and the account menu. Repeat as a global Maintainer with project Viewer membership. Follow Project member settings. Compare `/api/v1/users/me` and `/api/v1/projects/{id}/members`. Try a rejected configuration write. | The effective role follows the lower role. The overview has no permission summary. Missing actions have explanations on their relevant pages. Restricted members can read the roster but cannot change roles. API roles remain available. Rejected writes do not persist. |
+| Read-only menu explanation (A07 follow-up) | Open `More` in the project sub-navigation bar as a Viewer or Deployer. Hover over the settings explanation. Use Tab to move through links. Select Members. Repeat at 390 px and 1280 px. Repeat as an Admin. | The explanation has no hover highlight or button cursor. It is outside the tab order. Clicking it keeps the menu open. Members opens the member settings. An Admin sees no read-only explanation. |
 | Token, health, project/environment/step/release API (A1–6) | Mint a token. GET `/healthz` with and without it. Inspect `e2e-api-project`, environment `dev`, `long-step`, and release `v1` through list/detail endpoints. Create disposable counterparts through POST. | Health 200; create returns IDs; lists and details show matching names. |
 | File handoff and retry | Deploy `stage-handoff` release `1` through the web and API. Inspect its producer/consumer scripts and logs. | Both succeed; logs show retry and `stage-handoff-content-and-size-ok`; each deployment starts with fresh staging data. |
 | Reserved staging variable validation | In `stage-handoff`, create or rename a variable to `DURPDEPLOY_STAGE_DIR`; try selecting it in a new step's variable list through web and API. | Variable writes rejected (422); step rejected (web 422, API 400). Existing `LIMITED` variable is retained for rename checks. |
@@ -4426,7 +4426,7 @@ Keep schedules disabled.
 1. Create `ROTATING_TOKEN` with `POST /api/v1/projects/{id}/credentials` and a nonempty `value`.
 2. Create two releases and one runbook version with that secret.
 3. Create an environment override and an unrelated project secret with the same name.
-4. Open **Credentials** from the project menu.
+4. Open **More → Credentials** in the project sub-navigation bar.
 5. Select **Edit credential** and set an expiry date within 30 days.
 6. Select **Save** with the replacement field empty.
 7. Confirm `due_soon` status and an unchanged secret.
@@ -4758,7 +4758,7 @@ Keep existing external ArgoCD Applications outside this workflow.
 7. Confirm that Kubernetes Secret manifests show a redaction notice instead of Secret values.
 8. Select **Confirm replacements and removals** and then **Approve Git Revision**.
 9. Confirm that the applied commit SHA appears and the target `manifest_path` updates.
-10. Open **Project menu → ArgoCD** and confirm that the **Project Git source** card links back to **Project Settings → Git**.
+10. Open **More → ArgoCD** and confirm that the **Project Git source** card links back to **Project Settings → Git**.
 11. Create a release and confirm its provenance records the repository URL and applied commit SHA.
 12. Push a newer commit to the configured Git branch.
 13. Open **New Release** and wait for the new commit to appear under **Git changes**.
@@ -4783,7 +4783,7 @@ Use a lifecycle with at least two stages and two assigned scripted projects.
 3. Select **On new release** on stage 1 and confirm the checkbox remains checked after reload.
 4. Try to move stage 1 down or stage 2 up and confirm the UI blocks the reorder with an error message.
 5. Open the first assigned project and confirm the **Auto-deploy** badge shows the stage 1 environment name.
-6. Create a new release from **Project menu → Releases → New Release** or `POST /api/v1/projects/{id}/releases`.
+6. Create a new release from **Releases → New Release** or `POST /api/v1/projects/{id}/releases`.
 7. Confirm that a deployment to stage 1 starts automatically with note `Auto-deployed on release creation`.
 8. Repeat the same `POST /api/v1/projects/{id}/releases` request with the same `Idempotency-Key` and confirm no second deployment appears.
 9. Enable **Requires approval** on stage 1, create another release, and confirm the auto-triggered deployment enters `pending_approval`.

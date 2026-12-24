@@ -15,9 +15,17 @@ import (
 
 type DeploymentListItem struct {
 	Deployment      db.Deployment
+	ProjectID       int64
 	ProjectName     string
 	ReleaseVersion  string
 	EnvironmentName string
+}
+
+func deploymentDetailURL(projectID, deploymentID int64) string {
+	if projectID > 0 {
+		return fmt.Sprintf("/projects/%d/deployments/%d", projectID, deploymentID)
+	}
+	return fmt.Sprintf("/deployments/%d", deploymentID)
 }
 
 // DeploymentsView is the full state the deployments page needs to render the
@@ -29,7 +37,9 @@ type DeploymentsView struct {
 	Limit         int64
 	Offset        int64
 	FilterProject sql.NullInt64
-	FilterEnv     sql.NullInt64
+	ProjectID     int64
+	ProjectName   string
+	FilterEnv       sql.NullInt64
 	FilterStatus  sql.NullString
 	FilterFrom    sql.NullInt64
 	FilterTo      sql.NullInt64
@@ -38,51 +48,74 @@ type DeploymentsView struct {
 }
 
 templ DeploymentsListPage(view DeploymentsView, currentPath string) {
-	@layouts.Base("Deployments", currentPath) {
-		@components.Breadcrumbs([]components.Crumb{
-			{Label: "Home", Href: "/"},
-			{Label: "Deployments"},
-		})
+	@layouts.Base(deploymentsPageTitle(view), currentPath) {
 		@DeploymentsContent(view)
 	}
+}
+
+func deploymentsBasePath(view DeploymentsView) string {
+	if view.ProjectID > 0 {
+		return fmt.Sprintf("/projects/%d/deployments", view.ProjectID)
+	}
+	return "/deployments"
+}
+
+func deploymentsPageTitle(view DeploymentsView) string {
+	if view.ProjectID > 0 {
+		return "Deployments — " + view.ProjectName
+	}
+	return "Deployments"
+}
+
+func deploymentsHeading(view DeploymentsView) string {
+	if view.ProjectID > 0 {
+		return view.ProjectName
+	}
+	return "Deployments"
 }
 
 templ DeploymentsContent(view DeploymentsView) {
 	<div class="space-y-4 deployments-compact" data-deployment-list x-data="deploymentList" :class="{ 'deployments-compact': compact }">
 		<div class="page-header">
-			<h1 class="text-3xl font-bold">Deployments</h1>
+			<h1 class="text-3xl font-bold">{ deploymentsHeading(view) }</h1>
 			<button type="button" class="btn btn-ghost md:btn-sm" @click="toggleDensity" x-bind:title="densityTitle" x-text="compact ? 'Show expanded' : 'Show compact'">Show expanded</button>
 		</div>
+		if view.ProjectID > 0 {
+			@ProjectSubNav(view.ProjectID, "deployments", "")
+		}
 		@DeploymentsFilterBar(view)
 		@DeploymentsList(view, false)
 	</div>
 }
 
 templ DeploymentsFilterBar(view DeploymentsView) {
+	{{ basePath := deploymentsBasePath(view) }}
 	<div x-data="{ open: false }" class="space-y-2">
 		<button type="button" class="btn btn-ghost md:hidden" @click="open = !open" aria-expanded="false" :aria-expanded="open" aria-controls="deployment-filters">
 			<span x-text="open ? 'Hide filters' : 'Filters'">Filters</span>
 			<span class="badge badge-primary" x-show="filtersActive" x-cloak>Active</span>
 		</button>
-	<form id="deployment-filters" method="get" action="/deployments" @input="updateFilters" @submit="validateDates" @htmx:before-request.camel="validateDates" hx-get="/deployments" hx-target="#deployments-content" hx-select="#deployments-content" hx-swap="outerHTML" hx-trigger="submit, input delay:300ms" hx-sync="closest [data-deployment-list]:replace" hx-push-url="true" class="hidden grid grid-cols-2 md:!flex md:flex-wrap gap-2 items-end" :class="{ hidden: !open }">
+	<form id="deployment-filters" method="get" action={ templ.SafeURL(basePath) } data-toast-error="Could not refresh deployments. Showing previous results." @input="updateFilters" @submit="validateDates" @htmx:before-request.camel="validateDates" hx-get={ basePath } hx-target="#deployments-content" hx-select="#deployments-content" hx-swap="outerHTML" hx-trigger="submit, input delay:300ms" hx-sync="closest [data-deployment-list]:replace" hx-indicator="#deployment-filter-loading" hx-push-url="true" class="hidden grid grid-cols-2 md:!flex md:flex-wrap gap-2 items-end" :class="{ hidden: !open }">
 		<label class="form-control min-w-0 col-span-2 md:col-span-1">
 			<span class="label-text">Search deployments</span>
 			<input type="search" name="q" maxlength="1000" value={ view.Query } placeholder="Project, release, note, or #ID" class="input input-bordered md:input-sm w-full"/>
 		</label>
-		<label class="form-control min-w-0 col-span-2 md:col-span-1">
-			<span class="label-text">Project</span>
-			<select name="project_id" class="select select-bordered md:select-sm w-full">
-				<option value="">All</option>
-				for _, p := range view.Projects {
-					<option
-						value={ strconv.FormatInt(p.ID, 10) }
-						if view.FilterProject.Valid && view.FilterProject.Int64 == p.ID {
-							selected
-						}
-					>{ p.Name }</option>
-				}
-			</select>
-		</label>
+		if view.ProjectID == 0 {
+			<label class="form-control min-w-0 col-span-2 md:col-span-1">
+				<span class="label-text">Project</span>
+				<select name="project_id" class="select select-bordered md:select-sm w-full">
+					<option value="">All</option>
+					for _, p := range view.Projects {
+						<option
+							value={ strconv.FormatInt(p.ID, 10) }
+							if view.FilterProject.Valid && view.FilterProject.Int64 == p.ID {
+								selected
+							}
+						>{ p.Name }</option>
+					}
+				</select>
+			</label>
+		}
 		<label class="form-control min-w-0 col-span-2 md:col-span-1">
 			<span class="label-text">Environment</span>
 			<select name="env_id" class="select select-bordered md:select-sm w-full">
@@ -123,8 +156,10 @@ templ DeploymentsFilterBar(view DeploymentsView) {
 			<input type="text" name="to" value={ filterToDate(view.FilterTo) } placeholder="YYYY-MM-DD" pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}" title="Use YYYY-MM-DD (server time)" aria-label="To date (YYYY-MM-DD, server time)" aria-describedby="deployment-date-error" x-bind:aria-invalid="invalidDateField === 'to'" class="input input-bordered md:input-sm w-full min-w-0"/>
 		</label>
 		<button type="submit" class="btn md:btn-sm btn-primary">Filter</button>
-		<a href="/deployments" class="btn md:btn-sm btn-ghost">Clear</a>
+		<a href={ templ.SafeURL(basePath) } class="btn md:btn-sm btn-ghost">Clear</a>
 	</form>
+	<p id="deployment-filter-loading" class="htmx-indicator text-sm text-base-content/75" role="status" aria-live="polite">Refreshing deployments…</p>
+	<p id="deployment-filter-error" class="text-sm text-error" role="alert" hidden></p>
 	<p id="deployment-date-error" class="text-sm text-error" x-show="dateError" x-cloak role="alert">
 		<span x-text="dateError"></span> Showing results from the last valid filter.
 	</p>
@@ -143,13 +178,13 @@ templ DeploymentsList(view DeploymentsView, appendRows bool) {
 			@DeploymentMatchCount(view, false)
 			if len(view.Items) == 0 {
 				<div class="card bg-base-200 p-8 text-center">
-					if view.Query != "" || view.FilterProject.Valid || view.FilterEnv.Valid || view.FilterStatus.Valid || view.FilterFrom.Valid || view.FilterTo.Valid || view.Total > 0 {
+					if view.Query != "" || (view.ProjectID == 0 && view.FilterProject.Valid) || view.FilterEnv.Valid || view.FilterStatus.Valid || view.FilterFrom.Valid || view.FilterTo.Valid || view.Total > 0 {
 						<img src={ static.URL("icons/mascot-404.png") } alt="" width="112" height="112" class="h-28 w-28 mx-auto mb-3 object-contain" aria-hidden="true"/>
 						<p>No deployments match these filters</p>
-						<a href="/deployments" class="btn mt-4 self-center">Clear</a>
+						<a href={ templ.SafeURL(deploymentsBasePath(view)) } class="btn mt-4 self-center">Clear</a>
 					} else {
 						<img src={ static.URL("icons/mascot-sleeping.png") } alt="" width="112" height="112" class="h-28 w-28 mx-auto mb-3 object-contain" aria-hidden="true"/>
-						<p class="text-gray-400">No deployments yet.</p>
+						<p class="text-base-content/75">No deployments yet.</p>
 					}
 				</div>
 			} else {
@@ -178,7 +213,7 @@ templ DeploymentListCards(view DeploymentsView) {
 
 templ DeploymentListRow(item DeploymentListItem) {
 	<div data-deployment-id={ strconv.FormatInt(item.Deployment.ID, 10) }>
-		@ResourceCard(fmt.Sprintf("#%d · %s", item.Deployment.ID, item.ProjectName), fmt.Sprintf("/deployments/%d", item.Deployment.ID)) {
+		@ResourceCard(fmt.Sprintf("#%d · %s", item.Deployment.ID, item.ProjectName), deploymentDetailURL(item.ProjectID, item.Deployment.ID)) {
 			if item.Deployment.Operation == "argocd_sync" {
 				<span class="badge badge-info mb-2">ArgoCD sync</span>
 			} else {
@@ -233,7 +268,7 @@ func loadMoreURL(view DeploymentsView) string {
 	if view.Query != "" {
 		v.Set("q", view.Query)
 	}
-	if view.FilterProject.Valid {
+	if view.ProjectID == 0 && view.FilterProject.Valid {
 		v.Set("project_id", strconv.FormatInt(view.FilterProject.Int64, 10))
 	}
 	if view.FilterEnv.Valid {
@@ -250,7 +285,7 @@ func loadMoreURL(view DeploymentsView) string {
 	}
 	v.Set("limit", strconv.FormatInt(view.Limit, 10))
 	v.Set("offset", strconv.FormatInt(view.Offset+view.Limit, 10))
-	return "/deployments?" + v.Encode()
+	return deploymentsBasePath(view) + "?" + v.Encode()
 }
 
 func filterFromDate(v sql.NullInt64) string {
@@ -312,12 +347,16 @@ templ StatusBadge(deployment db.Deployment, prefix ...string) {
 	</span>
 }
 
-templ StatusBadgeContainer(deployment db.Deployment, waitingForAgents bool) {
+templ StatusBadgeContainer(deployment db.Deployment, waitingForAgents bool, projectID ...int64) {
+	{{ statusURL := fmt.Sprintf("/deployments/%d/status", deployment.ID)
+	   if len(projectID) > 0 && projectID[0] > 0 {
+		statusURL += fmt.Sprintf("?project_id=%d", projectID[0])
+	   } }}
 	<div
 		id="status-badge"
 		data-deployment-status={ deployment.Status }
 		class="flex flex-wrap items-center gap-2"
-		hx-get={ fmt.Sprintf("/deployments/%d/status", deployment.ID) }
+		hx-get={ statusURL }
 		if isTerminalStatus(deployment.Status) {
 			hx-trigger="none"
 		} else if deployment.Operation == "argocd_sync" {
@@ -405,14 +444,16 @@ templ DeploymentActions(deployment db.Deployment, outOfBand bool, rollbackID int
 	</div>
 }
 
-templ DeploymentStatusUpdate(deployment db.Deployment, waitingForAgents bool, rollbackID int64) {
-	@StatusBadgeContainer(deployment, waitingForAgents)
+templ DeploymentStatusUpdate(deployment db.Deployment, waitingForAgents bool, rollbackID int64, projectID ...int64) {
+	{{ pid := int64(0)
+	   if len(projectID) > 0 { pid = projectID[0] } }}
+	@StatusBadgeContainer(deployment, waitingForAgents, pid)
 	@DeploymentActions(deployment, true, rollbackID)
 	@DeploymentStatusMascot(deployment, waitingForAgents, true)
 	{{ retryView := deploymentStepRetryFromContext(ctx) }}
 	if isTerminalStatus(deployment.Status) && len(retryView.Steps) > 0 {
 		for _, step := range retryView.Steps {
-			@DeploymentStepRetryControls(deployment, int(step.StepIndex), step.Name, retryView.stepState(int(step.StepIndex)), retryView, true)
+			@DeploymentStepRetryControls(deployment, int(step.StepIndex), step.Name, retryView.stepState(int(step.StepIndex)), retryView, true, pid)
 		}
 	}
 }
@@ -478,13 +519,28 @@ templ DeploymentDetailPage(project db.Project, release db.Release, environment d
 			{Label: "Deployments", Href: "/deployments"},
 			{Label: fmt.Sprintf("#%d", deployment.ID)},
 		})
-		@DeploymentDetail(project, release, environment, deployment, logs, waitingForAgents, rollbackID, rolloutID)
+		@DeploymentDetail(project, release, environment, deployment, logs, waitingForAgents, rollbackID, rolloutID, false)
 	}
 }
 
-templ DeploymentDetail(project db.Project, release db.Release, environment db.Environment, deployment db.Deployment, logs []db.DeploymentLog, waitingForAgents bool, rollbackID, rolloutID int64) {
-	{{ logView := deploymentPageLogView(ctx, release, deployment, logs) }}
-	{{ retryView := deploymentStepRetryFromContext(ctx) }}
+templ ProjectDeploymentDetailPage(project db.Project, release db.Release, environment db.Environment, deployment db.Deployment, logs []db.DeploymentLog, waitingForAgents bool, rollbackID, rolloutID int64, currentPath string) {
+	@layouts.Base(fmt.Sprintf("Deployment #%d — %s", deployment.ID, project.Name), currentPath) {
+		<div class="space-y-4">
+			<div class="page-header">
+				<h1 class="text-3xl font-bold">{ project.Name }</h1>
+			</div>
+			@ProjectSubNav(project.ID, "deployments", "")
+			@DeploymentDetail(project, release, environment, deployment, logs, waitingForAgents, rollbackID, rolloutID, true)
+		</div>
+	}
+}
+
+templ DeploymentDetail(project db.Project, release db.Release, environment db.Environment, deployment db.Deployment, logs []db.DeploymentLog, waitingForAgents bool, rollbackID, rolloutID int64, inProject bool) {
+	{{ logView := deploymentPageLogView(ctx, release, deployment, logs)
+	   retryView := deploymentStepRetryFromContext(ctx)
+	   linkProjectID := int64(0)
+	   if inProject { linkProjectID = project.ID }
+	   detailURL := deploymentDetailURL(linkProjectID, deployment.ID) }}
 	<div class="space-y-6" x-data={ fmt.Sprintf("deploymentStepLogs({ url: '/deployments/%d/logs/stream?format=structured&preview=true', status: %q, view: %s })", deployment.ID, deployment.Status, deploymentLogConfig(logView)) } x-bind="logFollowing" x-on:htmx:after-swap.camel.window="statusChanged($event)">
 		if warning := artifactDecisionWarning(ctx); warning != "" {
 			<div class="alert alert-warning" role="alert" data-artifact-decision-warning>{ warning }</div>
@@ -492,27 +548,35 @@ templ DeploymentDetail(project db.Project, release db.Release, environment db.En
 		<div class="space-y-4" data-deployment-target={ fmt.Sprintf("Release %s in %s.", release.Version, environment.Name) }>
 			<div class="page-header">
 				<div class="flex flex-wrap items-center gap-2 min-w-0">
-					<h1 class="text-3xl font-bold break-words">Deployment #{ strconv.FormatInt(deployment.ID, 10) }</h1>
-					@StatusBadgeContainer(deployment, waitingForAgents)
+					if inProject {
+						<h2 class="text-2xl font-bold break-words">Deployment #{ strconv.FormatInt(deployment.ID, 10) }</h2>
+					} else {
+						<h1 class="text-3xl font-bold break-words">Deployment #{ strconv.FormatInt(deployment.ID, 10) }</h1>
+					}
+					@StatusBadgeContainer(deployment, waitingForAgents, linkProjectID)
 					@components.AnsibleCheckBadge(deployment.AnsibleCheckMode)
 					if rolloutID != 0 {
 						<a class="btn btn-sm btn-outline" href={ fmt.Sprintf("/projects/%d/rollouts/%d", project.ID, rolloutID) } data-parent-rollout>Rollout #{ strconv.FormatInt(rolloutID, 10) }</a>
 					}
 				</div>
-				if deployment.Operation == "argocd_sync" {
-					<a href={ fmt.Sprintf("/projects/%d/releases/%d", project.ID, release.ID) } class="btn btn-ghost sm:btn-sm" hx-boost="false">Back to release</a>
-				} else {
-					<a href="/deployments" class="btn btn-ghost sm:btn-sm" x-data="backNavigation" @click="back">Back</a>
+				if !inProject {
+					if deployment.Operation == "argocd_sync" {
+						<a href={ fmt.Sprintf("/projects/%d/releases/%d", project.ID, release.ID) } class="btn btn-ghost sm:btn-sm" hx-boost="false">Back to release</a>
+					} else {
+						<a href="/deployments" class="btn btn-ghost sm:btn-sm" x-data="backNavigation" @click="back">Back</a>
+					}
 				}
 			</div>
 			if deployment.Operation != "argocd_sync" {
 				<p class="font-medium break-words" role="status" x-text="activeStepText()">{ deploymentActiveStepLabel(logView, deployment.Status) }</p>
 			}
-			<dl class="deployment-summary grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-4 text-sm">
-				<div class="flex items-center gap-2 sm:block min-w-0">
-					<dt class="w-24 shrink-0 sm:w-auto opacity-70">Project</dt>
-					<dd class="min-w-0 break-all"><a class="link" href={ fmt.Sprintf("/projects/%d", project.ID) }>{ project.Name }</a></dd>
-				</div>
+			<dl class={ "deployment-summary grid grid-cols-1 gap-2 sm:gap-4 text-sm", templ.KV("sm:grid-cols-2", inProject), templ.KV("sm:grid-cols-3", !inProject) }>
+				if !inProject {
+					<div class="flex items-center gap-2 sm:block min-w-0">
+						<dt class="w-24 shrink-0 sm:w-auto opacity-70">Project</dt>
+						<dd class="min-w-0 break-all"><a class="link" href={ fmt.Sprintf("/projects/%d", project.ID) }>{ project.Name }</a></dd>
+					</div>
+				}
 				<div class="flex items-center gap-2 sm:block min-w-0">
 					<dt class="w-24 shrink-0 sm:w-auto opacity-70">Release</dt>
 					<dd class="min-w-0 break-all"><a class="link" href={ fmt.Sprintf("/projects/%d/releases/%d", project.ID, release.ID) }>{ release.Version }</a></dd>
@@ -530,10 +594,10 @@ templ DeploymentDetail(project db.Project, release db.Release, environment db.En
 			@DeploymentActions(deployment, false, rollbackID)
 			@DeploymentStatusMascot(deployment, waitingForAgents, false)
 			if retryView.Lineage.Parent != nil {
-				@DeploymentStepRetryParentBanner(retryView)
+				@DeploymentStepRetryParentBanner(retryView, linkProjectID)
 			}
 			if len(retryView.Lineage.Retries) > 0 {
-				@DeploymentStepRetryHistory(retryView)
+				@DeploymentStepRetryHistory(retryView, linkProjectID)
 			}
 		</div>
 		if deployment.Operation != "argocd_sync" {
@@ -565,12 +629,12 @@ templ DeploymentDetail(project db.Project, release db.Release, environment db.En
 				<details class="space-y-3">
 					<summary class="cursor-pointer">Log controls</summary>
 					@LogFollowControl()
-					@LogHistoryNavigation(fmt.Sprintf("/deployments/%d", deployment.ID), fmt.Sprintf("/deployments/%d/logs.txt", deployment.ID))
+					@LogHistoryNavigation(detailURL, fmt.Sprintf("/deployments/%d/logs.txt", deployment.ID))
 				</details>
 			} else {
 				<h2 class="text-xl font-bold">Step logs</h2>
 				@LogFollowControl()
-				@LogHistoryNavigation(fmt.Sprintf("/deployments/%d", deployment.ID), fmt.Sprintf("/deployments/%d/logs.txt", deployment.ID))
+				@LogHistoryNavigation(detailURL, fmt.Sprintf("/deployments/%d/logs.txt", deployment.ID))
 			}
 			for position, panel := range logView.Panels {
 				<details
@@ -594,17 +658,17 @@ templ DeploymentDetail(project db.Project, release db.Release, environment db.En
 						if panel.Index >= 0 {
 							<span class="badge badge-outline ml-2" x-text={ fmt.Sprintf("stateLabel(panels[%d].state)", position) } x-bind:class={ fmt.Sprintf("{ 'badge-info': panels[%d].state === 'running', 'badge-error': panels[%d].state === 'failed', 'badge-ghost': panels[%d].state === 'skipped' }", position, position, position) }>{ deploymentStepStateLabel(panel.State) }</span>
 							if !retryView.isRemoteStep(panel.Index) {
-								@DeploymentStepRetryControls(deployment, panel.Index, panel.Name, panel.State, retryView, false)
+								@DeploymentStepRetryControls(deployment, panel.Index, panel.Name, panel.State, retryView, false, linkProjectID)
 							}
 						}
 					</summary>
 					if panel.Index >= 0 && retryView.isRemoteStep(panel.Index) {
-						@DeploymentStepRetryControls(deployment, panel.Index, panel.Name, panel.State, retryView, false)
+						@DeploymentStepRetryControls(deployment, panel.Index, panel.Name, panel.State, retryView, false, linkProjectID)
 					}
 					<div class="mt-4 space-y-1 overflow-x-auto">
 						for _, log := range panel.Logs {
 							<div class="font-mono text-sm whitespace-pre-wrap break-words" data-log-id={ strconv.FormatInt(log.ID, 10) }>
-								<span class="text-gray-500 select-none">[{ formatUnixTime(log.CreatedAt) }] </span>
+								<span class="text-base-content/75 select-none">[{ formatUnixTime(log.CreatedAt) }] </span>
 								if log.StepName.Valid && log.StepName.String != panel.Name {
 									<span class="text-accent">[{ log.StepName.String }] </span>
 								}
@@ -617,7 +681,7 @@ templ DeploymentDetail(project db.Project, release db.Release, environment db.En
 							<div class="font-mono text-sm whitespace-pre-wrap break-words" x-bind:data-log-id="entry.id" x-effect="renderEntry($el, entry)"></div>
 						</template>
 						if len(panel.Logs) == 0 {
-							<p class="text-gray-500 italic" x-show={ fmt.Sprintf("panels[%d].live.length === 0", position) } x-text={ fmt.Sprintf("emptyMessage(panels[%d].state)", position) }>{ deploymentStepEmptyMessage(panel.State) }</p>
+							<p class="text-base-content/75 italic" x-show={ fmt.Sprintf("panels[%d].live.length === 0", position) } x-text={ fmt.Sprintf("emptyMessage(panels[%d].state)", position) }>{ deploymentStepEmptyMessage(panel.State) }</p>
 						}
 					</div>
 				</details>
@@ -628,14 +692,16 @@ templ DeploymentDetail(project db.Project, release db.Release, environment db.En
 	</div>
 }
 
-templ DeploymentStepRetryParentBanner(retryView DeploymentStepRetryView) {
-	{{ parent := retryView.Lineage.Parent }}
+templ DeploymentStepRetryParentBanner(retryView DeploymentStepRetryView, projectID ...int64) {
+	{{ parent := retryView.Lineage.Parent
+	   pid := int64(0)
+	   if len(projectID) > 0 { pid = projectID[0] } }}
 	<div class="alert alert-info text-sm" data-step-retry-parent>
 		<div class="flex flex-wrap items-center gap-2">
 			<span class="font-semibold">{ retryView.bannerLabel() } #{ strconv.FormatInt(parent.RetrySequence, 10) }</span>
-			<span>of <a class="link font-medium" href={ templ.URL(fmt.Sprintf("/deployments/%d", parent.SourceDeploymentID)) }>Deployment #{ strconv.FormatInt(parent.SourceDeploymentID, 10) }</a></span>
+			<span>of <a class="link font-medium" href={ templ.URL(deploymentDetailURL(pid, parent.SourceDeploymentID)) }>Deployment #{ strconv.FormatInt(parent.SourceDeploymentID, 10) }</a></span>
 			if parent.RootDeploymentID != parent.SourceDeploymentID {
-				<span>(root <a class="link font-medium" href={ templ.URL(fmt.Sprintf("/deployments/%d", parent.RootDeploymentID)) }>#{ strconv.FormatInt(parent.RootDeploymentID, 10) }</a>)</span>
+				<span>(root <a class="link font-medium" href={ templ.URL(deploymentDetailURL(pid, parent.RootDeploymentID)) }>#{ strconv.FormatInt(parent.RootDeploymentID, 10) }</a>)</span>
 			}
 			<span>· Step { strconv.FormatInt(parent.OriginalStepIndex+1, 10) }: { retryView.stepName(parent.OriginalStepIndex) }</span>
 			if parent.OriginalAgentID != "" {
@@ -645,7 +711,9 @@ templ DeploymentStepRetryParentBanner(retryView DeploymentStepRetryView) {
 	</div>
 }
 
-templ DeploymentStepRetryHistory(retryView DeploymentStepRetryView) {
+templ DeploymentStepRetryHistory(retryView DeploymentStepRetryView, projectID ...int64) {
+	{{ pid := int64(0)
+	   if len(projectID) > 0 { pid = projectID[0] } }}
 	<section class="card bg-base-200 p-4 space-y-2" data-step-retry-history aria-label="Step retries">
 		<h2 class="text-base font-bold">Step retries</h2>
 		<div class="overflow-x-auto">
@@ -662,7 +730,7 @@ templ DeploymentStepRetryHistory(retryView DeploymentStepRetryView) {
 					for _, item := range retryView.Lineage.Retries {
 						<tr data-step-retry-child={ strconv.FormatInt(item.ChildDeploymentID, 10) }>
 							<td class="truncate">
-								<a class="link font-medium" href={ templ.URL(fmt.Sprintf("/deployments/%d", item.ChildDeploymentID)) }>#{ strconv.FormatInt(item.ChildDeploymentID, 10) }</a>
+								<a class="link font-medium" href={ templ.URL(deploymentDetailURL(pid, item.ChildDeploymentID)) }>#{ strconv.FormatInt(item.ChildDeploymentID, 10) }</a>
 								<span class="text-xs opacity-70 ml-1">(#{ strconv.FormatInt(item.RetrySequence, 10) })</span>
 							</td>
 							<td class="truncate">
@@ -683,7 +751,9 @@ templ DeploymentStepRetryHistory(retryView DeploymentStepRetryView) {
 	</section>
 }
 
-templ DeploymentStepRetryControls(deployment db.Deployment, stepIndex int, stepName string, stepState string, retryView DeploymentStepRetryView, oob bool) {
+templ DeploymentStepRetryControls(deployment db.Deployment, stepIndex int, stepName string, stepState string, retryView DeploymentStepRetryView, oob bool, projectID ...int64) {
+	{{ pid := int64(0)
+	   if len(projectID) > 0 { pid = projectID[0] } }}
 	<span
 		id={ fmt.Sprintf("step-retry-controls-%d", stepIndex) }
 		if oob {
@@ -693,7 +763,7 @@ templ DeploymentStepRetryControls(deployment db.Deployment, stepIndex int, stepN
 		if retryView.canRetryLocalStep(deployment, stepIndex, stepState) {
 			<span class="inline-flex items-center ml-2" data-step-retry-controls={ strconv.Itoa(stepIndex) }>
 				if activeID := retryView.activeSlot(stepIndex, ""); activeID > 0 {
-					<a class="badge badge-warning gap-1" href={ templ.URL(fmt.Sprintf("/deployments/%d", activeID)) }>Retry in progress (#{ strconv.FormatInt(activeID, 10) })</a>
+					<a class="badge badge-warning gap-1" href={ templ.URL(deploymentDetailURL(pid, activeID)) }>Retry in progress (#{ strconv.FormatInt(activeID, 10) })</a>
 				} else if CanDeploy(ctx) {
 					<button
 						type="button"
@@ -719,7 +789,7 @@ templ DeploymentStepRetryControls(deployment db.Deployment, stepIndex int, stepN
 							<span class="badge badge-outline badge-xs">{ run.State }</span>
 							if deployment.Status == "failed" && run.State == "failed" {
 								if activeID := retryView.activeSlot(stepIndex, run.AgentID); activeID > 0 {
-									<a class="badge badge-warning badge-xs" href={ templ.URL(fmt.Sprintf("/deployments/%d", activeID)) }>Retry #{ strconv.FormatInt(activeID, 10) } active</a>
+									<a class="badge badge-warning badge-xs" href={ templ.URL(deploymentDetailURL(pid, activeID)) }>Retry #{ strconv.FormatInt(activeID, 10) } active</a>
 								} else if CanDeploy(ctx) {
 									<button
 										type="button"

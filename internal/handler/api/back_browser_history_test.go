@@ -15,8 +15,11 @@ func TestBackHistoryBrowserE2E(t *testing.T) {
 	browser := startPackageBrowser(t)
 	browser.setBackTestSession(t, f.baseURL, f.session)
 	project := fmt.Sprintf("%s/projects/%d", f.baseURL, f.project.ID)
-	repository := project + "/package-repository"
-	browser.navigateBackTest(t, repository)
+	deploy := project + "/deploy"
+	release := seedRelease(t, f.h.repo, f.project.ID)
+	releasePage := fmt.Sprintf("%s/releases/%d", project, release.ID)
+	releasesList := project + "/releases"
+	browser.navigateBackTest(t, deploy)
 	browser.call(t, "Page.resetNavigationHistory", struct{}{}, &struct{}{})
 	if string(browser.evaluate(t, "history.length === 1")) != "true" {
 		t.Fatal("fresh test tab must have no previous entry")
@@ -29,17 +32,20 @@ func TestBackHistoryBrowserE2E(t *testing.T) {
 			"fallback must replace the direct entry, not create a Back loop",
 		)
 	}
+	// Repeated fallback on another retained Back page keeps history at length 1.
+	browser.navigateBackTest(t, releasePage)
+	browser.call(t, "Page.resetNavigationHistory", struct{}{}, &struct{}{})
 	browser.clickBackTest(t)
-	browser.waitBackTestURL(t, f.baseURL+"/projects")
+	browser.waitBackTestURL(t, releasesList)
 	if string(browser.evaluate(t, "history.length === 1")) != "true" {
 		t.Fatal("repeated fallback must not add history entries")
 	}
 	// Return to the first entry: total history still includes the forward page.
-	browser.navigateBackTest(t, repository)
+	browser.navigateBackTest(t, deploy)
 	browser.call(t, "Page.resetNavigationHistory", struct{}{}, &struct{}{})
 	browser.navigateBackTest(t, project)
 	browser.evaluate(t, "history.back(); true")
-	browser.waitBackTestURL(t, repository)
+	browser.waitBackTestURL(t, deploy)
 	if string(browser.evaluate(
 		t,
 		"history.length > 1 && !navigation.canGoBack && navigation.canGoForward",
@@ -56,15 +62,16 @@ func TestBackHistoryBrowserE2E(t *testing.T) {
 	previous := f.baseURL + "/projects?limit=20&offset=0"
 	browser.navigateBackTest(t, previous)
 	browser.navigateBackTest(t, project)
-	browser.navigateBackTest(t, project+"/steps-page")
-	// When / Then: repeated Back moves backwards, without creating a loop.
+	browser.navigateBackTest(t, deploy)
+	// When / Then: Back moves backwards, without creating a loop.
 	browser.clickBackTest(t)
 	browser.waitBackTestURL(t, project)
-	browser.clickBackTest(t)
+	browser.evaluate(t, "history.back(); true")
 	browser.waitBackTestURL(t, previous)
 
 	// When / Then: a reload preserves Back's destination.
 	browser.navigateBackTest(t, project)
+	browser.navigateBackTest(t, deploy)
 	browser.wire.events = nil
 	browser.call(t, "Page.reload", struct{}{}, &struct{}{})
 	if err := browser.wire.waitEvent(
@@ -72,34 +79,35 @@ func TestBackHistoryBrowserE2E(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	browser.waitBackTestURL(t, project)
+	browser.waitBackTestURL(t, deploy)
 	browser.clickBackTest(t)
-	browser.waitBackTestURL(t, previous)
+	browser.waitBackTestURL(t, project)
 
 	// Older browsers still use real history when Navigation is unavailable.
-	browser.navigateBackTest(t, project)
+	browser.navigateBackTest(t, previous)
+	browser.navigateBackTest(t, deploy)
 	browser.evaluate(t,
 		"Object.defineProperty(window, 'navigation', {value: undefined}); true",
 	)
 	browser.clickBackTest(t)
 	browser.waitBackTestURL(t, previous)
 	// Modified activation remains normal link behavior.
-	browser.navigateBackTest(t, project)
+	browser.navigateBackTest(t, deploy)
 	if string(browser.evaluate(
 		t,
 		`document.querySelector('a[x-data=backNavigation]').dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, ctrlKey: true}))`,
 	)) != "true" {
 		t.Fatal("modified link activation was intercepted")
 	}
-	browser.waitBackTestURL(t, project)
+	browser.waitBackTestURL(t, deploy)
 
 	// Cross-origin history must not be mistaken for an empty tab.
 	external := httptest.NewServer(http.HandlerFunc(
 		func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			if _, err := fmt.Fprintf(w,
-				`<h1>External page</h1><a href="%s">Open repository</a>`,
-				repository,
+				`<h1>External page</h1><a href="%s">Open deploy</a>`,
+				deploy,
 			); err != nil {
 				t.Error(err)
 			}
@@ -114,7 +122,7 @@ func TestBackHistoryBrowserE2E(t *testing.T) {
 		external.URL+"/",
 	))
 	browser.evaluate(t, "document.querySelector('a').click(); true")
-	browser.waitBackTestURL(t, repository)
+	browser.waitBackTestURL(t, deploy)
 	browser.clickBackTest(t)
 	browser.wait(t, fmt.Sprintf(
 		`location.href === %q && document.querySelector('h1').textContent === 'External page'`,

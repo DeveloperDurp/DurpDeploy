@@ -68,7 +68,7 @@ func (h *RolloutHandler) renderList(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	if preview {
-		if err := pages.RolloutPreview(projectID, start).Render(ctx, w); err != nil {
+		if err := pages.RolloutPreview(projectID, start, true).Render(ctx, w); err != nil {
 			http.Error(w, "Cannot render rollout preview", 500)
 		}
 		return

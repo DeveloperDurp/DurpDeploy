@@ -120,7 +120,7 @@ func TestHomeMobileBrowserE2E(t *testing.T) {
   tables.every(table => [...table.tBodies[0].rows].every(row => {
   const link = row.querySelector('a');
   const hitArea = getComputedStyle(link, '::after');
-  return link?.getAttribute('href').startsWith('/deployments/') && !link.classList.contains('btn') &&
+  return /^\/projects\/\d+\/deployments\/\d+$/.test(link?.getAttribute('href') || '') && !link.classList.contains('btn') &&
    link.textContent.trim().length > 0 && hitArea.position === 'absolute' &&
    (innerWidth >= 768 || link.getBoundingClientRect().height >= 44) &&
    (innerWidth < 768 ? getComputedStyle(row).display === 'grid' && row.querySelector('span.md\\:hidden') :
@@ -151,7 +151,8 @@ func TestHomeMobileBrowserE2E(t *testing.T) {
  window.rowNavigationSentinel = true;
  return {Href:row.querySelector('a').getAttribute('href'),X:cell.x+cell.width/2,Y:cell.y+cell.height/2};
 })()`), &target)
-	f.api(t, "GET", "/api/v1"+target.Href, nil, 200)
+	depID := target.Href[strings.LastIndex(target.Href, "/"):]
+	f.api(t, "GET", "/api/v1/deployments"+depID, nil, 200)
 	b.evaluate(
 		t,
 		`document.querySelector('#home-running tbody tr').scrollIntoView(); true`,

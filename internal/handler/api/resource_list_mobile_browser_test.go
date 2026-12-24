@@ -115,7 +115,14 @@ func TestResourceListMobileBrowserE2E(t *testing.T) {
 		t.Fatal("project deployment API filter lost its history")
 	}
 	for _, session := range []string{f.session, "resource-list-viewer"} {
-		verifyResourceProjectMenu(t, f, b, session, project.ID, historyPath)
+		verifyResourceProjectMenu(
+			t,
+			f,
+			b,
+			session,
+			project.ID,
+			fmt.Sprintf("/projects/%d/deployments", project.ID),
+		)
 	}
 	b.setBackTestSession(t, f.baseURL, f.session)
 	b.navigateBackTest(t, f.baseURL+"/environments")
@@ -270,65 +277,106 @@ func verifyResourceProjectMenu(
 ) {
 	t.Helper()
 	b.setBackTestSession(t, f.baseURL, session)
-	b.navigateBackTest(t, fmt.Sprintf("%s/projects/%d", f.baseURL,
-		projectID))
+	projectPath := fmt.Sprintf("/projects/%d", projectID)
+	b.navigateBackTest(t, f.baseURL+projectPath)
+	b.wait(
+		t,
+		`!document.querySelector('#project-menu-dialog') && !!document.querySelector('[data-project-subnav]')?._x_dataStack`,
+	)
 	if session == "resource-list-viewer" && string(b.evaluate(
 		t,
-		`!document.querySelector('main .page-header a[href$="/deploy"], #project-menu-dialog a[href$="/schedules"]')`,
+		`!document.querySelector('main .page-header a[href$="/deploy"], [data-project-subnav] a[href$="/schedules"], [data-project-subnav] a[href$="/project-templates/new"], [data-project-subnav] a[href$="/edit"]') && !!document.querySelector('[data-project-more] a[href$="/edit#project-members"]')`,
 	)) != "true" {
-		t.Fatal("viewer project menu exposes write controls")
+		t.Fatal("viewer project sub-navigation exposes write controls")
 	}
-	b.captureNavigation(t, "project-menu-overview")
-	if string(b.evaluate(t, `(() => {
- document.querySelector('button[aria-controls="project-menu-dialog"]').click();
- const panel = document.querySelector('.project-menu-panel');
- const animation = panel.getAnimations().find(a => a.animationName === 'project-menu-enter');
- if (!animation) return false;
- animation.pause();
- animation.currentTime = 0;
- const start = panel.getBoundingClientRect().left;
- animation.currentTime = 100;
- const middle = panel.getBoundingClientRect().left;
- animation.currentTime = 200;
- const end = panel.getBoundingClientRect().left;
- animation.play();
- return start >= innerWidth - 16 && end < middle && middle < start;
-})()`)) != "true" {
-		t.Fatal("project drawer does not enter from the right")
-	}
-	b.captureNavigation(t, "project-deployment-history", func() {
-		assertDialogKeyboardBounds(t, b, "#project-menu-dialog")
+	b.captureNavigation(t, "project-subnav-overview", func() {
 		b.wait(t, fmt.Sprintf(`(() => {
- const link = document.querySelector('nav[aria-label="Project sections"] a[href=%q]');
- if (!link || link.textContent !== 'Deployment history') return false;
- const rect = link.getBoundingClientRect();
- const dialog = link.closest('dialog');
- const panel = dialog.querySelector('.modal-box');
- const box = panel.getBoundingClientRect();
- const navbarBottom = Math.max(0, document.querySelector('#app-navbar').getBoundingClientRect().bottom);
- const close = panel.querySelector('button').getBoundingClientRect();
- return dialog.matches(':modal') && Math.abs(box.right - innerWidth) <= 16 &&
- Math.abs(box.top - navbarBottom) <= 1 && Math.abs(box.bottom - innerHeight) <= 1 &&
- panel.scrollWidth <= panel.clientWidth && box.left >= 0 &&
- close.top >= 0 && close.bottom <= innerHeight &&
- ![...dialog.querySelectorAll('nav a')].some(a => a.classList.contains('btn')) &&
- rect.height >= 44 && rect.right <= innerWidth && rect.left >= 0;
-})()`, historyPath))
+ const nav = document.querySelector('nav[aria-label="Project sections"][data-project-subnav]');
+ const tabs = [...nav.querySelectorAll('[data-project-subnav-tabs] a')];
+ const more = nav.querySelector('[data-project-more] > summary');
+ const overview = nav.querySelector('a[href=%q]');
+ const deployments = nav.querySelector('a[href=%q]');
+ if (!overview || overview.getAttribute('aria-current') !== 'page') return false;
+ if (!deployments || deployments.textContent.trim() !== 'Deployments') return false;
+ const moreRect = more.getBoundingClientRect();
+ const navRect = nav.getBoundingClientRect();
+ const linksOk = tabs.every(a => !a.classList.contains('btn') && (innerWidth >= 768 || a.getBoundingClientRect().height >= 44));
+ return linksOk && navRect.right <= innerWidth &&
+  moreRect.left >= 0 && moreRect.right <= innerWidth &&
+  (innerWidth >= 768 || moreRect.height >= 44);
+})()`, projectPath, historyPath))
 	})
-	// Closing by Escape, backdrop, and Close keeps the page and restores focus.
+	// Tab traversal across primary tabs into More, Space open, Tab into dropdown, Escape focus return.
+	b.evaluate(
+		t,
+		`document.querySelector('[data-project-subnav-tabs] a').focus(); true`,
+	)
+	for range 6 {
+		b.call(t, "Input.dispatchKeyEvent", map[string]any{
+			"type": "keyDown", "key": "Tab", "code": "Tab",
+			"windowsVirtualKeyCode": 9,
+		}, &struct{}{})
+		b.call(t, "Input.dispatchKeyEvent", map[string]any{
+			"type": "keyUp", "key": "Tab", "code": "Tab",
+			"windowsVirtualKeyCode": 9,
+		}, &struct{}{})
+	}
+	b.wait(
+		t,
+		`document.activeElement === document.querySelector('[data-project-more] > summary')`,
+	)
+	b.call(t, "Input.dispatchKeyEvent", map[string]any{
+		"type": "keyDown", "key": " ", "code": "Space", "text": " ",
+		"windowsVirtualKeyCode": 32,
+	}, &struct{}{})
+	b.call(t, "Input.dispatchKeyEvent", map[string]any{
+		"type": "keyUp", "key": " ", "code": "Space",
+		"windowsVirtualKeyCode": 32,
+	}, &struct{}{})
+	b.wait(t, `document.querySelector('[data-project-more]').open`)
+	b.call(t, "Input.dispatchKeyEvent", map[string]any{
+		"type": "keyDown", "key": "Tab", "code": "Tab",
+		"windowsVirtualKeyCode": 9,
+	}, &struct{}{})
+	b.call(t, "Input.dispatchKeyEvent", map[string]any{
+		"type": "keyUp", "key": "Tab", "code": "Tab",
+		"windowsVirtualKeyCode": 9,
+	}, &struct{}{})
+	b.wait(
+		t,
+		`!!document.activeElement?.closest('[data-project-more] .project-subnav-menu')`,
+	)
+	b.captureNavigation(t, "project-subnav-more", func() {
+		b.wait(t, `(() => {
+ const more = document.querySelector('[data-project-more]');
+ if (!more?.open) return false;
+ const panel = more.querySelector('.project-subnav-menu');
+ const box = panel.getBoundingClientRect();
+ const links = [...panel.querySelectorAll('a')];
+ return box.left >= 0 && box.right <= innerWidth &&
+  links.length > 0 &&
+  links.every(a => !a.classList.contains('btn') &&
+   (innerWidth >= 768 || a.getBoundingClientRect().height >= 44));
+})()`)
+	})
 	b.call(t, "Input.dispatchKeyEvent", map[string]any{
 		"type": "keyDown", "key": "Escape", "code": "Escape",
 		"windowsVirtualKeyCode": 27,
 	}, &struct{}{})
-	b.wait(t, `!document.querySelector('#project-menu-dialog').open`)
-	b.evaluate(
-		t,
-		`document.querySelector('button[aria-controls="project-menu-dialog"]').focus(); document.activeElement.click(); true`,
-	)
 	b.wait(
 		t,
-		`document.querySelector('#project-menu-dialog').matches(':modal')`,
+		`!document.querySelector('[data-project-more]').open && document.activeElement === document.querySelector('[data-project-more] > summary')`,
 	)
+	// Keyboard Enter opens More, outside click closes it cleanly.
+	b.call(t, "Input.dispatchKeyEvent", map[string]any{
+		"type": "keyDown", "key": "Enter", "code": "Enter", "text": "\r",
+		"windowsVirtualKeyCode": 13,
+	}, &struct{}{})
+	b.call(t, "Input.dispatchKeyEvent", map[string]any{
+		"type": "keyUp", "key": "Enter", "code": "Enter",
+		"windowsVirtualKeyCode": 13,
+	}, &struct{}{})
+	b.wait(t, `document.querySelector('[data-project-more]').open`)
 	for _, kind := range []string{"mousePressed", "mouseReleased"} {
 		b.call(t, "Input.dispatchMouseEvent", map[string]any{
 			"type":       kind,
@@ -338,47 +386,10 @@ func verifyResourceProjectMenu(
 			"clickCount": 1,
 		}, &struct{}{})
 	}
-	b.wait(
-		t,
-		`!document.querySelector('#project-menu-dialog').open && document.activeElement?.getAttribute('aria-controls') === 'project-menu-dialog'`,
-	)
-	b.call(t, "Emulation.setEmulatedMedia", map[string]any{
-		"features": []map[string]string{
-			{"name": "prefers-reduced-motion", "value": "reduce"},
-		},
-	}, &struct{}{})
-	if string(b.evaluate(t, `(() => {
- document.activeElement.click();
- const dialog = document.querySelector('#project-menu-dialog');
- const still = getComputedStyle(dialog.querySelector('.project-menu-panel')).animationName === 'none';
- dialog.querySelector('button[aria-label="Close project menu"]').click();
- return still && !dialog.open;
-})()`)) != "true" {
-		t.Fatal("reduced-motion project drawer still slides")
-	}
-	b.call(t, "Emulation.setEmulatedMedia", map[string]any{
-		"features": []map[string]string{},
-	}, &struct{}{})
-	b.evaluate(t, `document.activeElement.click(); true`)
-	b.wait(
-		t,
-		`document.querySelector('#project-menu-dialog').matches(':modal')`,
-	)
-	b.evaluate(
-		t,
-		`document.querySelector('#project-menu-dialog button[aria-label="Close project menu"]').click(); true`,
-	)
-	b.wait(
-		t,
-		`!document.querySelector('#project-menu-dialog').open && document.activeElement?.getAttribute('aria-controls') === 'project-menu-dialog'`,
-	)
-	b.evaluate(t, `document.activeElement.click(); true`)
-	b.wait(
-		t,
-		`document.querySelector('#project-menu-dialog').matches(':modal')`,
-	)
+	b.wait(t, `!document.querySelector('[data-project-more]').open`)
+	// Keyboard Enter on Deployments primary tab navigates via HTMX boost and preserves subnav.
 	b.evaluate(t, fmt.Sprintf(
-		`window.projectHistoryNavigation = true; document.querySelector('nav[aria-label="Project sections"] a[href=%q]').focus(); true`,
+		`window.projectHistoryNavigation = true; document.querySelector('[data-project-subnav] a[href=%q]').focus(); true`,
 		historyPath,
 	))
 	for _, kind := range []string{"keyDown", "keyUp"} {
@@ -387,10 +398,21 @@ func verifyResourceProjectMenu(
 			"windowsVirtualKeyCode": 13,
 		}, &struct{}{})
 	}
-	b.wait(t, fmt.Sprintf(`location.pathname === '/deployments' &&
- new URLSearchParams(location.search).get('project_id') === '%d' &&
- document.querySelector('select[name="project_id"]')?.value === '%d' &&
+	b.wait(t, fmt.Sprintf(`location.pathname === %q &&
+ !document.querySelector('select[name="project_id"]') &&
  document.querySelectorAll('#deployments-tbody [data-deployment-id]').length === 3 &&
+ document.querySelector('[data-project-subnav] a[href=%q]')?.getAttribute('aria-current') === 'page' &&
+ document.querySelector('#app-navbar a[href="/projects"]')?.classList.contains('menu-active') &&
  !document.querySelector('#project-menu-dialog') &&
- window.projectHistoryNavigation === true`, projectID, projectID))
+ window.projectHistoryNavigation === true`, historyPath, historyPath))
+	// Navigate to Releases from Deployments via sub-navigation and confirm active tab + navbar update.
+	releasesPath := fmt.Sprintf("/projects/%d/releases", projectID)
+	b.evaluate(t, fmt.Sprintf(
+		`document.querySelector('[data-project-subnav] a[href=%q]').click(); true`,
+		releasesPath,
+	))
+	b.wait(t, fmt.Sprintf(`location.pathname === %q &&
+ document.querySelector('[data-project-subnav] a[href=%q]')?.getAttribute('aria-current') === 'page' &&
+ document.querySelector('#app-navbar a[href="/projects"]')?.classList.contains('menu-active') &&
+ window.projectHistoryNavigation === true`, releasesPath, releasesPath))
 }

@@ -24,18 +24,23 @@ type ArgoGitStatus struct {
 }
 
 templ ArgoPage(project db.Project, data repository.ArgoDashboard, environmentID int64, refreshed bool, progress string, currentPath string, gitStatus ArgoGitStatus) {
-	@layouts.Base(project.Name, currentPath, true) {
-		<div class="space-y-4" data-argocd-status hx-get={ ArgoEnvironmentPath(fmt.Sprintf("/projects/%d/argocd", project.ID), environmentID) } hx-trigger={ argoStatusTrigger(data) } hx-select="[data-argocd-status]" hx-target="this" hx-swap="outerHTML" hx-sync="this:drop" hx-disinherit="hx-get hx-trigger hx-select hx-target hx-swap hx-sync">
-			<h1 tabindex="-1" class="text-3xl font-bold scroll-mt-24 focus:outline-none" if len(data.Targets) <= 1 || data.Connection == nil { id="argo-selected-stage" }>{ project.Name }</h1>
-			<div class="flex flex-wrap items-center justify-between gap-2">
-				@ArgoEnvironmentNavigation(project.ID, data)
-				<div class={ "flex flex-wrap items-center gap-1", templ.KV("ml-auto", len(data.Targets) > 1) }>
-					if CanWrite(ctx) && len(data.Targets) > 0 {
-						@ArgoTargetMenu(project.ID, data.Connection, len(data.Targets) > 1)
-					}
-					<a class="btn btn-ghost btn-sm" href={ fmt.Sprintf("/projects/%d", project.ID) } aria-label="Back to project"><span class="sm:hidden">Back</span><span class="hidden sm:inline">Back to project</span></a>
-				</div>
+	@layouts.Base("ArgoCD — "+project.Name, currentPath, true) {
+		<div class="space-y-4">
+			<div class="page-header">
+				<h1 tabindex="-1" class="text-3xl font-bold scroll-mt-24 focus:outline-none" if len(data.Targets) <= 1 || data.Connection == nil { id="argo-selected-stage" }>{ project.Name }</h1>
 			</div>
+			@ProjectSubNav(project.ID, "argocd", "")
+			<div class="space-y-4" data-argocd-status hx-get={ ArgoEnvironmentPath(fmt.Sprintf("/projects/%d/argocd", project.ID), environmentID) } hx-trigger={ argoStatusTrigger(data) } hx-select="[data-argocd-status]" hx-target="this" hx-swap="outerHTML" hx-sync="this:drop" hx-disinherit="hx-get hx-trigger hx-select hx-target hx-swap hx-sync">
+			if len(data.Targets) > 0 {
+				<div class="flex flex-wrap items-center justify-between gap-2">
+					@ArgoEnvironmentNavigation(project.ID, data)
+					if CanWrite(ctx) {
+						<div class={ "flex flex-wrap items-center gap-1", templ.KV("ml-auto", len(data.Targets) > 1) }>
+							@ArgoTargetMenu(project.ID, data.Connection, len(data.Targets) > 1)
+						</div>
+					}
+				</div>
+			}
 			if data.Connection == nil && len(data.Targets)==0 {
 				<div class="grid gap-4 sm:grid-cols-2">
 					<section class="card bg-base-200">
@@ -199,31 +204,38 @@ templ ArgoPage(project db.Project, data repository.ArgoDashboard, environmentID 
 			}
 			<section aria-labelledby="argo-history">
 				<h2 id="argo-history" class="text-xl font-bold mb-3">Deployment history</h2>
-				if len(data.History)==100 {
-					<p class="mb-3 text-sm">Latest 100 deployments</p>
-				}
-				<div class="space-y-3 sm:hidden" aria-label="ArgoCD sync requests" data-argo-history-cards>
-					for _, deployment := range data.History {
-						<div class="card bg-base-200">
-							<div class="card-body p-4 gap-2">
-								<p class="font-semibold"><a class="link" href={ fmt.Sprintf("/deployments/%d", deployment.ID) }>Deployment #{ strconv.FormatInt(deployment.ID, 10) }</a>: { deployment.Status }</p>
-								<p class="break-all">Release: { deployment.ReleaseVersion }</p>
-								<p class="break-all">Environment: { deployment.EnvironmentName }</p>
-							</div>
-						</div>
+				if len(data.History) == 0 {
+					<div class="card bg-base-200 p-6 text-center">
+						<p class="text-sm text-base-content/75">No deployments yet.</p>
+					</div>
+				} else {
+					if len(data.History)==100 {
+						<p class="mb-3 text-sm">Latest 100 deployments</p>
 					}
-				</div>
-				<div class="hidden sm:block overflow-x-auto min-w-0 max-w-full" tabindex="0" role="region" aria-label="ArgoCD sync requests">
-					<table class="table table-zebra table-fixed w-full min-w-[40rem]">
-						<thead><tr><th class="w-1/5">Deployment</th><th class="w-2/5">Release</th><th class="w-1/5">Environment</th><th class="w-1/5">Status</th></tr></thead>
-						<tbody>
-							for _, deployment := range data.History {
-								<tr><td class="truncate align-top"><a class="link" href={ fmt.Sprintf("/deployments/%d", deployment.ID) }>#{ strconv.FormatInt(deployment.ID, 10) }</a></td><td class="truncate align-top" title={ deployment.ReleaseVersion }><span class="block whitespace-normal break-words">{ deployment.ReleaseVersion }</span></td><td class="truncate align-top" title={ deployment.EnvironmentName }><span class="block whitespace-normal break-words">{ deployment.EnvironmentName }</span></td><td class="truncate align-top">{ deployment.Status }</td></tr>
-							}
-						</tbody>
-					</table>
-				</div>
+					<div class="space-y-3 sm:hidden" aria-label="ArgoCD sync requests" data-argo-history-cards>
+						for _, deployment := range data.History {
+							<div class="card bg-base-200">
+								<div class="card-body p-4 gap-2">
+									<p class="font-semibold"><a class="link" href={ fmt.Sprintf("/deployments/%d", deployment.ID) }>Deployment #{ strconv.FormatInt(deployment.ID, 10) }</a>: { deployment.Status }</p>
+									<p class="break-all">Release: { deployment.ReleaseVersion }</p>
+									<p class="break-all">Environment: { deployment.EnvironmentName }</p>
+								</div>
+							</div>
+						}
+					</div>
+					<div class="hidden sm:block overflow-x-auto min-w-0 max-w-full" tabindex="0" role="region" aria-label="ArgoCD sync requests">
+						<table class="table table-zebra table-fixed w-full min-w-[40rem]">
+							<thead><tr><th class="w-1/5">Deployment</th><th class="w-2/5">Release</th><th class="w-1/5">Environment</th><th class="w-1/5">Status</th></tr></thead>
+							<tbody>
+								for _, deployment := range data.History {
+									<tr><td class="truncate align-top"><a class="link" href={ fmt.Sprintf("/deployments/%d", deployment.ID) }>#{ strconv.FormatInt(deployment.ID, 10) }</a></td><td class="truncate align-top" title={ deployment.ReleaseVersion }><span class="block whitespace-normal break-words">{ deployment.ReleaseVersion }</span></td><td class="truncate align-top" title={ deployment.EnvironmentName }><span class="block whitespace-normal break-words">{ deployment.EnvironmentName }</span></td><td class="truncate align-top">{ deployment.Status }</td></tr>
+								}
+							</tbody>
+						</table>
+					</div>
+				}
 			</section>
+			</div>
 		</div>
 	}
 }
@@ -282,6 +294,7 @@ if release != nil {
 				<h1 class="text-3xl font-bold">Choose an environment</h1>
 				<a class="btn btn-ghost ml-auto" href={ fmt.Sprintf("/projects/%d/argocd", project.ID) }>Back to ArgoCD</a>
 			</div>
+			@ProjectSubNav(project.ID, "argocd", releaseQueryForID(releaseIDFromPtr(release)))
 			if release!=nil {
 				<p class="mb-4">Release <strong>{ release.Version }</strong></p>
 			}
@@ -548,6 +561,7 @@ templ ArgoConnectionForm(project db.Project, connection repository.ArgoConnectio
 					Connect ArgoCD Application
 				}
 			</h1>
+			@ProjectSubNav(project.ID, "argocd", "")
 			if errorMessage != "" && (setup.Feedback.Message == "" || len(setup.Catalog) == 0) {
 				<div class="alert alert-error mb-4" role="alert">
 					<div>
@@ -644,6 +658,7 @@ templ ArgoSyncForm(project db.Project, plan repository.ArgoSyncPlan, releases []
 	} else {
 		@layouts.Base("Request ArgoCD sync", currentPath) {
 			<h1 class="text-3xl font-bold mb-6">Request ArgoCD sync</h1>
+			@ProjectSubNav(project.ID, "argocd", releaseQueryForID(selectedReleaseID))
 			<div class="space-y-4">
 				<p>Application: <strong>{ plan.Snapshot.Name }</strong>. Destination namespace: <strong>{ plan.Snapshot.Destination.Namespace }</strong>.</p>
 				@ArgoPrerequisiteWarnings(plan.Warnings)
@@ -702,7 +717,7 @@ templ ArgoSyncForm(project db.Project, plan repository.ArgoSyncPlan, releases []
 
 templ ArgoSharedSourceReview(project db.Project, release db.Release, plan repository.ArgoSyncPlan, requestKey string, requiresApproval bool, currentPath string) {
 	{{ backPath := ArgoDeployPath(project.ID, release.ID, plan.EnvironmentID) + ArgoDeployFocus }}
-	@DeployPage(project, currentPath, "", "Review deployment") {
+	@DeployPage(project, release.ID, currentPath, "", "Review deployment") {
 		<section class="card bg-base-200">
 			<div class="card-body space-y-2">
 				<dl class="grid gap-3 sm:grid-cols-2">

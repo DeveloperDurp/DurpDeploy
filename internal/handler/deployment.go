@@ -101,9 +101,23 @@ func (h *DeploymentHandler) NewDeploymentPage(
 		return
 	}
 	if len(targets) == 0 && isArgoDeployPage(r) {
+		var releaseID int64
+		if raw := r.URL.Query().Get("release_id"); raw != "" {
+			if id, pErr := positivePreviewID(raw, "release_id"); pErr == nil {
+				if sel, rErr := h.repo.Queries.GetDeploymentRelease(
+					r.Context(),
+					id,
+				); rErr == nil && sel.ProjectID == projectID {
+					releaseID = sel.ID
+				}
+			}
+		}
 		w.WriteHeader(http.StatusConflict)
 		page := pages.DeployErrorPage(
-			project, r.URL.Path, fmt.Sprintf("/projects/%d", project.ID),
+			project,
+			releaseID,
+			r.URL.Path,
+			fmt.Sprintf("/projects/%d", project.ID),
 			"This project has no ArgoCD deployment targets.",
 		)
 		if err := page.Render(r.Context(), w); err != nil {
@@ -930,9 +944,52 @@ func (h *DeploymentHandler) startLocalDeployment(
 	)
 }
 
+func assignProjectIDs(items []pages.DeploymentListItem, projects []db.Project) {
+	// Projects have unique names, so reuse the list query to build links.
+	byName := make(map[string]int64, len(projects))
+	for _, p := range projects {
+		byName[p.Name] = p.ID
+	}
+	for i := range items {
+		if items[i].ProjectID == 0 {
+			items[i].ProjectID = byName[items[i].ProjectName]
+		}
+	}
+}
+
 func (h *DeploymentHandler) ListDeployments(
 	w http.ResponseWriter,
 	r *http.Request,
+) {
+	h.listDeployments(w, r, 0, "")
+}
+
+func (h *DeploymentHandler) ListProjectDeployments(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if err != nil {
+		http.Error(w, "Invalid project ID", http.StatusBadRequest)
+		return
+	}
+	project, err := h.repo.Queries.GetProject(r.Context(), id)
+	if errors.Is(err, sql.ErrNoRows) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	h.listDeployments(w, r, project.ID, project.Name)
+}
+
+func (h *DeploymentHandler) listDeployments(
+	w http.ResponseWriter,
+	r *http.Request,
+	projectID int64,
+	projectName string,
 ) {
 	user := auth.UserFromContext(r.Context())
 	if user == nil {
@@ -944,6 +1001,9 @@ func (h *DeploymentHandler) ListDeployments(
 		isAdmin = 1
 	}
 	f := ParseDeploymentsFilter(r)
+	if projectID > 0 {
+		f.ProjectID = sql.NullInt64{Int64: projectID, Valid: true}
+	}
 	q := r.URL.Query()
 	if (strings.TrimSpace(q.Get("from")) != "" && !f.FromUnix.Valid) ||
 		(strings.TrimSpace(q.Get("to")) != "" && !f.ToUnix.Valid) {
@@ -979,36 +1039,48 @@ func (h *DeploymentHandler) ListDeployments(
 		Total:         total,
 		Limit:         f.Limit,
 		Offset:        f.Offset,
+		ProjectID:     projectID,
+		ProjectName:   projectName,
 		FilterProject: f.ProjectID,
 		FilterEnv:     f.EnvID,
 		FilterStatus:  f.Status,
 		FilterFrom:    f.FromUnix,
 		FilterTo:      f.ToUnix,
 	}
+	ctx := r.Context()
+	if projectID == 0 {
+		if isAdmin == 1 {
+			view.Projects, err = h.repo.Queries.ListProjects(ctx)
+		} else {
+			view.Projects, err = h.repo.Queries.ListProjectsForUser(
+				ctx,
+				user.ID,
+			)
+		}
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		assignProjectIDs(view.Items, view.Projects)
+	} else {
+		for i := range view.Items {
+			view.Items[i].ProjectID = projectID
+		}
+	}
+	appendOnly := isFragmentRequest(r) &&
+		r.Header.Get("HX-Target") != "deployments-content"
 	if isFragmentRequest(r) {
-		if err := pages.DeploymentsList(view, r.Header.Get("HX-Target") != "deployments-content").
-			Render(r.Context(), w); err != nil {
+		if err := pages.DeploymentsList(view, appendOnly).
+			Render(ctx, w); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 		}
 		return
 	}
 	if isAdmin == 1 {
-		view.Projects, err = h.repo.Queries.ListProjects(r.Context())
-	} else {
-		view.Projects, err = h.repo.Queries.ListProjectsForUser(
-			r.Context(),
-			user.ID,
-		)
-	}
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	if isAdmin == 1 {
-		view.Envs, err = h.repo.Queries.ListEnvironments(r.Context())
+		view.Envs, err = h.repo.Queries.ListEnvironments(ctx)
 	} else {
 		view.Envs, err = h.repo.Queries.ListDeploymentEnvironmentsForUser(
-			r.Context(),
+			ctx,
 			user.ID,
 		)
 	}
@@ -1017,7 +1089,7 @@ func (h *DeploymentHandler) ListDeployments(
 		return
 	}
 	if err := pages.DeploymentsListPage(view, r.URL.Path).
-		Render(r.Context(), w); err != nil {
+		Render(ctx, w); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
 }
@@ -1135,7 +1207,7 @@ func (h *DeploymentHandler) deploymentHistoryByID(
 		return nil, 0, err
 	}
 	return []pages.DeploymentListItem{{
-		Deployment: d, ProjectName: project.Name,
+		Deployment: d, ProjectID: project.ID, ProjectName: project.Name,
 		ReleaseVersion: release.Version, EnvironmentName: env.Name,
 	}}, 1, nil
 }

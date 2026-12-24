@@ -55,7 +55,7 @@ func TestPermissionGuidanceBrowserE2E(t *testing.T) {
 			)
 			b.wait(
 				t,
-				`document.querySelector('#project-menu-dialog a[href$="/edit"]') &&
+				`document.querySelector('[data-project-subnav] a[href$="/edit"]') &&
  !document.querySelector('[data-project-permissions]')`,
 			)
 			f.request(
@@ -97,19 +97,19 @@ func checkPermissionGuidanceBrowser(
 	}
 	b.evaluate(
 		t,
-		`document.querySelector('button[aria-controls="project-menu-dialog"]').click(); true`,
+		`document.querySelector('[data-project-more] > summary').click(); true`,
 	)
 	b.wait(
 		t,
-		`document.querySelector('#project-menu-dialog').matches(':modal')`,
+		`document.querySelector('[data-project-more]').open`,
 	)
 	if !roles.AtLeast(effective, "maintainer") {
 		b.wait(
 			t,
-			`document.querySelector('#project-menu-dialog').textContent.includes('Settings are read-only')`,
+			`document.querySelector('[data-project-more]').textContent.includes('Settings are read-only')`,
 		)
-		if links := b.evaluate(t, `[...document.querySelectorAll('#project-menu-dialog a')]
- .filter(link => ['Members', 'Edit Project'].includes(link.textContent.trim()))
+		if links := b.evaluate(t, `[...document.querySelectorAll('[data-project-subnav] a')]
+ .filter(link => ['Members', 'Edit Project', 'Schedules', 'Save as Template'].includes(link.textContent.trim()))
  .map(link => [link.textContent.trim(), link.getAttribute('href')])`); string(
 			links,
 		) != fmt.Sprintf(
@@ -120,16 +120,18 @@ func checkPermissionGuidanceBrowser(
 		}
 		checkReadOnlyMenuNote(t, b, actor, width)
 		b.evaluate(t, `document.querySelector(
-'#project-menu-dialog a[href$="/edit#project-members"]').click(); true`)
+'[data-project-more] a[href$="/edit#project-members"]').click(); true`)
 		b.waitBackTestURL(t, f.server.URL+path+"/edit#project-members")
 		b.wait(t, `document.querySelector('#project-members') &&
+ document.querySelector('[data-project-subnav-tabs] a[href$="/edit#project-members"][aria-current="page"]') &&
+ !document.querySelector('[data-project-more] a[href$="/edit#project-members"]') &&
  !document.querySelector('[data-project-form], #project-menu-dialog')`)
 	} else {
-		b.evaluate(
-			t,
-			`document.querySelector('#project-menu-dialog button[aria-label="Close project menu"]').click(); true`,
-		)
-		b.wait(t, `!document.querySelector('#project-menu-dialog').open`)
+		b.call(t, "Input.dispatchKeyEvent", map[string]any{
+			"type": "keyDown", "key": "Escape", "code": "Escape",
+			"windowsVirtualKeyCode": 27,
+		}, &struct{}{})
+		b.wait(t, `!document.querySelector('[data-project-more]').open`)
 	}
 	if !roles.AtLeast(actor.user.Role, "maintainer") {
 		checkTokenEligibilityMenu(t, b)
@@ -147,13 +149,8 @@ func checkReadOnlyMenuNote(
 	width int,
 ) {
 	t.Helper()
-	const note = `[...document.querySelectorAll('#project-menu-dialog p')]
+	const note = `[...document.querySelectorAll('[data-project-more] p')]
  .find(e => e.textContent.startsWith('Settings are read-only'))`
-	b.evaluate(
-		t,
-		`Promise.all(document.querySelector('.project-menu-panel')
- .getAnimations().map(a => a.finished)).then(() => true)`,
-	)
 	var point struct{ X, Y float64 }
 	raw := b.evaluate(t, `(() => {
  const note = `+note+`;

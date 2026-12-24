@@ -3,68 +3,10 @@ package pages
 import (
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/repository"
-	"durpdeploy/views/components"
 	"durpdeploy/views/layouts"
 	"fmt"
 	"strconv"
 )
-
-templ ProjectMenuDialog(project db.Project, releaseQuery string) {
-	<dialog
-		id="project-menu-dialog"
-		x-ref="menu"
-		class="modal project-menu-dialog"
-		aria-labelledby="project-menu-title"
-		@cancel.prevent="close"
-		@resize.window="alignWithNavbar"
-	>
-		<div class="modal-box project-menu-panel">
-			<div class="sticky top-0 z-10 bg-base-100 border-b border-base-300 p-6">
-				<div class="flex items-center justify-between gap-4">
-					<h2 id="project-menu-title" class="text-xl font-bold">Project menu</h2>
-					<button type="button" class="btn btn-ghost" @click="close" aria-label="Close project menu">Close</button>
-				</div>
-			</div>
-			<nav aria-label="Project sections" @click="closeForLink" class="p-4 space-y-4" hx-boost="true" hx-target="#page-content" hx-select="#page-content" hx-select-oob="#app-navbar" hx-swap="outerHTML show:window:top" hx-sync="body:replace" hx-indicator="#navigation-loading">
-				<p class="text-sm opacity-70 break-all">{ project.Name }</p>
-				<ul class="menu w-full">
-					<li class="menu-title">Configuration</li>
-					<li><a href={ fmt.Sprintf("/projects/%d/steps-page", project.ID) }>Steps</a></li>
-					<li><a href={ fmt.Sprintf("/projects/%d/variables", project.ID) }>Variables</a></li>
-					<li><a href={ fmt.Sprintf("/projects/%d/credentials", project.ID) }>Credentials</a></li>
-					<li><a href={ fmt.Sprintf("/projects/%d/package-repository", project.ID) }>Packages</a></li>
-					<li><a href={ fmt.Sprintf("/projects/%d/argocd", project.ID) }>ArgoCD</a></li>
-				</ul>
-				<ul class="menu w-full">
-					<li class="menu-title">Operations</li>
-					<li><a href={ fmt.Sprintf("/projects/%d/releases", project.ID) }>Releases</a></li>
-					<li><a href={ fmt.Sprintf("/projects/%d/rollouts", project.ID) + releaseQuery }>Rollouts</a></li>
-					<li><a href={ fmt.Sprintf("/deployments?project_id=%d", project.ID) }>Deployment history</a></li>
-					<li><a href={ fmt.Sprintf("/projects/%d/runbooks", project.ID) }>Runbooks</a></li>
-					if CanWrite(ctx) {
-						<li><a href={ fmt.Sprintf("/projects/%d/schedules", project.ID) }>Schedules</a></li>
-					}
-				</ul>
-				<ul class="menu w-full">
-					<li class="menu-title">Settings</li>
-					if CanWrite(ctx) {
-						<li><a href={ fmt.Sprintf("/projects/%d/project-templates/new", project.ID) }>Save as Template</a></li>
-					}
-					<li><a href={ fmt.Sprintf("/projects/%d/notifications", project.ID) }>Notifications</a></li>
-					if CanWrite(ctx) {
-						<li><a href={ fmt.Sprintf("/projects/%d/edit", project.ID) }>Edit Project</a></li>
-					} else {
-						<li><a href={ fmt.Sprintf("/projects/%d/edit#project-members", project.ID) }>Members</a></li>
-					}
-				</ul>
-				if !CanWrite(ctx) {
-					<p class="px-4 text-sm">Settings are read-only. Maintainer or Admin access is required to change them.</p>
-				}
-			</nav>
-		</div>
-		<form method="dialog" class="modal-backdrop" @submit.prevent="close"><button type="submit" aria-label="Dismiss project menu"></button></form>
-	</dialog>
-}
 
 // NotificationSettingsSection renders the Slack/Email/Gotify/Discord cards
 // (Stage 3): a Slack incoming webhook URL, a comma-separated list of email
@@ -74,8 +16,8 @@ templ ProjectMenuDialog(project db.Project, releaseQuery string) {
 // wraps it in a form so the Save button can live in the page header next
 // to Back.
 templ NotificationSettingsSection(project db.Project) {
-	<div class="mt-8">
-		<div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+	<div class="mt-6">
+		<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
 			@SlackNotificationCard(project.SlackWebhookUrl.String != "")
 			@EmailNotificationCard(project.NotifyEmails.String)
 			@GotifyNotificationCard(project.GotifyUrl.String, project.GotifyToken.String != "")
@@ -86,16 +28,16 @@ templ NotificationSettingsSection(project db.Project) {
 
 templ SlackNotificationCard(configured bool) {
 	<div class="card bg-base-200 p-4">
-		<h3 class="font-bold mb-2">Slack</h3>
+		<h2 class="font-bold mb-2">Slack</h2>
 		if CanWrite(ctx) {
 			<div class="form-control">
-				<label class="label">
+				<label class="label" for="notification-slack_webhook_url">
 					<span class="label-text">Webhook URL</span>
 				</label>
 				@NotificationCredentialInput("slack_webhook_url", "Slack webhook URL", configured)
 			</div>
 		} else {
-			<p class="text-sm text-gray-400">
+			<p class="text-sm text-base-content/75">
 				if configured {
 					configured
 				} else {
@@ -108,13 +50,14 @@ templ SlackNotificationCard(configured bool) {
 
 templ EmailNotificationCard(emails string) {
 	<div class="card bg-base-200 p-4">
-		<h3 class="font-bold mb-2">Email</h3>
+		<h2 class="font-bold mb-2">Email</h2>
 		if CanWrite(ctx) {
 			<div class="form-control">
-				<label class="label">
+				<label class="label" for="notify-emails">
 					<span class="label-text">Notify emails (comma-separated)</span>
 				</label>
 				<input
+					id="notify-emails"
 					type="text"
 					name="notify_emails"
 					value={ emails }
@@ -123,7 +66,7 @@ templ EmailNotificationCard(emails string) {
 				/>
 			</div>
 		} else {
-			<p class="text-sm text-gray-400">
+			<p class="text-sm text-base-content/75">
 				if emails != "" {
 					{ emails }
 				} else {
@@ -136,29 +79,31 @@ templ EmailNotificationCard(emails string) {
 
 templ GotifyNotificationCard(serverURL string, tokenConfigured bool) {
 	<div class="card bg-base-200 p-4">
-		<h3 class="font-bold mb-2">Gotify</h3>
+		<h2 class="font-bold mb-2">Gotify</h2>
 		if CanWrite(ctx) {
 			<div class="form-control">
-				<label class="label">
+				<label class="label" for="gotify-url">
 					<span class="label-text">Server URL</span>
 				</label>
 				<input
+					id="gotify-url"
 					type="text"
 					name="gotify_url"
 					value={ serverURL }
+					aria-describedby="gotify-url-help"
 					placeholder="https://gotify.example.com"
 					class="input input-bordered input-sm w-full"
 				/>
 			</div>
 			<div class="form-control">
-				<label class="label">
+				<label class="label" for="notification-gotify_token">
 					<span class="label-text">App token</span>
 				</label>
 				@NotificationCredentialInput("gotify_token", "Gotify app token", tokenConfigured)
-				<p class="text-xs mt-2">Changing or removing the server URL clears a blank token. Enter a replacement token for a new URL.</p>
+				<p id="gotify-url-help" class="text-xs mt-2">Changing or removing the server URL clears a blank token. Enter a replacement token for a new URL.</p>
 			</div>
 		} else {
-			<p class="text-sm text-gray-400">
+			<p class="text-sm text-base-content/75">
 				if serverURL != "" {
 					configured
 				} else {
@@ -171,16 +116,16 @@ templ GotifyNotificationCard(serverURL string, tokenConfigured bool) {
 
 templ DiscordNotificationCard(configured bool) {
 	<div class="card bg-base-200 p-4">
-		<h3 class="font-bold mb-2">Discord</h3>
+		<h2 class="font-bold mb-2">Discord</h2>
 		if CanWrite(ctx) {
 			<div class="form-control">
-				<label class="label">
+				<label class="label" for="notification-discord_webhook_url">
 					<span class="label-text">Webhook URL</span>
 				</label>
 				@NotificationCredentialInput("discord_webhook_url", "Discord webhook URL", configured)
 			</div>
 		} else {
-			<p class="text-sm text-gray-400">
+			<p class="text-sm text-base-content/75">
 				if configured {
 					configured
 				} else {
@@ -212,7 +157,6 @@ templ LifecyclePanelSection(project db.Project, panel LifecyclePanel) {
 					<span class="badge badge-warning badge-outline">Automatic promotion inactive</span>
 				}
 			}
-			<a class="btn btn-outline btn-sm ml-auto" href={ fmt.Sprintf("/projects/%d/rollouts", project.ID) + panel.selectedReleaseQuery() } data-project-rollouts>Rollouts</a>
 		</div>
 		if r := panel.ActiveRollout; r.ID != 0 {
 			<a class="flex flex-wrap items-center gap-2 py-2 mb-2" href={ fmt.Sprintf("/projects/%d/rollouts/%d", project.ID, r.ID) } data-active-rollout>
@@ -222,7 +166,7 @@ templ LifecyclePanelSection(project db.Project, panel LifecyclePanel) {
 			</a>
 		}
 		if panel.Lifecycle.ID == 0 && len(panel.ArgoTargets) == 0 {
-			<div class="text-sm text-gray-400 mb-2">No lifecycle — this project can deploy to any environment without promotion gates.</div>
+			<div class="text-sm text-base-content/75 mb-2">No lifecycle — this project can deploy to any environment without promotion gates.</div>
 		} else if panel.Lifecycle.ID != 0 {
 			<div class="text-sm text-base-content/80 mb-3 break-words">{ panel.Lifecycle.Name }</div>
 			if panel.Promotion.Environment.ID != 0 {
@@ -237,7 +181,7 @@ templ LifecyclePanelSection(project db.Project, panel LifecyclePanel) {
 				@ArgoEnvironmentOverview(project.ID, panel)
 			</div>
 		} else if len(panel.Stages) == 0 {
-			<div class="card bg-base-200 p-6 text-gray-500 italic text-center text-sm">
+			<div class="card bg-base-200 p-6 text-base-content/75 italic text-center text-sm">
 				No environments yet.
 			</div>
 		} else {
@@ -357,14 +301,14 @@ templ LifecycleStatusIcon(status, tone, label string) {
 
 templ ProjectDeploymentTime(ts int64) {
 	if ts > 0 {
-		<span class="inline-flex items-center gap-1 opacity-75 min-w-0">
+		<span class="inline-flex items-center gap-1 text-base-content/75 min-w-0">
 			<svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>
 			<time
 				datetime={ projectStageTimeRFC3339(ts) }
 				title={ formatUnixTime(ts) }
 				data-project-deployment-time
 				x-data="argoObservationTime"
-			><span x-text="age">{ formatUnixTime(ts) }</span><span x-show="age" x-cloak class="opacity-75">{ " · " + formatUnixTime(ts) }</span></time>
+			><span x-text="age">{ formatUnixTime(ts) }</span><span x-show="age" x-cloak>{ " · " + formatUnixTime(ts) }</span></time>
 		</span>
 	}
 }
@@ -375,7 +319,7 @@ templ LifecycleAttempt(stage LifecyclePanelStage, prefix ...string) {
 	} else {
 		@StatusBadge(*stage.LatestAttempt, prefix...)
 		if stage.AttemptVersion != stage.LatestVersion {
-			<span class="text-xs text-gray-500 ml-1">({ stage.AttemptVersion })</span>
+			<span class="text-xs text-base-content/75 ml-1">({ stage.AttemptVersion })</span>
 		}
 	}
 }
@@ -451,7 +395,7 @@ templ VariablesPreviewSection(project db.Project, vars []db.Variable, envs []db.
 		</div>
 		<div class="card bg-base-200 p-4 space-y-4" data-project-variable-preview>
 			if len(filterUnscoped(vars)) == 0 && len(filterScoped(vars)) == 0 {
-				<p class="text-gray-500 italic text-sm">No variables yet.</p>
+				<p class="text-base-content/75 italic text-sm">No variables yet.</p>
 			}
 			@VariablesPreviewTable(project, "Unscoped", filterUnscoped(vars), envs, len(vars) > variablesPreviewCap)
 			@VariablesPreviewTable(project, "Environment-scoped", filterScoped(vars), envs, len(vars) > variablesPreviewCap)
@@ -463,7 +407,7 @@ templ VariablesPreviewSection(project db.Project, vars []db.Variable, envs []db.
 templ VariablesPreviewTable(project db.Project, label string, vars []db.Variable, envs []db.Environment, showMoreLink bool) {
 	if len(vars) > 0 {
 		<div>
-			<div class="text-xs uppercase tracking-wide text-gray-500 mb-1">{ label }</div>
+			<div class="text-xs uppercase tracking-wide text-base-content/75 mb-1">{ label }</div>
 			<table class="table table-sm table-zebra w-full">
 				<thead>
 					<tr>
@@ -479,7 +423,7 @@ templ VariablesPreviewTable(project db.Project, label string, vars []db.Variable
 					@VariablesPreviewRows(vars, envs)
 					if showMoreLink && len(vars) > variablesPreviewCap {
 						<tr>
-							<td colspan="3" class="text-center text-xs text-gray-500 italic py-1">
+							<td colspan="3" class="text-center text-xs text-base-content/75 italic py-1">
 								{ fmt.Sprintf("showing %d of %d", variablesPreviewCap, len(vars)) }
 							</td>
 						</tr>
@@ -509,30 +453,25 @@ templ VariablePreviewRow(v db.Variable, envs []db.Environment) {
 		<td class="font-medium truncate">{ v.Name }</td>
 		<td class="truncate font-mono text-xs">
 			if v.Secret != 0 {
-				<span class="text-gray-500 italic">••••••••</span>
+				<span class="text-base-content/75 italic">••••••••</span>
 			} else if v.Value.Valid {
 				{ v.Value.String }
 			} else {
-				<span class="text-gray-500 italic">(empty)</span>
+				<span class="text-base-content/75 italic">(empty)</span>
 			}
 		</td>
 		<td class="truncate text-sm">
 			if v.EnvironmentID.Valid {
 				{ envNameForID(envs, v.EnvironmentID.Int64) }
 			} else {
-				<span class="text-gray-500">Unscoped</span>
+				<span class="text-base-content/75">Unscoped</span>
 			}
 		</td>
 	</tr>
 }
 
 templ ProjectDetailPage(project db.Project, panel LifecyclePanel, vars []db.Variable, envs []db.Environment, currentPath string) {
-	@layouts.Base(project.Name, currentPath, len(panel.ArgoTargets) > 0) {
-		@components.Breadcrumbs([]components.Crumb{
-			{Label: "Home", Href: "/"},
-			{Label: "Projects", Href: "/projects"},
-			{Label: project.Name},
-		})
+	@layouts.Base("Overview — "+project.Name, currentPath, len(panel.ArgoTargets) > 0) {
 		@ProjectDetail(project, panel, vars, envs)
 	}
 }
@@ -543,13 +482,7 @@ templ ProjectDetailPage(project db.Project, panel LifecyclePanel, vars []db.Vari
 // button (kept next to Back in the header) submits all three channels
 // at once.
 templ ProjectNotificationsPage(project db.Project, currentPath string) {
-	@layouts.Base(project.Name+" Notifications", currentPath) {
-		@components.Breadcrumbs([]components.Crumb{
-			{Label: "Home", Href: "/"},
-			{Label: "Projects", Href: "/projects"},
-			{Label: project.Name, Href: fmt.Sprintf("/projects/%d", project.ID)},
-			{Label: "Notifications"},
-		})
+	@layouts.Base("Notifications — "+project.Name, currentPath) {
 		if CanWrite(ctx) {
 			<form
 				method="post"
@@ -561,21 +494,19 @@ templ ProjectNotificationsPage(project db.Project, currentPath string) {
 				data-toast-success="Notification settings saved"
 			>
 				<div class="page-header">
-					<h1 class="text-3xl font-bold">Notifications</h1>
+					<h1 class="text-3xl font-bold">{ project.Name }</h1>
 					<div class="flex gap-2">
 						<button type="submit" class="btn btn-primary btn-sm">Save</button>
-						<a href={ fmt.Sprintf("/projects/%d", project.ID) } class="btn btn-ghost btn-sm" x-data="backNavigation" @click="back">Back</a>
 					</div>
 				</div>
+				@ProjectSubNav(project.ID, "notifications", "")
 				@NotificationSettingsSection(project)
 			</form>
 		} else {
 			<div class="page-header">
-				<h1 class="text-3xl font-bold">Notifications</h1>
-				<div class="flex gap-2">
-					<a href={ fmt.Sprintf("/projects/%d", project.ID) } class="btn btn-ghost btn-sm" x-data="backNavigation" @click="back">Back</a>
-				</div>
+				<h1 class="text-3xl font-bold">{ project.Name }</h1>
 			</div>
+			@ProjectSubNav(project.ID, "notifications", "")
 			@NotificationSettingsSection(project)
 		}
 	}

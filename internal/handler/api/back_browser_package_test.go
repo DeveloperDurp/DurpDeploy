@@ -65,12 +65,14 @@ func TestPackageRepositoryBackBrowserE2E(t *testing.T) {
 							f.project.ID,
 						))
 						browser.waitBackTestURL(t, repository)
-						// Then: Back fits and remains keyboard accessible for everyone.
+						// Then: Overview tab remains visible and keyboard accessible for everyone.
 						if string(browser.evaluate(
 							t,
-							`(() => { window.scrollTo(0, 0); const back = document.querySelector('a[x-data=backNavigation]'); const r = back.getBoundingClientRect(); back.focus({preventScroll: true}); return r.width > 0 && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && document.activeElement === back && document.documentElement.scrollWidth <= innerWidth; })()`,
+							`(() => { window.scrollTo(0, 0); const overview = document.querySelector('[data-project-subnav-tabs] a'); overview.focus(); const r = overview.getBoundingClientRect(); return r.width > 0 && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && document.activeElement === overview && document.documentElement.scrollWidth <= innerWidth; })()`,
 						)) != "true" {
-							t.Fatal("Back is missing, clipped, or inaccessible")
+							t.Fatal(
+								"Overview tab is missing, clipped, or inaccessible",
+							)
 						}
 						browser.screenshot(t, fmt.Sprintf(
 							"back-package-%s-%t-%d",

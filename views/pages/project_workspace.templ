@@ -40,21 +40,15 @@ type LifecyclePanelStage struct {
 const variablesPreviewCap = 6
 
 func (panel LifecyclePanel) selectedReleaseQuery() string {
-	if panel.SelectedReleaseID != 0 {
-		return fmt.Sprintf("?release_id=%d", panel.SelectedReleaseID)
-	}
-	return ""
+	return releaseQueryForID(panel.SelectedReleaseID)
 }
 
 templ ProjectDetail(project db.Project, panel LifecyclePanel, vars []db.Variable, envs []db.Environment) {
-	<div id="project-detail" x-data="projectMenu">
+	<div id="project-detail">
 		<div class="page-header">
 			<h1 class="text-3xl font-bold">{ project.Name }</h1>
-			<div class="flex flex-wrap items-center gap-2 ml-auto">
-				if len(panel.ArgoTargets) == 0 {
-					<a href="/projects" class="btn btn-ghost btn-sm" x-data="backNavigation" @click="back">Back</a>
-				}
-				if CanDeploy(ctx) {
+			if CanDeploy(ctx) {
+				<div class="flex flex-wrap items-center gap-2 md:ml-auto">
 					{{ deployPath := fmt.Sprintf("/projects/%d/deploy", project.ID) + panel.selectedReleaseQuery()
 					   if len(panel.ArgoTargets) > 0 {
 						   deployPath = ArgoDeployPath(project.ID, panel.SelectedReleaseID, 0) + ArgoDeployFocus
@@ -63,20 +57,10 @@ templ ProjectDetail(project db.Project, panel LifecyclePanel, vars []db.Variable
 						@ProjectPromotion(project, panel)
 					}
 					<a href={ deployPath } class="btn btn-primary btn-sm" title="Choose a release, environment and deployment options">Deploy…</a>
-				}
-				if CanDeploy(ctx) || len(panel.ArgoTargets) == 0 {
-					<span class="hidden sm:block h-5 w-px bg-base-content/20 mx-1" aria-hidden="true"></span>
-				}
-				<button type="button" class="btn btn-ghost btn-sm gap-1.5" @click="open" aria-haspopup="dialog" aria-controls="project-menu-dialog">
-					<svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-						<line x1="4" y1="6" x2="20" y2="6"></line>
-						<line x1="4" y1="12" x2="20" y2="12"></line>
-						<line x1="4" y1="18" x2="20" y2="18"></line>
-					</svg>
-					<span>Project menu</span>
-				</button>
-			</div>
+				</div>
+			}
 		</div>
+		@ProjectSubNav(project.ID, "overview", panel.selectedReleaseQuery())
 		if project.Description.Valid && project.Description.String != "" {
 			<p class="mb-4 text-base-content/80 break-words">{ project.Description.String }</p>
 		}
@@ -93,7 +77,6 @@ templ ProjectDetail(project db.Project, panel LifecyclePanel, vars []db.Variable
 		@VariablesPreviewSection(project, vars, envs) {
 			@InheritedVariablesSection(project.ID, panel.Inheritance, envs, false)
 		}
-		@ProjectMenuDialog(project, panel.selectedReleaseQuery())
 	</div>
 }
 
@@ -105,7 +88,7 @@ templ projectPromotionLink(projectID, releaseID int64) {
 templ ProjectPromotion(project db.Project, panel LifecyclePanel) {
 	{{ release, target := panel.PromotionRelease, panel.Promotion }}
 	if len(panel.PromotionReleases) > 1 {
-		<details class="dropdown dropdown-end">
+		<details class="dropdown dropdown-start md:dropdown-end">
 			<summary class="btn btn-sm btn-ghost" data-promotion-release>Release { release.Version } ▾</summary>
 			<ul class="dropdown-content menu bg-base-200 rounded-box z-10 shadow w-64 max-h-64 overflow-y-auto flex-nowrap">
 				for _, choice := range panel.PromotionReleases {
@@ -221,7 +204,6 @@ templ EnvironmentReleaseUpdate(state *repository.EnvironmentReleaseAvailability,
 	}
 }
 
-// Keep the drawer inside the detail fragment so navigation removes it too.
 templ ProjectCredentialBanner(projectID int64, status repository.CredentialStatusSummary) {
 	if status.Expired + status.Due + status.DueSoon > 0 {
 

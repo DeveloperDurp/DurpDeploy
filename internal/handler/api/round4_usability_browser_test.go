@@ -105,18 +105,21 @@ func TestRound4UsabilityBrowserE2E(t *testing.T) {
 	b.evaluate(
 		t,
 		fmt.Sprintf(
-			`document.querySelector('a[href="/deployments/%d"]').click(); true`,
+			`document.querySelector('a[href="/projects/%d/deployments/%d"]').click(); true`,
+			f.project.ID,
 			succeeded.ID,
 		),
 	)
 	b.waitBackTestURL(
 		t,
-		fmt.Sprintf("%s/deployments/%d", f.baseURL, succeeded.ID),
+		fmt.Sprintf(
+			"%s/projects/%d/deployments/%d",
+			f.baseURL,
+			f.project.ID,
+			succeeded.ID,
+		),
 	)
-	b.evaluate(
-		t,
-		`document.querySelector('.page-header a[href="/deployments"]').click(); true`,
-	)
+	b.evaluate(t, "history.back(); true")
 	b.waitBackTestURL(t, historyURL)
 	b.wait(
 		t,
@@ -130,7 +133,8 @@ func TestRound4UsabilityBrowserE2E(t *testing.T) {
 	b.wait(
 		t,
 		fmt.Sprintf(
-			`document.querySelector('#home-attention a.btn[href="/deployments/%d"]')?.textContent === 'Review artifact'`,
+			`document.querySelector('#home-attention a.btn[href="/projects/%d/deployments/%d"]')?.textContent === 'Review artifact'`,
+			f.project.ID,
 			artifact.ID,
 		),
 	)

@@ -97,7 +97,7 @@ func TestArtifactGateApproveExactBytesE2E(t *testing.T) {
 	// A status filter must not silently become an unfiltered web list.
 	filtered := f.web(t, "GET", "/deployments?status=rejected", nil, 200)
 	if strings.Contains(filtered,
-		fmt.Sprintf(`href="/deployments/%d"`, deployment.ID)) {
+		fmt.Sprintf(`data-deployment-id="%d"`, deployment.ID)) {
 		t.Fatal("rejected filter returned an awaiting deployment")
 	}
 	var listed struct {

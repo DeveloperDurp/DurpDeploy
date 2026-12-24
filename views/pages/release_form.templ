@@ -45,6 +45,7 @@ templ NewReleasePage(project db.Project, state ReleaseFormState) {
 				{Label: "Releases", Href: releasesPath},
 				{Label: "New Release"},
 			})
+			@ProjectSubNav(project.ID, "releases", "")
 			@ReleaseCreationContent(releasesPath, project.DefaultRepositoryUrl, state)
 		}
 	}

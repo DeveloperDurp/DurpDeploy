@@ -49,10 +49,10 @@ func TestMainPagePatternBrowserE2E(t *testing.T) {
 			string(
 				b.evaluate(
 					t,
-					`document.querySelector('main .page-header').lastElementChild.lastElementChild.textContent === 'Back'`,
+					`!document.querySelector('main .page-header a[x-data="backNavigation"]')`,
 				),
 			) != "true" {
-			t.Fatal("runbooks list is missing its last header Back action")
+			t.Fatal("runbooks list still renders a header Back action")
 		}
 		b.captureNavigation(t, fmt.Sprintf("main-page-%d", i), func() {
 			b.wait(
@@ -74,8 +74,9 @@ func TestMainPagePatternBrowserE2E(t *testing.T) {
  (!deleteSection || deleteSection === deleteSection.parentElement.lastElementChild) &&
  sections.every(el => !el.classList.contains('btn')) &&
  title.scrollWidth <= title.clientWidth &&
- (!controls.length || (Math.abs(actionBox.right - headerBox.right) <= 1 &&
- (innerWidth >= 768 ? Math.abs(actionBox.top - headerBox.top) <= 1 : actionBox.top >= titleBox.bottom))) &&
+ (!controls.length || (innerWidth >= 768
+   ? Math.abs(actionBox.right - headerBox.right) <= 1 && Math.abs(actionBox.top - headerBox.top) <= 1
+   : actionBox.left >= headerBox.left - 1 && actionBox.right <= headerBox.right + 1 && actionBox.top >= titleBox.bottom)) &&
  controls.every(el => el.getBoundingClientRect().right <= innerWidth &&
  (innerWidth >= 768 || el.getBoundingClientRect().height >= 44));
 })()`)) != "true" {

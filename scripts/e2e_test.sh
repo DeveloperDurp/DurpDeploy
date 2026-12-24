@@ -260,7 +260,7 @@ curl -s -b "$COOKIES" -o /dev/null -X POST \
     "$BASE/projects/$PROJECT_ID/deploy"
 
 # Extract the new deployment ID from the deployments list (latest).
-NOTE_DEP=$(curl_body "$BASE/deployments" | grep -oP 'href="/deployments/\K[0-9]+' | sort -n | tail -1)
+NOTE_DEP=$(curl_body "$BASE/deployments" | grep -oP 'data-deployment-id="\K[0-9]+' | sort -n | tail -1)
 [[ -n "$NOTE_DEP" ]] || { echo "FAIL: could not extract note deployment ID"; exit 1; }
 echo "Note Deployment ID: $NOTE_DEP"
 
@@ -774,7 +774,7 @@ echo "  Scheduled deployment example retained and disabled: OK"
 wait_running_deployment "$SCHEDULED_DEP" "$SUCCEEDED_STATUS" 20
 DEP_PAGE=$(curl_body --fail --show-error "$BASE/deployments/$SCHEDULED_DEP")
 grep -qF "$SCHEDULE_NOTE" <<<"$DEP_PAGE" || { echo "FAIL: scheduled deployment note missing"; exit 1; }
-curl_body --fail --show-error "$BASE/deployments" | grep -F "href=\"/deployments/$SCHEDULED_DEP\"" >/dev/null || {
+curl_body --fail --show-error "$BASE/deployments" | grep -F "data-deployment-id=\"$SCHEDULED_DEP\"" >/dev/null || {
     echo "FAIL: scheduled deployment missing from list"; exit 1;
 }
 echo "  Scheduled deployment succeeded with the expected note: OK"

@@ -2,7 +2,7 @@ import Alpine from 'alpinejs'
 import htmx from 'htmx.org'
 import { createVariablesPage } from './variables.js'
 import { createStepVariables } from './step-variables.js'
-import { handleBoostedError, initNavigationFavicon, isBoostedRequest } from './navigation.js'
+import { handleBoostedError, handleBoostedSendError, initNavigationFavicon, isBoostedRequest } from './navigation.js'
 import { registerLogComponents } from './deployment-logs.js'
 import { holdArgoSetupSubmit, importArgoSetup } from './argocd-setup.js'
 import './argocd-admin.js'
@@ -326,21 +326,82 @@ htmx.onLoad((root) => {
 	}
 });
 
+const pendingNavRequests = new Set();
+let restoreSubnavFocus = false;
+
+function trackNavRequest(xhr) {
+	if (!xhr) return;
+	pendingNavRequests.add(xhr);
+	xhr.addEventListener('loadend', () => pendingNavRequests.delete(xhr), { once: true });
+	const list = document.querySelector('[data-deployment-list]');
+	if (list) htmx.trigger(list, 'htmx:abort');
+}
+
 document.addEventListener('htmx:beforeRequest', (event) => {
-	if (!isBoostedRequest(event.detail.requestConfig)) return;
-	const menus = [...document.querySelectorAll('#app-navbar details[open]')];
+	if (!isBoostedRequest(event.detail.requestConfig)) {
+		if (pendingNavRequests.size > 0 &&
+			event.target.closest?.('[data-deployment-list]')) {
+			event.preventDefault();
+		}
+		return;
+	}
+	if (!event.defaultPrevented) {
+		trackNavRequest(event.detail.xhr);
+		const elt = event.detail.elt;
+		restoreSubnavFocus = Boolean(
+			elt?.closest?.('[data-project-subnav]') &&
+			document.activeElement?.closest?.('[data-project-subnav]')
+		);
+	}
+	const menus = [...document.querySelectorAll('#app-navbar details[open], [data-project-subnav] details[open]')];
 	const focusedMenu = menus.find((menu) => menu.contains(document.activeElement));
 	for (const menu of menus) menu.open = false;
 	focusedMenu?.querySelector(':scope > summary')?.focus({ preventScroll: true });
 });
 
+function setFilterError(message) {
+	const el = document.getElementById('deployment-filter-error');
+	if (!el) return;
+	el.textContent = message;
+	el.hidden = !message;
+}
+
 document.addEventListener('htmx:afterSwap', (event) => {
-	if (event.target.id === 'page-content' &&
-		isBoostedRequest(event.detail.requestConfig)) {
-		document.getElementById('page-content')?.focus({ preventScroll: true });
+	if (event.target.id === 'deployments-content') { setFilterError(''); return; }
+	if (event.target.id !== 'page-content' || !isBoostedRequest(event.detail.requestConfig)) return;
+	const keepTab = restoreSubnavFocus;
+	restoreSubnavFocus = false;
+	const hasHeaderSave = document.querySelector('#project-settings-panel, form[action$="/notifications"]');
+	if (keepTab && !hasHeaderSave) {
+		const activeTab = document.querySelector('[data-project-subnav] [aria-current="page"]');
+		if (activeTab) { activeTab.focus({ preventScroll: true }); return; }
+	}
+	document.getElementById('page-content')?.focus({ preventScroll: true });
+});
+document.addEventListener('htmx:afterRequest', (event) => {
+	if (event.detail?.successful) return;
+	if (isBoostedRequest(event.detail?.requestConfig)) restoreSubnavFocus = false;
+	else if (event.target?.closest?.('#deployment-filters') && event.detail?.xhr?.status >= 400) {
+		setFilterError('Could not refresh deployments. Showing previous results.');
 	}
 });
 document.addEventListener('htmx:beforeSwap', handleBoostedError);
+document.addEventListener('htmx:sendError', (event) => {
+	if (isBoostedRequest(event.detail?.requestConfig)) {
+		restoreSubnavFocus = false;
+		handleBoostedSendError(event);
+		return;
+	}
+	if (event.target?.closest?.('#deployment-filters')) {
+		const msg = 'Could not refresh deployments. Showing previous results.';
+		setFilterError(msg);
+		window.showToast(msg, 'error', event.detail.elt);
+	}
+});
+document.addEventListener('htmx:historyCacheMiss', (event) => {
+	htmx.trigger(document.body, 'htmx:abort');
+	trackNavRequest(event.detail?.xhr);
+});
 document.addEventListener('htmx:historyCacheMissLoadError', (event) => {
 	const redirect = event.detail.xhr.getResponseHeader('HX-Redirect');
 	if (redirect) location.replace(redirect);
@@ -872,41 +933,91 @@ Alpine.data('runbookEditor', () => ({
 	destroy() { this.$refs.stepDialog?.close(); },
 }));
 
-Alpine.data('projectMenu', () => ({
-	closingAnimation: null,
-	open() {
-		this.closingAnimation?.cancel();
-		this.closingAnimation = null;
-		this.alignWithNavbar();
-		this.$refs.menu.showModal();
+const setFade = (el, attr, on) => el && (on ? el.setAttribute(attr, '') : el.removeAttribute(attr));
+
+Alpine.data('projectSubnav', () => ({
+	_ro: null,
+	_ptr: false,
+	_lastW: 0,
+	init() {
+		this.$nextTick(() => {
+			const strip = this.$el.querySelector('[data-project-subnav-tabs]');
+			if (!strip) return;
+			this._lastW = strip.clientWidth;
+			this.scrollActive();
+			this.updateFades();
+			strip.addEventListener('scroll', () => this.updateFades(), { passive: true });
+			this.$refs.more?.querySelector('[data-project-more-scroll]')
+				?.addEventListener('scroll', () => this.updateMenuFade(), { passive: true });
+			if (typeof ResizeObserver !== 'undefined') {
+				this._ro = new ResizeObserver(() => {
+					if (strip.clientWidth !== this._lastW) {
+						this._lastW = strip.clientWidth;
+						this.scrollActive();
+					}
+					this.updateFades();
+					this.updateMenuFade();
+				});
+				this._ro.observe(strip);
+			}
+		});
 	},
-	alignWithNavbar() {
-		const bottom = document.getElementById('app-navbar').getBoundingClientRect().bottom;
-		this.$refs.menu.style.setProperty('--project-menu-top', `${Math.max(0, bottom)}px`);
+	destroy() { this._ro?.disconnect(); },
+	scrollActive() {
+		const strip = this.$el.querySelector('[data-project-subnav-tabs]');
+		const active = strip?.querySelector('[aria-current="page"]');
+		if (!strip || !active) return;
+		const left = active.offsetLeft - strip.offsetLeft;
+		const right = left + active.offsetWidth;
+		if (left < strip.scrollLeft + 36) strip.scrollLeft = Math.max(0, left - 36);
+		else if (right > strip.scrollLeft + strip.clientWidth - 36) strip.scrollLeft = right - strip.clientWidth + 36;
 	},
-	close() {
-		const dialog = this.$refs.menu;
-		if (!dialog.open || this.closingAnimation) return;
-		if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
-			dialog.close();
-			return;
-		}
-		const panel = dialog.querySelector('.project-menu-panel');
-		this.closingAnimation = panel.animate([
-			{ transform: getComputedStyle(panel).transform },
-			{ transform: 'translateX(100%)' },
-		], { duration: 180, easing: 'ease-in' });
-		this.closingAnimation.addEventListener('finish', () => {
-			this.closingAnimation = null;
-			dialog.close();
-		}, { once: true });
+	updateFades() {
+		const s = this.$el.querySelector('[data-project-subnav-tabs]');
+		if (!s) return;
+		const max = s.scrollWidth - s.clientWidth;
+		setFade(s, 'data-fade-left', max > 2 && s.scrollLeft > 2);
+		setFade(s, 'data-fade-right', max > 2 && s.scrollLeft < max - 2);
 	},
-	closeForLink(event) {
-		if (event.target.closest('a')) this.close();
+	updateMenuFade() {
+		const p = this.$refs.more?.querySelector('[data-project-more-scroll]');
+		setFade(p, 'data-menu-fade-bottom', Boolean(this.$refs.more?.open && p && p.scrollHeight - p.clientHeight > 2 && p.scrollTop < p.scrollHeight - p.clientHeight - 2));
 	},
-	destroy() {
-		this.closingAnimation?.cancel();
-		this.$refs.menu.close();
+	onMenuToggle() { this.$nextTick(() => this.updateMenuFade()); },
+	onMenuPointerDown() { this._ptr = true; setTimeout(() => { this._ptr = false; }, 0); },
+	close(restore) {
+		const m = this.$refs.more;
+		if (!m?.open) return;
+		m.open = false;
+		if (restore) this.$nextTick(() => m.querySelector(':scope > summary')?.focus());
+	},
+	closeOnEscape(e) {
+		if (!this.$refs.more?.open || document.querySelector('dialog[open]')) return;
+		e.preventDefault(); e.stopPropagation(); this.close(true);
+	},
+	closeOnFocusOut(e) {
+		const m = this.$refs.more;
+		if (!m?.open || (e.relatedTarget && m.contains(e.relatedTarget)) || (!e.relatedTarget && this._ptr)) return;
+		this.close(false);
+	},
+	onMenuKeydown(e) {
+		const m = this.$refs.more;
+		const keys = ['ArrowDown', 'ArrowUp', 'Home', 'End'];
+		if (!m?.open || !keys.includes(e.key)) return;
+		const items = [...m.querySelectorAll('a')].filter((a) => a.offsetParent !== null);
+		if (!items.length) return;
+		e.preventDefault();
+		const idx = items.indexOf(document.activeElement);
+		if (e.key === 'Home') { items[0].focus(); return; }
+		if (e.key === 'End') { items[items.length - 1].focus(); return; }
+		const step = e.key === 'ArrowDown' ? 1 : -1;
+		items[idx === -1 ? (step > 0 ? 0 : items.length - 1) : (idx + step + items.length) % items.length].focus();
+	},
+	closeOutside(e) {
+		if (this.$refs.more?.open && e.target instanceof Element && !this.$refs.more.contains(e.target)) this.close(false);
+	},
+	closeForLink(e) {
+		if (e.target instanceof Element && e.target.closest('a')) this.close(false);
 	},
 }));
 

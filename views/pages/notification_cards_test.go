@@ -63,7 +63,11 @@ func checkNotificationCards(t *testing.T, role string, configured bool) {
 			t.Fatal(err)
 		}
 		body := output.String()
-		if strings.Count(body, "not configured") != wantUnconfigured {
+		wantText := "Not configured."
+		if role == "viewer" {
+			wantText = "not configured"
+		}
+		if strings.Count(body, wantText) != wantUnconfigured {
 			t.Fatal("cards lost configured status display")
 		}
 		if strings.Contains(body, "secret-card-value") ||
@@ -95,8 +99,12 @@ func checkNotificationCardControls(
 		}
 		return
 	}
+	wantClear := 0
+	if configured {
+		wantClear = 3
+	}
 	if strings.Count(body, `type="password"`) != 3 ||
-		strings.Count(body, `name="clear_`) != 3 {
+		strings.Count(body, `name="clear_`) != wantClear {
 		t.Fatal("writer cards lost blank credential or explicit clear controls")
 	}
 	for _, field := range []string{"notify_emails", "gotify_url"} {

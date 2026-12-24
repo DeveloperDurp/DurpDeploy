@@ -1,0 +1,188 @@
+package pages
+
+import (
+	"durpdeploy/internal/db"
+	"fmt"
+)
+
+func releaseIDFromPtr(r *db.Release) int64 {
+	if r == nil {
+		return 0
+	}
+	return r.ID
+}
+
+func releaseQueryForID(releaseID int64) string {
+	if releaseID > 0 {
+		return fmt.Sprintf("?release_id=%d", releaseID)
+	}
+	return ""
+}
+
+func promotedMoreTab(base, active string, canWrite bool) (string, string, bool) {
+	switch active {
+	case "credentials":
+		return base + "/credentials", "Credentials", true
+	case "packages":
+		return base + "/package-repository", "Packages", true
+	case "argocd":
+		return base + "/argocd", "ArgoCD", true
+	case "runbooks":
+		return base + "/runbooks", "Runbooks", true
+	case "schedules":
+		return base + "/schedules", "Schedules", canWrite
+	case "notifications":
+		return base + "/notifications", "Notifications", true
+	case "save-template":
+		return base + "/project-templates/new", "Save as Template", canWrite
+	case "edit":
+		if canWrite {
+			return base + "/edit", "Edit Project", true
+		}
+		return base + "/edit#project-members", "Members", true
+	default:
+		return "", "", false
+	}
+}
+
+func hasHiddenActiveMoreItem(active string, canWrite bool) bool {
+	return !canWrite && (active == "schedules" || active == "save-template")
+}
+
+templ ProjectSubNav(projectID int64, active string, releaseQuery string) {
+	{{ base := fmt.Sprintf("/projects/%d", projectID)
+	   canWrite := CanWrite(ctx)
+	   promotedHref, promotedLabel, hasPromoted := promotedMoreTab(base, active, canWrite)
+	   moreCurrent := hasHiddenActiveMoreItem(active, canWrite) }}
+	<nav
+		aria-label="Project sections"
+		data-project-subnav
+		x-data="projectSubnav"
+		@keydown.escape.window="closeOnEscape($event)"
+		@click.window="closeOutside($event)"
+		class="project-subnav"
+		hx-boost="true"
+		hx-target="#page-content"
+		hx-select="#page-content"
+		hx-select-oob="#app-navbar"
+		hx-swap="outerHTML show:window:top"
+		hx-sync="body:replace"
+		hx-indicator="#navigation-loading"
+	>
+		<div class="project-subnav-tabs" data-project-subnav-tabs>
+			@projectSubNavTab(base, "Overview", active == "overview")
+			@projectSubNavTab(base+"/releases", "Releases", active == "releases")
+			@ProjectSubNavRolloutsTab(projectID, active == "rollouts", releaseQuery, false)
+			@projectSubNavTab(base+"/steps-page", "Steps", active == "steps")
+			@projectSubNavTab(base+"/variables", "Variables", active == "variables")
+			<div class="flex items-stretch shrink-0 md:min-w-[9.5rem]">
+				if hasPromoted {
+					@projectSubNavTab(promotedHref, promotedLabel, true)
+				} else {
+					@projectSubNavTab(base+"/deployments", "Deployments", active == "deployments")
+				}
+			</div>
+		</div>
+		<details
+			x-ref="more"
+			data-project-more
+			class="dropdown dropdown-end lg:dropdown-start shrink-0 relative"
+			@focusout="closeOnFocusOut($event)"
+			@keydown="onMenuKeydown($event)"
+			@toggle="onMenuToggle()"
+			@pointerdown="onMenuPointerDown()"
+		>
+			<summary
+				class={ "project-subnav-tab project-subnav-more", templ.KV("project-subnav-tab-active", moreCurrent) }
+				if moreCurrent {
+					data-active="true"
+					aria-current="page"
+				}
+				aria-label="More project sections"
+			>
+				<span class="inline-flex flex-col items-center" data-label="More">More</span><span aria-hidden="true">▾</span>
+			</summary>
+			<div
+				class="dropdown-content project-subnav-menu bg-base-200 border border-base-content/15 rounded-box z-50 mt-1 w-64 max-w-[calc(100vw-2rem)] overflow-hidden shadow-xl"
+				@click="closeForLink($event)"
+			>
+				<div data-project-more-scroll class="project-subnav-menu-scroll max-h-[min(28rem,calc(100dvh-10rem))] overflow-y-auto p-2">
+				<ul class="menu w-full p-0">
+					if active != "overview" {
+						<li class="md:hidden"><a href={ templ.SafeURL(base) }>Overview</a></li>
+					}
+					if active != "releases" {
+						<li class="md:hidden"><a href={ templ.SafeURL(base + "/releases") }>Releases</a></li>
+					}
+					if active != "rollouts" {
+						<li class="md:hidden"><a href={ templ.SafeURL(base + "/rollouts" + releaseQuery) }>Rollouts</a></li>
+					}
+					if active != "steps" {
+						<li class="md:hidden"><a href={ templ.SafeURL(base + "/steps-page") }>Steps</a></li>
+					}
+					if active != "variables" {
+						<li class="md:hidden"><a href={ templ.SafeURL(base + "/variables") }>Variables</a></li>
+					}
+					<li class="md:hidden my-1 border-t border-base-content/15" aria-hidden="true"></li>
+					if hasPromoted {
+						@projectSubNavMoreItem(base+"/deployments", "Deployments", false)
+					} else if active != "deployments" {
+						<li class="md:hidden"><a href={ templ.SafeURL(base + "/deployments") }>Deployments</a></li>
+					}
+					if active != "packages" {
+						@projectSubNavMoreItem(base+"/package-repository", "Packages", false)
+					}
+					if active != "argocd" {
+						@projectSubNavMoreItem(base+"/argocd", "ArgoCD", false)
+					}
+					if active != "runbooks" {
+						@projectSubNavMoreItem(base+"/runbooks", "Runbooks", false)
+					}
+					if canWrite && active != "schedules" {
+						@projectSubNavMoreItem(base+"/schedules", "Schedules", false)
+					}
+					<li class="my-1 border-t border-base-content/15" aria-hidden="true"></li>
+					if active != "credentials" {
+						@projectSubNavMoreItem(base+"/credentials", "Credentials", false)
+					}
+					if active != "notifications" {
+						@projectSubNavMoreItem(base+"/notifications", "Notifications", false)
+					}
+					if canWrite {
+						if active != "save-template" {
+							@projectSubNavMoreItem(base+"/project-templates/new", "Save as Template", false)
+						}
+						if active != "edit" {
+							@projectSubNavMoreItem(base+"/edit", "Edit Project", false)
+						}
+					} else if active != "edit" {
+						@projectSubNavMoreItem(base+"/edit#project-members", "Members", false)
+					}
+				</ul>
+				if !canWrite {
+					<p class="mt-2 border-t border-base-content/15 px-3 pt-2 pb-1 text-sm text-base-content/80">Settings are read-only. Maintainer or Admin access is required to change them.</p>
+				}
+				</div>
+			</div>
+		</details>
+	</nav>
+}
+
+templ ProjectSubNavRolloutsTab(projectID int64, active bool, releaseQuery string, outOfBand bool) {
+	<a
+		id="project-subnav-rollouts"
+		href={ templ.SafeURL(fmt.Sprintf("/projects/%d/rollouts", projectID) + releaseQuery) }
+		data-label="Rollouts"
+		class={ "project-subnav-tab", templ.KV("project-subnav-tab-active", active) }
+		if active { aria-current="page" }
+		if outOfBand { hx-swap-oob="outerHTML" }
+	>Rollouts</a>
+}
+
+templ projectSubNavTab(href, label string, active bool) {
+	<a href={ templ.SafeURL(href) } data-label={ label } class={ "project-subnav-tab", templ.KV("project-subnav-tab-active", active) } if active { aria-current="page" }>{ label }</a>
+}
+
+templ projectSubNavMoreItem(href, label string, active bool) {
+	<li><a href={ templ.SafeURL(href) } class={ templ.KV("menu-active", active) } if active { aria-current="page" }>{ label }</a></li>
+}

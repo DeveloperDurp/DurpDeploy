@@ -162,14 +162,21 @@ func (f permissionGuidanceFixture) checkReadOnlyGuidance(
 			),
 		)
 		document := dashboardDocument(t, page)
-		globalHelp := dashboardElements(document, "href", "/admin/users")
-		projectHelp := dashboardElements(
-			document,
-			"href",
-			path+"/edit#project-members",
-		)
-		if (len(globalHelp) > 0) != !roles.AtLeast(global, "maintainer") ||
-			(len(projectHelp) > 0) != !roles.AtLeast(
+		helpBlocks := dashboardElements(document, "data-permission-help", "")
+		hasGlobalHelp := false
+		hasProjectHelp := false
+		for _, block := range helpBlocks {
+			if len(dashboardElements(block, "href", "/admin/users")) > 0 {
+				hasGlobalHelp = true
+			}
+			if len(
+				dashboardElements(block, "href", path+"/edit#project-members"),
+			) > 0 {
+				hasProjectHelp = true
+			}
+		}
+		if hasGlobalHelp != !roles.AtLeast(global, "maintainer") ||
+			hasProjectHelp != !roles.AtLeast(
 				actor.member,
 				"maintainer",
 			) {

@@ -111,13 +111,7 @@ type ReleaseView struct {
 }
 
 templ ReleasesPage(project db.Project, releases []ReleaseView, currentPath string, argoLinked string) {
-	@layouts.Base("Releases", currentPath) {
-		@components.Breadcrumbs([]components.Crumb{
-			{Label: "Home", Href: "/"},
-			{Label: "Projects", Href: "/projects"},
-			{Label: project.Name, Href: fmt.Sprintf("/projects/%d", project.ID)},
-			{Label: "Releases"},
-		})
+	@layouts.Base("Releases — "+project.Name, currentPath) {
 		@ReleasesFragment(project, releases, argoLinked)
 	}
 }
@@ -125,9 +119,8 @@ templ ReleasesPage(project db.Project, releases []ReleaseView, currentPath strin
 templ ReleasesFragment(project db.Project, releases []ReleaseView, argoLinked string) {
 	<div class="space-y-6" x-data="formDialogHost" x-on:htmx:after-settle.camel="afterSettle" x-on:htmx:before-swap.camel="beforeSwap">
 		<div class="page-header">
-			<h1 class="text-3xl font-bold">Releases — { project.Name }</h1>
+			<h1 class="text-3xl font-bold">{ project.Name }</h1>
 			<div class="flex flex-wrap gap-2">
-				<a class="btn btn-outline btn-sm" href={ fmt.Sprintf("/projects/%d/rollouts", project.ID) }>Rollouts</a>
 				if CanWrite(ctx) {
 					{{ newPath := fmt.Sprintf("/projects/%d/releases/new", project.ID) }}
 					<a
@@ -142,13 +135,9 @@ templ ReleasesFragment(project db.Project, releases []ReleaseView, argoLinked st
 						class="btn btn-primary"
 					>New Release</a>
 				}
-				if argoLinked != "" {
-					<a href={ fmt.Sprintf("/projects/%d", project.ID) } class="btn btn-ghost btn-sm" hx-boost="false">Back to project</a>
-				} else {
-					<a href={ fmt.Sprintf("/projects/%d", project.ID) } class="btn btn-ghost btn-sm" x-data="backNavigation" @click="back">Back</a>
-				}
 			</div>
 		</div>
+		@ProjectSubNav(project.ID, "releases", "")
 		<div id="releases-content">
 			if argoLinked != "" {
 				@ArgoReleaseContextLoader(project.ID, 0)
@@ -192,7 +181,7 @@ templ ReleasesTable(project db.Project, releases []ReleaseView) {
 		<tbody>
 			if len(releases) == 0 {
 				<tr>
-					<td colspan="3" class="text-gray-500 italic text-center py-4">No releases yet.</td>
+					<td colspan="3" class="text-base-content/75 italic text-center py-4">No releases yet.</td>
 				</tr>
 			} else {
 				for _, rv := range releases {
@@ -243,7 +232,7 @@ templ ReleaseDetail(project db.Project, release db.Release, variables []db.Relea
 		<div class="page-header max-lg:!grid-cols-1">
 			<div class="min-w-0">
 				<h1 class="text-3xl font-bold break-words">Release { release.Version }</h1>
-				<p class="text-gray-400">Project: { project.Name }</p>
+				<p class="text-base-content/75">Project: { project.Name }</p>
 			</div>
 			<div class="flex flex-wrap shrink-0 gap-2">
 				if CanDeploy(ctx) {
@@ -288,6 +277,7 @@ templ ReleaseDetail(project db.Project, release db.Release, variables []db.Relea
 				}
 			</div>
 		</div>
+		@ProjectSubNav(project.ID, "releases", releaseQueryForID(release.ID))
 		<div id="release-refresh-error" role="alert"></div>
 		if argoLinked {
 			<p class="text-sm" role="note">Refresh saved values updates DurpDeploy steps, variables, and any attached package.</p>
@@ -324,7 +314,7 @@ templ ReleaseDetail(project db.Project, release db.Release, variables []db.Relea
 				<tbody class="block md:table-row-group">
 					if len(parseReleaseSteps(release.StepsJson)) == 0 {
 						<tr>
-							<td colspan="4" class="text-gray-500 italic text-center py-4">No steps in this release.</td>
+							<td colspan="4" class="text-base-content/75 italic text-center py-4">No steps in this release.</td>
 						</tr>
 					} else {
 						for index, step := range parseReleaseSteps(release.StepsJson) {
@@ -404,7 +394,7 @@ templ ReleaseDetail(project db.Project, release db.Release, variables []db.Relea
 				<tbody>
 					if len(variables) == 0 {
 						<tr>
-							<td colspan="3" class="text-gray-500 italic text-center py-4">No variables in this release.</td>
+							<td colspan="3" class="text-base-content/75 italic text-center py-4">No variables in this release.</td>
 						</tr>
 					} else {
 						for index, v := range variables {
@@ -412,11 +402,11 @@ templ ReleaseDetail(project db.Project, release db.Release, variables []db.Relea
 								<td class="font-medium break-all whitespace-normal" data-release-variable-name data-release-variable-index={ strconv.Itoa(index) }>{ v.Name }</td>
 								<td class="truncate">
 									if v.Secret != 0 {
-										<span class="text-gray-500 italic">••••••••</span>
+										<span class="text-base-content/75 italic">••••••••</span>
 									} else if v.Value.Valid {
 										{ v.Value.String }
 									} else {
-										<span class="text-gray-500 italic">(empty)</span>
+										<span class="text-base-content/75 italic">(empty)</span>
 									}
 								</td>
 								<td class="truncate">
@@ -427,7 +417,7 @@ templ ReleaseDetail(project db.Project, release db.Release, variables []db.Relea
 											}
 										}
 									} else {
-										<span class="text-gray-500">Unscoped</span>
+										<span class="text-base-content/75">Unscoped</span>
 									}
 								</td>
 							</tr>

@@ -22,6 +22,11 @@ func TestBackNavigationBrowserE2E(t *testing.T) {
 		"/api/v1/deployments/%d", deployment.ID,
 	), nil, 200)
 	detail := fmt.Sprintf("/deployments/%d", deployment.ID)
+	scopedDetail := fmt.Sprintf(
+		"/projects/%d/deployments/%d",
+		f.project.ID,
+		deployment.ID,
+	)
 	for _, previous := range []string{
 		"/deployments?status=succeeded&limit=20&offset=0",
 		fmt.Sprintf("/projects/%d/releases/%d", f.project.ID, release.ID),
@@ -32,13 +37,14 @@ func TestBackNavigationBrowserE2E(t *testing.T) {
 			if strings.HasPrefix(previous, "/deployments") {
 				browser.evaluate(t, fmt.Sprintf(
 					`document.querySelector('a[href=%q]').click(); true`,
-					detail,
+					scopedDetail,
 				))
-				browser.waitBackTestURL(t, f.baseURL+detail)
+				browser.waitBackTestURL(t, f.baseURL+scopedDetail)
+				browser.evaluate(t, "history.back(); true")
 			} else {
 				browser.navigateBackTest(t, f.baseURL+detail)
+				browser.clickBackTest(t)
 			}
-			browser.clickBackTest(t)
 			// Then: Back restores the exact entry URL, including filters.
 			browser.waitBackTestURL(t, f.baseURL+previous)
 		})

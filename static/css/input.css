@@ -46,6 +46,12 @@
 
 #navigation-loading.htmx-request {
   display: block;
+  opacity: 0;
+  animation: navigation-loading-reveal 120ms ease-out 180ms forwards;
+}
+
+@keyframes navigation-loading-reveal {
+  to { opacity: 1; }
 }
 
 #navigation-loading::before {
@@ -63,6 +69,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  #navigation-loading.htmx-request {
+    animation: navigation-loading-reveal 0s 180ms forwards;
+  }
   #navigation-loading::before {
     animation: none;
     width: 100%;
@@ -145,7 +154,7 @@
   color-scheme: light;
   --color-primary: oklch(49.12% 0.3096 275.75);
   --color-primary-content: oklch(89.824% 0.06192 275.75);
-  --color-secondary: oklch(69.71% 0.329 342.55);
+  --color-secondary: oklch(50% 0.25 342.55);
   --color-secondary-content: oklch(98.71% 0.0106 342.55);
   --color-accent: oklch(76.76% 0.184 183.61);
   --color-accent-content: oklch(15.352% 0.0368 183.61);
@@ -665,11 +674,11 @@ html:has(#home-deployments)::view-transition-group(*) {
     bottom: auto;
     height: var(--dialog-viewport-height, 100dvh);
   }
-  dialog.modal:not(.project-menu-dialog) > .modal-box {
+  dialog.modal > .modal-box {
     max-height: var(--dialog-viewport-height, 100dvh);
   }
   @media (width >= 40rem) {
-    dialog.modal:not(.project-menu-dialog) > .modal-box {
+    dialog.modal > .modal-box {
       max-height: calc(var(--dialog-viewport-height, 100dvh) - 5em);
     }
   }
@@ -697,31 +706,56 @@ html:has(#home-deployments)::view-transition-group(*) {
   [data-theme="light"] .tf-diff-remove {
     background-color: color-mix(in oklab, var(--color-error) 12%, transparent);
   }
-  dialog.project-menu-dialog {
-    top: max(var(--project-menu-top), var(--dialog-viewport-top, 0px));
-    height: calc(var(--dialog-viewport-height, 100dvh) - max(0px, var(--project-menu-top) - var(--dialog-viewport-top, 0px)));
-    align-items: stretch;
-    justify-items: end;
-    padding: 0;
+  .project-subnav {
+    @apply border-b border-base-300 mb-6 flex items-stretch gap-1;
   }
-  .project-menu-panel {
-    @apply w-96 max-w-[calc(100vw-1rem)] h-full max-h-full rounded-none p-0;
-    translate: none;
-    scale: 1;
-    transition: none;
+  .project-subnav-tabs {
+    @apply flex items-stretch gap-1 overflow-x-auto min-w-0 flex-1 md:flex-none;
+    scrollbar-width: none;
+    scroll-padding-inline: 0.75rem;
   }
-  .project-menu-panel .menu a {
-    @apply min-h-12;
+  @media (max-width: 47.999rem) {
+    .project-subnav-tabs[data-fade-right]:not([data-fade-left]) { mask-image: linear-gradient(to right, #000 calc(100% - 2rem), transparent); }
+    .project-subnav-tabs[data-fade-left]:not([data-fade-right]) { mask-image: linear-gradient(to right, transparent, #000 2rem); }
+    .project-subnav-tabs[data-fade-left][data-fade-right] { mask-image: linear-gradient(to right, transparent, #000 2rem, #000 calc(100% - 2rem), transparent); }
   }
-  .project-menu-dialog[open] .project-menu-panel {
-    animation: project-menu-enter 200ms ease-out;
+  .project-subnav-tabs::-webkit-scrollbar,
+  .project-subnav-more::-webkit-details-marker { display: none; }
+  .project-subnav-tab {
+    @apply inline-flex flex-col items-center justify-center px-3 min-h-11 md:min-h-10 text-sm font-medium whitespace-nowrap border-b-2 border-transparent text-base-content/75 transition-colors shrink-0 cursor-pointer select-none;
   }
-  @keyframes project-menu-enter {
-    from { transform: translateX(100%); }
-    to { transform: translateX(0); }
+  .project-subnav-tab[data-label]::after,
+  .project-subnav-more [data-label]::after {
+    content: attr(data-label) / "";
+    @apply h-0 overflow-hidden invisible font-semibold select-none pointer-events-none;
+  }
+  .project-subnav-tab:hover { @apply text-base-content border-base-content/30; }
+  .project-subnav-tab:focus-visible { @apply outline-2 outline-offset-[-2px] outline-primary rounded-sm; }
+  .project-subnav-tab-active,
+  .project-subnav-tab-active:hover { @apply text-base-content font-semibold border-primary; }
+  .project-subnav-more { list-style: none; flex-direction: row; gap: 0.375rem; }
+  .project-subnav-menu .menu a { @apply min-h-11 lg:min-h-9; }
+  .project-subnav-menu .menu a:focus-visible { @apply outline-2 outline-solid outline-offset-[-2px] outline-primary rounded-sm; }
+  .project-subnav-menu-scroll[data-menu-fade-bottom]:not(:has(a:focus-visible)) {
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 2.25rem), transparent);
+  }
+  [data-theme="light"] :is([data-environment-release-update], .project-env-body) .text-info { color: #075985; }
+  .page-header:has(+ [data-project-subnav]) { @apply mb-3; }
+  html { scroll-behavior: smooth; }
+  @keyframes page-content-enter {
+    from { opacity: .6; }
+    to { opacity: 1; }
+  }
+  #page-content > #form-container:not(:has([data-project-subnav])) {
+    animation: page-content-enter 180ms ease-out;
+  }
+  #page-content [data-project-subnav] ~ :not([data-argocd-status]):not(#rollout-status-panel) {
+    animation: page-content-enter 180ms ease-out;
   }
   @media (prefers-reduced-motion: reduce) {
-    .project-menu-dialog[open] .project-menu-panel { animation: none; }
+    html { scroll-behavior: auto; }
+    #page-content > #form-container:not(:has([data-project-subnav])),
+    #page-content [data-project-subnav] ~ :not([data-argocd-status]):not(#rollout-status-panel) { animation: none; }
   }
   .home-deployment-link::after {
     content: "";
@@ -761,7 +795,7 @@ html:has(#home-deployments)::view-transition-group(*) {
     @apply grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_auto] items-start gap-4 mb-6;
   }
   .page-header > :not(:first-child) {
-    @apply justify-self-end;
+    @apply justify-self-start md:justify-self-end;
   }
   .page-header .btn {
     @apply min-h-8 h-8 px-3 text-sm;
@@ -797,6 +831,7 @@ html:has(#home-deployments)::view-transition-group(*) {
 
   .deployment-fields dd { min-width: 0; overflow-wrap: anywhere; }
   [x-data="deploymentList"] > .page-header { margin-bottom: .5rem; }
+  [x-data="deploymentList"] > .page-header:has(+ [data-project-subnav]) { margin-bottom: .75rem; }
   .deployment-fields .badge { overflow-wrap: normal; word-break: normal; }
   @media (max-width: 47.999rem) {
     .home-deployment-link::after { border-radius: var(--radius-box); }

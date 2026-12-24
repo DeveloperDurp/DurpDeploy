@@ -102,20 +102,26 @@ func TestConfirmationKeyboardBrowserE2E(t *testing.T) {
 			t,
 			fmt.Sprintf("%s/projects/%d", f.server.URL, project.ID),
 		)
+		b.wait(
+			t,
+			`!document.querySelector('#project-menu-dialog') && !!document.querySelector('[data-project-more] > summary')`,
+		)
 		b.evaluate(
 			t,
-			`document.querySelector('[aria-controls="project-menu-dialog"]').click(); true`,
+			`document.querySelector('[data-project-more] > summary').click(); true`,
 		)
 		b.wait(
 			t,
-			`document.querySelector('#project-menu-dialog').matches(':modal')`,
+			`document.querySelector('[data-project-more]').open`,
 		)
-		assertDialogKeyboardBounds(t, b, "#project-menu-dialog")
-		b.evaluate(
+		b.call(t, "Input.dispatchKeyEvent", map[string]any{
+			"type": "keyDown", "key": "Escape", "code": "Escape",
+			"windowsVirtualKeyCode": 27,
+		}, &struct{}{})
+		b.wait(
 			t,
-			`document.querySelector('#project-menu-dialog button[aria-label="Close project menu"]').click(); true`,
+			`!document.querySelector('[data-project-more]').open && document.activeElement === document.querySelector('[data-project-more] > summary')`,
 		)
-		b.wait(t, `!document.querySelector('#project-menu-dialog').open`)
 	}
 	credentials, err := f.h.repo.Queries.ListWebAuthnCredentialsByUserID(
 		t.Context(),

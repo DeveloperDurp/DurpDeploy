@@ -503,9 +503,12 @@ func TestArgoPackageOnboardingBrowserE2E(t *testing.T) {
 	browser.wait(t, `!!document.querySelector('[data-project-form]')`)
 	if string(browser.evaluate(
 		t,
-		`document.querySelectorAll('[data-project-form] a[href$="/argocd"]').length`,
-	)) != "0" {
-		t.Fatal("Edit Project duplicates ArgoCD navigation")
+		`(() => {
+ const links = [...document.querySelectorAll('[data-project-form] a[href$="/argocd"]')];
+ return links.length === 1 && !!links[0].closest('[data-project-more]');
+})()`,
+	)) != "true" {
+		t.Fatal("Edit Project duplicates ArgoCD navigation outside More")
 	}
 	browser.screenshot(t, "argocd-project-edit-menu-only")
 	browser.call(
@@ -556,7 +559,7 @@ func TestArgoPackageOnboardingBrowserE2E(t *testing.T) {
 		"argocd-new-application-target-menu",
 	)
 	clickArgoDeployBrowser(t, browser,
-		`[data-argocd-status] a[aria-label="Back to project"]`)
+		`[data-project-subnav-tabs] a`)
 	browser.wait(t, fmt.Sprintf(`!!document.querySelector(%q)`,
 		argoProjectDeployLink))
 	clickArgoDeployBrowser(t, browser, argoProjectDeployLink)
@@ -917,7 +920,16 @@ func reprepareArgoAfterReleaseRefreshBrowser(
 	)
 	browser.wait(
 		t,
-		`document.body.innerText.includes('changed') && !location.pathname.startsWith('/deployments/')`,
+		fmt.Sprintf(
+			`document.body.innerText.includes('changed') && !location.pathname.startsWith('/deployments/') &&
+			document.querySelector('[data-project-subnav-tabs] a[href="/projects/%d/argocd"]')?.getAttribute('aria-current') === 'page' &&
+			!document.querySelector('[data-project-more] a[href="/projects/%d/argocd"]') &&
+			!!document.querySelector('[data-project-subnav] a[href="/projects/%d/rollouts?release_id=%s"]')`,
+			f.project.ID,
+			f.project.ID,
+			f.project.ID,
+			reviewedRelease,
+		),
 	)
 	if a, b := upstream.ManagedWrites(); a != 0 || b != 0 ||
 		upstream.Posts() != 0 {

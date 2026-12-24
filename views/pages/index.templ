@@ -85,7 +85,7 @@ templ HomeDeploymentTable(items []DeploymentListItem, withActions bool) {
 					<td class="col-span-2 min-w-0 break-all">
 						<span class="block md:hidden text-xs opacity-70 mb-1">Project</span>
 						<a
-							href={ "/deployments/" + strconv.FormatInt(item.Deployment.ID, 10) }
+							href={ templ.SafeURL(deploymentDetailURL(item.ProjectID, item.Deployment.ID)) }
 							class="home-deployment-link link flex items-center min-h-11 md:min-h-0 md:block font-semibold md:font-normal md:truncate"
 							aria-label={ "Open deployment #" + strconv.FormatInt(item.Deployment.ID, 10) + ": " + item.ProjectName + " / " + item.ReleaseVersion + " / " + item.EnvironmentName }
 						>
@@ -125,7 +125,7 @@ templ HomeDeploymentTable(items []DeploymentListItem, withActions bool) {
 templ HomeDeploymentActions(item DeploymentListItem) {
 	<div class="text-right max-md:text-left max-md:mt-1">
 		if item.Deployment.Status == "awaiting_artifact_approval" {
-			<a class="btn btn-xs btn-warning whitespace-nowrap" href={ fmt.Sprintf("/deployments/%d", item.Deployment.ID) }>Review artifact</a>
+			<a class="btn btn-xs btn-warning whitespace-nowrap" href={ templ.SafeURL(deploymentDetailURL(item.ProjectID, item.Deployment.ID)) }>Review artifact</a>
 		}
 		if item.Deployment.Status == "pending_approval" && CanManageAgents(ctx) {
 			<button

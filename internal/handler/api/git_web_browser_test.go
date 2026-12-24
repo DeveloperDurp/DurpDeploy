@@ -60,15 +60,15 @@ func TestGitStepsBrowserE2E(t *testing.T) {
 	browser.navigateBackTest(t, server.URL+project)
 	browser.evaluate(
 		t,
-		`document.querySelector('[aria-controls="project-menu-dialog"]').click(); true`,
+		`document.querySelector('[data-project-more] > summary').click(); true`,
 	)
-	browser.wait(t, `document.querySelector('#project-menu-dialog')?.open`)
-	browser.wait(t, `![...document.querySelectorAll('#project-menu-dialog a')]
+	browser.wait(t, `document.querySelector('[data-project-more]')?.open`)
+	browser.wait(t, `![...document.querySelectorAll('[data-project-subnav] a')]
 		.some(link => link.textContent.trim() === 'Git Steps')`)
-	browser.screenshot(t, "project-menu-settings")
+	browser.screenshot(t, "project-more-settings")
 	browser.evaluate(
 		t,
-		`document.querySelector('#project-menu-dialog a[href$="/edit"]').click(); true`,
+		`document.querySelector('[data-project-more] a[href$="/edit"]').click(); true`,
 	)
 	browser.waitBackTestURL(t, edit)
 	browser.wait(t, `document.querySelector('#git-steps')?.open === false`)
