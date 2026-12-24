@@ -49,6 +49,7 @@ BEGIN {
   pinned["TestAnsibleLocalPackageHandoffAPIE2E"] = 2
   pinned["TestAnsibleLocalRetryAPIE2E"] = 2
   pinned["TestAnsibleLocalURICheckModeAPIE2E"] = 2
+  pinned["TestAnsibleMultiFileGitBundleLocalAndSSHE2E"] = 2
   pinned["TestConfiguredStagingApprovalResumeAPIE2E"] = 2
   pinned["TestAdminMetricsParityAcrossBackendsAPIE2E"] = 3
   pinned["TestAdminStatsCountsAPIE2E"] = 3

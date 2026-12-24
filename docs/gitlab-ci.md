@@ -620,7 +620,7 @@ Regular pipelines use ten coverage jobs across five package groups.
 Full pipelines use twelve coverage jobs, with six API shards and two each for handlers and core.
 Each split uses the compiled test inventory or the package list to run each test once.
 Full API shards report the elapsed time for each test.
-Each API shard runs the assigned long tests and the remaining tests in two concurrent processes.
+Each API shard runs the assigned long tests and the remaining tests sequentially in two isolated processes.
 Each process owns a separate Testcontainers session and coverage report.
 The job requires both processes to pass before it merges the reports.
 The split includes examples and fuzz seed tests.

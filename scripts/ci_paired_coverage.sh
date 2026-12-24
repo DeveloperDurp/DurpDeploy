@@ -85,11 +85,21 @@ run_package() {
 
 run_package "${packages[0]}" &
 first_pid=$!
-run_package "${packages[1]}" &
-second_pid=$!
 status=0
-wait "$first_pid" || status=1
-wait "$second_pid" || status=1
+if [[ $shard == api-* ]]; then
+  # Limit each API pod to one container-heavy test process at a time.
+  wait "$first_pid" || status=1
+  if ((status == 0)); then
+    run_package "${packages[1]}" &
+    second_pid=$!
+    wait "$second_pid" || status=1
+  fi
+else
+  run_package "${packages[1]}" &
+  second_pid=$!
+  wait "$first_pid" || status=1
+  wait "$second_pid" || status=1
+fi
 ((status == 0)) || exit "$status"
 
 for package in "${packages[@]}"; do

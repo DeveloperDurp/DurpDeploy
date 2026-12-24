@@ -235,6 +235,7 @@ func TestFullAPICoverageMovesOnlyTheLongCases(t *testing.T) {
 		"TestAnsibleLocalPackageHandoffAPIE2E":                 2,
 		"TestAnsibleLocalRetryAPIE2E":                          2,
 		"TestAnsibleLocalURICheckModeAPIE2E":                   2,
+		"TestAnsibleMultiFileGitBundleLocalAndSSHE2E":          2,
 		"TestConfiguredStagingApprovalResumeAPIE2E":            2,
 		"TestAdminMetricsParityAcrossBackendsAPIE2E":           3,
 		"TestAdminStatsCountsAPIE2E":                           3,
