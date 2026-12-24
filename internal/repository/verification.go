@@ -19,10 +19,13 @@ func (r *Repository) VerificationBashImage() string {
 
 func snapshotVerification(
 	ctx context.Context, q *db.Queries, deployment db.Deployment,
-	steps []DeploymentStepSnapshot, bashImage string,
+	steps []DeploymentStepSnapshot, bashImage string, replayFrom int64,
 ) ([]DeploymentStepSnapshot, error) {
 	if deployment.Kind != "deployment" {
 		return steps, nil
+	}
+	if replayFrom != 0 {
+		return replayVerification(ctx, q, deployment.ID, replayFrom, steps)
 	}
 	environment, err := q.GetEnvironment(ctx, deployment.EnvironmentID)
 	if err != nil {

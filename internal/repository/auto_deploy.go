@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"durpdeploy/internal/db"
+	"durpdeploy/internal/mssqldriver"
 )
 
 // ProjectAutoDeployStatus summarizes whether newly created releases for a
@@ -98,36 +99,49 @@ func (r *Repository) ProjectAutoDeployStatus(
 // approval policy using the repository's acyclic lock order
 // (lifecycle -> environment -> project -> release) and creates the deployment
 // in the same queue transaction. A concurrent policy change cannot mix an
-// earlier auto_deploy=1 read with a later requires_approval=0 read, and
-// concurrent lifecycle deletion, lifecycle-scoped credential creation, and
-// manual deployment admission cannot deadlock.
+// earlier auto_deploy=1 read with a later requires_approval=0 read.
 func (r *Repository) CreateAutoDeployment(
 	ctx context.Context,
 	projectID, releaseID int64,
-	note string,
+	note string, inv TokenInvocation,
 ) (DeploymentResult, bool, error) {
 	const maxTargetRetries = 5
-	maintained := false
-	for range maxTargetRetries {
-		candidateLC, candidateEnv, ok, err := r.autoDeployCandidate(
-			ctx, projectID,
-		)
+	for attempt := range maxTargetRetries {
+		target, err := r.autoDeployCandidate(ctx, projectID)
 		if err != nil {
 			return DeploymentResult{}, false, fmt.Errorf(
 				"create auto deployment: %w", err,
 			)
 		}
-		if !ok {
+		if target.envID == 0 {
 			return DeploymentResult{}, false, nil
 		}
-		if !maintained {
+		if attempt == 0 {
 			if err := r.MaintainArtifactGates(ctx); err != nil {
 				return DeploymentResult{}, false, err
 			}
-			maintained = true
+		}
+		if target.promote != nil {
+			res, err := r.createRolloutAttempt(ctx, ReleaseRolloutRequest{
+				ProjectID: projectID, ReleaseID: releaseID,
+				ActorUserID: inv.UserID, RestartFromFirstStage: true,
+				Note: note, autoDeploy: true,
+			}, target.lifecycleID, target.promote, nil, IdempotencyRequest{}, inv)
+			if errors.Is(err, errDeploymentLifecycleChanged) {
+				continue
+			}
+			if err != nil {
+				return DeploymentResult{}, false, err
+			}
+			// ArgoCD-linked projects skip automatic deployment.
+			if res.ActivatedDeployment == nil {
+				return DeploymentResult{}, false, nil
+			}
+			r.NotifyRollout()
+			return *res.ActivatedDeployment, true, nil
 		}
 		result, triggered, retry, err := r.createAutoDeploymentAttempt(
-			ctx, projectID, releaseID, candidateLC, candidateEnv, note,
+			ctx, projectID, releaseID, target.lifecycleID, target.envID, note,
 		)
 		if err != nil {
 			return DeploymentResult{}, false, fmt.Errorf(
@@ -144,26 +158,45 @@ func (r *Repository) CreateAutoDeployment(
 	)
 }
 
+type autoDeployTarget struct {
+	lifecycleID, envID int64
+	promote            []int64
+}
+
+func shouldAutoPromote(project db.Project, stages []db.LifecycleStage) bool {
+	return project.AutoPromote != 0 && len(stages) > 1
+}
+
 func (r *Repository) autoDeployCandidate(
 	ctx context.Context,
 	projectID int64,
-) (int64, int64, bool, error) {
-	return r.autoDeployCandidateWithHook(ctx, projectID, nil)
+) (autoDeployTarget, error) {
+	// A cascading lifecycle delete can deadlock the stage read. Rediscover
+	// the project assignment before taking any admission locks.
+	var target autoDeployTarget
+	err := mssqldriver.RetryDeadlock(ctx, func() error {
+		var err error
+		target, err = r.autoDeployCandidateWithHook(
+			ctx, projectID, nil,
+		)
+		return err
+	})
+	return target, err
 }
 
 func (r *Repository) autoDeployCandidateWithHook(
 	ctx context.Context,
 	projectID int64,
 	afterProjectRead func(),
-) (int64, int64, bool, error) {
+) (autoDeployTarget, error) {
 	const maxCandidateRetries = 5
 	for range maxCandidateRetries {
 		project, err := r.Queries.GetProject(ctx, projectID)
 		if err != nil {
-			return 0, 0, false, err
+			return autoDeployTarget{}, err
 		}
 		if !project.LifecycleID.Valid || project.AutoDeployDisabled != 0 {
-			return 0, 0, false, nil
+			return autoDeployTarget{}, nil
 		}
 		if afterProjectRead != nil {
 			afterProjectRead()
@@ -172,25 +205,33 @@ func (r *Repository) autoDeployCandidateWithHook(
 			ctx, project.LifecycleID.Int64,
 		)
 		if err != nil {
-			return 0, 0, false, err
+			return autoDeployTarget{}, err
 		}
 		if len(stages) > 0 && stages[0].AutoDeploy != 0 {
-			return project.LifecycleID.Int64, stages[0].EnvironmentID, true, nil
+			target := autoDeployTarget{
+				lifecycleID: project.LifecycleID.Int64, envID: stages[0].EnvironmentID,
+			}
+			if shouldAutoPromote(project, stages) {
+				target.promote = lifecycleEnvironmentIDs(stages)
+			}
+			return target, nil
 		}
 		// Recheck the project's lifecycle assignment before accepting a
 		// negative stage lookup in case the project moved concurrently
 		// between GetProject and ListLifecycleStages.
 		rechecked, err := r.Queries.GetProject(ctx, projectID)
 		if err != nil {
-			return 0, 0, false, err
+			return autoDeployTarget{}, err
 		}
 		if !rechecked.LifecycleID.Valid ||
 			rechecked.AutoDeployDisabled != 0 ||
 			rechecked.LifecycleID == project.LifecycleID {
-			return 0, 0, false, nil
+			return autoDeployTarget{}, nil
 		}
 	}
-	return 0, 0, false, errors.New("project lifecycle changed concurrently")
+	return autoDeployTarget{}, errors.New(
+		"project lifecycle changed concurrently",
+	)
 }
 
 func (r *Repository) createAutoDeploymentAttempt(
@@ -272,7 +313,8 @@ func (r *Repository) createAutoDeploymentAttempt(
 					project.AutoDeployDisabled != 0 {
 					return nil
 				}
-				if project.LifecycleID.Int64 != candidateLC {
+				if project.LifecycleID.Int64 != candidateLC ||
+					shouldAutoPromote(project, stages) {
 					retry = true
 					return nil
 				}

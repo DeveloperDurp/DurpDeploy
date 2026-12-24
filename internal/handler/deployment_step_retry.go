@@ -130,12 +130,7 @@ func (h *DeploymentHandler) RetryDeploymentStep(
 	)
 
 	targetURL := fmt.Sprintf("/deployments/%d", result.Deployment.ID)
-	if r.Header.Get(hxRequestHeader) == "true" {
-		w.Header().Set("HX-Redirect", targetURL)
-		w.WriteHeader(http.StatusOK)
-		return
-	}
-	http.Redirect(w, r, targetURL, http.StatusSeeOther)
+	navigateProjectPage(w, r, targetURL, true)
 }
 
 func StepRetryErrorStatus(err error) (int, string) {

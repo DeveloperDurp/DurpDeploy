@@ -20,7 +20,7 @@ Use the [host recovery procedure](deploy.md#forgot-the-admin-password) if no adm
 | Role | Read accessible data and logs | Deployment execution | Content authoring |
 |---|---|---|---|
 | `viewer` | Yes | No | No |
-| `deployer` | Yes | Start existing releases, retry, re-run, and cancel deployments | No |
+| `deployer` | Yes | Start existing releases, promote, pause, resume, and cancel rollouts, redeploy rollout stages, retry, re-run, and cancel deployments | No |
 | `maintainer` | Yes | Yes, including runbooks and rollback | Yes, within existing administrator boundaries |
 | `admin` | All data | Yes | Yes, including instance administration |
 

@@ -1,0 +1,494 @@
+package pages
+
+import (
+	"fmt"
+	"maps"
+	"strconv"
+	"strings"
+
+	"durpdeploy/internal/auth"
+	"durpdeploy/internal/db"
+	"durpdeploy/internal/repository"
+	"durpdeploy/views/components"
+	"durpdeploy/views/layouts"
+)
+
+func rolloutState(state string) (string, string) {
+	switch state {
+	case repository.RolloutStateAwaitingApproval:
+		return "Awaiting approval", "badge-warning"
+	case repository.RolloutStateRunning:
+		return "Running", "badge-info"
+	case repository.RolloutStatePaused:
+		return "Paused", "badge-warning badge-outline"
+	case repository.RolloutStateSucceeded:
+		return "Succeeded", "badge-success"
+	case repository.RolloutStateFailed:
+		return "Failed", "badge-error"
+	case repository.RolloutStateCancelled:
+		return "Cancelled", "badge-outline"
+	case repository.RolloutStageSkipped:
+		return "Skipped (prior success)", "badge-info badge-outline"
+	case repository.RolloutStageWaiting:
+		return "Waiting", "badge-neutral"
+	case repository.RolloutStageActive:
+		return "Active", "badge-info"
+	default:
+		return state, "badge-info"
+	}
+}
+
+templ rolloutBadge(state string) {
+	{{ label, class := rolloutState(state) }}
+	<span class={ "badge badge-sm h-auto py-1 whitespace-normal " + class }>{ label }</span>
+}
+
+templ promotionMode(manual int64) {
+	<span class="text-xs opacity-70">
+		if manual != 0 {
+			Manual
+		} else {
+			Automatic
+		}
+	</span>
+}
+
+templ csrfInput() {
+	if sess := auth.SessionFromContext(ctx); sess != nil {
+		<input type="hidden" name="csrf_token" value={ sess.CsrfToken }/>
+	}
+}
+
+const RolloutsPerPage = 50
+
+type RolloutStart struct {
+	Releases []db.ListProjectPromotionReleasesRow
+	ReleaseID int64
+	repository.ReleasePromotion
+	Restart bool
+	Note string
+	Reason string
+}
+
+templ RolloutPreview(projectID int64, start RolloutStart) {
+	<div>
+		if start.RolloutID != 0 {
+			<a class="btn btn-primary w-full" data-existing-rollout href={ fmt.Sprintf("/projects/%d/rollouts/%d", projectID, start.RolloutID) }>View rollout #{ strconv.FormatInt(start.RolloutID, 10) }</a>
+			<button type="submit" hidden disabled></button>
+		} else {
+			<button type="submit" class="btn btn-primary w-full" data-promote-submit disabled?={ start.Reason != "" || start.ReleaseID == 0 }>Start manual rollout</button>
+		}
+	</div>
+	<p class="text-sm break-words col-span-full" id="rollout-guidance" role="status">
+		if start.RolloutID != 0 {
+			This release already has an active rollout. Open it to check progress.
+		} else if start.Reason != "" {
+			{ start.Reason }
+		} else if start.EnvironmentName != "" {
+			<input type="hidden" name="expected_environment_id" value={ strconv.FormatInt(start.EnvironmentID, 10) }/>
+			<span class="font-semibold">Starts in { start.EnvironmentName }.</span>
+			if start.Restart {
+				Every stage will run again.
+			} else {
+				Matching successful stages at the start are skipped.
+			}
+		} else if start.ReleaseID == 0 {
+			Choose a release to see its starting environment.
+		} else {
+			The starting environment will be checked when you submit. Matching successful stages are skipped unless you start from stage 1.
+		}
+	</p>
+}
+
+templ rolloutReadOnly() {
+	<p class="text-sm" data-rollout-readonly>
+		Read-only. Ask an administrator for Deployer access to manage rollouts in this project. Only global administrators can approve deployments.
+	</p>
+}
+
+templ rolloutListStatus(item db.ListReleaseRolloutsByProjectRow) {
+	<div class="flex flex-wrap items-center gap-2">
+		@rolloutBadge(item.State)
+		@promotionMode(item.ManualPromotion)
+	</div>
+	if item.CurrentEnvironment != "" {
+		<div class="text-sm mt-1 break-words">{ item.CurrentEnvironment }</div>
+	}
+}
+
+templ ReleaseRolloutsPage(
+	project db.Project,
+	rollouts []db.ListReleaseRolloutsByProjectRow,
+	start RolloutStart,
+	offset int64,
+	errorMsg string,
+	currentPath string,
+) {
+	{{ older := len(rollouts) > RolloutsPerPage
+	   rollouts = rollouts[:min(len(rollouts), RolloutsPerPage)] }}
+	@layouts.Base("Rollouts", currentPath) {
+		@components.Breadcrumbs([]components.Crumb{
+			{Label: "Home", Href: "/"},
+			{Label: "Projects", Href: "/projects"},
+			{Label: project.Name, Href: fmt.Sprintf("/projects/%d", project.ID)},
+			{Label: "Rollouts"},
+		})
+		<div class="space-y-6">
+			<div class="page-header">
+				<div class="min-w-0">
+					<h1 class="text-3xl font-bold break-words">Rollouts — { project.Name }</h1>
+					<p class="text-sm opacity-70">A rollout tracks one release across environments. Manual rollouts wait for you to continue after each successful stage.</p>
+				</div>
+				<div class="flex flex-wrap gap-2">
+					<a href={ fmt.Sprintf("/projects/%d/releases", project.ID) } class="btn btn-ghost btn-sm">Releases</a>
+					<a href={ fmt.Sprintf("/projects/%d", project.ID) } class="btn btn-ghost btn-sm">Back to project</a>
+				</div>
+			</div>
+			if errorMsg != "" {
+				<div class="alert alert-error" role="alert" data-rollout-error>
+					<span>{ errorMsg }</span>
+				</div>
+			}
+			if !CanDeploy(ctx) {
+				@rolloutReadOnly()
+			} else if !project.LifecycleID.Valid {
+				<div class="alert alert-info text-sm">
+					<span>Assign a lifecycle to this project before promoting a release across stages.</span>
+				</div>
+			} else if len(start.Releases) > 0 {
+				<div class="card bg-base-200 p-4"
+					hx-get={ fmt.Sprintf("/projects/%d/rollouts", project.ID) }
+					hx-trigger="change from:#rollout-release-id, change from:#rollout-restart"
+					hx-target="#rollout-preview" hx-include="#rollout-release-id, #rollout-restart"
+					hx-sync="this:replace" hx-disabled-elt="#rollout-preview button" hx-indicator="#navigation-loading"
+				>
+					<h2 class="text-lg font-bold mb-3">Start a manual rollout</h2>
+					{{ startNavigation := maps.Clone(pageNavigation)
+					   startNavigation["hx-disabled-elt"] = "#rollout-release-id, #rollout-restart, #rollout-note, #rollout-preview button" }}
+					<form id="rollout-create" method="post" action={ fmt.Sprintf("/projects/%d/rollouts?offset=%d", project.ID, offset) } class="group grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 lg:has-[[data-existing-rollout]]:grid-cols-2 gap-4 items-end" data-rollout-create-form hx-sync="this:drop" { startNavigation... }>
+						@csrfInput()
+						<div class="form-control">
+							<label class="label" for="rollout-release-id"><span class="label-text">Release</span></label>
+							<select id="rollout-release-id" name="release_id" class="select select-bordered w-full" aria-describedby="rollout-guidance" required>
+								if start.ReleaseID == 0 {
+									<option value="">Choose a release</option>
+								}
+								for _, rel := range start.Releases {
+									<option value={ strconv.FormatInt(rel.ID, 10) } selected?={ rel.ID == start.ReleaseID }>{ rel.Version }</option>
+								}
+							</select>
+						</div>
+						<div class="form-control group-has-[[data-existing-rollout]]:hidden">
+							<label class="label" for="rollout-note"><span class="label-text">Note (optional)</span></label>
+							<input id="rollout-note" type="text" name="note" value={ start.Note } class="input input-bordered w-full" placeholder="Reason for this rollout"/>
+						</div>
+						<div class="form-control group-has-[[data-existing-rollout]]:hidden">
+							<label class="flex items-center gap-2 cursor-pointer py-1">
+								<input type="checkbox" id="rollout-restart" name="restart_from_first_stage" value="1" class="checkbox checkbox-sm" checked?={ start.Restart } aria-describedby="rollout-guidance"/>
+								<span class="label-text text-sm">Start from stage 1</span>
+							</label>
+						</div>
+						<div id="rollout-preview" class="contents">
+							@RolloutPreview(project.ID, start)
+						</div>
+					</form>
+				</div>
+			} else {
+				<p class="text-sm">Create a release before starting a rollout. <a class="link link-primary" href={ fmt.Sprintf("/projects/%d/releases", project.ID) }>View releases</a></p>
+			}
+			<h2 class="text-xl font-bold">Rollout history</h2>
+			<div class="grid gap-3 md:grid-cols-2 lg:hidden" data-rollout-cards>
+				if len(rollouts) == 0 {
+					<p class="text-sm opacity-70">No rollouts yet.</p>
+				}
+				for _, item := range rollouts {
+					<div class="card bg-base-200">
+						<div class="card-body p-4 gap-2">
+							<div class="flex flex-wrap items-center justify-between gap-2">
+								<a href={ fmt.Sprintf("/projects/%d/rollouts/%d", project.ID, item.ID) } class="link link-primary font-semibold break-all">Rollout #{ strconv.FormatInt(item.ID, 10) } — { item.ReleaseVersion }</a>
+								@rolloutListStatus(item)
+							</div>
+							<p class="text-sm opacity-80 break-words">{ item.LifecycleNameSnapshot } · { formatUnixTime(item.CreatedAt) }</p>
+						</div>
+					</div>
+				}
+			</div>
+			<div class="hidden lg:block">
+				<table class="table table-zebra table-fixed w-full">
+					<thead>
+						<tr>
+							<th class="w-1/6">Rollout</th>
+							<th class="w-1/6">Release</th>
+							<th class="w-1/6">Lifecycle</th>
+							<th class="w-1/6">Status</th>
+							<th class="w-1/6">Started</th>
+							<th class="w-1/6">Actions</th>
+						</tr>
+					</thead>
+					<tbody>
+						if len(rollouts) == 0 {
+							<tr>
+								<td colspan="6" class="text-center italic opacity-70 py-4">No rollouts yet.</td>
+							</tr>
+						} else {
+							for _, item := range rollouts {
+								<tr>
+									<td class="truncate">
+										<a href={ fmt.Sprintf("/projects/%d/rollouts/%d", project.ID, item.ID) } class="link link-primary font-medium">
+											#{ strconv.FormatInt(item.ID, 10) }
+										</a>
+									</td>
+									<td class="truncate">
+										<a href={ fmt.Sprintf("/projects/%d/releases/%d", project.ID, item.ReleaseID) } class="link">
+											{ item.ReleaseVersion }
+										</a>
+									</td>
+									<td class="truncate">{ item.LifecycleNameSnapshot }</td>
+									<td>
+										@rolloutListStatus(item)
+									</td>
+									<td class="text-sm">{ formatUnixTime(item.CreatedAt) }</td>
+									<td class="whitespace-nowrap">
+										<a href={ fmt.Sprintf("/projects/%d/rollouts/%d", project.ID, item.ID) } class="btn btn-xs btn-outline" aria-label={ fmt.Sprintf("View rollout #%d", item.ID) }>View</a>
+									</td>
+								</tr>
+							}
+						}
+					</tbody>
+				</table>
+			</div>
+			if offset > 0 || older {
+				<nav class="flex gap-3" aria-label="Rollout history">
+					if offset > 0 {
+						<a class="link" href={ fmt.Sprintf("/projects/%d/rollouts?offset=%d", project.ID, max(0, offset-RolloutsPerPage)) }>Newer</a>
+					}
+					if older {
+						<a class="link" href={ fmt.Sprintf("/projects/%d/rollouts?offset=%d", project.ID, offset+RolloutsPerPage) }>Older</a>
+					}
+				</nav>
+			}
+		</div>
+	}
+}
+
+templ ReleaseRolloutDetailPage(
+	detail repository.ReleaseRolloutDetail,
+	errorMsg string,
+	currentPath string,
+) {
+	@layouts.Base(fmt.Sprintf("Rollout #%d", detail.Rollout.ID), currentPath) {
+		@components.Breadcrumbs([]components.Crumb{
+			{Label: "Home", Href: "/"},
+			{Label: "Projects", Href: "/projects"},
+			{Label: detail.ProjectName, Href: fmt.Sprintf("/projects/%d", detail.Rollout.ProjectID)},
+			{Label: "Rollouts", Href: fmt.Sprintf("/projects/%d/rollouts", detail.Rollout.ProjectID)},
+			{Label: fmt.Sprintf("#%d", detail.Rollout.ID)},
+		})
+		if errorMsg != "" {
+			<div class="alert alert-error mb-4" role="alert" data-rollout-error>
+				<span>{ errorMsg }</span>
+			</div>
+		}
+		@ReleaseRolloutStatusFragment(detail)
+	}
+}
+
+templ ReleaseRolloutStatusFragment(
+	detail repository.ReleaseRolloutDetail,
+) {
+	{{
+		label, badgeClass := rolloutState(detail.Rollout.State)
+		isTerminal := repository.IsTerminalRolloutState(detail.Rollout.State)
+		rolloutURL := fmt.Sprintf("/projects/%d/rollouts/%d", detail.Rollout.ProjectID, detail.Rollout.ID)
+		isAdmin := CanManageAgents(ctx)
+	}}
+	<div
+		id="rollout-status-panel"
+		class="space-y-5"
+		data-rollout-id={ strconv.FormatInt(detail.Rollout.ID, 10) }
+		data-rollout-state={ detail.Rollout.State }
+		if !isTerminal {
+			hx-get={ rolloutURL + "/status" }
+			if detail.Rollout.State == repository.RolloutStateRunning {
+				hx-trigger="every 2s"
+			} else {
+				hx-trigger="every 5s"
+			}
+			hx-swap="outerHTML"
+		}
+	>
+		<div class="page-header">
+			<div class="min-w-0">
+				<div class="flex flex-wrap items-center gap-3">
+					<h1 class="text-3xl font-bold break-words">Rollout #{ strconv.FormatInt(detail.Rollout.ID, 10) }</h1>
+					<span class={ "badge " + badgeClass } data-rollout-state-badge role="status">{ label }</span>
+					@promotionMode(detail.Rollout.ManualPromotion)
+					if detail.Rollout.PauseRequested != 0 && detail.Rollout.State != repository.RolloutStatePaused {
+						<span class="badge badge-warning badge-outline badge-sm" data-rollout-pause-pending>Pausing after current stage</span>
+					}
+					if detail.Rollout.CancelRequested != 0 && !isTerminal {
+						<span class="badge badge-error badge-outline badge-sm" data-rollout-cancel-pending>Cancelling (waiting for cleanup)</span>
+					}
+				</div>
+				<p class="text-sm text-base-content/80 mt-2 break-words">
+					Release <a href={ fmt.Sprintf("/projects/%d/releases/%d", detail.Rollout.ProjectID, detail.Rollout.ReleaseID) } id="rollout-release" class="link link-primary font-medium">{ detail.ReleaseVersion }</a>
+					{ " · " }Lifecycle: { detail.Rollout.LifecycleNameSnapshot }
+					if detail.Rollout.InitiatedByEmail != "" {
+						{ " · " }Started by { detail.Rollout.InitiatedByEmail }
+					}
+				</p>
+			</div>
+			<div class="flex flex-wrap shrink-0 gap-2">
+				if CanDeploy(ctx) && !isTerminal {
+					if detail.Rollout.State == repository.RolloutStatePaused || detail.Rollout.PauseRequested != 0 {
+						<form method="post" action={ fmt.Sprintf("%s/resume?revision=%d", rolloutURL, detail.Rollout.Revision) } { pageNavigation... } hx-replace-url="true">
+							@csrfInput()
+							<button type="submit" class="btn btn-primary btn-sm" data-rollout-resume id="rollout-resume">
+								if target := detail.Promotion(); target.EnvironmentID != 0 {
+									Continue to { target.EnvironmentName }
+								} else {
+									Resume
+								}
+							</button>
+						</form>
+					} else if detail.Rollout.State == repository.RolloutStateRunning {
+						<form method="post" action={ rolloutURL + "/pause" } { pageNavigation... } hx-replace-url="true">
+							@csrfInput()
+							<button type="submit" class="btn btn-warning btn-sm" data-rollout-pause id="rollout-pause">Pause</button>
+						</form>
+					}
+					<form method="post" action={ rolloutURL + "/cancel" } { pageNavigation... } hx-replace-url="true"
+						data-confirm-action="Cancel rollout" hx-confirm={ fmt.Sprintf("Stop rollout #%d for release %s? Pending approvals and remaining stages will be cancelled. Completed deployments stay in place.", detail.Rollout.ID, detail.ReleaseVersion) }>
+						@csrfInput()
+						<button type="submit" class="btn btn-error btn-outline btn-sm" id="rollout-cancel" data-rollout-cancel>Cancel rollout</button>
+					</form>
+				}
+				<a href={ fmt.Sprintf("/projects/%d/rollouts", detail.Rollout.ProjectID) } id="rollout-all" class="btn btn-ghost btn-sm">All rollouts</a>
+			</div>
+		</div>
+		if !CanDeploy(ctx) {
+			@rolloutReadOnly()
+		}
+		@rolloutNextAction(detail)
+		if detail.Rollout.PauseReason.Valid && detail.Rollout.PauseReason.String != "" {
+			<div class="alert alert-warning text-sm" role="status" data-rollout-pause-reason>
+				<span>{ detail.Rollout.PauseReason.String }</span>
+			</div>
+		}
+		if detail.Rollout.FailureReason.Valid && detail.Rollout.FailureReason.String != "" {
+			<div class="alert alert-error text-sm" role="alert" data-rollout-failure-reason>
+				<span>{ detail.Rollout.FailureReason.String }</span>
+			</div>
+		}
+		<section aria-labelledby="rollout-stages">
+			<h2 id="rollout-stages" class="text-xl font-bold mb-3">Lifecycle stages</h2>
+			<ol class="space-y-3" role="list">
+				for _, sv := range detail.Stages {
+					{{
+						stage := sv.Stage
+						number := strconv.FormatInt(stage.Position+1, 10)
+						name := stage.EnvironmentNameSnapshot
+						active := stage.State == repository.RolloutStageActive || stage.State == repository.RolloutStageAwaitingApproval
+						depID := stage.DeploymentID.Int64
+						prior := stage.State == repository.RolloutStageSkipped && stage.SkippedPriorDeploymentID.Valid
+						if prior { depID = stage.SkippedPriorDeploymentID.Int64 }
+						href := fmt.Sprintf("/deployments/%d", depID)
+					}}
+					<li data-rollout-stage={ number } data-rollout-stage-state={ stage.State }
+						class={ "grid gap-3 rounded-box bg-base-200 p-4 border items-center sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]", templ.KV("border-primary", active), templ.KV("border-base-300", !active) }>
+						<div class="min-w-0 flex items-center gap-3">
+							<span class="rounded-full bg-base-300 w-8 h-8 shrink-0 grid place-items-center font-semibold text-sm"><span class="sr-only">Stage </span>{ number }</span>
+							<div class="min-w-0">
+								<h3 class="font-semibold text-lg break-words" data-stage-environment>{ name }</h3>
+								@rolloutBadge(stage.State)
+							</div>
+						</div>
+						<div class="min-w-0 text-sm space-y-1">
+							if depID != 0 {
+								<a id={ "stage-deployment-" + number } href={ href } class="link link-primary font-medium">
+									if prior {
+										Prior deployment
+									} else {
+										Deployment
+									}
+									{ fmt.Sprintf(" #%d", depID) }
+								</a>
+							}
+							if sv.CleanupUnconfirmed {
+								<p class="text-error">Cleanup unconfirmed</p>
+							} else if sv.AwaitingArtifactApproval {
+								<p class="text-warning">Artifact review required</p>
+							} else if sv.DeploymentStatus == "pending_approval" {
+								<p>Only a global administrator can approve this deployment.</p>
+							} else if sv.DeploymentStatus == "queued" && sv.QueuePosition > 0 {
+								<p>Queue position { fmt.Sprint(sv.QueuePosition) }</p>
+							} else if stage.State == repository.RolloutStageWaiting {
+								<p>Not started
+									if stage.RequiresApproval != 0 {
+										· Global administrator approval required
+									}
+								</p>
+							} else if !prior && sv.DeploymentStatus != "" && sv.DeploymentStatus != stage.State {
+								<p class="capitalize">{ strings.ReplaceAll(sv.DeploymentStatus, "_", " ") }</p>
+							}
+						</div>
+						<div class="flex flex-wrap gap-2 sm:col-span-2 lg:col-span-1 lg:justify-end">
+							if CanDeploy(ctx) && repository.CanRedeployStage(detail.Rollout, stage) {
+								<form method="post" { pageNavigation... } hx-replace-url="true" data-confirm-action="Redeploy"
+									action={ fmt.Sprintf("%s/redeploy?stage_id=%d&revision=%d", rolloutURL, stage.ID, detail.Rollout.Revision) }
+									hx-confirm={ fmt.Sprintf("Redeploy %s? This cancels any pending approval. All later stages must run again and receive new approvals.", name) }>
+									@csrfInput()
+									<button id={ "stage-redeploy-" + number } type="submit" class="btn btn-outline btn-primary lg:btn-sm" data-rollout-redeploy={ number } aria-label={ "Redeploy " + name }>Redeploy</button>
+								</form>
+							}
+							if stage.DeploymentID.Valid && sv.DeploymentStatus == "pending_approval" && isAdmin {
+								<form method="post" action={ href + "/approve" } { pageNavigation... } data-confirm-action="Approve deployment"
+									hx-confirm={ fmt.Sprintf("Deploy release %s to %s? Approval starts deployment #%d.", detail.ReleaseVersion, name, depID) }>
+									@csrfInput()
+									<button id={ "stage-approve-" + number } type="submit" class="btn btn-success lg:btn-sm" data-rollout-approve-stage={ number } aria-label={ "Approve deployment to " + name }>Approve</button>
+								</form>
+							}
+							if depID != 0 {
+								<a id={ "stage-logs-" + number } href={ href } class="btn btn-outline lg:btn-sm">
+									if prior {
+										Inspect
+									} else {
+										Logs
+									}
+									<span class="sr-only">{ fmt.Sprintf(" for %s deployment #%d", name, depID) }</span>
+								</a>
+							}
+						</div>
+					</li>
+				}
+			</ol>
+		</section>
+	</div>
+}
+
+templ rolloutNextAction(detail repository.ReleaseRolloutDetail) {
+	{{ row := detail.Rollout }}
+	if (row.State == repository.RolloutStateFailed || row.State == repository.RolloutStateCancelled) && CanDeploy(ctx) {
+		<p class="text-sm">Check the deployment logs before retrying. <a class="link link-primary" href={ fmt.Sprintf("/projects/%d/rollouts?release_id=%d", row.ProjectID, row.ReleaseID) }>Start another rollout for { detail.ReleaseVersion }</a></p>
+	} else if row.CancelRequested == 0 && !repository.IsTerminalRolloutState(row.State) {
+		for i, sv := range detail.Stages {
+			if sv.Stage.State != repository.RolloutStageSkipped && sv.Stage.State != repository.RolloutStageSucceeded {
+				<div role="status" class="bg-base-200 rounded-box px-4 py-3 flex flex-wrap gap-x-3 gap-y-1 items-baseline" data-rollout-next>
+					<span class="font-semibold">{ fmt.Sprintf("Stage %d of %d", i+1, len(detail.Stages)) }</span>
+					<span class="min-w-0 break-words">
+						if sv.AwaitingArtifactApproval {
+							<a class="link link-primary" href={ fmt.Sprintf("/deployments/%d", sv.Stage.DeploymentID.Int64) }>Review the artifact for { sv.Stage.EnvironmentNameSnapshot }</a>
+						} else if sv.DeploymentStatus == "pending_approval" {
+							Waiting for a global administrator to approve { sv.Stage.EnvironmentNameSnapshot }.
+						} else if row.State == repository.RolloutStatePaused {
+							Waiting for a deployer to continue to { sv.Stage.EnvironmentNameSnapshot }.
+						} else {
+							{ sv.Stage.EnvironmentNameSnapshot } · { strings.ReplaceAll(sv.DeploymentStatus, "_", " ") }
+						}
+					</span>
+				</div>
+				{{ break }}
+			}
+		}
+	}
+}

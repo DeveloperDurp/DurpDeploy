@@ -57,7 +57,7 @@ func previewRollback(
 	if err != nil {
 		return RollbackPreview{}, err
 	}
-	if check != 0 || source.Kind != "deployment" ||
+	if check != 0 || source.Kind != "deployment" || source.ActivatedSeq < 0 ||
 		(source.Status != "succeeded" &&
 			source.Status != "failed" && source.Status != "cancelled") {
 		return RollbackPreview{}, ErrRollbackConflict

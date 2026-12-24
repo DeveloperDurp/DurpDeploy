@@ -261,20 +261,11 @@ func TestArgoCancelActiveCreateBrowserE2E(t *testing.T) {
 		`document.querySelector('#deployment-cancel')?.getClientRects().length > 0`,
 	)
 	browser.screenshot(t, "argocd-cancel-active-create")
-	browser.wire.events = nil
 	browser.evaluate(
 		t,
-		`setTimeout(() => document.querySelector('#deployment-cancel').click(), 0); true`,
+		`document.querySelector('#deployment-cancel').click(); true`,
 	)
-	if err := browser.wire.waitEvent("Page.javascriptDialogOpening", browser.session); err != nil {
-		t.Fatal(err)
-	}
-	browser.call(
-		t,
-		"Page.handleJavaScriptDialog",
-		map[string]bool{"accept": true},
-		&struct{}{},
-	)
+	browser.confirmAction(t, "Cancel deployment #")
 	waitForArgoCancelRequest(t, f, deployment.ID)
 	select {
 	case <-interrupted:

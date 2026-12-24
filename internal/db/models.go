@@ -206,6 +206,7 @@ type ArgocdPackageBundle struct {
 	Fingerprint          string        `json:"fingerprint"`
 	Published            int64         `json:"published"`
 	CreatedAt            int64         `json:"created_at"`
+	RenderInputsDigest   string        `json:"-"`
 }
 
 type ArgocdPackageConfig struct {
@@ -328,6 +329,7 @@ type Deployment struct {
 	Operation               string         `json:"operation"`
 	CleanupOverriddenAt     sql.NullInt64  `json:"cleanup_overridden_at"`
 	InvokingTokenID         sql.NullString `json:"-"`
+	ActivatedSeq            int64          `json:"-"`
 }
 
 type DeploymentApproval struct {
@@ -658,6 +660,7 @@ type Project struct {
 	GroupID              sql.NullInt64  `json:"group_id"`
 	DefaultRepositoryUrl string         `json:"default_repository_url"`
 	AutoDeployDisabled   int64          `json:"auto_deploy_disabled"`
+	AutoPromote          int64          `json:"auto_promote"`
 }
 
 type ProjectArtifactRepository struct {
@@ -746,6 +749,49 @@ type ReleaseArtifact struct {
 	Size            int64         `json:"size"`
 	SourceReleaseID sql.NullInt64 `json:"source_release_id"`
 	ResolutionKey   string        `json:"resolution_key"`
+}
+
+type ReleaseRollout struct {
+	ID                    int64          `json:"id"`
+	ProjectID             int64          `json:"project_id"`
+	ReleaseID             int64          `json:"release_id"`
+	LifecycleID           sql.NullInt64  `json:"lifecycle_id"`
+	LifecycleNameSnapshot string         `json:"lifecycle_name_snapshot"`
+	Operation             string         `json:"operation"`
+	InitiatedByUserID     sql.NullInt64  `json:"initiated_by_user_id"`
+	InitiatedByEmail      string         `json:"initiated_by_email"`
+	ActorUserID           sql.NullInt64  `json:"actor_user_id"`
+	InvokingTokenID       sql.NullString `json:"-"`
+	State                 string         `json:"state"`
+	PauseRequested        int64          `json:"pause_requested"`
+	CancelRequested       int64          `json:"cancel_requested"`
+	PauseReason           sql.NullString `json:"pause_reason"`
+	FailureReason         sql.NullString `json:"failure_reason"`
+	Note                  string         `json:"note"`
+	ArgoArtifactKey       string         `json:"argo_artifact_key"`
+	ArgoArtifactSha256    string         `json:"argo_artifact_sha256"`
+	Revision              int64          `json:"revision"`
+	StartedAt             sql.NullInt64  `json:"started_at"`
+	FinishedAt            sql.NullInt64  `json:"finished_at"`
+	CreatedAt             int64          `json:"created_at"`
+	UpdatedAt             int64          `json:"updated_at"`
+	ManualPromotion       int64          `json:"manual_promotion"`
+}
+
+type ReleaseRolloutStage struct {
+	ID                       int64         `json:"id"`
+	RolloutID                int64         `json:"rollout_id"`
+	Position                 int64         `json:"position"`
+	EnvironmentID            sql.NullInt64 `json:"environment_id"`
+	EnvironmentNameSnapshot  string        `json:"environment_name_snapshot"`
+	RequiresApproval         int64         `json:"requires_approval"`
+	ArgoSourceMode           string        `json:"argo_source_mode"`
+	FrozenInputsDigest       string        `json:"-"`
+	State                    string        `json:"state"`
+	DeploymentID             sql.NullInt64 `json:"deployment_id"`
+	SkippedPriorDeploymentID sql.NullInt64 `json:"skipped_prior_deployment_id"`
+	ActivatedAt              sql.NullInt64 `json:"activated_at"`
+	FinishedAt               sql.NullInt64 `json:"finished_at"`
 }
 
 type ReleaseVariable struct {

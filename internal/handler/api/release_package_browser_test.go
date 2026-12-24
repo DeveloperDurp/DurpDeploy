@@ -42,7 +42,8 @@ func TestReleaseDeferredPackageBrowserE2E(t *testing.T) {
 	)
 	browser.evaluate(
 		t,
-		`document.querySelector('a[href$="/releases/new"]').click(); true`,
+		`window.releaseHead = document.head; window.releaseHistory = history.length;
+document.querySelector('a[href$="/releases/new"]').click(); true`,
 	)
 	browser.wait(
 		t,
@@ -82,6 +83,12 @@ func TestReleaseDeferredPackageBrowserE2E(t *testing.T) {
 		t,
 		"document.querySelector('#releases-content tbody a') !== null",
 	)
+	if string(browser.evaluate(t, fmt.Sprintf(
+		`window.releaseHead === document.head && history.length === window.releaseHistory && location.href === %q && !document.querySelector('dialog[open]')`,
+		pageURL,
+	))) != "true" {
+		t.Fatal("saving the release dialog reloaded or left the release list")
+	}
 	captureReleaseState(t, browser, "release-deferred-list")
 	browser.evaluate(
 		t,

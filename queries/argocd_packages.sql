@@ -35,8 +35,8 @@ DELETE FROM argocd_package_configs WHERE project_id = ? AND environment_id = ?;
 INSERT INTO argocd_package_bundles(id, project_id, release_id, connection_revision, environment_id, environment_name, config_key,
     settings_key, owner_key, source_key, artifact_repository_id, artifact_key, artifact_url,
     artifact_version, artifact_sha256, artifact_size, git_commit_sha, chart_name, chart_version, chart_sha256,
-    chart_ciphertext, inventory_json, before_json, definition_json, fingerprint, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+    chart_ciphertext, inventory_json, before_json, definition_json, fingerprint, render_inputs_digest, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: GetArgoPackageBundle :one
 SELECT * FROM argocd_package_bundles WHERE id = ?;

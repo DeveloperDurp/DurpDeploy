@@ -11,11 +11,17 @@ import (
 )
 
 const admitQueuedDeployment = `-- name: AdmitQueuedDeployment :execrows
-UPDATE deployments SET status = 'pending' WHERE id = ? AND status = 'queued'
+UPDATE deployments SET status = 'pending', activated_seq = ?1
+WHERE id = ?2 AND status = 'queued'
 `
 
-func (q *Queries) AdmitQueuedDeployment(ctx context.Context, id int64) (int64, error) {
-	result, err := q.db.ExecContext(ctx, admitQueuedDeployment, id)
+type AdmitQueuedDeploymentParams struct {
+	ActivatedSeq int64 `json:"-"`
+	ID           int64 `json:"id"`
+}
+
+func (q *Queries) AdmitQueuedDeployment(ctx context.Context, arg AdmitQueuedDeploymentParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, admitQueuedDeployment, arg.ActivatedSeq, arg.ID)
 	if err != nil {
 		return 0, err
 	}
@@ -289,6 +295,20 @@ func (q *Queries) LockDeploymentEnvironment(ctx context.Context, id int64) (int6
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const maxEnvironmentActivationSeq = `-- name: MaxEnvironmentActivationSeq :one
+SELECT CAST(COALESCE(MAX(CASE WHEN activated_seq > 0 THEN activated_seq ELSE id END), 0) AS BIGINT)
+FROM deployments
+WHERE environment_id = ? AND kind = 'deployment' AND activated_seq >= 0
+`
+
+// Legacy rows have sequence zero and use their deployment ID.
+func (q *Queries) MaxEnvironmentActivationSeq(ctx context.Context, environmentID int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, maxEnvironmentActivationSeq, environmentID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const startQueuedLocalDeployment = `-- name: StartQueuedLocalDeployment :execrows

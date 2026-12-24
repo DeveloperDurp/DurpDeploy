@@ -33,7 +33,7 @@ ORDER BY LOWER(g.name) ASC, g.id ASC;
 WITH successful_deployments AS (
     SELECT d.release_id, d.environment_id, deployed.project_id,
         ROW_NUMBER() OVER (PARTITION BY deployed.project_id, d.environment_id
-            ORDER BY d.created_at DESC, d.id DESC) AS deployment_rank
+            ORDER BY (CASE WHEN d.activated_seq > 0 THEN d.activated_seq ELSE d.id END) DESC, d.id DESC) AS deployment_rank
     FROM deployments d JOIN releases deployed ON deployed.id = d.release_id
     WHERE d.kind = 'deployment' AND d.status = 'succeeded'
     AND COALESCE(d.ansible_check_mode, 0) = 0

@@ -316,14 +316,20 @@ func (r *Repository) PrepareArgoPackage(
 	if err != nil {
 		return result, err
 	}
+	var renderInputsDigest string
 	helmOpts := argocd.HelmPackage{
 		ReleaseName: argocd.ManagedReleaseName(settings.OwnerKey),
 		LoadValues: func(ctx context.Context) (argocd.HelmRenderValues, error) {
-			return r.argoHelmVariables(
+			values, digest, err := r.argoHelmVariablesWithDigest(
 				ctx,
 				releaseID,
 				connection.EnvironmentID,
+				environment.Name,
 			)
+			if err == nil {
+				renderInputsDigest = digest
+			}
+			return values, err
 		},
 	}
 	var (
@@ -480,10 +486,22 @@ func (r *Repository) PrepareArgoPackage(
 			) + "\n" + artifactSHA256 + "\n" + artifactKey + "\n" + gitCommitSHA,
 		),
 	)
+	if renderInputsDigest == "" {
+		inputs, err := r.deploymentVariableInputs(ctx, releaseID)
+		if err != nil {
+			return result, err
+		}
+		renderInputsDigest, err = resolvedVariablesDigest(
+			inputs, connection.EnvironmentID, environment.Name,
+		)
+		if err != nil {
+			return result, err
+		}
+	}
 	candidate := db.CreateArgoPackageBundleParams{
 		ID: id, ProjectID: projectID, ReleaseID: releaseID, ConnectionRevision: connection.Revision, EnvironmentID: connection.EnvironmentID, EnvironmentName: environment.Name, ConfigKey: argoPackageConfigKey(config.Key(), definition.PackageConfigScope()), SettingsKey: argoPackageKey(settings, connection), OwnerKey: settings.OwnerKey,
 		SourceKey: source.SourceKey, ArtifactRepositoryID: artifactRepositoryID, ArtifactKey: artifactKey, ArtifactUrl: artifactURL, ArtifactVersion: artifactVersion, ArtifactSha256: artifactSHA256, ArtifactSize: artifactSize, GitCommitSha: gitCommitSHA,
-		ChartName: name, ChartVersion: version, ChartSha256: chartHash, ChartCiphertext: ciphertext, InventoryJson: string(inventoryJSON), BeforeJson: string(beforeJSON), DefinitionJson: string(definitionJSON), Fingerprint: fingerprint, CreatedAt: time.Now().Unix(),
+		ChartName: name, ChartVersion: version, ChartSha256: chartHash, ChartCiphertext: ciphertext, InventoryJson: string(inventoryJSON), BeforeJson: string(beforeJSON), DefinitionJson: string(definitionJSON), Fingerprint: fingerprint, RenderInputsDigest: renderInputsDigest, CreatedAt: time.Now().Unix(),
 	}
 	err = r.WithCreationTx(
 		ctx,
@@ -535,17 +553,21 @@ func checkArgoPackageReconnect(
 	return nil
 }
 
-func (r *Repository) argoHelmVariables(
-	ctx context.Context, releaseID, environmentID int64,
-) (argocd.HelmRenderValues, error) {
+func (r *Repository) argoHelmVariablesWithDigest(
+	ctx context.Context, releaseID, environmentID int64, envName string,
+) (argocd.HelmRenderValues, string, error) {
 	var values argocd.HelmRenderValues
 	inputs, err := r.deploymentVariableInputs(ctx, releaseID)
 	if err != nil {
-		return values, err
+		return values, "", err
+	}
+	digest, err := resolvedVariablesDigest(inputs, environmentID, envName)
+	if err != nil {
+		return values, "", err
 	}
 	resolved, err := containerenv.ResolveReleaseVariables(inputs, environmentID)
 	if err != nil {
-		return values, err
+		return values, "", err
 	}
 	globalPaths := map[string]string{}
 	scopedPaths := map[string]string{}
@@ -575,7 +597,7 @@ func (r *Repository) argoHelmVariables(
 			})
 		}
 	}
-	return values, argocd.ValidateHelmValueMappings(values.Mappings)
+	return values, digest, argocd.ValidateHelmValueMappings(values.Mappings)
 }
 
 func (r *Repository) loadArgoGitSnapshot(

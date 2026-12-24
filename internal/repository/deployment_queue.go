@@ -152,8 +152,20 @@ func advanceDeploymentQueue(
 		}); err != nil {
 		return err
 	}
-	if _, err := q.AdmitQueuedDeployment(ctx, next); err != nil {
+	// Approval and queue order can both differ from stage creation order.
+	// Record rollback order only when the deployment takes the slot.
+	last, err := q.MaxEnvironmentActivationSeq(ctx, d.EnvironmentID)
+	if err != nil {
 		return err
+	}
+	changed, err := q.AdmitQueuedDeployment(ctx, db.AdmitQueuedDeploymentParams{
+		ID: next, ActivatedSeq: max(next, last+1),
+	})
+	if err != nil {
+		return err
+	}
+	if changed != 1 {
+		return fmt.Errorf("queued deployment %d was not admitted", next)
 	}
 	queueAudit(ctx, next, "deployment_queue_admitted")
 	return nil
@@ -293,6 +305,9 @@ func (r *Repository) CancelQueuedDeployment(
 			deployment.StartedAt,
 			finishedAt,
 		)
+	}
+	if err == nil {
+		r.NotifyRollout()
 	}
 	return err
 }

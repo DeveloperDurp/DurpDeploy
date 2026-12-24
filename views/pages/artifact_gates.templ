@@ -90,7 +90,7 @@ templ ArtifactGates(gates []ArtifactGateInfo) {
 						}
 						if CanManageAgents(ctx) && gate.DecisionReady && gate.ExpiresAt > time.Now().Unix() {
 							for _, action := range []string{"approve", "reject"} {
-								<form method="post" action={ fmt.Sprintf("/deployments/%d/artifact-gates/%d/%s", gate.DeploymentID, gate.StepIndex, action) }>
+								<form method="post" action={ fmt.Sprintf("/deployments/%d/artifact-gates/%d/%s", gate.DeploymentID, gate.StepIndex, action) } { pageNavigation... } hx-replace-url="true">
 									if sess := auth.SessionFromContext(ctx); sess != nil {
 <input type="hidden" name="csrf_token" value={ sess.CsrfToken }/>
 }

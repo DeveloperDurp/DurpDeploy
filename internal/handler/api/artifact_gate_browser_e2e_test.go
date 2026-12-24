@@ -101,8 +101,9 @@ func TestArtifactGateBrowserE2E(t *testing.T) {
 	browser.wait(t, `document.querySelector('form[action$="/approve"]')`)
 	browser.evaluate(
 		t,
-		`window.confirm = () => true; document.querySelector('[hx-post$="/cancel"]').click()`,
+		`document.querySelector('#deployment-cancel').click(); true`,
 	)
+	browser.confirmAction(t, "Cancel deployment #")
 	browser.wait(
 		t,
 		`document.querySelector('#status-badge')?.innerText.includes('cancelled')`,

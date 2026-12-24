@@ -199,24 +199,11 @@ func (r *Repository) admitArgoPackageSync(
 	if blocked {
 		return result, fmt.Errorf("%w. %s", ErrArgoPromotion, reason)
 	}
-	if reconnect {
-		if err := pinArgoPackageReconnect(ctx, q, &connection, before.UID); err != nil {
-			return result, err
-		}
-	}
-	if err := checkArgoAppProjectUpdateAdmission(
-		ctx, q, bundle.ProjectID, definition.AppProjectUpdate,
-	); err != nil {
+	snapshot, err := prepareArgoPackageSnapshotTx(
+		ctx, q, bundle, &connection, before, definition, reconnect,
+	)
+	if err != nil {
 		return result, err
-	}
-	snapshot := argocd.Snapshot{
-		Fingerprint:        before.Fingerprint,
-		Revisions:          []string{bundle.ChartVersion},
-		AppProjectToCreate: definition.AppProjectName(),
-		AppProjectToUpdate: definition.AppProjectUpdateName(),
-	}
-	if definition.AppProjectUpdate != nil {
-		snapshot.AppProjectSource = definition.RepositoryURL
 	}
 	status := "pending"
 	if approval || snapshot.AppProjectToCreate != "" ||
@@ -243,6 +230,37 @@ func (r *Repository) admitArgoPackageSync(
 		return result, err
 	}
 	return result, request.Complete(ctx, q, result.Deployment)
+}
+
+func prepareArgoPackageSnapshotTx(
+	ctx context.Context,
+	q *db.Queries,
+	bundle db.ArgocdPackageBundle,
+	connection *db.ArgocdConnection,
+	before argocd.ManagedCheckpoint,
+	definition argocd.ManagedDefinition,
+	reconnect bool,
+) (argocd.Snapshot, error) {
+	if reconnect {
+		if err := pinArgoPackageReconnect(ctx, q, connection, before.UID); err != nil {
+			return argocd.Snapshot{}, err
+		}
+	}
+	if err := checkArgoAppProjectUpdateAdmission(
+		ctx, q, bundle.ProjectID, definition.AppProjectUpdate,
+	); err != nil {
+		return argocd.Snapshot{}, err
+	}
+	snapshot := argocd.Snapshot{
+		Fingerprint:        before.Fingerprint,
+		Revisions:          []string{bundle.ChartVersion},
+		AppProjectToCreate: definition.AppProjectName(),
+		AppProjectToUpdate: definition.AppProjectUpdateName(),
+	}
+	if definition.AppProjectUpdate != nil {
+		snapshot.AppProjectSource = definition.RepositoryURL
+	}
+	return snapshot, nil
 }
 
 func pinArgoPackageReconnect(

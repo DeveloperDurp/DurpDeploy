@@ -557,9 +557,16 @@ func (q *Queries) PublishArtifactGateDeployment(ctx context.Context, id int64) (
 }
 
 const resumeArtifactGateDeployment = `-- name: ResumeArtifactGateDeployment :execrows
-UPDATE deployments SET status = 'pending' WHERE id = ? AND status = 'awaiting_artifact_approval'
+UPDATE deployments SET status = 'pending'
+WHERE deployments.id = ? AND status = 'awaiting_artifact_approval'
+  AND NOT EXISTS (
+      SELECT 1 FROM release_rollout_stages s JOIN release_rollouts r ON r.id = s.rollout_id
+      WHERE s.deployment_id = deployments.id
+        AND (r.cancel_requested = 1 OR r.state IN ('succeeded', 'failed', 'cancelled'))
+  )
 `
 
+// Both manual and automatic approval roll back if the deployment cannot resume.
 func (q *Queries) ResumeArtifactGateDeployment(ctx context.Context, id int64) (int64, error) {
 	result, err := q.db.ExecContext(ctx, resumeArtifactGateDeployment, id)
 	if err != nil {

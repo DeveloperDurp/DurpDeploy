@@ -1,5 +1,48 @@
 # Manual checks after `make e2e-test`
 
+## Project promotion and release rollouts
+
+Select a project with a Dev, Staging, and Production lifecycle.
+Set Production to require approval.
+Disable automatic deployment on Dev.
+Create two releases.
+
+Open the project.
+Check that the header shows the newest release.
+Select a different release beside **Deploy**.
+Select **Promote to Dev** and confirm the target.
+Check that the deployment page opens for Dev.
+After Dev succeeds, return to the project and select the same release.
+Select **Promote to Staging** and confirm the target.
+After Staging succeeds, repeat the check for Production.
+Check that Production waits for approval.
+Check that the project has no new rollout.
+For ArgoCD, check the target on the review page before you confirm the sync.
+
+Open **Rollouts** from the project menu.
+If the project has more than 50 rollouts, use **Older** and **Newer** to inspect the other pages.
+Select the other release.
+Select **Start manual rollout**.
+Check the timeline at `/projects/{id}/rollouts/{rolloutId}`.
+
+| Scenario | Repeat action | Expected result |
+| --- | --- | --- |
+| Manual rollout | After Dev succeeds, select **Continue to Staging**. After Staging succeeds, select **Continue to Production**. | Each action advances one stage on the same timeline. Production waits for approval. |
+| Separate deployment | Pause a manual rollout after Dev. Open the project. Select the same release. Select **Promote to Staging** and confirm. | A separate Staging deployment starts. The rollout stays paused with its original inputs. |
+| Redeploy Staging | While Production awaits approval, select **Redeploy** on Staging. Confirm the restart. | Dev keeps its result. Staging runs again on the same rollout. Production needs a new approval after promotion. |
+| Redeploy Dev | Cancel a rollout that awaits Production approval. Start a new manual rollout for the same release. Select **Redeploy** on the skipped Dev stage. Confirm the restart. | The old Production request is canceled. Dev runs again. Staging and Production wait for new promotions. |
+| Automatic promotion | Enable automatic deployment on Dev. In the project settings, select **Automatically promote successful deployments**. Save the project. Create a release. | Dev starts automatically. Staging starts after Dev succeeds. Production waits for approval. |
+| Manual start | Disable automatic deployment on Dev. Leave automatic promotion enabled. Create a release. Select **Promote to Dev**. | Dev runs once. Staging waits for **Promote to Staging**. No rollout starts. |
+| Page refresh | Reload `/projects/{id}/rollouts/{rolloutId}` while the rollout is running or waiting for approval. | Rollout progress and stage links persist without losing state. |
+| Approval gate | Sign in as a global admin and click **Approve** on the pending `prod` stage. | The rollout transitions from `awaiting_approval` to `running`, completes `prod`, and reaches `succeeded`. |
+| Rollback after delayed approval | While release A waits for approval, deploy release B to `prod`. Approve A. After A succeeds, open its rollback preview. | The preview selects B. The rollback preview API for B returns `409`. |
+| Skip matching prefix | After `dev` succeeds, start another manual rollout for the same release before `staging` succeeds. | `dev` is marked `Skipped (prior success)` with a link to the prior deployment; execution starts at `staging`. |
+| Pause and resume | During an automatic rollout, select **Pause**. After the stage succeeds, select **Resume**. | Pause prevents the next stage from starting after the active stage finishes; Resume continues promotion. |
+| Failure or cancel stop | Cancel a rollout or run a failing stage. | Later `waiting` stages are cancelled and never start. |
+| Viewer boundary | Sign in as a `viewer` and open `/projects/{id}/rollouts/{rolloutId}`. | The page shows the rollout state. It hides write controls, including **Redeploy**. The server blocks writes. |
+
+Run `TestReleaseRolloutAcrossDatabases`, `TestReleaseRolloutAPIWebE2E`, and `TestReleaseRolloutBrowserE2E` to verify all paths automatically.
+
 ## Shared ArgoCD instances
 
 Open **Admin → ArgoCD instances** and expand **Register an instance**.

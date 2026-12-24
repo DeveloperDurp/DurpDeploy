@@ -21,19 +21,22 @@ func TestQueuedCancellationBrowserE2E(t *testing.T) {
 	)
 	b.evaluate(
 		t,
-		`window.confirm = message => { window.cancelPrompt = message; return false; }; document.querySelector('button[hx-post$="/cancel"]').click(); true`,
+		`document.querySelector('#deployment-cancel').click(); true`,
 	)
 	b.wait(
 		t,
 		fmt.Sprintf(
-			`window.cancelPrompt?.includes('deployment #%d') && document.querySelector('#deployment-cancel')`,
+			`document.querySelector('#rerun-confirmation:modal p')?.innerText.includes('deployment #%d')`,
 			queued.ID,
 		),
 	)
 	b.evaluate(
 		t,
-		`window.confirm = () => true; document.querySelector('button[hx-post$="/cancel"]').click(); true`,
+		`document.querySelector('#rerun-confirmation [autofocus]').click(); true`,
 	)
+	b.wait(t, `document.activeElement.matches('#deployment-cancel')`)
+	b.evaluate(t, `document.activeElement.click(); true`)
+	b.confirmAction(t, "Cancel deployment #")
 	check := `(() => {
  const panels = [...document.querySelectorAll('details[data-step-index]')]
    .filter(panel => panel.dataset.stepIndex !== '-1');

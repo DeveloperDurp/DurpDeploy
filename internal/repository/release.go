@@ -12,6 +12,28 @@ var ErrReleaseHasActiveDeployment = errors.New(
 	"release has active or unconfirmed deployments",
 )
 
+func checkReleaseIdle(
+	ctx context.Context,
+	q *db.Queries,
+	releaseID int64,
+) error {
+	active, err := q.HasActiveReleaseDeployment(ctx, releaseID)
+	if err != nil {
+		return err
+	}
+	if active != 0 {
+		return ErrReleaseHasActiveDeployment
+	}
+	activeRollout, err := q.HasActiveRolloutForRelease(ctx, releaseID)
+	if err != nil {
+		return err
+	}
+	if activeRollout != 0 {
+		return ErrReleaseHasActiveDeployment
+	}
+	return nil
+}
+
 // DeleteRelease removes schedules and completed deployment history atomically.
 func (r *Repository) DeleteRelease(
 	ctx context.Context,
@@ -34,12 +56,11 @@ func (r *Repository) DeleteRelease(
 			} else if count != 0 {
 				return ErrArgoHistory
 			}
-			active, err := q.HasActiveReleaseDeployment(ctx, releaseID)
-			if err != nil {
+			if err := checkReleaseIdle(ctx, q, releaseID); err != nil {
 				return err
 			}
-			if active != 0 {
-				return ErrReleaseHasActiveDeployment
+			if err := q.DeleteRolloutsByRelease(ctx, releaseID); err != nil {
+				return err
 			}
 			deployments, err := q.ListDeploymentsByRelease(ctx, releaseID)
 			if err != nil {

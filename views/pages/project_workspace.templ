@@ -4,9 +4,15 @@ import (
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/repository"
 	"fmt"
+	"strconv"
 )
 
 type LifecyclePanel struct {
+	ActiveRollout db.LatestActiveProjectRolloutRow
+	Promotion AvailableEnv
+	PromotionReleases []db.ListProjectPromotionReleasesRow
+	PromotionRelease db.ListProjectPromotionReleasesRow
+	SelectedReleaseID int64
 	ArgoTargets      []repository.ArgoTarget
 	Releases         repository.ProjectReleaseAvailability
 	AutoDeploy       repository.ProjectAutoDeployStatus
@@ -33,32 +39,52 @@ type LifecyclePanelStage struct {
 // when a project has dozens of variables; full list is on /variables.
 const variablesPreviewCap = 6
 
+func (panel LifecyclePanel) selectedReleaseQuery() string {
+	if panel.SelectedReleaseID != 0 {
+		return fmt.Sprintf("?release_id=%d", panel.SelectedReleaseID)
+	}
+	return ""
+}
+
 templ ProjectDetail(project db.Project, panel LifecyclePanel, vars []db.Variable, envs []db.Environment) {
 	<div id="project-detail" x-data="projectMenu">
 		<div class="page-header">
 			<h1 class="text-3xl font-bold">{ project.Name }</h1>
-			<div class="flex flex-wrap gap-2 ml-auto">
-				<button type="button" class="btn btn-outline btn-sm" @click="open" aria-haspopup="dialog" aria-controls="project-menu-dialog">Project menu</button>
-				if CanDeploy(ctx) {
-					{{ deployPath := fmt.Sprintf("/projects/%d/deploy", project.ID)
-					   if len(panel.ArgoTargets) > 0 { deployPath = ArgoDeployPath(project.ID, 0, 0) + ArgoDeployFocus } }}
-					<a href={ deployPath } class="btn btn-primary btn-sm">Deploy</a>
-				}
+			<div class="flex flex-wrap items-center gap-2 ml-auto">
 				if len(panel.ArgoTargets) == 0 {
 					<a href="/projects" class="btn btn-ghost btn-sm" x-data="backNavigation" @click="back">Back</a>
 				}
+				if CanDeploy(ctx) {
+					{{ deployPath := fmt.Sprintf("/projects/%d/deploy", project.ID) + panel.selectedReleaseQuery()
+					   if len(panel.ArgoTargets) > 0 {
+						   deployPath = ArgoDeployPath(project.ID, panel.SelectedReleaseID, 0) + ArgoDeployFocus
+					   } }}
+					if len(panel.PromotionReleases) > 0 {
+						@ProjectPromotion(project, panel)
+					}
+					<a href={ deployPath } class="btn btn-primary btn-sm" title="Choose a release, environment and deployment options">Deploy…</a>
+				}
+				if CanDeploy(ctx) || len(panel.ArgoTargets) == 0 {
+					<span class="hidden sm:block h-5 w-px bg-base-content/20 mx-1" aria-hidden="true"></span>
+				}
+				<button type="button" class="btn btn-ghost btn-sm gap-1.5" @click="open" aria-haspopup="dialog" aria-controls="project-menu-dialog">
+					<svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+						<line x1="4" y1="6" x2="20" y2="6"></line>
+						<line x1="4" y1="12" x2="20" y2="12"></line>
+						<line x1="4" y1="18" x2="20" y2="18"></line>
+					</svg>
+					<span>Project menu</span>
+				</button>
 			</div>
 		</div>
-		<p class="mb-6 text-gray-400">
-			if project.Description.Valid {
-				{ project.Description.String }
-			} else {
-				<span>No description</span>
-			}
-		</p>
+		if project.Description.Valid && project.Description.String != "" {
+			<p class="mb-4 text-base-content/80 break-words">{ project.Description.String }</p>
+		}
 		if len(panel.ArgoTargets) == 0 {
 			<div class="flex flex-wrap items-center gap-2">
-				@ProjectReleaseBadge(panel.Releases)
+				if panel.SelectedReleaseID == 0 || panel.Releases.LatestRelease != nil && panel.SelectedReleaseID == panel.Releases.LatestRelease.ID {
+					@ProjectReleaseBadge(panel.Releases)
+				}
 				@ProjectAutoDeployBadge(panel.AutoDeploy)
 			</div>
 		}
@@ -67,8 +93,67 @@ templ ProjectDetail(project db.Project, panel LifecyclePanel, vars []db.Variable
 		@VariablesPreviewSection(project, vars, envs) {
 			@InheritedVariablesSection(project.ID, panel.Inheritance, envs, false)
 		}
-		@ProjectMenuDialog(project)
+		@ProjectMenuDialog(project, panel.selectedReleaseQuery())
 	</div>
+}
+
+templ projectPromotionLink(projectID, releaseID int64) {
+	<a class="btn btn-outline btn-sm" href={ fmt.Sprintf("/projects/%d?release_id=%d", projectID, releaseID) } data-rollout-project>View promotion options</a>
+	<a class="btn btn-outline btn-sm" href={ fmt.Sprintf("/projects/%d/rollouts?release_id=%d", projectID, releaseID) } data-release-rollout>Start rollout</a>
+}
+
+templ ProjectPromotion(project db.Project, panel LifecyclePanel) {
+	{{ release, target := panel.PromotionRelease, panel.Promotion }}
+	if len(panel.PromotionReleases) > 1 {
+		<details class="dropdown dropdown-end">
+			<summary class="btn btn-sm btn-ghost" data-promotion-release>Release { release.Version } ▾</summary>
+			<ul class="dropdown-content menu bg-base-200 rounded-box z-10 shadow w-64 max-h-64 overflow-y-auto flex-nowrap">
+				for _, choice := range panel.PromotionReleases {
+					<li><a href={ fmt.Sprintf("/projects/%d?release_id=%d", project.ID, choice.ID) } class="break-all" if choice.ID == release.ID { aria-current="true" }>{ choice.Version }</a></li>
+				}
+			</ul>
+		</details>
+	} else if target.Environment.ID != 0 {
+		<span class="text-sm self-center" data-promotion-release>Release { release.Version }</span>
+	}
+	if target.Environment.ID != 0 {
+		<form method="post" action={ fmt.Sprintf("/projects/%d/deploy", project.ID) } x-data
+			if len(panel.ArgoTargets) > 0 {
+				hx-boost="false"
+			} else {
+				{ pageNavigation... }
+				x-on:submit="$refs.promoteModal.close()"
+			}
+		>
+			@csrfInput()
+			<input type="hidden" name="release_id" value={ strconv.FormatInt(release.ID, 10) }/>
+			<input type="hidden" name="environment_id" value={ strconv.FormatInt(target.Environment.ID, 10) }/>
+			if len(panel.ArgoTargets) > 0 {
+				<input type="hidden" name="operation" value="argocd"/>
+				<button type="submit" class="btn btn-secondary btn-sm" data-promote-release-button>Promote to { target.Environment.Name }</button>
+			} else {
+				<button type="button" class="btn btn-secondary btn-sm" x-on:click="$refs.promoteModal.showModal()" data-promote-release-button>Promote to { target.Environment.Name }</button>
+				<dialog x-ref="promoteModal" class="modal" aria-labelledby="promote-release-title" aria-describedby="promote-release-help">
+					<div class="modal-box bg-base-200 space-y-4">
+						<h2 id="promote-release-title" class="text-lg font-bold break-words">Promote { release.Version } to { target.Environment.Name }</h2>
+						<p id="promote-release-help" class="text-sm">This deploys to { target.Environment.Name } only. For a tracked sequence, <a class="link link-primary" href={ fmt.Sprintf("/projects/%d/rollouts?release_id=%d", project.ID, release.ID) }>start a rollout</a>.</p>
+						if target.State.RequiresApproval {
+							<p class="text-sm">An administrator must approve this deployment.</p>
+						}
+						<label class="form-control">
+							<span class="label text-sm">Note (optional)</span>
+							<input type="text" name="note" class="input input-bordered input-sm w-full" placeholder="Deployment note"/>
+						</label>
+						<div class="modal-action">
+							<button type="button" class="btn btn-ghost btn-sm" autofocus x-on:click="$refs.promoteModal.close()">Cancel</button>
+							<button type="submit" class="btn btn-primary btn-sm" data-confirm-promote>Promote to { target.Environment.Name }</button>
+						</div>
+					</div>
+					<button type="button" aria-label="Close" class="modal-backdrop" x-on:click="$refs.promoteModal.close()"></button>
+				</dialog>
+			}
+		</form>
+	}
 }
 
 templ ProjectReleaseBadge(state repository.ProjectReleaseAvailability) {
@@ -94,7 +179,7 @@ templ ProjectAutoDeployBadge(status repository.ProjectAutoDeployStatus) {
 templ EnvironmentReleaseUpdate(state *repository.EnvironmentReleaseAvailability, version string, argoLinked bool) {
 	if state != nil && state.UpdateAvailable {
 
-		<div class="text-xs mt-1 break-words" data-environment-release-update>
+		<div class="text-sm mt-1 break-words" data-environment-release-update>
 			if argoLinked {
 
 				<p class="break-all">Available release label: { version }</p>

@@ -20,7 +20,10 @@ func TestResourceListMobileBrowserE2E(t *testing.T) {
 			"name":        strings.Repeat("mobile-lifecycle-", 5),
 			"description": description,
 		}, 201), &lifecycle)
-	var project struct{ ID int64 }
+	var project struct {
+		ID   int64
+		Name string
+	}
 	decodeStepLogTest(t, f.api(t, "POST", "/api/v1/projects",
 		map[string]any{
 			"name":         strings.Repeat("mobile-project-", 5),
@@ -236,12 +239,23 @@ func TestResourceListMobileBrowserE2E(t *testing.T) {
 	f.api(t, "GET", "/api/v1"+lifecyclePath, nil, 200)
 	b.evaluate(
 		t,
-		`window.confirm = () => true; document.querySelector('main form[hx-confirm^="Delete this lifecycle"] button').click(); true`,
+		`window.navigationHead = document.head; window.confirm = () => true; document.querySelector('main form[hx-confirm^="Delete this lifecycle"] button').click(); true`,
+	)
+	b.wait(
+		t,
+		`document.querySelector('[x-data="toast"]').innerText.includes('lifecycle is in use')`,
+	)
+	f.api(t, "PUT", fmt.Sprintf("/api/v1/projects/%d", project.ID),
+		map[string]any{"name": project.Name, "lifecycle_id": 0}, 200)
+	b.evaluate(
+		t,
+		`document.querySelector('main form[hx-confirm^="Delete this lifecycle"] button').click(); true`,
 	)
 	b.wait(
 		t,
 		`location.pathname === '/lifecycles' && document.readyState === 'complete' && window.Alpine && document.querySelector('main h1')?.textContent === 'Lifecycles' && !document.querySelector('main table')`,
 	)
+	b.checkNavigationHead(t, "deleting an unused lifecycle")
 	f.api(t, "GET", "/api/v1"+lifecyclePath, nil, 404)
 	b.captureNavigation(t, "mobile-lifecycles-empty")
 }

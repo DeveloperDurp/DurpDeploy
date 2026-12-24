@@ -159,6 +159,7 @@ func (h *ProjectHandler) CreateProject(w http.ResponseWriter, r *http.Request) {
 	submitted := db.Project{
 		Name:        name,
 		Description: sql.NullString{String: desc, Valid: desc != ""},
+		AutoPromote: boolToInt64(isTruthy(r.PostFormValue("auto_promote"))),
 		AutoDeployDisabled: boolToInt64(
 			isTruthy(r.FormValue("auto_deploy_disabled")),
 		),
@@ -202,6 +203,7 @@ func (h *ProjectHandler) CreateProject(w http.ResponseWriter, r *http.Request) {
 		Description:          submitted.Description,
 		DefaultRepositoryUrl: submitted.DefaultRepositoryUrl,
 		AutoDeployDisabled:   submitted.AutoDeployDisabled,
+		AutoPromote:          submitted.AutoPromote,
 	}
 
 	created, err := h.repo.CreateProject(
@@ -229,9 +231,7 @@ func (h *ProjectHandler) CreateProject(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	audit.SetProjectAutoDeployDisabled(
-		r, created.ID, created.AutoDeployDisabled != 0,
-	)
+	audit.SetProjectDeploymentPolicy(r, created)
 
 	destination := fmt.Sprintf("/projects/%d", created.ID)
 	if r.Header.Get(hxRequestHeader) == "true" {
@@ -391,16 +391,19 @@ func (h *ProjectHandler) UpdateProject(w http.ResponseWriter, r *http.Request) {
 	}
 
 	desc := r.FormValue("description")
-	autoDeployDisabled := boolToInt64(
-		isTruthy(r.FormValue("auto_deploy_disabled")),
-	)
-	hasAutoDeployField := r.PostForm.Has("auto_deploy_disabled_present") ||
-		r.PostForm.Has("auto_deploy_disabled")
+	flag := func(key string) sql.NullInt64 {
+		return sql.NullInt64{
+			Int64: boolToInt64(isTruthy(r.PostForm.Get(key))),
+			Valid: r.PostForm.Has(key+"_present") || r.PostForm.Has(key),
+		}
+	}
+	disabled, promote := flag("auto_deploy_disabled"), flag("auto_promote")
 	submitted := db.Project{
 		ID:                 id,
 		Name:               strings.TrimSpace(r.FormValue("name")),
 		Description:        sql.NullString{String: desc, Valid: desc != ""},
-		AutoDeployDisabled: autoDeployDisabled,
+		AutoDeployDisabled: disabled.Int64,
+		AutoPromote:        promote.Int64,
 	}
 	lifecycleID, err := projectLifecycleID(r)
 	submitted.LifecycleID = sql.NullInt64{
@@ -431,10 +434,8 @@ func (h *ProjectHandler) UpdateProject(w http.ResponseWriter, r *http.Request) {
 			String: submitted.DefaultRepositoryUrl,
 			Valid:  r.PostForm.Has("default_repository_url"),
 		},
-		AutoDeployDisabled: sql.NullInt64{
-			Int64: autoDeployDisabled,
-			Valid: hasAutoDeployField,
-		},
+		AutoDeployDisabled: disabled,
+		AutoPromote:        promote,
 	}
 	updated, err := UpdateProjectWithLifecycle(
 		r.Context(), h.repo, params, lifecycleID,
@@ -456,9 +457,7 @@ func (h *ProjectHandler) UpdateProject(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	audit.SetProjectAutoDeployDisabled(
-		r, updated.ID, updated.AutoDeployDisabled != 0,
-	)
+	audit.SetProjectDeploymentPolicy(r, updated)
 
 	navigateProjectPage(w, r, fmt.Sprintf("/projects/%d", id), true)
 }

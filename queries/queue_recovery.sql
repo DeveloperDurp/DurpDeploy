@@ -5,7 +5,7 @@ ORDER BY environment_id ASC, project_id ASC;
 -- name: ListOrphanedRemoteDeployments :many
 SELECT d.id FROM deployments d
 WHERE d.container_namespace IS NULL
-  AND d.status NOT IN ('queued', 'pending', 'pending_approval', 'running', 'publishing_artifact', 'awaiting_artifact_approval')
+  AND d.status NOT IN ('waiting_rollout', 'queued', 'pending', 'pending_approval', 'running', 'publishing_artifact', 'awaiting_artifact_approval')
   AND NOT EXISTS (SELECT 1 FROM environment_deployment_slots slot WHERE slot.deployment_id = d.id)
   AND (
     EXISTS (

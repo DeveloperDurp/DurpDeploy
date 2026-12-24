@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 
@@ -26,18 +27,34 @@ var ErrEnvironmentHasActiveDeployment = errors.New(
 	"environment has active or unconfirmed deployments",
 )
 
+func checkEnvironmentIdle(ctx context.Context, q *db.Queries, id int64) error {
+	active, err := q.HasActiveEnvironmentDeployment(ctx, id)
+	if err != nil {
+		return err
+	}
+	if active != 0 {
+		return ErrEnvironmentHasActiveDeployment
+	}
+	activeRollout, err := q.HasActiveRolloutForEnvironment(
+		ctx, sql.NullInt64{Int64: id, Valid: true},
+	)
+	if err != nil {
+		return err
+	}
+	if activeRollout != 0 {
+		return ErrEnvironmentHasActiveDeployment
+	}
+	return nil
+}
+
 func (r *Repository) DeleteEnvironment(ctx context.Context, id int64) error {
 	err := withSQLiteBusyRetry(ctx, func() error {
 		return r.WithTx(ctx, func(q *db.Queries) error {
 			if _, err := q.LockDeploymentEnvironment(ctx, id); err != nil {
 				return err
 			}
-			active, err := q.HasActiveEnvironmentDeployment(ctx, id)
-			if err != nil {
+			if err := checkEnvironmentIdle(ctx, q, id); err != nil {
 				return err
-			}
-			if active != 0 {
-				return ErrEnvironmentHasActiveDeployment
 			}
 			refs, err := q.CountEnvironmentReferences(ctx, id)
 			if err != nil {
@@ -82,6 +99,12 @@ func (r *Repository) DeleteEnvironment(ctx context.Context, id int64) error {
 			); err != nil {
 				return err
 			}
+			if err := q.ClearRolloutStageEnvironmentReference(
+				ctx,
+				sql.NullInt64{Int64: id, Valid: true},
+			); err != nil {
+				return err
+			}
 			return q.DeleteEnvironment(ctx, id)
 		})
 	})
@@ -110,6 +133,16 @@ func (r *Repository) DeleteProject(ctx context.Context, projectID int64) error {
 			}
 			if active != 0 {
 				return ErrProjectHasActiveRunbook
+			}
+			activeRollout, err := q.HasActiveRolloutForProject(ctx, projectID)
+			if err != nil {
+				return err
+			}
+			if activeRollout != 0 {
+				return ErrProjectHasActiveRunbook
+			}
+			if err := q.DeleteRolloutsByProject(ctx, projectID); err != nil {
+				return err
 			}
 			deployments, err := q.ListProjectDeploymentIDs(
 				ctx,
@@ -196,6 +229,12 @@ func deleteDeploymentHistory(
 	q *db.Queries,
 	deploymentID int64,
 ) error {
+	if err := q.ClearRolloutDeploymentReference(
+		ctx,
+		sql.NullInt64{Int64: deploymentID, Valid: true},
+	); err != nil {
+		return err
+	}
 	if err := q.DeleteDeploymentStepRetrySlotsByDeployment(
 		ctx,
 		db.DeleteDeploymentStepRetrySlotsByDeploymentParams{

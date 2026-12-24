@@ -126,7 +126,8 @@ templ ReleasesFragment(project db.Project, releases []ReleaseView, argoLinked st
 	<div class="space-y-6" x-data="formDialogHost" x-on:htmx:after-settle.camel="afterSettle" x-on:htmx:before-swap.camel="beforeSwap">
 		<div class="page-header">
 			<h1 class="text-3xl font-bold">Releases — { project.Name }</h1>
-			<div class="flex gap-2">
+			<div class="flex flex-wrap gap-2">
+				<a class="btn btn-outline btn-sm" href={ fmt.Sprintf("/projects/%d/rollouts", project.ID) }>Rollouts</a>
 				if CanWrite(ctx) {
 					{{ newPath := fmt.Sprintf("/projects/%d/releases/new", project.ID) }}
 					<a
@@ -239,7 +240,7 @@ templ ReleaseDetailPage(project db.Project, release db.Release, variables []db.R
 
 templ ReleaseDetail(project db.Project, release db.Release, variables []db.ReleaseVariable, environments []db.Environment, artifact db.ReleaseArtifact, active bool, argoLinked bool) {
 	<div class="space-y-6">
-		<div class="page-header">
+		<div class="page-header max-lg:!grid-cols-1">
 			<div class="min-w-0">
 				<h1 class="text-3xl font-bold break-words">Release { release.Version }</h1>
 				<p class="text-gray-400">Project: { project.Name }</p>
@@ -249,6 +250,11 @@ templ ReleaseDetail(project db.Project, release db.Release, variables []db.Relea
 					{{ deployPath := fmt.Sprintf("/projects/%d/deploy?release_id=%d", project.ID, release.ID)
 					   if argoLinked { deployPath = ArgoDeployPath(project.ID, release.ID, 0) } }}
 					<a class="btn btn-primary btn-sm" href={ deployPath } if argoLinked { hx-boost="false" }>Deploy release</a>
+					if project.LifecycleID.Valid {
+						@projectPromotionLink(project.ID, release.ID)
+					} else {
+						<a class="btn btn-outline btn-sm" href={ fmt.Sprintf("/projects/%d?release_id=%d", project.ID, release.ID) } data-rollout-project>Open project</a>
+					}
 				}
 				if CanWrite(ctx) {
 					<form

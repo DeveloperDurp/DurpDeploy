@@ -92,8 +92,8 @@
   {
     "rule": "G101",
     "file": "internal/audit/routes.go",
-    "line": "6-275",
-    "source_sha256": "a3b4e496cd091789f1a5a14f3976af5ba2d63abcb75ea43c99ca03ca6c7d6bd2",
+    "line": "6-285",
+    "source_sha256": "c462cf284261c89bad48ca8743a02dce593623b09d85e7f060e2751bdf531145",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "Cookie name or audit action/route metadata, not a credential value. Evidence: passkey binding readers/setters or internal/audit/audit.go consumers."
@@ -173,8 +173,8 @@
   {
     "rule": "G118",
     "file": "internal/handler/release_auto_deploy.go",
-    "line": "48",
-    "source_sha256": "072c560d217b091012c1f11f8e7e4ac2e1c5c0f18f4267c11e6a568f2c403c23",
+    "line": "52",
+    "source_sha256": "1a88580dede89e9d97d060b4aca1f14417ab24038a525149cc83cee5af9c5b65",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "Detached persisted auto-deployment must outlive its release creation HTTP request. DeploymentRunner.Run owns cancel registration; Cancel and KillAll cancel/drain work. Evidence: runner_control.go, shutdown_test.go, release_auto_deploy_e2e_test.go."
@@ -209,8 +209,8 @@
   {
     "rule": "G118",
     "file": "cmd/server/main.go",
-    "line": "517",
-    "source_sha256": "066b7baec0ee93ee46ead6eb3f3fb82790edb03d8928a886714e0b03f1f484ca",
+    "line": "522",
+    "source_sha256": "070424d30e60a4399bcb3fe4d9b7b5d6d02923942d9762a3650c559ffb4cb283",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "Detached persisted deployment must outlive its HTTP/scheduler/startup request. DeploymentRunner.Run owns cancel registration; Cancel and KillAll cancel/drain work. Evidence: runner_control.go, shutdown_test.go, runbooks_test.go."
@@ -415,6 +415,15 @@
   },
   {
     "rule": "G710",
+    "file": "internal/handler/release_rollouts.go",
+    "line": "359",
+    "source_sha256": "014443fefcb401c8ea19ec396f082faad56f1f92a3bed98f0946d513a15da6d2",
+    "owner": "DeveloperDurp",
+    "expires": "2027-01-01",
+    "reason": "The redirect uses a fixed /projects/%d/rollouts/%d same-origin path with int64 IDs parsed by parseProjectID/parseWebRolloutParams or created by CreateReleaseRollout. Evidence: internal/handler/release_rollouts.go and TestReleaseRolloutBrowserE2E."
+  },
+  {
+    "rule": "G710",
     "file": "internal/handler/variable.go",
     "line": "195",
     "source_sha256": "0e122acc58114d23f595a92ed8cf6fa85d0886361e42edb9d8b419cef6da0be5",
@@ -487,18 +496,9 @@
   },
   {
     "rule": "G710",
-    "file": "internal/handler/release_create.go",
-    "line": "168",
-    "source_sha256": "83e29eb1e43b5e71716545098699a9760d4d7203ff3a0721ef9b6aa1cd685f4f",
-    "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
-    "reason": "Release creation uses fixed same-origin release list and ArgoCD sync paths. The URLs contain only numeric project, release, and optional environment IDs. An arbitrary return_to value leaves the release list path in effect. See TestReleaseDeferredPackageAPIWebE2E, TestArgoReleaseReturnTargetIsFixedAPIWebE2E, and TestArgoOnboardingDeploymentAPIWebE2E."
-  },
-  {
-    "rule": "G710",
     "file": "internal/handler/deployment.go",
     "line": "100",
-    "source_sha256": "953f6b00d276dd76e96ce9605dfaed8e189f6fb5346491283d5fe283796978e7",
+    "source_sha256": "afc521ddda8bf1bdf1f1cc7d11f737929d0531dd5e849e9b10ed0403d4c1dde8",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "The redirect uses the fixed project Deploy path with numeric project, release, and environment IDs. It query-escapes the optional plan ID. The only other query value is a fixed review flag. TestArgoOnboardingDeploymentAPIWebE2E checks the shared flow."
@@ -524,17 +524,17 @@
   {
     "rule": "G710",
     "file": "internal/handler/project.go",
-    "line": "481",
-    "source_sha256": "5b92e3d9926242fe85b467d8ccc5f589cb7ca6dc71226ad6bdbcb9ae0625ba58",
+    "line": "480",
+    "source_sha256": "3c1001909c8ab4493bf9d5be00edec9d6b82127a48a74ccffa5fab9d693cae02",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
-    "reason": "The page navigation helper accepts only server-built destinations from project updates and member removal. Every destination is /projects or a fixed project path containing an int64 ID from parseProjectID."
+    "reason": "The page navigation helper uses fixed local project, release, Argo CD sync, and deployment paths. Callers pass only server-generated or validated integer IDs in paths and query parameters."
   },
   {
     "rule": "G710",
     "file": "internal/handler/project.go",
     "line": "294",
-    "source_sha256": "5b92e3d9926242fe85b467d8ccc5f589cb7ca6dc71226ad6bdbcb9ae0625ba58",
+    "source_sha256": "3c1001909c8ab4493bf9d5be00edec9d6b82127a48a74ccffa5fab9d693cae02",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "The redirect uses a fixed /projects/ path prefix and an ID parsed as int64 by parseProjectID. The destination remains on the same origin. Evidence: ProjectHandler.UpdateProjectNotifications and parseProjectID."

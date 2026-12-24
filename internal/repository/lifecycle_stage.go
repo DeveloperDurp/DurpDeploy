@@ -192,6 +192,50 @@ func (r *Repository) DeleteLifecycleStage(
 	})
 }
 
+var ErrLifecycleInUse = errors.New(
+	"lifecycle is in use by an active project or rollout",
+)
+
+// DeleteLifecycle removes a lifecycle when no active project or active rollout
+// references it, detaching completed rollout history snapshots first.
+func (r *Repository) DeleteLifecycle(
+	ctx context.Context,
+	lifecycleID int64,
+) error {
+	return withSQLiteBusyRetry(ctx, func() error {
+		return r.WithTx(ctx, func(q *db.Queries) error {
+			locked, err := q.LockLifecycle(ctx, lifecycleID)
+			if err != nil {
+				return err
+			}
+			if locked != 1 {
+				return sql.ErrNoRows
+			}
+			projects, err := q.CountLifecycleProjects(ctx,
+				sql.NullInt64{Int64: lifecycleID, Valid: true})
+			if err != nil {
+				return err
+			}
+			if projects > 0 {
+				return ErrLifecycleInUse
+			}
+			active, err := q.HasActiveRolloutForLifecycle(ctx,
+				sql.NullInt64{Int64: lifecycleID, Valid: true})
+			if err != nil {
+				return err
+			}
+			if active != 0 {
+				return ErrLifecycleInUse
+			}
+			if err := q.ClearRolloutLifecycleReference(ctx,
+				sql.NullInt64{Int64: lifecycleID, Valid: true}); err != nil {
+				return err
+			}
+			return q.DeleteLifecycle(ctx, lifecycleID)
+		})
+	})
+}
+
 func lifecycleStagePosition(
 	params db.CreateLifecycleStageParams,
 	stages []db.LifecycleStage,

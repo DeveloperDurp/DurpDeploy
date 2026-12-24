@@ -54,12 +54,23 @@ func TestArgoEnvironmentPromotionBrowserE2E(t *testing.T) {
 			argoDeployEnvironment,
 			stage.environment.ID,
 		)
-		if index < 2 {
-			browser.screenshot(t, []string{
-				"argocd-promotion-before-dev", "argocd-promotion-after-dev",
-			}[index])
+		submit := argoDeploySubmit
+		switch index {
+		case 0:
+			browser.screenshot(t, "argocd-promotion-before-dev")
+		case 1:
+			browser.screenshot(t, "argocd-promotion-after-dev")
+			browser.navigateBackTest(
+				t,
+				fmt.Sprintf("%s/projects/%d", f.baseURL, f.project.ID),
+			)
+			submit = "[data-promote-release-button]"
+			browser.wait(t, fmt.Sprintf(
+				`document.querySelector(%q)?.innerText === %q`,
+				submit, "Promote to "+stage.environment.Name,
+			))
 		}
-		clickArgoDeployBrowser(t, browser, argoDeploySubmit)
+		clickArgoDeployBrowser(t, browser, submit)
 
 		confirmation := fmt.Sprintf(`
 			document.querySelector('[data-argocd-package-review]')?.innerText.includes(%q)
@@ -498,23 +509,11 @@ func approveArgoDeployBrowser(
 		fmt.Sprintf(`!!window.htmx && !!document.querySelector(%q)`, approve),
 	)
 	browser.screenshot(t, "argocd-promotion-prod-approval")
-	browser.wire.events = nil
 	browser.evaluate(
 		t,
-		fmt.Sprintf(
-			`setTimeout(() => document.querySelector(%q).click(), 0); true`,
-			approve,
-		),
+		`document.querySelector('button[hx-post$="/approve"]').click(); true`,
 	)
-	if err := browser.wire.waitEvent("Page.javascriptDialogOpening", browser.session); err != nil {
-		t.Fatal(err)
-	}
-	browser.call(
-		t,
-		"Page.handleJavaScriptDialog",
-		map[string]bool{"accept": true},
-		&struct{}{},
-	)
+	browser.confirmAction(t, "Approve deployment #")
 	browser.wait(t, `!!document.querySelector('#status-badge') &&
 		document.querySelector('#status-badge').dataset.deploymentStatus !== 'pending_approval'`)
 }

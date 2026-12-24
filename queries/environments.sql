@@ -51,7 +51,7 @@ SELECT id FROM deployments WHERE environment_id = ?;
 -- name: HasActiveEnvironmentDeployment :one
 SELECT CASE WHEN EXISTS (
     SELECT 1 FROM deployments d WHERE d.environment_id = ?
-      AND (d.status IN ('queued', 'pending', 'running', 'pending_approval', 'publishing_artifact', 'awaiting_artifact_approval')
+      AND (d.status IN ('waiting_rollout', 'queued', 'pending', 'running', 'pending_approval', 'publishing_artifact', 'awaiting_artifact_approval')
         OR (d.status = 'cleanup_unconfirmed'
             AND (d.container_namespace IS NOT NULL OR (
             d.cleanup_confirmed_at IS NULL AND

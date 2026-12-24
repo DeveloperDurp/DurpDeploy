@@ -47,7 +47,15 @@ func (h *LifecycleHandler) DeleteLifecycle(
 		}
 		return
 	}
-	if err := h.repo.Queries.DeleteLifecycle(r.Context(), id); err != nil {
+	if err := h.repo.DeleteLifecycle(r.Context(), id); err != nil {
+		if errors.Is(err, repository.ErrLifecycleInUse) {
+			RespondError(w, http.StatusConflict, err.Error())
+			return
+		}
+		if errors.Is(err, sql.ErrNoRows) {
+			RespondError(w, http.StatusNotFound, lifecycleNotFoundMessage)
+			return
+		}
 		RespondError(w, 500, "Could not delete lifecycle")
 		return
 	}

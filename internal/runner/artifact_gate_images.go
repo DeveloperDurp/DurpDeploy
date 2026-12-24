@@ -82,8 +82,13 @@ func (r *DeploymentRunner) CleanupArtifactGateImages(
 		}
 		if err == nil {
 			switch deployment.Status {
-			case "pending", "queued", "pending_approval", "running",
-				"publishing_artifact", "awaiting_artifact_approval":
+			case "waiting_rollout",
+				"pending",
+				"queued",
+				"pending_approval",
+				"running",
+				"publishing_artifact",
+				"awaiting_artifact_approval":
 				continue
 			}
 		}

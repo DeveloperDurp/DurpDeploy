@@ -75,3 +75,38 @@ func (q *Queries) ListProjectReleaseAvailability(ctx context.Context, projectIds
 	}
 	return items, nil
 }
+
+const listSuccessfulReleaseEnvironments = `-- name: ListSuccessfulReleaseEnvironments :many
+SELECT DISTINCT d.environment_id FROM deployments d
+WHERE d.release_id = ? AND d.status = 'succeeded'
+AND COALESCE(d.ansible_check_mode, 0) = 0
+AND NOT EXISTS (SELECT 1 FROM deployment_steps s
+    WHERE d.ansible_check_mode IS NULL AND s.deployment_id = d.id
+    AND s.included = 1 AND s.kind = 'ansible' AND s.ansible_json LIKE '%"check":true%')
+AND NOT EXISTS (SELECT 1 FROM deployment_step_retries sr
+    WHERE sr.child_deployment_id = d.id)
+`
+
+// Match GetLatestSuccessfulDeploymentForReleaseEnv for the whole lifecycle.
+func (q *Queries) ListSuccessfulReleaseEnvironments(ctx context.Context, releaseID int64) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listSuccessfulReleaseEnvironments, releaseID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var environment_id int64
+		if err := rows.Scan(&environment_id); err != nil {
+			return nil, err
+		}
+		items = append(items, environment_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

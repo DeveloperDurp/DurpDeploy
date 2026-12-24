@@ -17,8 +17,8 @@ AND (CAST(sqlc.arg(is_admin) AS INTEGER) = 1 OR EXISTS (SELECT 1 FROM project_me
 --    deployment collapses them, and a newer in-flight deployment (pending,
 --    queued, running, publishing_artifact, pending_approval,
 --    awaiting_artifact_approval) means the retry is already handling it.
---    Only cancelled and rejected later deployments leave the failure
---    visible: a dead end neither resolves nor takes over. One failure row
+--    Cancelled, rejected and dormant stages leave the failure visible.
+--    Slot admission orders real attempts after delayed promotion. One failure row
 --    per project + environment. Rejected rows never appear as attention:
 --    a rejection is a deliberate human decision, so it is not attention.
 --    Runbook executions stay off the dashboard: their approve flow works,
@@ -50,11 +50,13 @@ AND (
             WHERE rnew.project_id = r.project_id
              AND newer.environment_id = d.environment_id
              AND newer.kind = 'deployment'
-             AND newer.status NOT IN ('cancelled', 'rejected')
+             AND newer.status NOT IN ('cancelled', 'rejected', 'waiting_rollout')
              AND COALESCE(newer.ansible_check_mode, 0) = 0
              AND NOT EXISTS (SELECT 1 FROM deployment_steps s WHERE newer.ansible_check_mode IS NULL AND s.deployment_id = newer.id AND s.included = 1 AND s.kind = 'ansible' AND s.ansible_json LIKE '%"check":true%')
              AND NOT EXISTS (SELECT 1 FROM deployment_step_retries sr WHERE sr.child_deployment_id = newer.id)
-             AND (newer.created_at > d.created_at OR (newer.created_at = d.created_at AND newer.id > d.id)))
+             AND ((d.activated_seq > 0 AND newer.activated_seq > d.activated_seq)
+                  OR ((newer.activated_seq <= 0 OR d.activated_seq <= 0)
+                      AND (newer.created_at > d.created_at OR (newer.created_at = d.created_at AND newer.id > d.id)))))
     ))
  )
  OR (sqlc.arg(section) = 'active' AND d.kind = 'deployment' AND d.status IN ('queued', 'pending', 'running', 'publishing_artifact'))

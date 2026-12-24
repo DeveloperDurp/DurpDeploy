@@ -376,6 +376,7 @@ func (r *Repository) approveDeployment(
 	if result.Mode == ExecutionRemote {
 		r.notifyRemoteWork(result.Deployment.AssignedAgentID.String)
 	}
+	r.NotifyRollout()
 	return result, nil
 }
 

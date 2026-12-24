@@ -13,7 +13,7 @@ type deleteVariableResetParam struct {
 }
 
 // ID path parameter. Linked to every operation whose path contains an {id} segment.
-// swagger:parameters addLifecycleStage addMember adminDeleteUser adminGetUser adminUpdateUser approveDeployment cancelDeployment createDeployment createRelease createSchedule createStep createVariable deleteEnvironment deleteLifecycle deleteLifecycleStage deleteProject deleteRelease deleteSchedule deleteStep deleteTemplate deleteVariable deploymentEvents exportLogs getDeployment getDeploymentStatus getEnvironment getLifecycle getLog getProject getProjectNotifications getRelease getReleaseDeploymentTargets getSchedule getStep getTemplate getTemplateHistory getVariable listDeploymentLogs listDeployments listMembers listReleases listSchedules listSteps listVariables redeployDeployment refreshRelease removeMember reorderLifecycleStages reorderSteps retryDeployment revokeAnyToken revokeToken saveLifecycle streamLogs templatesPicker toggleSchedule updateEnvironment updateLifecycleStage updateMemberRole updateProject updateProjectNotifications updateSchedule updateStep updateTemplate updateVariable listRunbooks createRunbook getRunbook deleteRunbook saveRunbookVersion getRunbookVersion executeRunbook listRunbookExecutions getRunbookExecution listRunbookLogs streamRunbookLogs cancelRunbookExecution approveRunbookExecution retryRunbookExecution listRunbookSchedules createRunbookSchedule disableRunbookSchedule getDeploymentVerification previewRollback rollbackDeployment
+// swagger:parameters addLifecycleStage addMember adminDeleteUser adminGetUser adminUpdateUser approveDeployment cancelDeployment cancelRollout createDeployment createRelease createRollout createSchedule createStep createVariable deleteEnvironment deleteLifecycle deleteLifecycleStage deleteProject deleteRelease deleteSchedule deleteStep deleteTemplate deleteVariable deploymentEvents exportLogs getDeployment getDeploymentStatus getEnvironment getLifecycle getLog getProject getProjectNotifications getRelease getReleaseDeploymentTargets getRollout getSchedule getStep getTemplate getTemplateHistory getVariable listDeploymentLogs listDeployments listMembers listReleases listRollouts listSchedules listSteps listVariables pauseRollout redeployDeployment redeployRollout refreshRelease removeMember reorderLifecycleStages reorderSteps resumeRollout retryDeployment revokeAnyToken revokeToken saveLifecycle streamLogs templatesPicker toggleSchedule updateEnvironment updateLifecycleStage updateMemberRole updateProject updateProjectNotifications updateSchedule updateStep updateTemplate updateVariable listRunbooks createRunbook getRunbook deleteRunbook saveRunbookVersion getRunbookVersion executeRunbook listRunbookExecutions getRunbookExecution listRunbookLogs streamRunbookLogs cancelRunbookExecution approveRunbookExecution retryRunbookExecution listRunbookSchedules createRunbookSchedule disableRunbookSchedule getDeploymentVerification previewRollback rollbackDeployment
 //
 //nolint:unused // Used by Swagger specification generation.
 type idPathParam struct {
@@ -49,6 +49,52 @@ type runbookVersionIDPathParam struct {
 	// in: path
 	// required: true
 	VersionID int64 `json:"versionId"`
+}
+
+// swagger:parameters getRollout pauseRollout resumeRollout redeployRollout cancelRollout
+//
+//nolint:unused // Used by Swagger specification generation.
+type rolloutIDPathParam struct {
+	// The rollout ID.
+	//
+	// in: path
+	// required: true
+	RolloutID int64 `json:"rolloutId"`
+}
+
+// swagger:parameters resumeRollout
+//
+//nolint:unused // Used by Swagger specification generation.
+type resumeRolloutQueryParam struct {
+	// Reject a stale promotion if the rollout revision changed.
+	// in: query
+	// minimum: 1
+	Revision int64 `json:"revision"`
+}
+
+// swagger:parameters redeployRollout
+//
+//nolint:unused // Used by Swagger specification generation.
+type redeployRolloutQueryParams struct {
+	// The current rollout revision.
+	// in: query
+	// required: true
+	// minimum: 1
+	Revision int64 `json:"revision"`
+	// The ID of a successful or skipped rollout stage.
+	// in: query
+	// required: true
+	// minimum: 1
+	StageID int64 `json:"stage_id"`
+}
+
+// swagger:parameters createRollout
+//
+//nolint:unused // Used by Swagger specification generation.
+type createRolloutBodyParam struct {
+	// in: body
+	// required: true
+	Body rolloutCreateRequest
 }
 
 // swagger:parameters disableRunbookSchedule

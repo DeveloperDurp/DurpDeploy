@@ -238,6 +238,35 @@ templ projectFields(project db.Project, isEdit bool, errorMsg string, lifecycles
 						Follows the assigned lifecycle stage 1 policy.
 					}
 				</p>
+				<input type="hidden" name="auto_promote_present" value="1"/>
+				<label class="cursor-pointer flex items-center gap-2 mt-4">
+					<input
+						id="project-auto-promote"
+						type="checkbox"
+						name="auto_promote"
+						value="true"
+						class="checkbox checkbox-sm"
+						checked?={ project.AutoPromote != 0 }
+						aria-describedby="project-auto-promote-help"
+					/>
+					<span class="text-sm">Automatically promote successful deployments</span>
+				</label>
+				<p id="project-auto-promote-help" class="text-sm opacity-70 mt-1">
+					When a new release deploys automatically to stage 1, continue to each next environment after success.
+					Required approvals still apply. Manual deployments never start automatic promotion.
+				</p>
+				if isEdit && project.AutoPromote != 0 {
+					<p role="status" class="mt-2 text-sm font-medium">
+						if !autoDeploy.Enabled {
+							Automatic promotion is inactive. { autoDeploy.Reason }
+							if project.LifecycleID.Valid {
+								<a class="link link-primary" href={ fmt.Sprintf("/lifecycles/%d", project.LifecycleID.Int64) }>View lifecycle</a>
+							}
+						} else {
+							Automatic promotion is active after { autoDeploy.EnvironmentName } succeeds.
+						}
+					</p>
+				}
 			</div>
 		</div>
 	</form>

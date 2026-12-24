@@ -61,6 +61,7 @@ func TestArtifactGateReadinessBrowserE2E(t *testing.T) {
 	) {
 		t.Fatal("readiness navigated away from the deployment")
 	}
+	browser.evaluate(t, `window.reviewHead = document.head; true`)
 	for _, state := range []string{"ready", "conflict"} {
 		if state == "conflict" {
 			// A stale open form must recover to fresh gate state and an alert.
@@ -79,13 +80,11 @@ func TestArtifactGateReadinessBrowserE2E(t *testing.T) {
 				t,
 				`document.querySelector('[data-artifact-decision-warning]') && document.querySelector('form[action$="/approve"] [name="revision"]')?.value==='1'`,
 			)
-			if string(
-				browser.evaluate(t, `location.pathname`),
-			) != fmt.Sprintf(
-				"%q",
+			if string(browser.evaluate(t, fmt.Sprintf(
+				`window.reviewHead === document.head && location.pathname === %q && location.search === '?artifact_decision=conflict'`,
 				path,
-			) {
-				t.Fatal("decision conflict left the deployment page")
+			))) != "true" {
+				t.Error("decision conflict reloaded the page or lost its URL")
 			}
 		}
 		captureArtifactDecisionState(t, browser, state)
@@ -100,6 +99,12 @@ func TestArtifactGateReadinessBrowserE2E(t *testing.T) {
 		t,
 		`document.querySelector('#status-badge')?.innerText.includes('succeeded') && !document.querySelector('form[action$="/approve"]')`,
 	)
+	if string(browser.evaluate(t, fmt.Sprintf(
+		`window.reviewHead === document.head && location.pathname === %q && !location.search && !document.querySelector('[data-artifact-decision-warning]')`,
+		path,
+	))) != "true" {
+		t.Fatal("approval reloaded the page or kept the conflict warning")
+	}
 }
 
 func captureArtifactDecisionState(

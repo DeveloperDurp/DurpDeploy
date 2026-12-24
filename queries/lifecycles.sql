@@ -53,3 +53,6 @@ DELETE FROM lifecycle_stages WHERE lifecycle_id = ?;
 
 -- name: ListLifecycleStageEnvironmentIDs :many
 SELECT environment_id FROM lifecycle_stages WHERE lifecycle_id = ? ORDER BY sort_order ASC, id ASC;
+
+-- name: CountLifecycleProjects :one
+SELECT COUNT(*) FROM projects WHERE lifecycle_id = ?;

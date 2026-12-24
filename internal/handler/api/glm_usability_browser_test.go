@@ -31,7 +31,7 @@ func TestGLMUsabilityBrowserE2E(t *testing.T) {
 	)
 	b.wait(
 		t,
-		`Array.from(document.querySelectorAll('tr[data-environment-name]')).filter(row => row.style.display !== 'none').length === 1`,
+		`[...document.querySelectorAll('[data-environment-name]')].filter(row => row.getClientRects().length).map(row => row.dataset.environmentName).join() === 'Searchable environment 8'`,
 	)
 	if string(
 		b.evaluate(

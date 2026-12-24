@@ -77,8 +77,8 @@ const createArgoPackageBundle = `-- name: CreateArgoPackageBundle :exec
 INSERT INTO argocd_package_bundles(id, project_id, release_id, connection_revision, environment_id, environment_name, config_key,
     settings_key, owner_key, source_key, artifact_repository_id, artifact_key, artifact_url,
     artifact_version, artifact_sha256, artifact_size, git_commit_sha, chart_name, chart_version, chart_sha256,
-    chart_ciphertext, inventory_json, before_json, definition_json, fingerprint, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    chart_ciphertext, inventory_json, before_json, definition_json, fingerprint, render_inputs_digest, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type CreateArgoPackageBundleParams struct {
@@ -107,6 +107,7 @@ type CreateArgoPackageBundleParams struct {
 	BeforeJson           string        `json:"before_json"`
 	DefinitionJson       string        `json:"definition_json"`
 	Fingerprint          string        `json:"fingerprint"`
+	RenderInputsDigest   string        `json:"-"`
 	CreatedAt            int64         `json:"created_at"`
 }
 
@@ -137,6 +138,7 @@ func (q *Queries) CreateArgoPackageBundle(ctx context.Context, arg CreateArgoPac
 		arg.BeforeJson,
 		arg.DefinitionJson,
 		arg.Fingerprint,
+		arg.RenderInputsDigest,
 		arg.CreatedAt,
 	)
 	return err
@@ -279,7 +281,7 @@ func (q *Queries) GetArgoAppProjectCreation(ctx context.Context, arg GetArgoAppP
 }
 
 const getArgoPackageBundle = `-- name: GetArgoPackageBundle :one
-SELECT id, project_id, release_id, connection_revision, environment_id, environment_name, config_key, settings_key, owner_key, source_key, artifact_repository_id, artifact_key, artifact_url, artifact_version, artifact_sha256, artifact_size, git_commit_sha, chart_name, chart_version, chart_sha256, chart_ciphertext, inventory_json, before_json, definition_json, fingerprint, published, created_at FROM argocd_package_bundles WHERE id = ?
+SELECT id, project_id, release_id, connection_revision, environment_id, environment_name, config_key, settings_key, owner_key, source_key, artifact_repository_id, artifact_key, artifact_url, artifact_version, artifact_sha256, artifact_size, git_commit_sha, chart_name, chart_version, chart_sha256, chart_ciphertext, inventory_json, before_json, definition_json, fingerprint, published, created_at, render_inputs_digest FROM argocd_package_bundles WHERE id = ?
 `
 
 func (q *Queries) GetArgoPackageBundle(ctx context.Context, id string) (ArgocdPackageBundle, error) {
@@ -313,6 +315,7 @@ func (q *Queries) GetArgoPackageBundle(ctx context.Context, id string) (ArgocdPa
 		&i.Fingerprint,
 		&i.Published,
 		&i.CreatedAt,
+		&i.RenderInputsDigest,
 	)
 	return i, err
 }
@@ -456,7 +459,7 @@ func (q *Queries) GetCancelledArgoPackageCreate(ctx context.Context, arg GetCanc
 }
 
 const getPublishedArgoPackageChart = `-- name: GetPublishedArgoPackageChart :one
-SELECT id, project_id, release_id, connection_revision, environment_id, environment_name, config_key, settings_key, owner_key, source_key, artifact_repository_id, artifact_key, artifact_url, artifact_version, artifact_sha256, artifact_size, git_commit_sha, chart_name, chart_version, chart_sha256, chart_ciphertext, inventory_json, before_json, definition_json, fingerprint, published, created_at FROM argocd_package_bundles WHERE source_key = ? AND chart_name = ? AND chart_version = ? AND published = 1 LIMIT 1
+SELECT id, project_id, release_id, connection_revision, environment_id, environment_name, config_key, settings_key, owner_key, source_key, artifact_repository_id, artifact_key, artifact_url, artifact_version, artifact_sha256, artifact_size, git_commit_sha, chart_name, chart_version, chart_sha256, chart_ciphertext, inventory_json, before_json, definition_json, fingerprint, published, created_at, render_inputs_digest FROM argocd_package_bundles WHERE source_key = ? AND chart_name = ? AND chart_version = ? AND published = 1 LIMIT 1
 `
 
 type GetPublishedArgoPackageChartParams struct {
@@ -496,6 +499,7 @@ func (q *Queries) GetPublishedArgoPackageChart(ctx context.Context, arg GetPubli
 		&i.Fingerprint,
 		&i.Published,
 		&i.CreatedAt,
+		&i.RenderInputsDigest,
 	)
 	return i, err
 }

@@ -1,5 +1,5 @@
 -- name: ListProjects :many
-SELECT id, name, description, created_at, lifecycle_id, slack_webhook_url, notify_emails, gotify_url, gotify_token, discord_webhook_url, group_id, default_repository_url, auto_deploy_disabled FROM projects ORDER BY created_at DESC;
+SELECT id, name, description, created_at, lifecycle_id, slack_webhook_url, notify_emails, gotify_url, gotify_token, discord_webhook_url, group_id, default_repository_url, auto_deploy_disabled, auto_promote FROM projects ORDER BY created_at DESC;
 
 -- name: ListProjectsPaginated :many
 SELECT * FROM projects ORDER BY created_at DESC
@@ -12,12 +12,13 @@ SELECT COUNT(*) FROM projects;
 SELECT * FROM projects WHERE id = ?;
 
 -- name: CreateProject :one
-INSERT INTO projects (name, description, default_repository_url, auto_deploy_disabled) VALUES (?, ?, ?, ?) RETURNING *;
+INSERT INTO projects (name, description, default_repository_url, auto_deploy_disabled, auto_promote) VALUES (?, ?, ?, ?, ?) RETURNING *;
 
 -- name: UpdateProject :one
 UPDATE projects SET name = sqlc.arg(name), description = sqlc.arg(description),
     default_repository_url = COALESCE(CAST(sqlc.narg(default_repository_url) AS TEXT), default_repository_url),
-    auto_deploy_disabled = COALESCE(CAST(sqlc.narg(auto_deploy_disabled) AS INTEGER), auto_deploy_disabled)
+    auto_deploy_disabled = COALESCE(CAST(sqlc.narg(auto_deploy_disabled) AS INTEGER), auto_deploy_disabled),
+    auto_promote = COALESCE(CAST(sqlc.narg(auto_promote) AS INTEGER), auto_promote)
 WHERE id = sqlc.arg(id) RETURNING *;
 
 -- name: DeleteProject :exec
@@ -52,7 +53,7 @@ WHERE r.project_id = ?;
 SELECT CASE WHEN EXISTS (
     SELECT 1 FROM deployments d JOIN releases r ON r.id = d.release_id
     WHERE r.project_id = sqlc.arg(project_id)
-      AND (d.status IN ('queued', 'pending', 'running', 'pending_approval', 'publishing_artifact', 'awaiting_artifact_approval')
+      AND (d.status IN ('waiting_rollout', 'queued', 'pending', 'running', 'pending_approval', 'publishing_artifact', 'awaiting_artifact_approval')
         OR (d.status = 'cleanup_unconfirmed'
             AND (d.container_namespace IS NOT NULL OR (
             d.cleanup_confirmed_at IS NULL AND

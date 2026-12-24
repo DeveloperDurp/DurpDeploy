@@ -11,7 +11,7 @@ SELECT COUNT(*) FROM releases WHERE project_id = ? AND kind = 'deployment';
 -- name: ListReleasesWithActivity :many
 SELECT releases.*, CASE WHEN EXISTS (
     SELECT 1 FROM deployments d WHERE d.release_id = releases.id
-      AND (d.status IN ('queued', 'pending', 'running', 'pending_approval', 'publishing_artifact', 'awaiting_artifact_approval')
+      AND (d.status IN ('waiting_rollout', 'queued', 'pending', 'running', 'pending_approval', 'publishing_artifact', 'awaiting_artifact_approval')
         OR (d.status = 'cleanup_unconfirmed'
             AND (d.container_namespace IS NOT NULL OR (
             d.cleanup_confirmed_at IS NULL AND
@@ -67,7 +67,7 @@ WHERE id = ? AND project_id = ? AND kind = 'deployment';
 -- name: HasActiveReleaseDeployment :one
 SELECT CASE WHEN EXISTS (
     SELECT 1 FROM deployments d WHERE d.release_id = ?
-      AND (d.status IN ('queued', 'pending', 'running', 'pending_approval', 'publishing_artifact', 'awaiting_artifact_approval')
+      AND (d.status IN ('waiting_rollout', 'queued', 'pending', 'running', 'pending_approval', 'publishing_artifact', 'awaiting_artifact_approval')
         OR (d.status = 'cleanup_unconfirmed'
             AND (d.container_namespace IS NOT NULL OR (
             d.cleanup_confirmed_at IS NULL AND

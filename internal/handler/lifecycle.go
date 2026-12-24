@@ -262,7 +262,11 @@ func (h *LifecycleHandler) deleteLifecycle(
 		)
 		return
 	}
-	if err := h.repo.Queries.DeleteLifecycle(r.Context(), id); err != nil {
+	if err := h.repo.DeleteLifecycle(r.Context(), id); err != nil {
+		if errors.Is(err, repository.ErrLifecycleInUse) {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}

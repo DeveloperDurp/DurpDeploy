@@ -21,6 +21,7 @@ func TestReleaseDuplicateRecoveryBrowserE2E(t *testing.T) {
 		}, &struct{}{})
 		b.navigateBackTest(t, f.baseURL+path+"/new")
 		b.evaluate(t, fmt.Sprintf(`(() => {
+ window.releaseHead = document.head;
  const input = document.querySelector('#release-version');
  input.value = %q;
  input.form.requestSubmit();
@@ -60,6 +61,12 @@ func TestReleaseDuplicateRecoveryBrowserE2E(t *testing.T) {
 				corrected,
 			),
 		)
+		if string(b.evaluate(t, fmt.Sprintf(
+			`window.releaseHead === document.head && location.pathname === %q && document.title.includes('Releases')`,
+			path,
+		))) != "true" {
+			t.Fatal("release creation reloaded or missed the release list")
+		}
 		checkDuplicateReleaseCount(t, f, index+2)
 	}
 	// Recovery creates new releases without replacing the original snapshot.

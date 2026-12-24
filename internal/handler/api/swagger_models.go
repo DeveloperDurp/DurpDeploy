@@ -703,6 +703,7 @@ type swaggerProjectResponse struct {
 	ReleaseAvailability         *repository.ProjectReleaseAvailability `json:"release_availability,omitempty"`
 	AutoDeploy                  *repository.ProjectAutoDeployStatus    `json:"auto_deploy,omitempty"`
 	AutoDeployDisabled          bool                                   `json:"auto_deploy_disabled"`
+	AutoPromote                 bool                                   `json:"auto_promote"`
 	SlackWebhookURLConfigured   bool                                   `json:"slack_webhook_url_configured"`
 	GotifyTokenConfigured       bool                                   `json:"gotify_token_configured"`
 	DiscordWebhookURLConfigured bool                                   `json:"discord_webhook_url_configured"`
@@ -794,6 +795,12 @@ type swaggerProjectRequest struct {
 	// ---
 	// x-nullable: true
 	AutoDeployDisabled *bool `json:"auto_deploy_disabled"`
+	// Continue after a successful stage 1 auto-deployment. Defaults to false.
+	// Omit or send null on update to preserve the current setting.
+	// Extensions:
+	// ---
+	// x-nullable: true
+	AutoPromote *bool `json:"auto_promote"`
 }
 
 // EnvironmentRequest is the body for create/update environment.
@@ -1019,7 +1026,8 @@ type swaggerDeploymentTargetEnvironmentResponse struct {
 //
 //nolint:unused // Used by Swagger specification generation.
 type swaggerReleaseDeploymentTargetsResponse struct {
-	ReleaseID int64 `json:"release_id"`
+	Promotion *repository.ReleasePromotion `json:"promotion,omitempty"`
+	ReleaseID int64                        `json:"release_id"`
 	// Enum: script,argocd
 	Operation string `json:"operation"`
 	// Extensions:

@@ -136,8 +136,9 @@ func TestEnvironmentQueueBrowserE2E(t *testing.T) {
 	navigate(next.ID)
 	browser.evaluate(
 		t,
-		`window.confirm = () => true; document.querySelector('button[hx-post$="/cancel"]').click(); true`,
+		`document.querySelector('#deployment-cancel').click(); true`,
 	)
+	browser.confirmAction(t, "Cancel deployment #")
 	browser.wait(
 		t,
 		`document.querySelector('#status-badge .badge').innerText === 'cancelled'`,

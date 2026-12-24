@@ -101,6 +101,25 @@ func (h *ProjectHandler) GetProject(w http.ResponseWriter, r *http.Request) {
 		}
 		panel.Stages = append(panel.Stages, populateStageView(id, stage, data))
 	}
+	if err := h.loadProjectPromotion(r, project, data, &panel); err != nil {
+		if err == sql.ErrNoRows {
+			http.Error(w, releaseNotFoundMessage, http.StatusNotFound)
+		} else {
+			http.Error(w, "Unable to load release promotion", http.StatusInternalServerError)
+		}
+		return
+	}
+	panel.ActiveRollout, err = h.repo.Queries.LatestActiveProjectRollout(
+		r.Context(), project.ID,
+	)
+	if err != nil && err != sql.ErrNoRows {
+		http.Error(
+			w,
+			"Unable to load active rollout",
+			http.StatusInternalServerError,
+		)
+		return
+	}
 	page := pages.ProjectDetail(project, panel, variables, environments)
 	if !isFragmentRequest(r) {
 		page = pages.ProjectDetailPage(
@@ -113,6 +132,101 @@ func (h *ProjectHandler) GetProject(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := page.Render(r.Context(), w); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
+	}
+}
+
+func (h *ProjectHandler) loadProjectPromotion(
+	r *http.Request,
+	project db.Project,
+	data *projectPanelData,
+	panel *pages.LifecyclePanel,
+) error {
+	ctx, q := r.Context(), h.repo.Queries
+	if !pages.CanDeploy(ctx) || !project.LifecycleID.Valid ||
+		panel.Releases.LatestRelease == nil {
+		return nil
+	}
+	choices, err := q.ListProjectPromotionReleases(ctx, project.ID)
+	if err != nil || len(choices) == 0 {
+		return err
+	}
+	selected := choices[0]
+	if raw := r.URL.Query().Get("release_id"); raw != "" {
+		id, err := positivePreviewID(raw, "release_id")
+		if err != nil {
+			return sql.ErrNoRows
+		}
+		index := slices.IndexFunc(
+			choices,
+			func(choice db.ListProjectPromotionReleasesRow) bool {
+				return choice.ID == id
+			},
+		)
+		if index < 0 {
+			return sql.ErrNoRows
+		}
+		selected = choices[index]
+		panel.SelectedReleaseID = selected.ID
+	}
+	panel.PromotionReleases = choices
+	panel.PromotionRelease = selected
+	release := db.Release{
+		ID:        selected.ID,
+		Version:   selected.Version,
+		ProjectID: project.ID,
+	}
+	envs := lifecycleDeployEnvironments(
+		data.stages[project.LifecycleID.Int64], data.envsByID,
+	)
+	if len(panel.ArgoTargets) > 0 {
+		envs, err = argoDeploymentTargets(
+			ctx, h.repo, project, &release, panel.ArgoTargets, envs,
+		)
+	} else {
+		err = scriptDeploymentStates(ctx, h.repo, project, release, envs)
+	}
+	if err != nil {
+		return err
+	}
+	applySelectedReleaseReadiness(panel, envs)
+	target := nextDeploymentEnvironment(envs)
+	if target.Environment.ID == 0 {
+		return nil
+	}
+	active, err := q.HasActiveProjectEnvironmentDeployment(
+		ctx, db.HasActiveProjectEnvironmentDeploymentParams{
+			ProjectID: project.ID, EnvironmentID: target.Environment.ID,
+		},
+	)
+	if err == nil && active == 0 {
+		panel.Promotion = target
+	}
+	return err
+}
+
+// Keep the live deployment history, but show readiness for the selection.
+func applySelectedReleaseReadiness(
+	panel *pages.LifecyclePanel, envs []pages.AvailableEnv,
+) {
+	selected := panel.PromotionRelease
+	if selected.ID == panel.Releases.LatestRelease.ID {
+		return
+	}
+	for i := range panel.Stages {
+		stage := &panel.Stages[i]
+		stage.ReleaseUpdate = nil
+		stage.AvailableVersion = selected.Version
+		for _, env := range envs {
+			if stage.Environment.ID == env.Environment.ID {
+				stage.ReleaseUpdate = &repository.EnvironmentReleaseAvailability{
+					UpdateAvailable:  !env.State.AlreadyDeployed,
+					ReadyToDeploy:    env.State.Deployable,
+					RequiresApproval: env.State.RequiresApproval,
+					Reason:           env.State.Reason,
+				}
+				break
+			}
+		}
 	}
 }
 

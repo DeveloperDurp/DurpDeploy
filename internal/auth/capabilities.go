@@ -46,6 +46,12 @@ func deploymentWrite(r *http.Request) bool {
 		parts[3] == "steps" && parts[4] != "" && parts[5] == "retry" {
 		return positiveDeploymentID(parts[2])
 	}
+	if len(parts) == 6 && parts[0] == "" && parts[1] == "projects" &&
+		parts[3] == "rollouts" &&
+		(parts[5] == "pause" || parts[5] == "resume" ||
+			parts[5] == "redeploy" || parts[5] == "cancel") {
+		return positiveDeploymentID(parts[2]) && positiveDeploymentID(parts[4])
+	}
 	if len(parts) != 4 || parts[0] != "" {
 		return false
 	}
@@ -53,7 +59,8 @@ func deploymentWrite(r *http.Request) bool {
 		return false
 	}
 	if parts[1] == "projects" {
-		return r.URL.Path == path && parts[3] == "deploy" ||
+		return parts[3] == "rollouts" ||
+			r.URL.Path == path && parts[3] == "deploy" ||
 			r.URL.Path != path && parts[3] == "deployments"
 	}
 	return parts[1] == "deployments" &&

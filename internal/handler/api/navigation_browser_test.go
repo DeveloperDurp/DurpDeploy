@@ -151,6 +151,33 @@ func TestPageNavigationBrowserE2E(t *testing.T) {
 		t,
 		`location.pathname === '/environments' && document.readyState === 'complete' && document.querySelector('h1').textContent === 'Environments' && !window.Alpine`,
 	)
+
+	// New documents must paint the saved theme without JavaScript or Tailwind.
+	b.call(t, "Network.setBlockedURLs", map[string]any{
+		"urls": []string{"*tailwind.min.css*"},
+	}, &struct{}{})
+	project := fmt.Sprintf("/projects/%d", f.project.ID)
+	for _, tc := range []struct{ theme, scheme, background string }{
+		{"mocha", "dark", "rgb(30, 30, 46)"},
+		{"light", "light", "rgb(255, 255, 255)"},
+	} {
+		f.api(t, "PUT", "/api/v1/users/me/preferences",
+			map[string]string{"theme": tc.theme}, 200)
+		for _, page := range []string{project, project + "/rollouts", path} {
+			b.call(t, "Page.navigate", map[string]string{
+				"url": f.baseURL + page,
+			}, &struct{}{})
+			b.wait(t, fmt.Sprintf(`location.pathname === %q &&
+				document.readyState === 'complete' && document.querySelector('h1')`, page))
+			got := b.evaluate(t, `(() => {
+				const root = getComputedStyle(document.documentElement);
+				return [root.colorScheme, root.backgroundColor];
+			})()`)
+			if string(got) != fmt.Sprintf(`[%q,%q]`, tc.scheme, tc.background) {
+				t.Errorf("%s before stylesheet on %s: %s", tc.theme, page, got)
+			}
+		}
+	}
 }
 
 func TestPageNavigationExpiredSessionBrowserE2E(t *testing.T) {
@@ -188,6 +215,15 @@ func TestPageNavigationExpiredSessionBrowserE2E(t *testing.T) {
 				`location.pathname === '/login' && document.readyState === 'complete' && document.querySelector('input[name="password"]') && !window.navigationDocument && !document.querySelector('meta[name="csrf-token"]')`,
 			)
 		})
+	}
+}
+
+func (b *packageBrowser) checkNavigationHead(t *testing.T, action string) {
+	t.Helper()
+	if string(
+		b.evaluate(t, "document.head === window.navigationHead"),
+	) != "true" {
+		t.Errorf("%s reloaded the document", action)
 	}
 }
 

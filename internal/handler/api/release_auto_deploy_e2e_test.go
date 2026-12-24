@@ -679,10 +679,27 @@ func assertAutoDeploySwaggerContract(t *testing.T) {
 		t, spec.Definitions["LifecycleStageRequest"].Properties, "auto_deploy",
 	)
 	for _, def := range []string{"ProjectRequest", "CreateProjectRequest"} {
-		prop := spec.Definitions[def].Properties["auto_deploy_disabled"]
-		require.NotNil(t, prop, "missing auto_deploy_disabled on %s", def)
-		require.Equal(t, true, prop["x-nullable"])
+		for _, key := range []string{"auto_deploy_disabled", "auto_promote"} {
+			prop := spec.Definitions[def].Properties[key]
+			require.NotNil(t, prop, "missing %s on %s", key, def)
+			require.Equal(t, true, prop["x-nullable"])
+		}
 	}
+	require.Contains(
+		t,
+		spec.Definitions["ProjectResponse"].Properties,
+		"auto_promote",
+	)
+	require.Contains(
+		t,
+		spec.Definitions["ReleaseDeploymentTargetsResponse"].Properties,
+		"promotion",
+	)
+	require.Contains(
+		t,
+		spec.Definitions["RolloutCreateRequest"].Properties,
+		"expected_environment_id",
+	)
 	require.Contains(
 		t, spec.Definitions["ProjectResponse"].Properties, "auto_deploy",
 	)

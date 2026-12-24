@@ -156,7 +156,7 @@ func (q *Queries) GetRelease(ctx context.Context, id int64) (Release, error) {
 const hasActiveReleaseDeployment = `-- name: HasActiveReleaseDeployment :one
 SELECT CASE WHEN EXISTS (
     SELECT 1 FROM deployments d WHERE d.release_id = ?
-      AND (d.status IN ('queued', 'pending', 'running', 'pending_approval', 'publishing_artifact', 'awaiting_artifact_approval')
+      AND (d.status IN ('waiting_rollout', 'queued', 'pending', 'running', 'pending_approval', 'publishing_artifact', 'awaiting_artifact_approval')
         OR (d.status = 'cleanup_unconfirmed'
             AND (d.container_namespace IS NOT NULL OR (
             d.cleanup_confirmed_at IS NULL AND
@@ -296,7 +296,7 @@ func (q *Queries) ListReleasesByProjectPaginated(ctx context.Context, arg ListRe
 const listReleasesWithActivity = `-- name: ListReleasesWithActivity :many
 SELECT releases.id, releases.project_id, releases.version, releases.steps_json, releases.created_at, releases.kind, releases.snapshot_locked, releases.repository_url, releases.commit_sha, releases.artifact_ref, releases.ci_run_url, CASE WHEN EXISTS (
     SELECT 1 FROM deployments d WHERE d.release_id = releases.id
-      AND (d.status IN ('queued', 'pending', 'running', 'pending_approval', 'publishing_artifact', 'awaiting_artifact_approval')
+      AND (d.status IN ('waiting_rollout', 'queued', 'pending', 'running', 'pending_approval', 'publishing_artifact', 'awaiting_artifact_approval')
         OR (d.status = 'cleanup_unconfirmed'
             AND (d.container_namespace IS NOT NULL OR (
             d.cleanup_confirmed_at IS NULL AND

@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"math"
 	"net/http"
 	"strconv"
@@ -131,12 +132,26 @@ func (h *DeploymentHandler) GetDeployment(
 		return
 	}
 	queueCtx = pages.WithDeploymentStepRetry(queueCtx, retryView)
+	rolloutID, err := h.repo.Queries.GetDeploymentRolloutID(
+		r.Context(), db.GetDeploymentRolloutIDParams{
+			ProjectID:    project.ID,
+			DeploymentID: sql.NullInt64{Int64: id, Valid: true},
+		},
+	)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		http.Error(
+			w,
+			"Cannot read deployment rollout",
+			http.StatusInternalServerError,
+		)
+		return
+	}
 	rollbackID := h.rollbackActionID(queueCtx, deployment)
 	content := pages.DeploymentDetailPage(project, release, environment,
-		deployment, logs, waiting != 0, rollbackID, r.URL.Path)
+		deployment, logs, waiting != 0, rollbackID, rolloutID, r.URL.Path)
 	if isFragmentRequest(r) {
 		content = pages.DeploymentDetail(project, release, environment,
-			deployment, logs, waiting != 0, rollbackID)
+			deployment, logs, waiting != 0, rollbackID, rolloutID)
 	}
 	if err := content.Render(queueCtx, w); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)

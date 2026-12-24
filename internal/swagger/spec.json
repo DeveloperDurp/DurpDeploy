@@ -15603,6 +15603,605 @@
           }
         }
       }
+    },
+    "/projects/{id}/rollouts": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "rollouts"
+        ],
+        "summary": "List release rollouts for a project.",
+        "operationId": "listRollouts",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "ID",
+            "description": "The resource ID.",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "name": "offset",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated list of release rollouts.",
+            "schema": {
+              "$ref": "#/definitions/RolloutListResponse"
+            }
+          },
+          "400": {
+            "description": "Bad request error response.",
+            "schema": {
+              "$ref": "#/definitions/BadRequestError"
+            }
+          },
+          "401": {
+            "description": "Unauthorized error response.",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "403": {
+            "description": "Forbidden error response.",
+            "schema": {
+              "$ref": "#/definitions/ForbiddenError"
+            }
+          },
+          "500": {
+            "description": "Server error response.",
+            "schema": {
+              "$ref": "#/definitions/ServerError"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "rollouts"
+        ],
+        "summary": "Promote a release to its first eligible stage. Resume for each later stage.",
+        "operationId": "createRollout",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "ID",
+            "description": "The resource ID.",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/RolloutCreateRequest"
+            }
+          },
+          {
+            "type": "string",
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional idempotency key."
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Created release rollout detail.",
+            "schema": {
+              "$ref": "#/definitions/ReleaseRolloutDetail"
+            }
+          },
+          "400": {
+            "description": "Bad request error response.",
+            "schema": {
+              "$ref": "#/definitions/BadRequestError"
+            }
+          },
+          "401": {
+            "description": "Unauthorized error response.",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "403": {
+            "description": "Forbidden error response.",
+            "schema": {
+              "$ref": "#/definitions/ForbiddenError"
+            }
+          },
+          "404": {
+            "description": "Not found error response.",
+            "schema": {
+              "$ref": "#/definitions/NotFoundError"
+            }
+          },
+          "409": {
+            "description": "Conflict error response.",
+            "schema": {
+              "$ref": "#/definitions/ConflictError"
+            }
+          },
+          "413": {
+            "description": "Request body too large.",
+            "schema": {
+              "$ref": "#/definitions/RequestEntityTooLargeError"
+            }
+          },
+          "422": {
+            "description": "Validation error response.",
+            "schema": {
+              "$ref": "#/definitions/ValidationError"
+            }
+          },
+          "500": {
+            "description": "Server error response.",
+            "schema": {
+              "$ref": "#/definitions/ServerError"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/projects/{id}/rollouts/{rolloutId}": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "rollouts"
+        ],
+        "summary": "Get a release rollout and its ordered stage statuses.",
+        "operationId": "getRollout",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "ID",
+            "description": "The resource ID.",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "RolloutID",
+            "description": "The rollout ID.",
+            "name": "rolloutId",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Release rollout detail.",
+            "schema": {
+              "$ref": "#/definitions/ReleaseRolloutDetail"
+            }
+          },
+          "400": {
+            "description": "Bad request error response.",
+            "schema": {
+              "$ref": "#/definitions/BadRequestError"
+            }
+          },
+          "401": {
+            "description": "Unauthorized error response.",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "403": {
+            "description": "Forbidden error response.",
+            "schema": {
+              "$ref": "#/definitions/ForbiddenError"
+            }
+          },
+          "404": {
+            "description": "Not found error response.",
+            "schema": {
+              "$ref": "#/definitions/NotFoundError"
+            }
+          },
+          "500": {
+            "description": "Server error response.",
+            "schema": {
+              "$ref": "#/definitions/ServerError"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/projects/{id}/rollouts/{rolloutId}/pause": {
+      "post": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "rollouts"
+        ],
+        "summary": "Pause a release rollout.",
+        "operationId": "pauseRollout",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "ID",
+            "description": "The resource ID.",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "RolloutID",
+            "description": "The rollout ID.",
+            "name": "rolloutId",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated release rollout detail.",
+            "schema": {
+              "$ref": "#/definitions/ReleaseRolloutDetail"
+            }
+          },
+          "400": {
+            "description": "Bad request error response.",
+            "schema": {
+              "$ref": "#/definitions/BadRequestError"
+            }
+          },
+          "401": {
+            "description": "Unauthorized error response.",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "403": {
+            "description": "Forbidden error response.",
+            "schema": {
+              "$ref": "#/definitions/ForbiddenError"
+            }
+          },
+          "404": {
+            "description": "Not found error response.",
+            "schema": {
+              "$ref": "#/definitions/NotFoundError"
+            }
+          },
+          "409": {
+            "description": "Conflict error response.",
+            "schema": {
+              "$ref": "#/definitions/ConflictError"
+            }
+          },
+          "500": {
+            "description": "Server error response.",
+            "schema": {
+              "$ref": "#/definitions/ServerError"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/projects/{id}/rollouts/{rolloutId}/redeploy": {
+      "post": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "description": "Cancel the pending approval and run later stages again.",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "rollouts"
+        ],
+        "summary": "Restart a paused rollout or one awaiting approval at a successful or skipped stage.",
+        "operationId": "redeployRollout",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "ID",
+            "description": "The resource ID.",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "RolloutID",
+            "description": "The rollout ID.",
+            "name": "rolloutId",
+            "in": "path",
+            "required": true
+          },
+          {
+            "minimum": 1,
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "Revision",
+            "description": "The current rollout revision.",
+            "name": "revision",
+            "in": "query",
+            "required": true
+          },
+          {
+            "minimum": 1,
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "StageID",
+            "description": "The ID of a successful or skipped rollout stage.",
+            "name": "stage_id",
+            "in": "query",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ReleaseRolloutDetail",
+            "schema": {
+              "$ref": "#/definitions/ReleaseRolloutDetail"
+            }
+          },
+          "400": {
+            "description": "BadRequestError",
+            "schema": {
+              "$ref": "#/definitions/BadRequestError"
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "schema": {
+              "$ref": "#/definitions/ForbiddenError"
+            }
+          },
+          "404": {
+            "description": "NotFoundError",
+            "schema": {
+              "$ref": "#/definitions/NotFoundError"
+            }
+          },
+          "409": {
+            "description": "ConflictError",
+            "schema": {
+              "$ref": "#/definitions/ConflictError"
+            }
+          },
+          "500": {
+            "description": "ServerError",
+            "schema": {
+              "$ref": "#/definitions/ServerError"
+            }
+          }
+        }
+      }
+    },
+    "/projects/{id}/rollouts/{rolloutId}/resume": {
+      "post": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "rollouts"
+        ],
+        "summary": "Advance one manual stage or resume a paused automatic rollout.",
+        "operationId": "resumeRollout",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "name": "revision",
+            "in": "query",
+            "description": "Reject a stale promotion if the rollout revision changed."
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "ID",
+            "description": "The resource ID.",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "RolloutID",
+            "description": "The rollout ID.",
+            "name": "rolloutId",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated release rollout detail.",
+            "schema": {
+              "$ref": "#/definitions/ReleaseRolloutDetail"
+            }
+          },
+          "400": {
+            "description": "Bad request error response.",
+            "schema": {
+              "$ref": "#/definitions/BadRequestError"
+            }
+          },
+          "401": {
+            "description": "Unauthorized error response.",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "403": {
+            "description": "Forbidden error response.",
+            "schema": {
+              "$ref": "#/definitions/ForbiddenError"
+            }
+          },
+          "404": {
+            "description": "Not found error response.",
+            "schema": {
+              "$ref": "#/definitions/NotFoundError"
+            }
+          },
+          "409": {
+            "description": "Conflict error response.",
+            "schema": {
+              "$ref": "#/definitions/ConflictError"
+            }
+          },
+          "500": {
+            "description": "Server error response.",
+            "schema": {
+              "$ref": "#/definitions/ServerError"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/projects/{id}/rollouts/{rolloutId}/cancel": {
+      "post": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "rollouts"
+        ],
+        "summary": "Cancel a release rollout.",
+        "operationId": "cancelRollout",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "ID",
+            "description": "The resource ID.",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "RolloutID",
+            "description": "The rollout ID.",
+            "name": "rolloutId",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated release rollout detail.",
+            "schema": {
+              "$ref": "#/definitions/ReleaseRolloutDetail"
+            }
+          },
+          "400": {
+            "description": "Bad request error response.",
+            "schema": {
+              "$ref": "#/definitions/BadRequestError"
+            }
+          },
+          "401": {
+            "description": "Unauthorized error response.",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "403": {
+            "description": "Forbidden error response.",
+            "schema": {
+              "$ref": "#/definitions/ForbiddenError"
+            }
+          },
+          "404": {
+            "description": "Not found error response.",
+            "schema": {
+              "$ref": "#/definitions/NotFoundError"
+            }
+          },
+          "409": {
+            "description": "Conflict error response.",
+            "schema": {
+              "$ref": "#/definitions/ConflictError"
+            }
+          },
+          "500": {
+            "description": "Server error response.",
+            "schema": {
+              "$ref": "#/definitions/ServerError"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
     }
   },
   "definitions": {
@@ -17482,6 +18081,12 @@
       "type": "object",
       "title": "CreateProjectRequest is the body for project creation.",
       "properties": {
+        "auto_promote": {
+          "description": "Continue after a successful automatic stage 1 deployment. Defaults to false.",
+          "type": "boolean",
+          "x-go-name": "AutoPromote",
+          "x-nullable": true
+        },
         "auto_deploy_disabled": {
           "description": "When true, prevents lifecycle stage 1 auto-deploy for this project.\nOmit or send null on update to preserve the current setting.",
           "type": "boolean",
@@ -20675,6 +21280,12 @@
       "type": "object",
       "title": "ProjectRequest is the body for project updates.",
       "properties": {
+        "auto_promote": {
+          "description": "Continue after a successful automatic stage 1 deployment. Omit or send null to keep the current setting.",
+          "type": "boolean",
+          "x-go-name": "AutoPromote",
+          "x-nullable": true
+        },
         "auto_deploy_disabled": {
           "description": "When true, prevents lifecycle stage 1 auto-deploy for this project.\nOmit or send null on update to preserve the current setting.",
           "type": "boolean",
@@ -20745,6 +21356,10 @@
       "type": "object",
       "title": "ProjectResponse is the JSON shape for a project.",
       "properties": {
+        "auto_promote": {
+          "type": "boolean",
+          "x-go-name": "AutoPromote"
+        },
         "auto_deploy": {
           "$ref": "#/definitions/ProjectAutoDeployStatus"
         },
@@ -21240,6 +21855,17 @@
       "type": "object",
       "title": "ReleaseDeploymentTargetsResponse describes ordered deployment target options and the default next lifecycle environment for a release.",
       "properties": {
+        "promotion": {
+          "description": "Next manual target or active rollout for a deployer. Execute-only tokens do not receive this field.",
+          "type": "object",
+          "properties": {
+            "environment_id": { "type": "integer", "format": "int64" },
+            "environment_name": { "type": "string" },
+            "rollout_id": { "type": "integer", "format": "int64" },
+            "revision": { "type": "integer", "format": "int64" },
+            "unavailable": { "type": "boolean" }
+          }
+        },
         "default_environment_id": {
           "type": "integer",
           "format": "int64",
@@ -24177,6 +24803,69 @@
       },
       "x-go-name": "swaggerSafeRunbookListResponse",
       "x-go-package": "durpdeploy/internal/handler/api"
+    },
+    "RolloutCreateRequest": {
+      "type": "object",
+      "properties": {
+        "expected_environment_id": {
+          "description": "Reject the request with 409 if the first eligible stage has another environment.",
+          "type": "integer",
+          "format": "int64",
+          "minimum": 1
+        },
+        "release_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "restart_from_first_stage": {
+          "type": "boolean"
+        },
+        "note": {
+          "type": "string"
+        }
+      }
+    },
+    "ReleaseRolloutDetail": {
+      "type": "object",
+      "properties": {
+        "rollout": {
+          "type": "object",
+          "properties": {
+            "manual_promotion": { "type": "integer", "enum": [0, 1] },
+            "revision": { "type": "integer", "format": "int64" }
+          }
+        },
+        "project_name": {
+          "type": "string"
+        },
+        "release_version": {
+          "type": "string"
+        },
+        "actor_email": {
+          "type": "string"
+        },
+        "stages": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    "RolloutListResponse": {
+      "type": "object",
+      "properties": {
+        "rollouts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ReleaseRolloutDetail"
+          }
+        },
+        "total": {
+          "type": "integer",
+          "format": "int64"
+        }
+      }
     }
   },
   "responses": {

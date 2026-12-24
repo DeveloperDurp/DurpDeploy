@@ -113,8 +113,22 @@ func TestListDashboardDeployments(t *testing.T) {
 	}
 	next("running")
 	next("failed")
+	// Reserving the next rollout stage does not resolve a failure.
+	reserved := next("waiting_rollout")
 	// Unresolved failure surfaces beside the running deployment; the
 	// alone-in-history success does not appear anywhere.
+	want([]string{"failed", "running"})
+	// The reserved deployment can run after a newer release has shipped.
+	otherSuccess := next("succeeded")
+	want([]string{"running"})
+	if _, err := dbConn.ExecContext(ctx,
+		"UPDATE deployments SET activated_seq = 10 WHERE id = ?", otherSuccess); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dbConn.ExecContext(ctx,
+		"UPDATE deployments SET activated_seq = 11, status = 'failed' WHERE id = ?", reserved); err != nil {
+		t.Fatal(err)
+	}
 	want([]string{"failed", "running"})
 	// A pending re-run takes over: the failure leaves attention and the
 	// re-run joins running.

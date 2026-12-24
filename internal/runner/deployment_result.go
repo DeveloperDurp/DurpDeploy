@@ -119,6 +119,7 @@ func (r *DeploymentRunner) completeDeployment(
 				duration,
 			)
 		}
+		r.repo.NotifyRollout()
 	}
 	return status, err
 }

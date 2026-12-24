@@ -47,8 +47,18 @@ document.addEventListener('htmx:beforeSwap', (event) => {
 		event.detail.shouldSwap = true;
 	}
 	const target = event.detail.target;
-	if (target.id === 'home-deployments' && document.getElementById('rerun-confirmation')?.open) {
+	if (['home-deployments', 'rollout-status-panel', 'status-badge'].includes(target.id) &&
+		document.getElementById('rerun-confirmation')?.open) {
 		event.detail.shouldSwap = false;
+	}
+	// A status poll must not replace unchanged controls or interrupt an action.
+	if (target.id === 'rollout-status-panel' && event.detail.shouldSwap) {
+		const host = target.parentElement;
+		if (target.querySelector('form [data-disabled-by-htmx]') || host?.lastRolloutStatus === event.detail.serverResponse) {
+			event.detail.shouldSwap = false;
+		} else if (host) {
+			host.lastRolloutStatus = event.detail.serverResponse;
+		}
 	}
 	if (target.hasAttribute('data-artifact-gates') &&
 		target.contains(document.activeElement)) {
@@ -613,13 +623,16 @@ function validFilterDate(value) {
 }
 
 Alpine.data('rerunConfirmation', () => ({
-	pending: null, opener: null, message: '',
+	pending: null, opener: null, message: '', action: '',
 	request(event) {
-		if (!event.detail?.elt?.matches('[data-rerun-confirm]') || !event.detail.question) return;
+		const trigger = event.detail?.elt;
+		if (!trigger?.matches('[data-rerun-confirm], [data-confirm-action]') || !event.detail.question) return;
 		event.preventDefault();
 		if (this.$root.open) return;
-		this.opener = event.detail.elt;
-		this.message = event.detail.question;
+		this.action = trigger.dataset.confirmAction || '';
+		this.opener = trigger.querySelector('button[type="submit"]') || trigger;
+		const context = trigger.closest('[data-deployment-target]')?.dataset.deploymentTarget;
+		this.message = context ? context + ' ' + event.detail.question : event.detail.question;
 		this.pending = () => event.detail.issueRequest(true);
 		this.$root.showModal();
 	},

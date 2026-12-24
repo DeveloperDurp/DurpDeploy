@@ -460,9 +460,10 @@ func TestExecuteTokenAPIE2E(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitDeploymentRunning(t, f.h.repo, dbSlow.DeploymentID)
+	slowPath := fmt.Sprintf("%s/runbook-executions/%d", f.base(), slowExec.ID)
+	waitDeploymentRunning(t, f, dbSlow.DeploymentID, slowPath, "slow-start")
 	if code, body := apiReqWithToken(t, f.baseURL, pinnedTok, "POST",
-		fmt.Sprintf("%s/runbook-executions/%d/cancel", f.base(), slowExec.ID), nil, nil); code != 200 {
+		slowPath+"/cancel", nil, nil); code != 200 {
 		t.Fatalf("cancel own slow runbook = %d: %s", code, body)
 	}
 	waitExecuteDeploymentStatus(t, f.h.repo, dbSlow.DeploymentID, "cancelled")
@@ -496,19 +497,25 @@ func TestExecuteTokenAPIE2E(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitDeploymentRunning(t, f.h.repo, dbStreamExec.DeploymentID)
+	streamPath := fmt.Sprintf(
+		"%s/runbook-executions/%d",
+		f.base(),
+		streamExec.ID,
+	)
+	waitDeploymentRunning(
+		t,
+		f,
+		dbStreamExec.DeploymentID,
+		streamPath,
+		"slow-start",
+	)
 
 	streamCtx, streamCancel := context.WithTimeout(ctx, 15*time.Second)
 	defer streamCancel()
 	sreq, err := http.NewRequestWithContext(
 		streamCtx,
 		"GET",
-		fmt.Sprintf(
-			"%s%s/runbook-executions/%d/logs/stream",
-			f.baseURL,
-			f.base(),
-			streamExec.ID,
-		),
+		f.baseURL+streamPath+"/logs/stream",
 		nil,
 	)
 	if err != nil {
@@ -543,13 +550,7 @@ func TestExecuteTokenAPIE2E(t *testing.T) {
 		t.Fatalf("revoked token = %d, want 401", code)
 	}
 	// Already accepted running execution is still cancellable by the ordinary operator.
-	f.api(
-		t,
-		"POST",
-		fmt.Sprintf("%s/runbook-executions/%d/cancel", f.base(), streamExec.ID),
-		nil,
-		200,
-	)
+	f.api(t, "POST", streamPath+"/cancel", nil, 200)
 	waitExecuteDeploymentStatus(
 		t,
 		f.h.repo,
@@ -919,18 +920,15 @@ func TestExecuteTokenAPIE2E(t *testing.T) {
 		ID int64 `json:"id"`
 	}
 	decodeStepLogTest(t, slowDepBody, &slowDep)
-	waitDeploymentRunning(t, f.h.repo, slowDep.ID)
+	slowDepPath := fmt.Sprintf("/api/v1/deployments/%d", slowDep.ID)
+	waitDeploymentRunning(t, f, slowDep.ID, slowDepPath, "deploy-live-line")
 
 	depStreamCtx, depStreamCancel := context.WithTimeout(ctx, 15*time.Second)
 	defer depStreamCancel()
 	dreq, err := http.NewRequestWithContext(
 		depStreamCtx,
 		http.MethodGet,
-		fmt.Sprintf(
-			"%s/api/v1/deployments/%d/logs/stream",
-			f.baseURL,
-			slowDep.ID,
-		),
+		f.baseURL+slowDepPath+"/logs/stream",
 		nil,
 	)
 	if err != nil {
@@ -948,7 +946,7 @@ func TestExecuteTokenAPIE2E(t *testing.T) {
 	// Cancel project deployment via the execute token itself, then verify live expiry rejects further calls.
 	if code, body := apiReqWithToken(
 		t, f.baseURL, globalTok, "POST",
-		fmt.Sprintf("/api/v1/deployments/%d/cancel", slowDep.ID), nil, nil,
+		slowDepPath+"/cancel", nil, nil,
 	); code != 200 {
 		dresp.Body.Close()
 		t.Fatalf(
@@ -1010,10 +1008,13 @@ func TestExecuteTokenAPIE2E(t *testing.T) {
 }
 
 func waitDeploymentRunning(
-	t *testing.T, repo *repository.Repository, deploymentID int64,
+	t *testing.T, f *artifactE2E, deploymentID int64, path, marker string,
 ) {
 	t.Helper()
-	waitExecuteDeploymentStatus(t, repo, deploymentID, "running")
+	// The runner claims the deployment before the container starts. Wait
+	// for script output so cancellation exercises a live workload.
+	waitVerificationLog(t, f, path, marker)
+	waitExecuteDeploymentStatus(t, f.h.repo, deploymentID, "running")
 }
 
 func waitExecuteDeploymentStatus(

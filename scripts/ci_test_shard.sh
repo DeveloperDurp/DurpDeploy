@@ -192,6 +192,7 @@ case ${1:?usage: ci_test_shard.sh SUITE} in
       '^TestSecurityRecoveryRegenerationBrowserE2E$'
       '^Test(LifecycleVariables|LifecycleLiveScope|LifecyclePageNavigation|LifecycleStageOrder|NotificationCredentialForms|NotificationCardsViewer|NotificationValidationPreservesForm|NotificationRecipientValidation|SMTPPlaintextWarning)BrowserE2E$'
       '^TestReleaseAutoDeployBrowserE2E$'
+      '^TestReleaseRolloutBrowserE2E$'
       '^TestAdminMetricsBrowserE2E$'
     )
     api_checks=(

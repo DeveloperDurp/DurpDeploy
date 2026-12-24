@@ -110,7 +110,8 @@ func Middleware(repo *repository.Repository) func(http.Handler) http.Handler {
 			if !isStateChanging(r.Method) {
 				return
 			}
-			if !successStatus(ww.Status()) {
+			// A rollout control can commit before the response reload loses access.
+			if !successStatus(ww.Status()) && state.rolloutID == 0 {
 				return
 			}
 
@@ -168,7 +169,13 @@ func recordSuccessfulWrite(
 			routeID = chi.URLParam(r, "relId")
 		}
 	}
-	if routeID != "" {
+	if entityType == "release_rollout" {
+		// Only committed actions set the target. A permission toast also returns 200.
+		if state.rolloutID == 0 {
+			return
+		}
+		entityID = sql.NullInt64{Int64: state.rolloutID, Valid: true}
+	} else if routeID != "" {
 		if v, err := strconv.ParseInt(routeID, 10, 64); err == nil {
 			entityID = sql.NullInt64{Int64: v, Valid: true}
 		}
@@ -394,5 +401,8 @@ func addRequestStateDetails(
 	}
 	if state.agentActor != "" {
 		details["agent_id"] = state.agentActor
+	}
+	if state.rolloutProjectID > 0 {
+		details["project_id"] = state.rolloutProjectID
 	}
 }

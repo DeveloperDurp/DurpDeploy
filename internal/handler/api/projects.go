@@ -31,6 +31,7 @@ type projectRequest struct {
 	LifecycleID          int64   `json:"lifecycle_id"`
 	DefaultRepositoryURL *string `json:"default_repository_url"`
 	AutoDeployDisabled   *bool   `json:"auto_deploy_disabled"`
+	AutoPromote          *bool   `json:"auto_promote"`
 }
 
 type createProjectRequest struct {
@@ -53,6 +54,7 @@ type projectResponse struct {
 	ReleaseAvailability         *repository.ProjectReleaseAvailability `json:"release_availability,omitempty"`
 	AutoDeploy                  *repository.ProjectAutoDeployStatus    `json:"auto_deploy,omitempty"`
 	AutoDeployDisabled          bool                                   `json:"auto_deploy_disabled"`
+	AutoPromote                 bool                                   `json:"auto_promote"`
 	SlackWebhookURLConfigured   bool                                   `json:"slack_webhook_url_configured"`
 	GotifyTokenConfigured       bool                                   `json:"gotify_token_configured"`
 	DiscordWebhookURLConfigured bool                                   `json:"discord_webhook_url_configured"`
@@ -93,6 +95,7 @@ func toProjectResponse(
 		LifecycleID:                 lcID,
 		GroupID:                     groupID,
 		AutoDeployDisabled:          p.AutoDeployDisabled != 0,
+		AutoPromote:                 p.AutoPromote != 0,
 		SlackWebhookURL:             "",
 		SlackWebhookURLConfigured:   p.SlackWebhookUrl.String != "",
 		NotifyEmails:                p.NotifyEmails.String,
@@ -256,6 +259,7 @@ func (h *ProjectHandler) CreateProject(w http.ResponseWriter, r *http.Request) {
 			Valid:  req.Description != "",
 		},
 		AutoDeployDisabled: lifecycleStageApproval(req.AutoDeployDisabled, 0),
+		AutoPromote:        lifecycleStageApproval(req.AutoPromote, 0),
 	}
 
 	created, err := h.repo.CreateProject(
@@ -298,9 +302,7 @@ func (h *ProjectHandler) CreateProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	audit.SetProjectAutoDeployDisabled(
-		r, created.ID, created.AutoDeployDisabled != 0,
-	)
+	audit.SetProjectDeploymentPolicy(r, created)
 	item := toProjectResponse(created, h.repo.NewScrubber(nil))
 	if status, err := h.repo.ProjectAutoDeployStatus(
 		r.Context(), created,
@@ -419,11 +421,10 @@ func (h *ProjectHandler) UpdateProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var autoDeployDisabled sql.NullInt64
-	if req.AutoDeployDisabled != nil {
-		autoDeployDisabled = sql.NullInt64{
-			Int64: lifecycleStageApproval(req.AutoDeployDisabled, 0),
-			Valid: true,
+	flag := func(value *bool) sql.NullInt64 {
+		return sql.NullInt64{
+			Int64: lifecycleStageApproval(value, 0),
+			Valid: value != nil,
 		}
 	}
 
@@ -438,7 +439,8 @@ func (h *ProjectHandler) UpdateProject(w http.ResponseWriter, r *http.Request) {
 				String: req.Description,
 				Valid:  req.Description != "",
 			},
-			AutoDeployDisabled: autoDeployDisabled,
+			AutoDeployDisabled: flag(req.AutoDeployDisabled),
+			AutoPromote:        flag(req.AutoPromote),
 		},
 		req.LifecycleID,
 	)
@@ -464,9 +466,7 @@ func (h *ProjectHandler) UpdateProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	audit.SetProjectAutoDeployDisabled(
-		r, updated.ID, updated.AutoDeployDisabled != 0,
-	)
+	audit.SetProjectDeploymentPolicy(r, updated)
 	item := toProjectResponse(updated, h.repo.NewScrubber(nil))
 	if status, err := h.repo.ProjectAutoDeployStatus(
 		r.Context(), updated,

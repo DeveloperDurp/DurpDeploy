@@ -368,7 +368,8 @@ templ DeploymentActions(deployment db.Deployment, outOfBand bool, rollbackID int
 				<button
 					class="btn btn-success sm:btn-sm"
 					hx-post={ fmt.Sprintf("/deployments/%d/approve", deployment.ID) }
-					hx-confirm={ fmt.Sprintf("Approve deployment #%d and start the runner?", deployment.ID) }
+					data-confirm-action="Approve deployment"
+					hx-confirm={ fmt.Sprintf("Approve deployment #%d and start it now?", deployment.ID) }
 					hx-disable-elt
 					data-toast-success="Deployment approved"
 					data-toast-error="Failed to approve"
@@ -379,6 +380,7 @@ templ DeploymentActions(deployment db.Deployment, outOfBand bool, rollbackID int
 			if deployment.Status == "running" || deployment.Status == "publishing_artifact" || deployment.Status == "awaiting_artifact_approval" || deployment.Status == "pending_approval" || deployment.Status == "queued" || deployment.Status == "pending" {
 				<button
 					id="deployment-cancel"
+					data-confirm-action="Cancel deployment"
 					class="btn btn-error sm:btn-sm"
 					hx-post={ fmt.Sprintf("/deployments/%d/cancel", deployment.ID) }
 					hx-confirm={ fmt.Sprintf("Cancel deployment #%d? This stops its current work.", deployment.ID) }
@@ -469,30 +471,33 @@ templ DeploymentStatusMascot(deployment db.Deployment, waitingForAgents bool, ou
 	</div>
 }
 
-templ DeploymentDetailPage(project db.Project, release db.Release, environment db.Environment, deployment db.Deployment, logs []db.DeploymentLog, waitingForAgents bool, rollbackID int64, currentPath string) {
+templ DeploymentDetailPage(project db.Project, release db.Release, environment db.Environment, deployment db.Deployment, logs []db.DeploymentLog, waitingForAgents bool, rollbackID, rolloutID int64, currentPath string) {
 	@layouts.Base(fmt.Sprintf("Deployment %d", deployment.ID), currentPath) {
 		@components.Breadcrumbs([]components.Crumb{
 			{Label: "Home", Href: "/"},
 			{Label: "Deployments", Href: "/deployments"},
 			{Label: fmt.Sprintf("#%d", deployment.ID)},
 		})
-		@DeploymentDetail(project, release, environment, deployment, logs, waitingForAgents, rollbackID)
+		@DeploymentDetail(project, release, environment, deployment, logs, waitingForAgents, rollbackID, rolloutID)
 	}
 }
 
-templ DeploymentDetail(project db.Project, release db.Release, environment db.Environment, deployment db.Deployment, logs []db.DeploymentLog, waitingForAgents bool, rollbackID int64) {
+templ DeploymentDetail(project db.Project, release db.Release, environment db.Environment, deployment db.Deployment, logs []db.DeploymentLog, waitingForAgents bool, rollbackID, rolloutID int64) {
 	{{ logView := deploymentPageLogView(ctx, release, deployment, logs) }}
 	{{ retryView := deploymentStepRetryFromContext(ctx) }}
 	<div class="space-y-6" x-data={ fmt.Sprintf("deploymentStepLogs({ url: '/deployments/%d/logs/stream?format=structured&preview=true', status: %q, view: %s })", deployment.ID, deployment.Status, deploymentLogConfig(logView)) } x-bind="logFollowing" x-on:htmx:after-swap.camel.window="statusChanged($event)">
 		if warning := artifactDecisionWarning(ctx); warning != "" {
 			<div class="alert alert-warning" role="alert" data-artifact-decision-warning>{ warning }</div>
 		}
-		<div class="space-y-4">
+		<div class="space-y-4" data-deployment-target={ fmt.Sprintf("Release %s in %s.", release.Version, environment.Name) }>
 			<div class="page-header">
 				<div class="flex flex-wrap items-center gap-2 min-w-0">
 					<h1 class="text-3xl font-bold break-words">Deployment #{ strconv.FormatInt(deployment.ID, 10) }</h1>
 					@StatusBadgeContainer(deployment, waitingForAgents)
 					@components.AnsibleCheckBadge(deployment.AnsibleCheckMode)
+					if rolloutID != 0 {
+						<a class="btn btn-sm btn-outline" href={ fmt.Sprintf("/projects/%d/rollouts/%d", project.ID, rolloutID) } data-parent-rollout>Rollout #{ strconv.FormatInt(rolloutID, 10) }</a>
+					}
 				</div>
 				if deployment.Operation == "argocd_sync" {
 					<a href={ fmt.Sprintf("/projects/%d/releases/%d", project.ID, release.ID) } class="btn btn-ghost sm:btn-sm" hx-boost="false">Back to release</a>

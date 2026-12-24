@@ -10,6 +10,17 @@ import (
 	"database/sql"
 )
 
+const countLifecycleProjects = `-- name: CountLifecycleProjects :one
+SELECT COUNT(*) FROM projects WHERE lifecycle_id = ?
+`
+
+func (q *Queries) CountLifecycleProjects(ctx context.Context, lifecycleID sql.NullInt64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countLifecycleProjects, lifecycleID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countLifecycles = `-- name: CountLifecycles :one
 SELECT COUNT(*) FROM lifecycles
 `

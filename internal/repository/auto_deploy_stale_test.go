@@ -1,31 +1,38 @@
 package repository
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 
 	"durpdeploy/internal/db"
-	"durpdeploy/internal/migrate"
-	"durpdeploy/internal/testutil"
+	mssql "github.com/microsoft/go-mssqldb"
 	"github.com/stretchr/testify/require"
 )
 
-func openAutoDeployBackendRepo(t *testing.T, backend string) *Repository {
-	t.Helper()
-	engine := newDeploymentCreationEngine(t, backend)
-	conn, err := migrate.Run(engine.dsn)
-	require.NoError(t, err)
-	t.Cleanup(func() { testutil.Close(t, conn) })
-	return New(conn)
+type stageReadDeadlock struct {
+	db.DBTX
+	fired bool
+}
+
+func (d *stageReadDeadlock) QueryContext(
+	ctx context.Context, query string, args ...any,
+) (*sql.Rows, error) {
+	if !d.fired && strings.Contains(query, "-- name: ListLifecycleStages ") {
+		d.fired = true
+		return nil, mssql.Error{Number: 1205}
+	}
+	return d.DBTX.QueryContext(ctx, query, args...)
 }
 
 func TestAutoDeployStaleCandidateRetriesWhenProjectMovesLifecycle(
 	t *testing.T,
 ) {
 	forEachDeploymentCreationEngine(t, func(t *testing.T, backend string) {
-		repo := openAutoDeployBackendRepo(t, backend)
+		repo := New(OpenRepositoryDatabase(t, backend))
 		ctx := t.Context()
 
 		envA, err := repo.Queries.CreateEnvironment(
@@ -94,7 +101,7 @@ func TestAutoDeployStaleCandidateRetriesWhenProjectMovesLifecycle(
 		moved := false
 		zero := int64(0)
 		one := int64(1)
-		gotLC, gotEnv, ok, err := repo.autoDeployCandidateWithHook(
+		got, err := repo.autoDeployCandidateWithHook(
 			ctx,
 			proj.ID,
 			func() {
@@ -119,9 +126,13 @@ func TestAutoDeployStaleCandidateRetriesWhenProjectMovesLifecycle(
 			},
 		)
 		require.NoError(t, err)
-		require.True(t, ok, "discovery must retry and find moved lifecycle B")
-		require.Equal(t, lcB.ID, gotLC)
-		require.Equal(t, envB.ID, gotEnv)
+		require.NotZero(
+			t,
+			got.envID,
+			"discovery must retry and find moved lifecycle B",
+		)
+		require.Equal(t, lcB.ID, got.lifecycleID)
+		require.Equal(t, envB.ID, got.envID)
 
 		// Restore project on enabled A for Case 2 (move after discovery).
 		_, err = repo.UpdateLifecycleStage(
@@ -137,11 +148,11 @@ func TestAutoDeployStaleCandidateRetriesWhenProjectMovesLifecycle(
 			},
 		))
 
-		candidateLC, candidateEnv, ok, err := repo.autoDeployCandidate(
+		candidate, err := repo.autoDeployCandidate(
 			ctx, proj.ID,
 		)
 		require.NoError(t, err)
-		require.True(t, ok)
+		candidateLC, candidateEnv := candidate.lifecycleID, candidate.envID
 		require.Equal(t, lcA.ID, candidateLC)
 		require.Equal(t, envA.ID, candidateEnv)
 
@@ -185,11 +196,13 @@ func TestAutoDeployStaleCandidateRetriesWhenProjectMovesLifecycle(
 			"emptied stale lifecycle must trigger retry when project moved",
 		)
 
-		// Refreshed CreateAutoDeployment discovers lifecycle B and deploys
-		// to envB.
+		// Discovery must still find B if deletion deadlocks the stage read.
+		fault := &stageReadDeadlock{DBTX: repo.DB}
+		repo.Queries = db.New(fault)
 		res, triggered, err := repo.CreateAutoDeployment(
-			ctx, proj.ID, rel.ID, "auto",
+			ctx, proj.ID, rel.ID, "auto", TokenInvocation{},
 		)
+		require.True(t, fault.fired)
 		require.NoError(t, err)
 		require.True(t, triggered)
 		require.Equal(t, envB.ID, res.Deployment.EnvironmentID)
@@ -200,7 +213,7 @@ func TestDeploymentAdmissionConcurrentWithLifecycleMoveNoDeadlock(
 	t *testing.T,
 ) {
 	forEachDeploymentCreationEngine(t, func(t *testing.T, backend string) {
-		repo := openAutoDeployBackendRepo(t, backend)
+		repo := New(OpenRepositoryDatabase(t, backend))
 		ctx := t.Context()
 
 		// Two enabled lifecycles sharing the same stage-1 environment so
@@ -284,7 +297,7 @@ func TestDeploymentAdmissionConcurrentWithLifecycleMoveNoDeadlock(
 				defer wg.Done()
 				<-start
 				autoRes, triggered, autoErr = repo.CreateAutoDeployment(
-					ctx, proj.ID, relAuto.ID, "auto",
+					ctx, proj.ID, relAuto.ID, "auto", TokenInvocation{},
 				)
 			}()
 			go func() {

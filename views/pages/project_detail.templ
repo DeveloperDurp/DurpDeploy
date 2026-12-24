@@ -6,9 +6,10 @@ import (
 	"durpdeploy/views/components"
 	"durpdeploy/views/layouts"
 	"fmt"
+	"strconv"
 )
 
-templ ProjectMenuDialog(project db.Project) {
+templ ProjectMenuDialog(project db.Project, releaseQuery string) {
 	<dialog
 		id="project-menu-dialog"
 		x-ref="menu"
@@ -37,6 +38,7 @@ templ ProjectMenuDialog(project db.Project) {
 				<ul class="menu w-full">
 					<li class="menu-title">Operations</li>
 					<li><a href={ fmt.Sprintf("/projects/%d/releases", project.ID) }>Releases</a></li>
+					<li><a href={ fmt.Sprintf("/projects/%d/rollouts", project.ID) + releaseQuery }>Rollouts</a></li>
 					<li><a href={ fmt.Sprintf("/deployments?project_id=%d", project.ID) }>Deployment history</a></li>
 					<li><a href={ fmt.Sprintf("/projects/%d/runbooks", project.ID) }>Runbooks</a></li>
 					if CanWrite(ctx) {
@@ -195,7 +197,7 @@ templ LifecyclePanelSection(project db.Project, panel LifecyclePanel) {
 		class={ "mt-8", templ.KV("project-env-compact", projectStageIsCompact(ctx)) }
 		x-data="environmentFilter"
 	>
-		<div class="flex items-center mb-2">
+		<div class="flex flex-wrap gap-3 items-center mb-2">
 			<h2 class="text-xl font-bold">
 				if panel.Lifecycle.ID == 0 || len(panel.ArgoTargets) > 0 {
 					Environments
@@ -203,11 +205,29 @@ templ LifecyclePanelSection(project db.Project, panel LifecyclePanel) {
 					Lifecycle
 				}
 			</h2>
+			if project.AutoPromote != 0 {
+				if panel.AutoDeploy.Enabled {
+					<span class="badge badge-success badge-outline">Automatic promotion on</span>
+				} else {
+					<span class="badge badge-warning badge-outline">Automatic promotion inactive</span>
+				}
+			}
+			<a class="btn btn-outline btn-sm ml-auto" href={ fmt.Sprintf("/projects/%d/rollouts", project.ID) + panel.selectedReleaseQuery() } data-project-rollouts>Rollouts</a>
 		</div>
+		if r := panel.ActiveRollout; r.ID != 0 {
+			<a class="flex flex-wrap items-center gap-2 py-2 mb-2" href={ fmt.Sprintf("/projects/%d/rollouts/%d", project.ID, r.ID) } data-active-rollout>
+				<span class="link link-primary font-medium">Rollout #{ strconv.FormatInt(r.ID, 10) }</span>
+				<span class="text-sm break-all">Release { r.Version }</span>
+				@rolloutBadge(r.State)
+			</a>
+		}
 		if panel.Lifecycle.ID == 0 && len(panel.ArgoTargets) == 0 {
 			<div class="text-sm text-gray-400 mb-2">No lifecycle — this project can deploy to any environment without promotion gates.</div>
 		} else if panel.Lifecycle.ID != 0 {
-			<div class="text-sm text-gray-400 mb-2">{ panel.Lifecycle.Name }</div>
+			<div class="text-sm text-base-content/80 mb-3 break-words">{ panel.Lifecycle.Name }</div>
+			if panel.Promotion.Environment.ID != 0 {
+				<p class="text-sm mb-4 text-base-content/90 break-words">Promote deploys to { panel.Promotion.Environment.Name } only. Deploy lets you choose an environment. Rollouts track a release across environments.</p>
+			}
 		}
 		if len(panel.ArgoTargets) > 0 {
 			<div class="card bg-base-200 p-4">
@@ -295,10 +315,10 @@ templ LifecycleStageCard(index int, s LifecyclePanelStage, hasLifecycle bool) {
 						<div class="flex flex-wrap items-center gap-1.5 min-w-0">
 							if s.LatestDeployment != nil {
 								<svg class="w-3.5 h-3.5 text-success shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 13l4 4L19 7"></path></svg>
-								<span class="opacity-70">Live</span>
+								<span class="text-sm text-base-content font-semibold">Live</span>
 								<a
 									href={ templ.SafeURL(fmt.Sprintf("/deployments/%d", s.LatestDeployment.ID)) }
-									class="font-mono font-medium link link-hover break-all"
+									class="font-mono text-sm font-bold text-success link link-hover break-all"
 								>{ s.LatestVersion }</a>
 								if s.LatestDeployment.Forced == 1 {
 									<span class="badge badge-warning badge-xs">Forced</span>

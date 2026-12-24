@@ -48,7 +48,13 @@ func (r *Repository) deploymentVariables(
 	if err != nil {
 		return nil, fmt.Errorf("get deployment variables: %w", err)
 	}
-	plain, err := r.decryptValue(sql.NullString{String: row.Value, Valid: true})
+	return r.decodeDeploymentVariables(row.Value)
+}
+
+func (r *Repository) decodeDeploymentVariables(
+	value string,
+) ([]db.ReleaseVariable, error) {
+	plain, err := r.decryptValue(sql.NullString{String: value, Valid: true})
 	if err != nil {
 		return nil, fmt.Errorf("decrypt deployment variables: %w", err)
 	}
@@ -61,12 +67,14 @@ func (r *Repository) deploymentVariables(
 
 func (r *Repository) snapshotDeploymentVariables(
 	ctx context.Context, q *db.Queries, deployment db.Deployment,
+	variables []db.ReleaseVariable,
 ) error {
-	txRepo := *r
-	txRepo.Queries = q
-	variables, err := txRepo.deploymentVariableInputs(ctx, deployment.ReleaseID)
-	if err != nil {
-		return err
+	if variables == nil {
+		var err error
+		variables, err = r.deploymentVariableInputs(ctx, deployment.ReleaseID)
+		if err != nil {
+			return err
+		}
 	}
 	value, err := json.Marshal(variables)
 	if err != nil {
@@ -97,7 +105,15 @@ func (r *Repository) deploymentVariableInputs(
 	if err != nil {
 		return nil, err
 	}
-	local, err := r.ListReleaseVariablesByRelease(ctx, release.ID)
+	return r.projectDeploymentVariables(ctx, project, release.ID)
+}
+
+func (r *Repository) projectDeploymentVariables(
+	ctx context.Context,
+	project db.Project,
+	releaseID int64,
+) ([]db.ReleaseVariable, error) {
+	local, err := r.ListReleaseVariablesByRelease(ctx, releaseID)
 	if err != nil {
 		return nil, err
 	}
@@ -105,15 +121,14 @@ func (r *Repository) deploymentVariableInputs(
 		local,
 		func(i, j int) bool { return local[i].ID < local[j].ID },
 	)
-	overrides := make([]db.Variable, 0, len(local))
-	for _, variable := range local {
-		overrides = append(overrides, db.Variable{
-			Name: variable.Name, EnvironmentID: variable.EnvironmentID,
-		})
-	}
-	inherited, err := r.InheritedVariables(ctx, project, overrides)
+	// Resolve overrides against the release snapshot.
+	inherited, err := r.InheritedVariables(ctx, project, nil)
 	if err != nil {
 		return nil, err
+	}
+	overrides := make(map[variableScope]bool, len(local))
+	for _, v := range local {
+		overrides[variableScope{v.Name, v.EnvironmentID}] = true
 	}
 	variables := make(
 		[]db.ReleaseVariable,
@@ -121,9 +136,9 @@ func (r *Repository) deploymentVariableInputs(
 		len(local)+len(inherited.Variables),
 	)
 	for _, variable := range inherited.Variables {
-		if variable.Override == nil {
+		if !overrides[variableScope{variable.Name, variable.EnvironmentID}] {
 			variables = append(variables, db.ReleaseVariable{
-				ReleaseID:     release.ID,
+				ReleaseID:     releaseID,
 				Name:          variable.Name,
 				Value:         variable.Value,
 				EnvironmentID: variable.EnvironmentID,

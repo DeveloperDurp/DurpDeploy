@@ -70,23 +70,35 @@ func (r *Repository) createDeploymentFromDeployment(
 			err,
 		)
 	}
-	steps, err := r.deploymentStepsFromRelease(stepSource.StepsJson)
+	return r.repeatScriptDeployment(
+		ctx,
+		q,
+		arg,
+		sourceDeploymentID,
+		stepSource,
+		deploymentInputs{},
+	)
+}
+
+func (r *Repository) repeatScriptDeployment(
+	ctx context.Context, q *db.Queries, arg db.CreateDeploymentParams,
+	sourceID int64, stepSource db.DeploymentStepSource, inputs deploymentInputs,
+) (DeploymentResult, error) {
+	var err error
+	inputs.steps, err = r.deploymentStepsFromRelease(stepSource.StepsJson)
 	if err != nil {
 		return DeploymentResult{}, err
 	}
 	selectionJSON, err := applyFrozenSelectionJSON(
 		stepSource.StepsJson,
 		stepSource.SelectionJson,
-		steps,
+		inputs.steps,
 	)
 	if err != nil {
 		return DeploymentResult{}, err
 	}
-	result, err := r.createDeploymentWithSteps(
-		ctx,
-		q,
-		arg,
-		steps,
+	result, err := r.createDeploymentWithStepsAndVariables(
+		ctx, q, arg, inputs,
 		stepSource.StepsJson,
 		selectionJSON,
 		"script",
@@ -95,7 +107,7 @@ func (r *Repository) createDeploymentFromDeployment(
 		return DeploymentResult{}, err
 	}
 	if err := q.CopyDeploymentArtifact(ctx, db.CopyDeploymentArtifactParams{
-		DeploymentID: result.Deployment.ID, DeploymentID_2: sourceDeploymentID,
+		DeploymentID: result.Deployment.ID, DeploymentID_2: sourceID,
 	}); err != nil {
 		return DeploymentResult{}, err
 	}
@@ -176,6 +188,31 @@ func (r *Repository) createDeploymentWithSteps(
 	steps []DeploymentStepSnapshot,
 	stepsJSON, selectionJSON, operation string,
 ) (DeploymentResult, error) {
+	return r.createDeploymentWithStepsAndVariables(
+		ctx,
+		q,
+		arg,
+		deploymentInputs{steps: steps},
+		stepsJSON,
+		selectionJSON,
+		operation,
+	)
+}
+
+type deploymentInputs struct {
+	steps            []DeploymentStepSnapshot
+	variables        []db.ReleaseVariable
+	verificationFrom int64
+}
+
+func (r *Repository) createDeploymentWithStepsAndVariables(
+	ctx context.Context,
+	q *db.Queries,
+	arg db.CreateDeploymentParams,
+	inputs deploymentInputs,
+	stepsJSON, selectionJSON, operation string,
+) (DeploymentResult, error) {
+	steps, preCapturedVars := inputs.steps, inputs.variables
 	if operation != "script" && operation != ArgoSyncOperation {
 		return DeploymentResult{}, ErrArgoOperation
 	}
@@ -214,6 +251,12 @@ func (r *Repository) createDeploymentWithSteps(
 	if arg.Status == "pending" {
 		arg.Status = "queued"
 	}
+	// Zero is reserved for legacy history. Cancelled deployments that never
+	// held the slot must not replace the last admitted rollback source.
+	if arg.Status == "queued" || arg.Status == "pending_approval" ||
+		arg.Status == DeploymentStatusWaitingRollout {
+		arg.ActivatedSeq = -1
+	}
 	deployment, err := q.CreateDeployment(ctx, arg)
 	if err != nil {
 		if isForeignKeyViolation(err) {
@@ -227,7 +270,7 @@ func (r *Repository) createDeploymentWithSteps(
 		}
 		deployment.Operation = operation
 	}
-	if err := r.snapshotDeploymentVariables(ctx, q, deployment); err != nil {
+	if err := txRepo.snapshotDeploymentVariables(ctx, q, deployment, preCapturedVars); err != nil {
 		return DeploymentResult{}, err
 	}
 	if err := txRepo.validateAnsibleCapturedVariables(
@@ -243,7 +286,12 @@ func (r *Repository) createDeploymentWithSteps(
 		}
 	}
 	steps, err = snapshotVerification(
-		ctx, q, deployment, steps, r.VerificationBashImage(),
+		ctx,
+		q,
+		deployment,
+		steps,
+		r.VerificationBashImage(),
+		inputs.verificationFrom,
 	)
 	if err != nil {
 		return DeploymentResult{}, err
@@ -258,6 +306,11 @@ func (r *Repository) createDeploymentWithSteps(
 	); err != nil {
 		return DeploymentResult{}, fmt.Errorf("snapshot release steps: %w", err)
 	}
+	// Dormant stages only need the saved deployment ID and status. The
+	// queue admits them later, and the rollout response has no step list.
+	if arg.Status == DeploymentStatusWaitingRollout {
+		return deploymentResult(deployment), nil
+	}
 	queueAudit(ctx, deployment.ID, "deployment_queue_created")
 	if err := advanceEnvironmentQueue(ctx, q, arg.EnvironmentID); err != nil {
 		return DeploymentResult{}, err
@@ -266,10 +319,7 @@ func (r *Repository) createDeploymentWithSteps(
 	if err != nil {
 		return DeploymentResult{}, err
 	}
-	result := DeploymentResult{
-		Deployment: deployment,
-		Mode:       ExecutionLocal,
-	}
+	result := deploymentResult(deployment)
 	if operation != ArgoSyncOperation {
 		rows, err := q.ListDeploymentSteps(ctx, deployment.ID)
 		if err != nil {

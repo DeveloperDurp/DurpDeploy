@@ -38,6 +38,18 @@ type requestState struct {
 	tokenScope           repository.TokenScope
 	previousTokenScope   *repository.TokenScope
 	executionDetails     map[string]any
+	rolloutProjectID     int64
+	rolloutID            int64
+}
+
+// SetRolloutTarget records the rollout entity ID and project context for
+// rollout creation and control actions so audit entries target the rollout
+// rather than the parent project.
+func SetRolloutTarget(r *http.Request, projectID, rolloutID int64) {
+	if state, ok := r.Context().Value(requestStateKey{}).(*requestState); ok {
+		state.rolloutProjectID = projectID
+		state.rolloutID = rolloutID
+	}
 }
 
 // SetReleaseProvenance supplies only persisted public source metadata.
@@ -123,16 +135,12 @@ func SetLifecycleStagePolicy(r *http.Request, stage db.LifecycleStage) {
 	}
 }
 
-// SetProjectAutoDeployDisabled records the persisted project auto-deploy opt-out flag.
-func SetProjectAutoDeployDisabled(
-	r *http.Request,
-	projectID int64,
-	disabled bool,
-) {
+func SetProjectDeploymentPolicy(r *http.Request, project db.Project) {
 	if state, ok := r.Context().Value(requestStateKey{}).(*requestState); ok {
 		state.projectAutoDeploy = map[string]any{
-			"project_id":           projectID,
-			"auto_deploy_disabled": disabled,
+			"project_id":           project.ID,
+			"auto_deploy_disabled": project.AutoDeployDisabled != 0,
+			"auto_promote":         project.AutoPromote != 0,
 		}
 	}
 }

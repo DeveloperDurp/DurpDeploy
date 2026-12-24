@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 
+	"durpdeploy/internal/auth"
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/gate"
 	"durpdeploy/internal/repository"
@@ -37,6 +38,7 @@ type DeploymentTargetEnvironment struct {
 // ReleaseDeploymentTargets describes the ordered deployment target options for
 // a release and the auto-selected next lifecycle environment, if any.
 type ReleaseDeploymentTargets struct {
+	Promotion            *repository.ReleasePromotion  `json:"promotion,omitempty"`
 	ReleaseID            int64                         `json:"release_id"`
 	Operation            string                        `json:"operation"`
 	DefaultEnvironmentID *int64                        `json:"default_environment_id"`
@@ -54,12 +56,16 @@ func DefaultLifecycleDeploymentTarget(
 	if !project.LifecycleID.Valid || release == nil {
 		return 0
 	}
+	return nextDeploymentEnvironment(envs).Environment.ID
+}
+
+func nextDeploymentEnvironment(envs []pages.AvailableEnv) pages.AvailableEnv {
 	for _, env := range envs {
 		if env.State.Deployable && !env.State.AlreadyDeployed {
-			return env.Environment.ID
+			return env
 		}
 	}
-	return 0
+	return pages.AvailableEnv{}
 }
 
 // ResolveDeploymentTargetEnvironment honors an explicit deployable environment
@@ -145,7 +151,28 @@ func DeploymentTargetsForRelease(
 			Reason:           env.State.Reason,
 		}
 	}
+	var promotion *repository.ReleasePromotion
+	if auth.CanDeploy(ctx) && !auth.IsExecuteToken(ctx) {
+		environments := make([]db.Environment, len(envs))
+		for i, env := range envs {
+			environments[i] = env.Environment
+		}
+		target, err := repo.NextReleasePromotion(
+			ctx,
+			project,
+			release,
+			environments,
+		)
+		if err != nil {
+			// Rollout preflight must not block standalone deployments.
+			target = repository.ReleasePromotion{Unavailable: true}
+		}
+		if target != (repository.ReleasePromotion{}) {
+			promotion = &target
+		}
+	}
 	return ReleaseDeploymentTargets{
+		Promotion:            promotion,
 		ReleaseID:            release.ID,
 		Operation:            resolvedOp,
 		DefaultEnvironmentID: defaultEnvID,
@@ -159,147 +186,81 @@ func availableEnvsForRelease(
 	project db.Project,
 	release *db.Release,
 ) ([]pages.AvailableEnv, error) {
-	if !project.LifecycleID.Valid {
-		all, err := repo.Queries.ListEnvironments(ctx)
-		if err != nil {
-			return nil, err
-		}
-		out := make([]pages.AvailableEnv, len(all))
-		for i, e := range all {
-			alreadyDeployed := false
-			if release != nil {
-				alreadyDeployed, err = releaseHasSuccessfulDeployment(
-					ctx, repo, release.ID, e.ID,
-				)
-				if err != nil {
-					return nil, err
-				}
-			}
-			out[i] = pages.AvailableEnv{
-				Environment: e,
-				State: pages.GateState{
-					Deployable:      true,
-					AlreadyDeployed: alreadyDeployed,
-				},
-			}
-		}
-		return out, nil
-	}
-
-	stages, err := repo.Queries.ListLifecycleStages(
-		ctx,
-		project.LifecycleID.Int64,
-	)
-	if err != nil {
-		return nil, err
-	}
-
 	all, err := repo.Queries.ListEnvironments(ctx)
 	if err != nil {
 		return nil, err
 	}
-	envByID := make(map[int64]db.Environment, len(all))
-	for _, e := range all {
-		envByID[e.ID] = e
-	}
-
-	stageEnvs := make([]db.Environment, 0, len(stages))
-	approvalByEnv := make(map[int64]bool, len(stages))
-	for _, s := range stages {
-		if e, ok := envByID[s.EnvironmentID]; ok {
-			stageEnvs = append(stageEnvs, e)
-		}
-		approvalByEnv[s.EnvironmentID] = s.RequiresApproval != 0
-	}
-
-	if release == nil {
-		out := make([]pages.AvailableEnv, len(stageEnvs))
-		for i, e := range stageEnvs {
-			out[i] = pages.AvailableEnv{
-				Environment: e,
-				State: pages.GateState{
-					Deployable:       true,
-					RequiresApproval: approvalByEnv[e.ID],
-				},
-			}
-		}
-		return out, nil
-	}
-
-	out := make([]pages.AvailableEnv, 0, len(stageEnvs))
-	for i, e := range stageEnvs {
-		state, err := stageGateStateForRelease(
-			ctx, repo, release, i, stageEnvs, e,
+	var envs []pages.AvailableEnv
+	if project.LifecycleID.Valid {
+		stages, err := repo.Queries.ListLifecycleStages(
+			ctx,
+			project.LifecycleID.Int64,
 		)
 		if err != nil {
 			return nil, err
 		}
-		state.RequiresApproval = approvalByEnv[e.ID]
-		out = append(out, pages.AvailableEnv{Environment: e, State: state})
-	}
-	return out, nil
-}
-
-func stageGateStateForRelease(
-	ctx context.Context,
-	repo *repository.Repository,
-	release *db.Release,
-	index int,
-	stageEnvs []db.Environment,
-	e db.Environment,
-) (pages.GateState, error) {
-	alreadyDeployed, err := releaseHasSuccessfulDeployment(
-		ctx, repo, release.ID, e.ID,
-	)
-	if err != nil {
-		return pages.GateState{}, err
-	}
-	if index > 0 {
-		prior := stageEnvs[index-1]
-		priorSucceeded, err := releaseHasSuccessfulDeployment(
-			ctx, repo, release.ID, prior.ID,
-		)
-		if err != nil {
-			return pages.GateState{}, err
+		byID := make(map[int64]db.Environment, len(all))
+		for _, env := range all {
+			byID[env.ID] = env
 		}
-		if !priorSucceeded {
-			return pages.GateState{
-				Bypassable:      true,
-				AlreadyDeployed: alreadyDeployed,
-				Reason: fmt.Sprintf(
-					"Deploy %s successfully to %s first.",
-					release.Version,
-					prior.Name,
-				),
-			}, nil
+		envs = lifecycleDeployEnvironments(stages, byID)
+	} else {
+		envs = make([]pages.AvailableEnv, len(all))
+		for i, env := range all {
+			envs[i] = pages.AvailableEnv{Environment: env, State: pages.GateState{Deployable: true}}
 		}
 	}
-
-	return pages.GateState{
-		Deployable:      true,
-		AlreadyDeployed: alreadyDeployed,
-	}, nil
+	if release != nil {
+		err = scriptDeploymentStates(ctx, repo, project, *release, envs)
+	}
+	return envs, err
 }
 
-func releaseHasSuccessfulDeployment(
-	ctx context.Context,
-	repo *repository.Repository,
-	releaseID, environmentID int64,
-) (bool, error) {
-	deployed, err := repo.Queries.GetLatestSuccessfulDeploymentForReleaseEnv(
-		ctx,
-		db.GetLatestSuccessfulDeploymentForReleaseEnvParams{
-			ReleaseID:     releaseID,
-			EnvironmentID: environmentID,
-		},
-	)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
+func lifecycleDeployEnvironments(
+	stages []db.LifecycleStage, byID map[int64]db.Environment,
+) []pages.AvailableEnv {
+	envs := make([]pages.AvailableEnv, 0, len(stages))
+	for _, stage := range stages {
+		if env, ok := byID[stage.EnvironmentID]; ok {
+			envs = append(envs, pages.AvailableEnv{
+				Environment: env,
+				State: pages.GateState{
+					Deployable:       true,
+					RequiresApproval: stage.RequiresApproval != 0,
+				},
+			})
+		}
 	}
+	return envs
+}
+
+func scriptDeploymentStates(
+	ctx context.Context, repo *repository.Repository, project db.Project,
+	release db.Release, envs []pages.AvailableEnv,
+) error {
+	ids, err := repo.Queries.ListSuccessfulReleaseEnvironments(ctx, release.ID)
 	if err != nil {
-		return false, err
+		return err
 	}
-	return deployed.ReleaseID == releaseID, nil
+	deployed := make(map[int64]bool, len(ids))
+	for _, id := range ids {
+		deployed[id] = true
+	}
+	for i := range envs {
+		state := &envs[i].State
+		state.AlreadyDeployed = deployed[envs[i].Environment.ID]
+		if project.LifecycleID.Valid && i > 0 &&
+			!envs[i-1].State.AlreadyDeployed {
+			state.Deployable = false
+			state.Bypassable = true
+			state.Reason = fmt.Sprintf(
+				"Deploy %s successfully to %s first.",
+				release.Version,
+				envs[i-1].Environment.Name,
+			)
+		}
+	}
+	return nil
 }
 
 func argoDeployEnvironmentsForRelease(
@@ -313,6 +274,17 @@ func argoDeployEnvironmentsForRelease(
 	if err != nil {
 		return nil, err
 	}
+	return argoDeploymentTargets(ctx, repo, project, release, targets, envs)
+}
+
+func argoDeploymentTargets(
+	ctx context.Context,
+	repo *repository.Repository,
+	project db.Project,
+	release *db.Release,
+	targets []repository.ArgoTarget,
+	envs []pages.AvailableEnv,
+) ([]pages.AvailableEnv, error) {
 	envs = slices.DeleteFunc(envs, func(env pages.AvailableEnv) bool {
 		return !slices.ContainsFunc(
 			targets,
@@ -321,12 +293,12 @@ func argoDeployEnvironmentsForRelease(
 			},
 		)
 	})
-	if release != nil {
-		err = argoPromotionStatesForRelease(
-			ctx, repo, project, *release, targets, envs,
-		)
+	if release == nil {
+		return envs, nil
 	}
-	return envs, err
+	return envs, argoPromotionStatesForRelease(
+		ctx, repo, project, *release, targets, envs,
+	)
 }
 
 func argoPromotionStatesForRelease(

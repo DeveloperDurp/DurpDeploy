@@ -83,3 +83,13 @@ regexes = [
   '''^\s*"gitlab token":\s*\{ArtifactRef: "glpat-1234567890abcdefghijkl"\},$''',
   '''^\s*"encoded token":\s*\{CIRunURL: "https://ci\.example\.test/(%67|g)lpat-1234567890abcdefghijkl"\},$''',
 ]
+
+# Match only the published MR revision that contained this synthetic test key.
+[[allowlists]]
+description = "Historical synthetic Idempotency-Key test value in rollout E2E test"
+condition = "AND"
+targetRules = ["generic-api-key"]
+commits = ["ca24c62d9ad8b42e5e7424c6bc566e72a844ff0a"]
+paths = ['''^internal/handler/api/release_rollouts_e2e_test\.go$''']
+regexTarget = "line"
+regexes = ['''^\s*"Idempotency-Key":\s*"exec-handoff-idemp-1",$''']

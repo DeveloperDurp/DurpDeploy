@@ -80,8 +80,15 @@ JOIN releases scope_release ON scope_release.id=scope.release_id AND scope_relea
 WHERE scope.id = ? AND d.status = 'queued'
 ORDER BY d.created_at, d.id LIMIT 1;
 
+-- name: MaxEnvironmentActivationSeq :one
+-- Legacy rows have sequence zero and use their deployment ID.
+SELECT CAST(COALESCE(MAX(CASE WHEN activated_seq > 0 THEN activated_seq ELSE id END), 0) AS BIGINT)
+FROM deployments
+WHERE environment_id = ? AND kind = 'deployment' AND activated_seq >= 0;
+
 -- name: AdmitQueuedDeployment :execrows
-UPDATE deployments SET status = 'pending' WHERE id = ? AND status = 'queued';
+UPDATE deployments SET status = 'pending', activated_seq = sqlc.arg(activated_seq)
+WHERE id = sqlc.arg(id) AND status = 'queued';
 
 -- name: StartQueuedLocalDeployment :execrows
 UPDATE deployments SET status = 'running', started_at = COALESCE(started_at, unixepoch())

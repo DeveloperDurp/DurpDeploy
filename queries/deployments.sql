@@ -5,8 +5,8 @@ SELECT * FROM deployments WHERE release_id = ? AND kind = 'deployment' ORDER BY 
 SELECT * FROM deployments WHERE id = ?;
 
 -- name: CreateDeployment :one
-INSERT INTO deployments (release_id, environment_id, status, started_at, finished_at, forced, note, assigned_agent_id, environment_name_snapshot, ansible_check_mode)
-VALUES (sqlc.arg(release_id), sqlc.arg(environment_id), sqlc.arg(status), sqlc.narg(started_at), sqlc.narg(finished_at), sqlc.arg(forced), sqlc.narg(note), sqlc.narg(assigned_agent_id), (SELECT name FROM environments WHERE id = sqlc.arg(environment_id)), sqlc.narg(ansible_check_mode)) RETURNING *;
+INSERT INTO deployments (release_id, environment_id, status, started_at, finished_at, forced, note, assigned_agent_id, environment_name_snapshot, ansible_check_mode, activated_seq)
+VALUES (sqlc.arg(release_id), sqlc.arg(environment_id), sqlc.arg(status), sqlc.narg(started_at), sqlc.narg(finished_at), sqlc.arg(forced), sqlc.narg(note), sqlc.narg(assigned_agent_id), (SELECT name FROM environments WHERE id = sqlc.arg(environment_id)), sqlc.narg(ansible_check_mode), sqlc.arg(activated_seq)) RETURNING *;
 
 -- name: UpdateDeployment :one
 UPDATE deployments SET release_id = ?, environment_id = ?, status = ?, started_at = ?, finished_at = ?, note = ? WHERE id = ? RETURNING *;
@@ -112,7 +112,9 @@ SELECT * FROM deployments WHERE kind = 'deployment' ORDER BY created_at DESC LIM
 DELETE FROM deployments WHERE id = ?;
 
 -- name: GetLatestDeploymentForReleaseEnv :one
-SELECT * FROM deployments WHERE release_id = ? AND environment_id = ? ORDER BY created_at DESC LIMIT 1;
+SELECT * FROM deployments WHERE release_id = ? AND environment_id = ? AND status != 'waiting_rollout'
+  AND (activated_seq >= 0 OR status IN ('queued', 'pending_approval'))
+ORDER BY (CASE WHEN activated_seq > 0 THEN activated_seq ELSE id END) DESC, id DESC LIMIT 1;
 
 -- name: GetLatestSuccessfulDeploymentForReleaseEnv :one
 -- Legacy ansible_json is the canonical JSON written by the snapshot decoder.
@@ -135,12 +137,13 @@ WHERE r.project_id = ? AND d.environment_id = ?
   AND d.status = 'succeeded' AND d.kind = 'deployment' AND COALESCE(d.ansible_check_mode, 0) = 0
   AND NOT EXISTS (SELECT 1 FROM deployment_steps s WHERE d.ansible_check_mode IS NULL AND s.deployment_id = d.id AND s.included = 1 AND s.kind = 'ansible' AND s.ansible_json LIKE '%"check":true%')
   AND NOT EXISTS (SELECT 1 FROM deployment_step_retries sr WHERE sr.child_deployment_id = d.id)
-ORDER BY d.created_at DESC, d.id DESC LIMIT 1;
+ORDER BY (CASE WHEN d.activated_seq > 0 THEN d.activated_seq ELSE d.id END) DESC, d.id DESC LIMIT 1;
 
 -- name: ListRecentDeploymentsForProjectEnv :many
 SELECT d.* FROM deployments d JOIN releases r ON r.id = d.release_id
 WHERE r.project_id = ? AND d.environment_id = ? AND d.kind = 'deployment'
-ORDER BY d.created_at DESC, d.id DESC LIMIT ?;
+  AND d.status != 'waiting_rollout'
+ORDER BY (CASE WHEN d.activated_seq > 0 THEN d.activated_seq ELSE d.id END) DESC, d.id DESC LIMIT ?;
 
 -- name: CountDeploymentsToday :one
 SELECT COUNT(*) FROM deployments WHERE kind = 'deployment' AND created_at >= strftime('%s','now','start of day');
@@ -286,7 +289,7 @@ FROM (
     JOIN releases r ON d.release_id = r.id
     JOIN projects p ON r.project_id = p.id
     JOIN environments e ON d.environment_id = e.id
-    WHERE d.kind = 'deployment' AND COALESCE(d.ansible_check_mode, 0) = 0
+    WHERE d.kind = 'deployment' AND d.status != 'waiting_rollout' AND COALESCE(d.ansible_check_mode, 0) = 0
       AND NOT EXISTS (SELECT 1 FROM deployment_steps s WHERE d.ansible_check_mode IS NULL AND s.deployment_id = d.id AND s.included = 1 AND s.kind = 'ansible' AND s.ansible_json LIKE '%"check":true%')
 ) WHERE rn = 1 ORDER BY created_at DESC;
 

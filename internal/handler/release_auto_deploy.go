@@ -27,8 +27,12 @@ func AutoDeployNewRelease(
 	projectID int64,
 	release db.Release,
 ) {
+	inv := auth.TokenInvocationFromContext(ctx)
+	if user := auth.UserFromContext(ctx); user != nil {
+		inv.UserID = user.ID
+	}
 	result, triggered, err := repo.CreateAutoDeployment(
-		ctx, projectID, release.ID, autoDeployNote,
+		ctx, projectID, release.ID, autoDeployNote, inv,
 	)
 	if err != nil {
 		slog.Warn(

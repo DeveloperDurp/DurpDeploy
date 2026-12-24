@@ -21,6 +21,7 @@ type Repository struct {
 	secrets          *secret.Box
 	remoteSignals    *remoteNotifications
 	queueReady       chan struct{}
+	rolloutReady     chan struct{}
 	ArtifactClient   *artifact.Client
 	stagingTransfers *stagingTransferState
 	lifecycleMetrics *deploymentLifecycleObserver
@@ -62,9 +63,10 @@ func (r *Repository) ResourceLimits() config.Limits {
 
 func New(dbConn *sql.DB) *Repository {
 	return &Repository{
-		DB:         dbConn,
-		Queries:    db.New(dbConn),
-		queueReady: make(chan struct{}, 1),
+		DB:           dbConn,
+		Queries:      db.New(dbConn),
+		queueReady:   make(chan struct{}, 1),
+		rolloutReady: make(chan struct{}, 1),
 		remoteSignals: &remoteNotifications{
 			work: make(map[string]map[chan struct{}]struct{}),
 		},
@@ -76,6 +78,20 @@ func New(dbConn *sql.DB) *Repository {
 
 // QueueReady wakes the local runner when admission promotes waiting work.
 func (r *Repository) QueueReady() <-chan struct{} { return r.queueReady }
+
+// RolloutReady wakes the rollout coordinator when deployment or rollout state changes.
+func (r *Repository) RolloutReady() <-chan struct{} { return r.rolloutReady }
+
+// NotifyRollout signals the rollout coordinator that durable state may be ready to advance.
+func (r *Repository) NotifyRollout() {
+	if r == nil || r.rolloutReady == nil {
+		return
+	}
+	select {
+	case r.rolloutReady <- struct{}{}:
+	default:
+	}
+}
 
 func (r *Repository) WatchRemoteWork(agentID string) (<-chan struct{}, func()) {
 	notifications := r.remoteSignals

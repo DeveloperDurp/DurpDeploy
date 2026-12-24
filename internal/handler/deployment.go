@@ -500,7 +500,7 @@ func (h *DeploymentHandler) renderDeploySelectionError(
 	state.AnsibleCheckMode = isTruthy(r.FormValue("ansible_check_mode"))
 	state.Note = r.FormValue("note")
 	ctx := pages.WithDeployFormState(r.Context(), state)
-	if r.Header.Get("HX-Boosted") == "true" {
+	if r.Header.Get(hxBoostedHeader) == "true" {
 		w.Header().Set("HX-Retarget", "#page-content")
 		w.Header().Set("HX-Reselect", "#page-content")
 		w.Header().Set("HX-Reswap", "outerHTML")
@@ -580,7 +580,7 @@ func (h *DeploymentHandler) renderDeployGateError(
 	reason string,
 	environmentID int64,
 ) {
-	if r.Header.Get("HX-Boosted") == "true" {
+	if r.Header.Get(hxBoostedHeader) == "true" {
 		http.Error(w, reason, http.StatusUnprocessableEntity)
 		return
 	}
@@ -760,18 +760,9 @@ func (h *DeploymentHandler) ApproveDeployment(
 		w.WriteHeader(http.StatusOK)
 		return
 	}
-	if r.Header.Get(hxRequestHeader) == "true" {
-		w.Header().Set(
-			"HX-Redirect",
-			fmt.Sprintf("/deployments/%d", id),
-		)
-		w.WriteHeader(http.StatusOK)
-		return
-	}
-	http.Redirect(
-		w, r, fmt.Sprintf("/deployments/%d", id),
-		http.StatusSeeOther,
-	)
+	// The rollout form opens the deployment. Its own approval button stays put.
+	navigateProjectPage(w, r, fmt.Sprintf("/deployments/%d", id),
+		r.Header.Get(hxBoostedHeader) == "true")
 }
 
 func (h *DeploymentHandler) RedeployDeployment(
@@ -915,19 +906,11 @@ func (h *DeploymentHandler) RedeployDeployment(
 		w.WriteHeader(http.StatusOK)
 		return
 	}
-	if r.Header.Get(hxRequestHeader) == "true" {
-		// HX-Redirect (not 303) so the client does a full-page nav; a
-		// body swap would clobber the nav bar's Alpine.js state.
-		w.Header().
-			Set("HX-Redirect", fmt.Sprintf("/deployments/%d", result.Deployment.ID))
-		w.WriteHeader(http.StatusOK)
-		return
-	}
-	http.Redirect(
+	navigateProjectPage(
 		w,
 		r,
 		fmt.Sprintf("/deployments/%d", result.Deployment.ID),
-		http.StatusSeeOther,
+		true,
 	)
 }
 

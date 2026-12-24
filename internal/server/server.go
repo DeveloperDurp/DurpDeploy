@@ -683,6 +683,31 @@ func newRouter(
 			ppr.Get("/projects/{id}/deploy", dh.NewDeploymentPage)
 			ppr.Post("/projects/{id}/deploy", dh.ScheduleDeployment)
 
+			rolloutH := handler.NewRolloutHandler(repo, rnr)
+			ppr.Get("/projects/{id}/rollouts", rolloutH.List)
+			ppr.Post("/projects/{id}/rollouts", rolloutH.Create)
+			ppr.Get("/projects/{id}/rollouts/{rolloutId}", rolloutH.Get)
+			ppr.Get(
+				"/projects/{id}/rollouts/{rolloutId}/status",
+				rolloutH.Status,
+			)
+			ppr.Post(
+				"/projects/{id}/rollouts/{rolloutId}/pause",
+				rolloutH.Control("pause"),
+			)
+			ppr.Post(
+				"/projects/{id}/rollouts/{rolloutId}/resume",
+				rolloutH.Control("resume"),
+			)
+			ppr.Post(
+				"/projects/{id}/rollouts/{rolloutId}/redeploy",
+				rolloutH.Control("redeploy"),
+			)
+			ppr.Post(
+				"/projects/{id}/rollouts/{rolloutId}/cancel",
+				rolloutH.Control("cancel"),
+			)
+
 			ppr.Get("/projects/{id}/schedules", sdh.List)
 			ppr.Get("/projects/{id}/schedules/new", sdh.NewForm)
 			ppr.Post("/projects/{id}/schedules", sdh.Create)
@@ -1323,6 +1348,29 @@ func newRouter(
 
 			par.Post("/projects/{id}/deployments", apiDepH.CreateDeployment)
 			par.Get("/projects/{id}/deployments", apiDepH.ListDeployments)
+			apiRolloutH := api.NewRolloutHandler(repo, rnr)
+			par.Post("/projects/{id}/rollouts", apiRolloutH.CreateRollout)
+			par.Get("/projects/{id}/rollouts", apiRolloutH.ListRollouts)
+			par.Get(
+				"/projects/{id}/rollouts/{rolloutId}",
+				apiRolloutH.GetRollout,
+			)
+			par.Post(
+				"/projects/{id}/rollouts/{rolloutId}/pause",
+				api.EmptyBody(apiRolloutH.PauseRollout),
+			)
+			par.Post(
+				"/projects/{id}/rollouts/{rolloutId}/resume",
+				api.EmptyBody(apiRolloutH.ResumeRollout),
+			)
+			par.Post(
+				"/projects/{id}/rollouts/{rolloutId}/redeploy",
+				api.EmptyBody(apiRolloutH.RedeployRollout),
+			)
+			par.Post(
+				"/projects/{id}/rollouts/{rolloutId}/cancel",
+				api.EmptyBody(apiRolloutH.CancelRollout),
+			)
 			par.Get("/projects/{id}/runbooks", apiRunbookH.List)
 			par.Post("/projects/{id}/runbooks", apiRunbookH.Create)
 			par.Get("/projects/{id}/runbooks/{runbookId}", apiRunbookH.Get)

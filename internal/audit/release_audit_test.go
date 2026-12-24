@@ -8,10 +8,45 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/stretchr/testify/require"
 
 	"durpdeploy/internal/migrate"
 	"durpdeploy/internal/repository"
 )
+
+func TestRolloutAuditRequiresCommittedTarget(t *testing.T) {
+	conn, err := migrate.Run(":memory:?_pragma=foreign_keys(1)")
+	require.NoError(t, err)
+	defer testutil.Close(t, conn)
+	router := chi.NewRouter()
+	router.Use(Middleware(repository.New(conn)))
+	router.Post("/projects/{id}/rollouts/{rolloutId}/resume",
+		func(w http.ResponseWriter, _ *http.Request) {
+			// A project permission denial can return an HTMX toast.
+			w.WriteHeader(http.StatusOK)
+		})
+	router.Post("/api/v1/projects/{id}/rollouts/{rolloutId}/pause",
+		func(w http.ResponseWriter, r *http.Request) {
+			SetRolloutTarget(r, 11, 42)
+			// An operator handoff can hide the detail after a committed pause.
+			w.WriteHeader(http.StatusNotFound)
+		})
+	for _, path := range []string{
+		"/projects/11/rollouts/42/resume",
+		"/api/v1/projects/11/rollouts/42/pause",
+	} {
+		router.ServeHTTP(httptest.NewRecorder(),
+			httptest.NewRequest(http.MethodPost, path, nil))
+	}
+	var count, id int
+	var action string
+	require.NoError(t, conn.QueryRow(
+		"SELECT COUNT(*), MAX(entity_id), MAX(action) FROM audit_log",
+	).Scan(&count, &id, &action))
+	require.Equal(t, 1, count)
+	require.Equal(t, 42, id)
+	require.Equal(t, "pause_release_rollout", action)
+}
 
 func TestReleaseDeleteAuditUsesReleaseID(t *testing.T) {
 	conn, err := migrate.Run(":memory:?_pragma=foreign_keys(1)")

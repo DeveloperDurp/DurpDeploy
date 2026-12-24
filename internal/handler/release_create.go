@@ -160,12 +160,10 @@ func (h *ReleaseHandler) renderCreatedRelease(
 			release.ID,
 		), returnEnvironmentID)
 	}
-	if r.Header.Get(hxRequestHeader) == "true" {
-		w.Header().Set(hxRedirectHeader, location)
-		w.WriteHeader(http.StatusOK)
-		return
-	}
-	http.Redirect(w, r, location, http.StatusSeeOther)
+	// The New Release dialog is already on the release list.
+	push := state.ArgoEnvironmentID != 0 ||
+		r.Header.Get(formDialogHeader) != "true"
+	navigateProjectPage(w, r, location, push)
 }
 
 func validateReleaseSourceFields(

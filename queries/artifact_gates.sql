@@ -89,7 +89,14 @@ UPDATE deployments SET status = 'awaiting_artifact_approval' WHERE id = ? AND st
 UPDATE deployments SET status = 'publishing_artifact' WHERE id = ? AND status = 'running';
 
 -- name: ResumeArtifactGateDeployment :execrows
-UPDATE deployments SET status = 'pending' WHERE id = ? AND status = 'awaiting_artifact_approval';
+-- Both manual and automatic approval roll back if the deployment cannot resume.
+UPDATE deployments SET status = 'pending'
+WHERE deployments.id = ? AND status = 'awaiting_artifact_approval'
+  AND NOT EXISTS (
+      SELECT 1 FROM release_rollout_stages s JOIN release_rollouts r ON r.id = s.rollout_id
+      WHERE s.deployment_id = deployments.id
+        AND (r.cancel_requested = 1 OR r.state IN ('succeeded', 'failed', 'cancelled'))
+  );
 
 -- name: CreateArtifactGateImage :exec
 INSERT INTO artifact_gate_images (deployment_id, step_index, image_id) VALUES (?, ?, ?);

@@ -1368,11 +1368,16 @@ Rollback is manual:
    deployment. The web confirmation is `/deployments/$DID/rollback`.
 3. Poll, approve, cancel, and inspect that new deployment as usual.
 
-The source must be the latest terminal deployment and no execution in that
-project/environment may still be active or unconfirmed. Missing history,
-stale confirmation, or an overlapping submission returns `409`; a lifecycle
-gate returns `422`. Rollback cannot force a gate. Viewers cannot submit it;
-project authorization and admin-only approval still apply. The new deployment
+Use the latest terminal deployment that acquired the deployment slot for the project and environment.
+Rollback uses slot admission order, even when deployment IDs or approval requests have a different order.
+Deployments cancelled before admission do not replace the rollback source.
+Wait for all active executions and unconfirmed cleanup in that project and environment to finish.
+Missing history, stale confirmation, or an overlapping submission returns `409`.
+A lifecycle gate returns `422`.
+
+Rollback cannot force a gate.
+Viewers cannot submit a rollback.
+Project authorization and admin-only approval still apply. The new deployment
 reuses the prior successful deployment's frozen steps and package pin and the
 release's current snapshot of variables, then runs the environment's current
 verification. An explicit release refresh replaces those variables for future
@@ -1804,7 +1809,11 @@ For a project with a lifecycle, `environments` follows lifecycle stage order.
 The `default_environment_id` field identifies the first eligible stage that has no successful deployment of that release.
 Failed, cancelled, running, single-step retry, and check-mode deployments do not advance `default_environment_id`.
 If the project has no lifecycle or every stage already has this release, `default_environment_id` is `null`.
-The web deployment form uses the same rule to preselect the target environment after a release is selected.
+The web deployment form and the project **Promote to** button use the same target.
+The project hides the button while that environment has an active deployment.
+The button starts one deployment and leaves existing rollouts unchanged.
+For scripts, send `release_id` and the default target as `environment_id` to `POST /api/v1/projects/{id}/deployments`.
+For ArgoCD, review the sync plan before you confirm it.
 
 ## Select release steps for a deployment
 
@@ -2310,3 +2319,57 @@ If stage 1 also sets `requires_approval`, the deployment starts in `pending_appr
 Idempotent release replays, release refreshes, and setting changes do not trigger deployments for older releases.
 If deployment creation fails, DurpDeploy keeps the created release snapshot and logs the error.
 Each auto-triggered deployment records an `auto_deploy_release` audit entry.
+
+Set `auto_promote` to `true` on project creation or update to continue after a successful automatic stage 1 deployment.
+The default is `false`.
+Omit `auto_promote` or send `null` on update to keep the current setting.
+Read the setting with `GET /api/v1/projects/{id}`.
+The setting applies to new releases and does not change active rollouts.
+Manual deployments and manual promotions never start automatic promotion.
+
+## Release rollouts
+
+Deployers, Maintainers, and Administrators can promote one immutable release sequentially through all stages of its project lifecycle.
+Rollouts work uniformly for local container, remote agent, and ArgoCD-linked projects.
+The `promotion` field describes a tracked rollout.
+For a single deployment, use `default_environment_id`.
+
+- Read `promotion` with `GET /api/v1/projects/{id}/releases/{relId}/deployment-targets` as a deployer.
+- If `promotion.environment_id` exists without `promotion.rollout_id`, start a manual rollout with `POST /api/v1/projects/{id}/rollouts`.
+- Send the release and target IDs, for example `{"release_id": 12, "expected_environment_id": 3}`.
+- Pass an optional `Idempotency-Key` header on `POST /api/v1/projects/{id}/rollouts` to prevent duplicate rollouts on retry.
+- List project rollouts with `GET /api/v1/projects/{id}/rollouts` and inspect stage progress with `GET /api/v1/projects/{id}/rollouts/{rolloutId}`.
+- Pause a rollout between stages with `POST /api/v1/projects/{id}/rollouts/{rolloutId}/pause`.
+- If a manual rollout has a next environment, advance it with `POST /api/v1/projects/{id}/rollouts/{rolloutId}/resume?revision={revision}`.
+- Use the same endpoint to resume a paused automatic rollout.
+- Cancel a rollout with `POST /api/v1/projects/{id}/rollouts/{rolloutId}/cancel`.
+
+If the rollout is paused or awaits approval, you can restart it at a successful or skipped stage.
+Read `rollout.revision` and the selected `stages[].stage.id` from the rollout detail.
+Send `POST /api/v1/projects/{id}/rollouts/{rolloutId}/redeploy?stage_id={stage_id}&revision={revision}` with an empty body.
+The restart cancels the pending approval and keeps earlier results.
+The selected stage and all later stages must pass again with fresh approvals.
+A stale revision or an ineligible stage returns `409`.
+
+Manual rollouts have `manual_promotion: 1`.
+Each successful intermediate stage pauses for the next promotion.
+Use the same rollout ID to keep the frozen inputs, timeline, and approval gates.
+If the optional target or revision no longer matches, the server returns `409`.
+Read the current target again before you retry.
+Execute-only tokens do not receive the `promotion` field. Use the ordered stages of your own rollout.
+
+By default, a rollout skips contiguous leading stages that already succeeded with matching frozen inputs for the same release.
+Set `restart_from_first_stage: true` to execute from stage 1 instead.
+If all stages already match prior successes and `restart_from_first_stage` is `false`, creation returns `422`.
+
+Only one stage runs at a time. The next stage can start only after the previous stage succeeds with confirmed cleanup.
+If a stage requires approval, the rollout enters `awaiting_approval`.
+A global administrator can approve the stage deployment at `POST /api/v1/deployments/{id}/approve`.
+Resuming a rollout cannot bypass pending approval and returns `409`.
+If a stage fails, is rejected, expires, or stops with unconfirmed cleanup, the rollout stops and cancels remaining waiting stages.
+If the initiating operator or API token loses deployment permission before a later stage activates, the rollout pauses safely until an authorized operator resumes it.
+Project-authorized execute-only API tokens can create and control their own rollouts.
+For these tokens, a skipped stage hides the prior deployment ID and status.
+Viewers can read rollout state but cannot start, pause, resume, or cancel rollouts.
+Rollout actions record `create_release_rollout`, `await_release_promotion`, `pause_release_rollout`, `resume_release_rollout`, and `cancel_release_rollout` audit events against the rollout entity.
+Asynchronous transitions record `activate_release_rollout_stage`, `change_release_rollout_actor`, `pause_release_rollout_completed`, `pause_release_rollout_auth_revoked`, `pause_release_rollout_preflight`, `complete_release_rollout`, `fail_release_rollout`, and `cancel_release_rollout_completed` events.

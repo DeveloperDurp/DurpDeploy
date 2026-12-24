@@ -21,6 +21,7 @@ const internalErrorMessage = "Internal server error"
 
 const safeErrorHeader = "X-DurpDeploy-Safe-Error"
 
+const hxBoostedHeader = "HX-Boosted"
 const hxRetargetHeader = "HX-Retarget"
 const hxReswapHeader = "HX-Reswap"
 const formDialogHeader = "X-Form-Dialog"
@@ -28,7 +29,7 @@ const formDialogHeader = "X-Form-Dialog"
 // Page navigation needs the complete document for its title and shell.
 func isFragmentRequest(r *http.Request) bool {
 	return r.Header.Get(hxRequestHeader) == "true" &&
-		(r.Method != http.MethodGet || (r.Header.Get("HX-Boosted") != "true" &&
+		(r.Method != http.MethodGet || (r.Header.Get(hxBoostedHeader) != "true" &&
 			r.Header.Get("HX-History-Restore-Request") != "true"))
 }
 

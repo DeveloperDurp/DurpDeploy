@@ -361,8 +361,11 @@ func TestAutoDeployConcurrentPolicyDisableCannotSkipApproval(t *testing.T) {
 					defer wg.Done()
 					<-start
 					depRes, triggered, depErr = repo.CreateAutoDeployment(
-						ctx, proj.ID, rel.ID,
+						ctx,
+						proj.ID,
+						rel.ID,
 						"Auto-deployed on release creation",
+						repository.TokenInvocation{},
 					)
 				}()
 				go func() {
@@ -459,7 +462,11 @@ func TestAutoDeployConcurrentWithManualDeployNoDeadlock(t *testing.T) {
 					defer wg.Done()
 					<-start
 					autoRes, triggered, autoErr = repo.CreateAutoDeployment(
-						ctx, proj.ID, relAuto.ID, "auto",
+						ctx,
+						proj.ID,
+						relAuto.ID,
+						"auto",
+						repository.TokenInvocation{},
 					)
 				}()
 				go func() {
@@ -558,7 +565,11 @@ func TestAutoDeployConcurrentWithLifecycleDeleteNoDeadlock(t *testing.T) {
 					defer wg.Done()
 					<-start
 					autoRes, triggered, autoErr = repo.CreateAutoDeployment(
-						ctx, proj.ID, rel.ID, "auto",
+						ctx,
+						proj.ID,
+						rel.ID,
+						"auto",
+						repository.TokenInvocation{},
 					)
 				}()
 				go func() {
@@ -641,7 +652,11 @@ func TestAutoDeployConcurrentWithLifecycleScopedCredentialNoDeadlock(
 					defer wg.Done()
 					<-start
 					autoRes, triggered, autoErr = repo.CreateAutoDeployment(
-						ctx, proj.ID, rel.ID, "auto",
+						ctx,
+						proj.ID,
+						rel.ID,
+						"auto",
+						repository.TokenInvocation{},
 					)
 				}()
 				go func() {
@@ -760,7 +775,11 @@ func TestAutoDeployConcurrentWithRerunAndScheduledOccurrenceNoDeadlock(
 					defer wg.Done()
 					<-start
 					autoRes, triggered, autoErr = repo.CreateAutoDeployment(
-						ctx, proj.ID, relAuto.ID, "auto",
+						ctx,
+						proj.ID,
+						relAuto.ID,
+						"auto",
+						repository.TokenInvocation{},
 					)
 				}()
 				go func() {
@@ -813,7 +832,11 @@ func TestAutoDeployConcurrentWithRerunAndScheduledOccurrenceNoDeadlock(
 					defer wg.Done()
 					<-start2
 					autoRes2, trig2, autoErr2 = repo.CreateAutoDeployment(
-						ctx, proj.ID, relAuto2.ID, "auto",
+						ctx,
+						proj.ID,
+						relAuto2.ID,
+						"auto",
+						repository.TokenInvocation{},
 					)
 				}()
 				go func() {

@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"log/slog"
 
 	"durpdeploy/internal/db"
@@ -79,5 +80,26 @@ func queueAudit(ctx context.Context, id int64, action string) {
 	*entries = append(*entries, db.CreateAuditLogParams{
 		Action: action, EntityType: "deployment",
 		EntityID: sql.NullInt64{Int64: id, Valid: true},
+	})
+}
+
+func rolloutAudit(
+	ctx context.Context,
+	row *db.ReleaseRollout,
+	action string,
+	details map[string]any,
+) {
+	entries, ok := ctx.Value(queueAuditKey{}).(*[]db.CreateAuditLogParams)
+	if !ok || entries == nil {
+		return
+	}
+	// All rollout audit fields are strings or integer IDs.
+	encoded, _ := json.Marshal(details)
+	*entries = append(*entries, db.CreateAuditLogParams{
+		UserID:     row.ActorUserID,
+		Action:     action,
+		EntityType: "release_rollout",
+		EntityID:   sql.NullInt64{Int64: row.ID, Valid: true},
+		Details:    nullable(string(encoded)),
 	})
 }

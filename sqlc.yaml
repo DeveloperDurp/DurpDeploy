@@ -42,3 +42,11 @@ sql:
             go_struct_tag: 'json:"-"'
           - column: "runbook_executions.invoking_token_id"
             go_struct_tag: 'json:"-"'
+          - column: "release_rollouts.invoking_token_id"
+            go_struct_tag: 'json:"-"'
+          - column: "release_rollout_stages.frozen_inputs_digest"
+            go_struct_tag: 'json:"-"'
+          - column: "argocd_package_bundles.render_inputs_digest"
+            go_struct_tag: 'json:"-"'
+          - column: "deployments.activated_seq"
+            go_struct_tag: 'json:"-"'

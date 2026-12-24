@@ -44,6 +44,7 @@ import (
 	"durpdeploy/internal/notify"
 	"durpdeploy/internal/oidc"
 	"durpdeploy/internal/repository"
+	"durpdeploy/internal/rollout"
 	"durpdeploy/internal/runner"
 	"durpdeploy/internal/scheduler"
 	"durpdeploy/internal/secret"
@@ -369,6 +370,9 @@ func runServer() {
 	}
 	go maintainServerState(ctx, repo, rnr)
 	go rnr.ServeQueue(ctx)
+	rolloutCoord := rollout.New(repo, rnr)
+	rolloutCoord.Start(ctx)
+	defer rolloutCoord.Stop()
 	sched.Start(ctx)
 	defer sched.Stop()
 
@@ -401,6 +405,7 @@ func runServer() {
 			slog.Error("metrics shutdown failed", "err", err)
 		}
 		_ = srv.Shutdown(shutdownCtx)
+		rolloutCoord.Stop()
 		rnr.KillAll()
 	}()
 
