@@ -52,6 +52,14 @@ func TestDeploymentStepRetryAPIWebE2E(t *testing.T) {
 		"two-agent fan-out pinning cleanup barrier and cancel",
 		testStepRetryRemoteFanoutAndCancel,
 	)
+	t.Run(
+		"continue following scheduled steps and preserve operator_excluded",
+		testStepRetryContinueFollowingSteps,
+	)
+	t.Run(
+		"continuation artifact gate, child retry staging, and independent boundary",
+		testStepRetryGateChildAndIndependentBoundary,
+	)
 }
 
 type stepRetryAPIResponse struct {
@@ -1569,6 +1577,477 @@ type swaggerSchemaProp struct {
 type swaggerSchemaDef struct {
 	Type       string                       `json:"type"`
 	Properties map[string]swaggerSchemaProp `json:"properties"`
+}
+
+func seedSelectedFailedSource(
+	t *testing.T,
+	f *artifactE2E,
+	relID int64,
+	snapshotSHA string,
+	indices []int,
+	failedStep int64,
+	withStaging bool,
+) int64 {
+	t.Helper()
+	ctx := t.Context()
+	var created repository.DeploymentResult
+	var err error
+	if snapshotSHA != "" {
+		created, err = f.h.repo.CreateDeploymentWithSelection(
+			ctx,
+			db.CreateDeploymentParams{
+				ReleaseID:     relID,
+				EnvironmentID: f.environment.ID,
+				Status:        "pending",
+			},
+			&repository.StepSelectionRequest{
+				SnapshotSHA256: snapshotSHA,
+				StepIndices:    indices,
+			},
+		)
+	} else {
+		created, err = f.h.repo.CreateDeployment(
+			ctx,
+			db.CreateDeploymentParams{
+				ReleaseID:     relID,
+				EnvironmentID: f.environment.ID,
+				Status:        "pending",
+			},
+		)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	srcID := created.Deployment.ID
+	if _, err := f.h.repo.StartLocalDeployment(ctx, srcID); err != nil {
+		t.Fatal(err)
+	}
+	for i := int64(0); i < failedStep; i++ {
+		if _, err := f.h.repo.CreateStepDeploymentLog(
+			ctx, db.CreateStepDeploymentLogParams{
+				DeploymentID: srcID,
+				StepName:     sql.NullString{String: fmt.Sprintf("Step %d", i+1), Valid: true},
+				Line:         "SOURCE_OK",
+				StepIndex:    sql.NullInt64{Int64: i, Valid: true},
+				StepState:    sql.NullString{String: "succeeded", Valid: true},
+			},
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := f.h.repo.CreateStepDeploymentLog(
+		ctx, db.CreateStepDeploymentLogParams{
+			DeploymentID: srcID,
+			StepName:     sql.NullString{String: fmt.Sprintf("Step %d", failedStep+1), Valid: true},
+			Line:         "SOURCE_FAIL",
+			StepIndex:    sql.NullInt64{Int64: failedStep, Valid: true},
+			StepState:    sql.NullString{String: "failed", Valid: true},
+		},
+	); err != nil {
+		t.Fatal(err)
+	}
+	if withStaging {
+		saveStepRetryFixtureInput(t, f, db.GetStagingSnapshotParams{
+			DeploymentID: srcID, StepIndex: failedStep,
+		})
+	}
+	if err := f.h.repo.WithDeploymentTx(ctx, srcID, func(ctx context.Context, q *db.Queries) error {
+		return q.UpdateDeploymentStatus(ctx, db.UpdateDeploymentStatusParams{
+			ID: srcID, Status: "failed",
+			FinishedAt: sql.NullInt64{Int64: time.Now().Unix(), Valid: true},
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return srcID
+}
+
+func testStepRetryContinueFollowingSteps(t *testing.T) {
+	f := newArtifactE2E(t)
+	pinnedImage := e2ePinnedBashImage()
+	project := createProjectForRetryTest(t, f, "Retry Continue Following")
+	stepsPath := fmt.Sprintf("/api/v1/projects/%d/steps", project.ID)
+	postStep := func(name, script string, reqPrev bool) int64 {
+		var r struct {
+			ID int64 `json:"id"`
+		}
+		decodeLifecycleTest(t, f.api(t, "POST", stepsPath, map[string]any{
+			"name": name, "container_image": pinnedImage,
+			"network_mode":              "none",
+			"requires_previous_staging": reqPrev, "script_body": script,
+		}, 201), &r)
+		return r.ID
+	}
+
+	step1ID := postStep("Step 1", `set -eu
+if [ "${FAIL_FIRST:-0}" = "1" ]; then echo STEP1_INITIAL_FAIL; exit 1; fi
+printf from-step-1 > "$DURPDEPLOY_STAGE_DIR/input"
+echo STEP1_RAN`, false)
+	step2ID := postStep("Step 2", `set -eu
+printf 'STEP2_GOT=%s\n' "$(cat "$DURPDEPLOY_STAGE_DIR/input")"
+echo STEP2_RAN`, true)
+	postStep("Step 3 excluded", "echo STEP3_SHOULD_NOT_RUN", false)
+	postStep("Step 4", "echo STEP4_RAN", false)
+
+	// Retried step fails again: following steps must NOT run.
+	var failFirstVar struct {
+		ID int64 `json:"id"`
+	}
+	decodeLifecycleTest(t, f.api(
+		t,
+		"POST",
+		fmt.Sprintf("/api/v1/projects/%d/variables", project.ID),
+		map[string]any{
+			"name":   "FAIL_FIRST",
+			"value":  "1",
+			"secret": false,
+		},
+		201,
+	), &failFirstVar)
+	relFail := createReleaseForProject(t, f, project.ID, "cont-1.0.0")
+	depFail := deployReleaseForProject(
+		t,
+		f,
+		project.ID,
+		relFail.ID,
+		f.environment.ID,
+	)
+	f.completion(t, depFail.ID, events.DeploymentFailed)
+	var failedAgain stepRetryAPIResponse
+	decodeLifecycleTest(t, f.api(
+		t,
+		"POST",
+		fmt.Sprintf("/api/v1/deployments/%d/steps/0/retry", depFail.ID),
+		nil,
+		201,
+	), &failedAgain)
+	f.completion(t, failedAgain.ID, events.DeploymentFailed)
+	failLogs := fetchDeploymentLogsText(t, f, failedAgain.ID)
+	if !strings.Contains(failLogs, "STEP1_INITIAL_FAIL") ||
+		strings.Contains(failLogs, "STEP2_RAN") ||
+		strings.Contains(failLogs, "STEP4_RAN") {
+		t.Fatalf("following steps ran after failed retry:\n%s", failLogs)
+	}
+
+	// Build a clean release where Step 1 writes input, Step 2 reads it,
+	// Step 3 is operator_excluded, and Step 4 runs.
+	f.api(t, "PUT", fmt.Sprintf("%s/%d", stepsPath, step1ID), map[string]any{
+		"name": "Step 1", "container_image": pinnedImage, "network_mode": "none",
+		"script_body": `set -eu; printf from-step-1 > "$DURPDEPLOY_STAGE_DIR/input"; echo STEP1_RAN`,
+	}, 200)
+	f.api(t, "PUT", fmt.Sprintf("%s/%d", stepsPath, step2ID), map[string]any{
+		"name": "Step 2", "container_image": pinnedImage, "network_mode": "none",
+		"requires_previous_staging": true,
+		"script_body":               `set -eu; printf 'STEP2_GOT=%s\n' "$(cat "$DURPDEPLOY_STAGE_DIR/input")"; echo STEP2_RAN`,
+	}, 200)
+	relGood := createReleaseForProject(t, f, project.ID, "cont-2.0.0")
+	var relDetail struct {
+		StepsSnapshotSHA256 string `json:"steps_snapshot_sha256"`
+	}
+	decodeLifecycleTest(t, f.api(
+		t,
+		"GET",
+		fmt.Sprintf("/api/v1/projects/%d/releases/%d", project.ID, relGood.ID),
+		nil,
+		200,
+	), &relDetail)
+
+	// Middle step (index 1) retry: 0 outside_retry, 1 runs, 2 operator_excluded, 3 runs.
+	srcMid := seedSelectedFailedSource(
+		t,
+		f,
+		relGood.ID,
+		relDetail.StepsSnapshotSHA256,
+		[]int{0, 1, 3},
+		1,
+		true,
+	)
+	var midRetry stepRetryAPIResponse
+	decodeLifecycleTest(t, f.api(
+		t, "POST", fmt.Sprintf("/api/v1/deployments/%d/steps/1/retry", srcMid),
+		nil, 201,
+	), &midRetry)
+	if len(midRetry.StepSelection) != 4 ||
+		midRetry.StepSelection[0].Included ||
+		midRetry.StepSelection[0].SkipReason != repository.StepSkipOutsideRetry ||
+		!midRetry.StepSelection[1].Included ||
+		midRetry.StepSelection[2].Included ||
+		midRetry.StepSelection[2].SkipReason != repository.StepSkipReasonOperatorExcluded ||
+		!midRetry.StepSelection[3].Included {
+		t.Fatalf(
+			"unexpected middle retry selection: %+v",
+			midRetry.StepSelection,
+		)
+	}
+	f.completion(t, midRetry.ID, events.DeploymentSucceeded)
+	midLogs := fetchDeploymentLogsText(t, f, midRetry.ID)
+	if strings.Contains(midLogs, "STEP1_RAN") ||
+		!strings.Contains(midLogs, "STEP2_GOT=original") ||
+		!strings.Contains(midLogs, "STEP2_RAN") ||
+		strings.Contains(midLogs, "STEP3_SHOULD_NOT_RUN") ||
+		!strings.Contains(midLogs, "STEP4_RAN") {
+		t.Fatalf("unexpected middle retry logs:\n%s", midLogs)
+	}
+
+	// First step (index 0) retry: 0 runs, 1 gets live staging from 0, 2 excluded, 3 runs.
+	srcFirst := seedSelectedFailedSource(
+		t,
+		f,
+		relGood.ID,
+		relDetail.StepsSnapshotSHA256,
+		[]int{0, 1, 3},
+		0,
+		false,
+	)
+	var firstRetry stepRetryAPIResponse
+	decodeLifecycleTest(t, f.api(
+		t,
+		"POST",
+		fmt.Sprintf("/api/v1/deployments/%d/steps/0/retry", srcFirst),
+		nil,
+		201,
+	), &firstRetry)
+	f.completion(t, firstRetry.ID, events.DeploymentSucceeded)
+	firstLogs := fetchDeploymentLogsText(t, f, firstRetry.ID)
+	if !strings.Contains(firstLogs, "STEP1_RAN") ||
+		!strings.Contains(firstLogs, "STEP2_GOT=from-step-1") ||
+		!strings.Contains(firstLogs, "STEP2_RAN") ||
+		strings.Contains(firstLogs, "STEP3_SHOULD_NOT_RUN") ||
+		!strings.Contains(firstLogs, "STEP4_RAN") {
+		t.Fatalf("unexpected first-step retry logs:\n%s", firstLogs)
+	}
+}
+
+func testStepRetryGateChildAndIndependentBoundary(t *testing.T) {
+	f := newArtifactE2E(t)
+	pinnedImage := e2ePinnedBashImage()
+	ctx := t.Context()
+
+	// Blocker 1: Retrying a step before an artifact gate pauses at the gate,
+	// approves, and resumes after the gate without repeating step 0.
+	pGate := createProjectForRetryTest(t, f, "Retry Following Gate")
+	gp := fmt.Sprintf("/api/v1/projects/%d/steps", pGate.ID)
+	f.api(t, "POST", gp, map[string]any{
+		"name": "Prepare", "container_image": pinnedImage,
+		"network_mode": "none", "max_retries": 0,
+		"script_body": "echo GATE_PREP_RAN",
+	}, 201)
+	f.api(t, "POST", gp, map[string]any{
+		"name": "Plan", "container_image": pinnedImage,
+		"network_mode": "none", "max_retries": 0,
+		"approval_artifact_path":    "plan.bin",
+		"approval_review_path":      "review.json",
+		"approval_review_format":    "terraform",
+		"requires_previous_staging": false,
+		"script_body": `set -eu
+printf plan-bytes > "$DURPDEPLOY_STAGE_DIR/plan.bin"
+printf '{"format_version":"1.2","resource_changes":[]}' > "$DURPDEPLOY_STAGE_DIR/review.json"
+echo GATE_PLAN_RAN`,
+	}, 201)
+	f.api(t, "POST", gp, map[string]any{
+		"name": "Apply", "container_image": pinnedImage,
+		"network_mode": "none", "max_retries": 0,
+		"requires_previous_staging": false,
+		"script_body":               "echo GATE_APPLY_RAN",
+	}, 201)
+	relGate := createReleaseForProject(t, f, pGate.ID, "gate-cont-1")
+	srcGate := seedSelectedFailedSource(
+		t, f, relGate.ID, "", []int{0, 1, 2}, 0, false,
+	)
+	var gateChild stepRetryAPIResponse
+	decodeLifecycleTest(t, f.api(
+		t, "POST", fmt.Sprintf("/api/v1/deployments/%d/steps/0/retry", srcGate),
+		nil, 201,
+	), &gateChild)
+	f.completion(t, gateChild.ID, events.ArtifactAwaitingApproval)
+	gatePath := gateAPIPath(gateChild.ID)
+	var gates []struct {
+		StepIndex int64  `json:"step_index"`
+		SHA256    string `json:"sha256"`
+		Revision  int64  `json:"revision"`
+	}
+	decodeLifecycleTest(t, f.api(t, "GET", gatePath, nil, 200), &gates)
+	if len(gates) != 1 || gates[0].StepIndex != 1 {
+		t.Fatalf("unexpected gates on retry child: %+v", gates)
+	}
+	f.api(t, "POST", gatePath+"/1/approve", map[string]any{
+		"sha256": gates[0].SHA256, "revision": gates[0].Revision,
+	}, 200)
+	f.completion(t, gateChild.ID, events.DeploymentSucceeded)
+	gateLogs := fetchDeploymentLogsText(t, f, gateChild.ID)
+	if strings.Count(gateLogs, "GATE_PREP_RAN") != 1 ||
+		strings.Count(gateLogs, "GATE_PLAN_RAN") != 1 ||
+		!strings.Contains(gateLogs, "GATE_APPLY_RAN") {
+		t.Fatalf("gate retry repeated steps or skipped apply:\n%s", gateLogs)
+	}
+
+	// Blocker 2: Dependent step failing inside a retry child retains staging
+	// and can itself be retried (201) with the captured input.
+	pChain := createProjectForRetryTest(t, f, "Retry Child Dependent")
+	cp := fmt.Sprintf("/api/v1/projects/%d/steps", pChain.ID)
+	f.api(t, "POST", cp, map[string]any{
+		"name": "Produce", "container_image": pinnedImage,
+		"network_mode": "none",
+		"script_body": `set -eu
+printf from-child-step-0 > "$DURPDEPLOY_STAGE_DIR/input"
+echo CHAIN_PRODUCED`,
+	}, 201)
+	f.api(t, "POST", cp, map[string]any{
+		"name": "Dependent fail", "container_image": pinnedImage,
+		"network_mode": "none", "requires_previous_staging": true,
+		"script_body": `set -eu
+printf 'DEP_GOT=%s\n' "$(cat "$DURPDEPLOY_STAGE_DIR/input")"
+exit 1`,
+	}, 201)
+	relChain := createReleaseForProject(t, f, pChain.ID, "chain-1")
+	srcChain := seedSelectedFailedSource(
+		t, f, relChain.ID, "", []int{0, 1}, 0, false,
+	)
+	var child1 stepRetryAPIResponse
+	decodeLifecycleTest(t, f.api(
+		t,
+		"POST",
+		fmt.Sprintf("/api/v1/deployments/%d/steps/0/retry", srcChain),
+		nil,
+		201,
+	), &child1)
+	f.completion(t, child1.ID, events.DeploymentFailed)
+	child1Logs := fetchDeploymentLogsText(t, f, child1.ID)
+	if !strings.Contains(child1Logs, "DEP_GOT=from-child-step-0") {
+		t.Fatalf("child1 missing step 0 staging:\n%s", child1Logs)
+	}
+	// Overlapping suffix retries return 409 via API: hold a root step-0 retry
+	// pending approval, verify retrying child1's step 1 returns 409, cancel
+	// the held retry, and confirm retrying child1's step 1 then returns 201.
+	held, err := f.h.repo.CreateDeploymentStepRetry(
+		ctx, repository.DeploymentStepRetryRequest{
+			SourceDeploymentID: srcChain,
+			StepIndex:          0,
+			RequiresApproval:   true,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.api(
+		t,
+		"POST",
+		fmt.Sprintf("/api/v1/deployments/%d/steps/1/retry", child1.ID),
+		nil,
+		409,
+	)
+	f.api(
+		t,
+		"POST",
+		fmt.Sprintf("/api/v1/deployments/%d/cancel", held.Deployment.ID),
+		nil,
+		200,
+	)
+	var child2 stepRetryAPIResponse
+	decodeLifecycleTest(t, f.api(
+		t,
+		"POST",
+		fmt.Sprintf("/api/v1/deployments/%d/steps/1/retry", child1.ID),
+		nil,
+		201,
+	), &child2)
+	f.completion(t, child2.ID, events.DeploymentFailed)
+	child2Logs := fetchDeploymentLogsText(t, f, child2.ID)
+	if strings.Contains(child2Logs, "CHAIN_PRODUCED") ||
+		!strings.Contains(child2Logs, "DEP_GOT=from-child-step-0") {
+		t.Fatalf("child2 failed to restore child1 staging:\n%s", child2Logs)
+	}
+	// Third retry of same step walks child2 -> child1 cleanly.
+	var child3 stepRetryAPIResponse
+	decodeLifecycleTest(t, f.api(
+		t,
+		"POST",
+		fmt.Sprintf("/api/v1/deployments/%d/steps/1/retry", child2.ID),
+		nil,
+		201,
+	), &child3)
+	f.completion(t, child3.ID, events.DeploymentFailed)
+	child3Logs := fetchDeploymentLogsText(t, f, child3.ID)
+	if strings.Contains(child3Logs, "CHAIN_PRODUCED") ||
+		!strings.Contains(child3Logs, "DEP_GOT=from-child-step-0") {
+		t.Fatalf("child3 failed to resolve child1 staging:\n%s", child3Logs)
+	}
+
+	// Blocker 3: A writes file -> independent B fails -> C reads A's file.
+	pInd := createProjectForRetryTest(t, f, "Retry Independent Boundary")
+	ip := fmt.Sprintf("/api/v1/projects/%d/steps", pInd.ID)
+	var bStep struct {
+		ID int64 `json:"id"`
+	}
+	f.api(t, "POST", ip, map[string]any{
+		"name": "Step A", "container_image": pinnedImage,
+		"network_mode": "none",
+		"script_body": `set -eu
+printf original > "$DURPDEPLOY_STAGE_DIR/input"
+echo IND_A_RAN`,
+	}, 201)
+	decodeLifecycleTest(t, f.api(t, "POST", ip, map[string]any{
+		"name": "Step B independent", "container_image": pinnedImage,
+		"network_mode": "none", "requires_previous_staging": false,
+		"script_body": `echo IND_B_FAIL; exit 1`,
+	}, 201), &bStep)
+	f.api(t, "POST", ip, map[string]any{
+		"name": "Step C dependent", "container_image": pinnedImage,
+		"network_mode": "none", "requires_previous_staging": true,
+		"script_body": `set -eu
+printf 'IND_C_GOT=%s\n' "$(cat "$DURPDEPLOY_STAGE_DIR/input")"
+echo IND_C_RAN`,
+	}, 201)
+	relInd := createReleaseForProject(t, f, pInd.ID, "ind-1")
+	depInd := deployReleaseForProject(
+		t, f, pInd.ID, relInd.ID, f.environment.ID,
+	)
+	f.completion(t, depInd.ID, events.DeploymentFailed)
+	// Confirm root retained staging for independent step B because C needs it.
+	if err := f.h.repo.Queries.PurgeTerminalStaging(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.h.repo.Queries.GetStagingSnapshot(
+		ctx, db.GetStagingSnapshotParams{
+			DeploymentID: depInd.ID, StepIndex: 1,
+		},
+	); err != nil {
+		t.Fatalf("expected staging snapshot retained for step B: %v", err)
+	}
+	// Retry step B (still fails in source snapshot, so verify C runs via a
+	// seeded source using a passing step B release with saved input).
+	f.api(t, "PUT", fmt.Sprintf("%s/%d", ip, bStep.ID), map[string]any{
+		"name": "Step B independent", "container_image": pinnedImage,
+		"network_mode": "none", "requires_previous_staging": false,
+		"script_body": "echo IND_B_OK",
+	}, 200)
+	relIndOK := createReleaseForProject(t, f, pInd.ID, "ind-2")
+	// Without saved input archive, retrying B must return 422 because C needs it.
+	srcIndMissing := seedSelectedFailedSource(
+		t, f, relIndOK.ID, "", []int{0, 1, 2}, 1, false,
+	)
+	f.api(
+		t, "POST",
+		fmt.Sprintf("/api/v1/deployments/%d/steps/1/retry", srcIndMissing),
+		nil, 422,
+	)
+	// With input saved at boundary 1, retrying B runs B and passes it to C.
+	srcInd := seedSelectedFailedSource(
+		t, f, relIndOK.ID, "", []int{0, 1, 2}, 1, true,
+	)
+	var indChild stepRetryAPIResponse
+	decodeLifecycleTest(t, f.api(
+		t, "POST", fmt.Sprintf("/api/v1/deployments/%d/steps/1/retry", srcInd),
+		nil, 201,
+	), &indChild)
+	f.completion(t, indChild.ID, events.DeploymentSucceeded)
+	indLogs := fetchDeploymentLogsText(t, f, indChild.ID)
+	if strings.Contains(indLogs, "IND_A_RAN") ||
+		!strings.Contains(indLogs, "IND_B_OK") ||
+		!strings.Contains(indLogs, "IND_C_GOT=original") ||
+		!strings.Contains(indLogs, "IND_C_RAN") {
+		t.Fatalf("unexpected independent boundary retry logs:\n%s", indLogs)
+	}
 }
 
 func validateStepRetrySwaggerSchema(t *testing.T, payload []byte) {

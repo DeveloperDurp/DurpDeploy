@@ -253,7 +253,7 @@ case ${1:?usage: ci_test_shard.sh SUITE} in
       '^TestQueuedCancellation(APIWeb|Browser)E2E$'
       '^TestDeploymentCancellation(Responses|WebReloadError)E2E$'
       '^Test(DeploymentStepLogs|DeploymentStepPanels|DeploymentStepLogsHistoricalQuiet|DeploymentStepSelection|TextLogExport|RunbookLogRevocation|DeploymentStagingFailure|LegacyRunbookStreamDrainsAfterTerminalBadge)BrowserE2E$'
-      '^TestDeploymentStepRetry(Staging)?BrowserE2E$'
+      '^TestDeploymentStepRetry(Staging|Continue)?BrowserE2E$'
       '^Test(ArtifactGate.*|TerraformPlanColors)BrowserE2E$'
     )
     api_checks=(

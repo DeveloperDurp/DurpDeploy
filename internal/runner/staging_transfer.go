@@ -33,7 +33,6 @@ func (r *DeploymentRunner) restoreStepRetryStaging(
 	if err != nil || file == nil {
 		return err
 	}
-	run.keepRetryStaging = false
 	run.transferred = file
 	return r.replaceTransfer(run.deploymentID, file)
 }

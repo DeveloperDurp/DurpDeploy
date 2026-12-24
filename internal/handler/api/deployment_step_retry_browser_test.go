@@ -325,3 +325,108 @@ func TestDeploymentStepRetryBrowserE2E(t *testing.T) {
 	}
 	browser.screenshot(t, "step-retry-source-history")
 }
+
+func TestDeploymentStepRetryContinueBrowserE2E(t *testing.T) {
+	f := newArtifactE2E(t)
+	pinnedImage := e2ePinnedBashImage()
+	f.api(t, "POST", f.base()+"/steps", map[string]any{
+		"name": "Step 1", "container_image": pinnedImage,
+		"network_mode": "none",
+		"script_body":  `set -eu; printf from-step-1 > "$DURPDEPLOY_STAGE_DIR/input"; echo STEP1_RAN`,
+	}, 201)
+	f.api(t, "POST", f.base()+"/steps", map[string]any{
+		"name": "Step 2", "container_image": pinnedImage,
+		"network_mode": "none", "requires_previous_staging": true,
+		"script_body": `set -eu; printf 'STEP2_GOT=%s\n' "$(cat "$DURPDEPLOY_STAGE_DIR/input")"; echo STEP2_RAN`,
+	}, 201)
+	f.api(t, "POST", f.base()+"/steps", map[string]any{
+		"name": "Step 3 excluded", "container_image": pinnedImage,
+		"network_mode": "none", "requires_previous_staging": false,
+		"script_body": "echo STEP3_SHOULD_NOT_RUN",
+	}, 201)
+	f.api(t, "POST", f.base()+"/steps", map[string]any{
+		"name": "Step 4", "container_image": pinnedImage,
+		"network_mode": "none", "requires_previous_staging": false,
+		"script_body": "echo STEP4_RAN",
+	}, 201)
+	rel := verificationRelease(t, f, "browser-retry-continue-1")
+	var relDetail struct {
+		StepsSnapshotSHA256 string `json:"steps_snapshot_sha256"`
+	}
+	decodeLifecycleTest(
+		t,
+		f.api(
+			t,
+			"GET",
+			fmt.Sprintf("%s/releases/%d", f.base(), rel.ID),
+			nil,
+			200,
+		),
+		&relDetail,
+	)
+	srcID := seedSelectedFailedSource(
+		t,
+		f,
+		rel.ID,
+		relDetail.StepsSnapshotSHA256,
+		[]int{0, 1, 3},
+		0,
+		false,
+	)
+	browser := startPackageBrowser(t)
+	browser.setStepLogSession(t, f.baseURL, f.session)
+	browser.call(t, "Emulation.setDeviceMetricsOverride", map[string]any{
+		"width": 1280, "height": 900, "deviceScaleFactor": 1, "mobile": false,
+	}, &struct{}{})
+	browser.openStepLogPage(
+		t,
+		fmt.Sprintf("%s/deployments/%d", f.baseURL, srcID),
+	)
+	browser.wait(
+		t,
+		`Boolean(document.querySelector('[data-step-retry-btn="0"]'))`,
+	)
+	if string(browser.evaluate(
+		t,
+		`(document.querySelector('[data-step-retry-btn="0"]').getAttribute('hx-confirm') || '').includes('continue any following scheduled steps')`,
+	)) != "true" {
+		t.Fatal("retry button confirmation missing continuation wording")
+	}
+	browser.screenshot(t, "step-retry-continue-source")
+	browser.evaluate(t, `(() => {
+		window.confirm = () => true;
+		document.querySelector('[data-step-retry-btn="0"]').click();
+		return true;
+	})()`)
+	browser.wait(
+		t,
+		`document.querySelector('#status-badge')?.innerText.includes('succeeded') && document.querySelector('[data-step-retry-parent]')`,
+	)
+	browser.evaluate(t, `(() => {
+		document.querySelectorAll('details[data-step-index]').forEach(d => d.open = true);
+		return true;
+	})()`)
+	var check struct {
+		Banner string `json:"banner"`
+		Body   string `json:"body"`
+		Step3  string `json:"step3"`
+	}
+	if err := json.Unmarshal(browser.evaluate(t, `(() => ({
+		banner: document.querySelector('[data-step-retry-parent]')?.innerText || '',
+		body: document.body.textContent || '',
+		step3: document.querySelector('details[data-step-index="2"]')?.innerText || '',
+	}))()`), &check); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(check.Banner, "Retry #1") ||
+		strings.Contains(check.Banner, "Single-step retry") ||
+		!strings.Contains(check.Body, "STEP1_RAN") ||
+		!strings.Contains(check.Body, "STEP2_GOT=from-step-1") ||
+		!strings.Contains(check.Body, "STEP2_RAN") ||
+		strings.Contains(check.Body, "STEP3_SHOULD_NOT_RUN") ||
+		!strings.Contains(check.Step3, "Skipped (excluded)") ||
+		!strings.Contains(check.Body, "STEP4_RAN") {
+		t.Fatalf("unexpected continuation child page: %+v", check)
+	}
+	browser.screenshot(t, "step-retry-continue-child")
+}

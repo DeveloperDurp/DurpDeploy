@@ -440,7 +440,7 @@ Completed deployments remove runtime staging and transfer snapshots.
 If a failed step needs earlier staging files, DurpDeploy keeps its input archive encrypted for 24 hours.
 An admitted retry keeps that archive until it finishes.
 The archive uses the existing staging size and file-count limits.
-Single-step retry restores the archive before it starts the failed step.
+Step retry restores the archive before it starts the failed step, then passes live staging output to following scheduled steps.
 If the archive is unavailable, run the original deployment again to create the files.
 
 Release packages also support agent host and container jobs.

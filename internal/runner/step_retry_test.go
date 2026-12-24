@@ -24,7 +24,10 @@ import (
 
 const testRunnerPinnedImage = "docker.io/library/alpine@sha256:ce64758a109eb420d874a118f87920e625e12d3634e03b4a5573fd9f6e5d3507"
 
-func TestRunDeploymentStepsLogsAllExcludedStepsWhenSelectedFails(t *testing.T) {
+func seedRunnerRetryChild(
+	t *testing.T, failStep int64,
+) (*repository.Repository, db.Deployment) {
+	t.Helper()
 	conn, err := migrate.Run(":memory:")
 	if err != nil {
 		t.Fatal(err)
@@ -39,7 +42,7 @@ func TestRunDeploymentStepsLogsAllExcludedStepsWhenSelectedFails(t *testing.T) {
 	ctx := t.Context()
 
 	project, err := repo.Queries.CreateProject(ctx, db.CreateProjectParams{
-		Name: "Retry Log Failure Project",
+		Name: "Retry Test Project",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -50,131 +53,114 @@ func TestRunDeploymentStepsLogsAllExcludedStepsWhenSelectedFails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	noPrev := false
+	def := func(name, script string) stepdefinition.Definition {
+		return stepdefinition.Definition{
+			Kind: "script", Name: name, ScriptBody: script,
+			Interpreter: "bash", ExecutionTarget: "local",
+			ContainerImage: testRunnerPinnedImage, NetworkMode: "none",
+			RequiresPreviousStaging: &noPrev,
+		}
+	}
 	stepsJSON, err := json.Marshal([]stepdefinition.Definition{
-		{
-			Kind:            "script",
-			Name:            "Step A",
-			ScriptBody:      "echo a",
-			Interpreter:     "bash",
-			ExecutionTarget: "local",
-			ContainerImage:  testRunnerPinnedImage,
-			NetworkMode:     "none",
-		},
-		{
-			Kind:            "script",
-			Name:            "Step B",
-			ScriptBody:      "echo b",
-			Interpreter:     "bash",
-			ExecutionTarget: "local",
-			ContainerImage:  testRunnerPinnedImage,
-			NetworkMode:     "none",
-		},
-		{
-			Kind:            "script",
-			Name:            "Step C",
-			ScriptBody:      "echo c",
-			Interpreter:     "bash",
-			ExecutionTarget: "local",
-			ContainerImage:  testRunnerPinnedImage,
-			NetworkMode:     "none",
-		},
+		def("Step A", "echo a"),
+		def("Step B", "echo b"),
+		def("Step C", "echo c"),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	rel, err := repo.Queries.CreateRelease(ctx, db.CreateReleaseParams{
-		ProjectID: project.ID,
-		Version:   "1.0.0",
-		StepsJson: string(stepsJSON),
+		ProjectID: project.ID, Version: "1.0.0", StepsJson: string(stepsJSON),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	sourceRes, err := repo.CreateDeployment(ctx, db.CreateDeploymentParams{
+	src, err := repo.CreateDeployment(ctx, db.CreateDeploymentParams{
 		ReleaseID: rel.ID, EnvironmentID: env.ID, Status: "pending",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := repo.CreateStepDeploymentLog(ctx, db.CreateStepDeploymentLogParams{
-		DeploymentID: sourceRes.Deployment.ID,
-		Line:         "Step failed.",
-		StepIndex:    sql.NullInt64{Int64: 0, Valid: true},
-		StepName:     sql.NullString{String: "Step A", Valid: true},
-		StepState:    sql.NullString{String: "failed", Valid: true},
-	}); err != nil {
+	if _, err := repo.CreateStepDeploymentLog(
+		ctx, db.CreateStepDeploymentLogParams{
+			DeploymentID: src.Deployment.ID, Line: "Step failed.",
+			StepIndex: sql.NullInt64{Int64: failStep, Valid: true},
+			StepName:  sql.NullString{String: "Failed Step", Valid: true},
+			StepState: sql.NullString{String: "failed", Valid: true},
+		},
+	); err != nil {
 		t.Fatal(err)
 	}
 	if err := repo.Queries.UpdateDeploymentStatus(
-		ctx,
-		db.UpdateDeploymentStatusParams{
-			ID:         sourceRes.Deployment.ID,
-			Status:     "failed",
+		ctx, db.UpdateDeploymentStatusParams{
+			ID: src.Deployment.ID, Status: "failed",
 			FinishedAt: sql.NullInt64{Int64: 1700000000, Valid: true},
 		},
 	); err != nil {
 		t.Fatal(err)
 	}
-
 	child, err := repo.CreateDeploymentStepRetry(
-		ctx,
-		repository.DeploymentStepRetryRequest{
-			SourceDeploymentID: sourceRes.Deployment.ID,
-			StepIndex:          0,
+		ctx, repository.DeploymentStepRetryRequest{
+			SourceDeploymentID: src.Deployment.ID, StepIndex: failStep,
 		},
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
+	return repo, child.Deployment
+}
+
+func TestRunDeploymentStepsLogsAllExcludedStepsWhenSelectedFails(t *testing.T) {
+	ctx := t.Context()
+	repo, child := seedRunnerRetryChild(t, 2)
 
 	// Markers must already exist immediately after child creation (covers
 	// pre-execution staging failures and pending/queued cancellations).
 	checkExcludedMarkers := func(phase string) {
 		t.Helper()
 		logs, err := repo.Queries.ListDeploymentLogsByDeployment(
-			ctx,
-			child.Deployment.ID,
+			ctx, child.ID,
 		)
 		if err != nil {
 			t.Fatal(err)
 		}
 		seen := map[int64]int{}
 		for _, entry := range logs {
-			if !entry.StepIndex.Valid {
+			if !entry.StepIndex.Valid ||
+				(entry.StepIndex.Int64 != 0 && entry.StepIndex.Int64 != 1) {
 				continue
 			}
-			if entry.StepIndex.Int64 == 1 || entry.StepIndex.Int64 == 2 {
-				if entry.StepState.Valid {
-					t.Fatalf(
-						"%s: excluded step %d got state %q, want NULL",
-						phase, entry.StepIndex.Int64, entry.StepState.String,
-					)
-				}
-				if !strings.Contains(entry.Line, "outside_retry") {
-					t.Fatalf(
-						"%s: excluded step %d line = %q, want outside_retry",
-						phase, entry.StepIndex.Int64, entry.Line,
-					)
-				}
-				seen[entry.StepIndex.Int64]++
+			if entry.StepState.Valid {
+				t.Fatalf(
+					"%s: excluded step %d got state %q, want NULL",
+					phase, entry.StepIndex.Int64, entry.StepState.String,
+				)
 			}
+			if !strings.Contains(entry.Line, "outside_retry") {
+				t.Fatalf(
+					"%s: excluded step %d line = %q, want outside_retry",
+					phase, entry.StepIndex.Int64, entry.Line,
+				)
+			}
+			seen[entry.StepIndex.Int64]++
 		}
-		if seen[1] != 1 || seen[2] != 1 {
+		if seen[0] != 1 || seen[1] != 1 {
 			t.Fatalf(
-				"%s: expected exactly 1 outside_retry log for steps 1 and 2, got %+v",
-				phase,
-				seen,
+				"%s: expected 1 outside_retry log for steps 0 and 1, got %+v",
+				phase, seen,
 			)
 		}
 	}
 	checkExcludedMarkers("after creation")
 
-	started, err := repo.StartLocalDeployment(ctx, child.Deployment.ID)
-	if err != nil {
-		t.Fatalf("start local child deployment: %v", err)
-	}
-	if !started {
-		t.Fatal("expected StartLocalDeployment to transition child to running")
+	started, err := repo.StartLocalDeployment(ctx, child.ID)
+	if err != nil || !started {
+		t.Fatalf(
+			"start local child deployment: started=%v err=%v",
+			started,
+			err,
+		)
 	}
 
 	r := New(repo, NewLogBroker())
@@ -183,49 +169,47 @@ func TestRunDeploymentStepsLogsAllExcludedStepsWhenSelectedFails(t *testing.T) {
 	defer cancel()
 
 	steps, included, targetAgents, err := r.loadDeploymentSteps(
-		ctx,
-		child.Deployment.ID,
-		child.Deployment.AnsibleCheckMode,
+		ctx, child.ID, child.AnsibleCheckMode,
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
 	run := &deploymentRun{
-		deploymentRunClaim: deploymentRunClaim{
-			deploymentID: child.Deployment.ID,
-		},
-		steps:        steps,
-		included:     included,
-		targetAgents: targetAgents,
+		deploymentRunClaim: deploymentRunClaim{deploymentID: child.ID},
+		steps:              steps,
+		included:           included,
+		targetAgents:       targetAgents,
 	}
-
-	ok := r.runDeploymentSteps(ctx, runCtx, cancel, run)
-	if ok {
-		t.Fatal(
-			"expected selected step to fail when local runtime is unavailable",
-		)
+	if r.runDeploymentSteps(ctx, runCtx, cancel, run) {
+		t.Fatal("expected selected step to fail when local runtime unavailable")
 	}
 	checkExcludedMarkers("after selected step failure")
 
-	logs, err := repo.Queries.ListDeploymentLogsByDeployment(
-		ctx,
-		child.Deployment.ID,
-	)
+	logs, err := repo.Queries.ListDeploymentLogsByDeployment(ctx, child.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	step0Failed := false
 	for _, entry := range logs {
-		if entry.StepIndex.Valid && entry.StepIndex.Int64 == 0 &&
+		if entry.StepIndex.Valid && entry.StepIndex.Int64 == 2 &&
 			entry.StepState.Valid && entry.StepState.String == "failed" {
-			step0Failed = true
+			return
 		}
 	}
-	if !step0Failed {
-		t.Fatalf(
-			"expected selected step 0 to record failed state on runtime error, logs=%+v",
-			logs,
-		)
+	t.Fatalf("expected step 2 to record failed state, logs=%+v", logs)
+}
+
+func TestLoadStepRetryStagingSkipsFollowingSteps(t *testing.T) {
+	ctx := t.Context()
+	repo, child := seedRunnerRetryChild(t, 1)
+	if file, err := repo.LoadStepRetryStaging(ctx, child.ID, 2); err != nil ||
+		file != nil {
+		t.Fatalf("following staging = (%v, %v), want (nil, nil)", file, err)
+	}
+	if _, err := repo.LoadStepRetryStaging(ctx, child.ID, 0); !errors.Is(
+		err, repository.ErrStepRetryUnreproducible,
+	) {
+		t.Fatalf("prior staging err = %v, want %v",
+			err, repository.ErrStepRetryUnreproducible)
 	}
 }
 

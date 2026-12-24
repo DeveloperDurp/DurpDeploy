@@ -47,11 +47,28 @@ DELETE FROM deployment_staging_snapshots WHERE EXISTS (
       d.status = 'failed' AND d.kind = 'deployment' AND d.finished_at IS NOT NULL
       AND NULLIF(deployment_staging_snapshots.producer, '') IS NULL
       AND deployment_staging_snapshots.step_index > 0
-      AND NOT EXISTS (SELECT 1 FROM deployment_step_retries r WHERE r.child_deployment_id = d.id)
+      AND NOT EXISTS (
+        SELECT 1 FROM deployment_step_retries r
+        WHERE r.child_deployment_id = d.id
+          AND r.original_step_index = deployment_staging_snapshots.step_index
+      )
       AND EXISTS (
         SELECT 1 FROM deployment_steps s
         WHERE s.deployment_id = d.id AND s.step_index = deployment_staging_snapshots.step_index
-          AND s.requires_previous_staging = 1 AND s.included = 1
+          AND s.included = 1
+          AND (
+            s.requires_previous_staging = 1
+            OR (
+              s.execution_target = 'local'
+              AND EXISTS (
+                SELECT 1 FROM deployment_steps later
+                WHERE later.deployment_id = s.deployment_id
+                  AND later.step_index > s.step_index
+                  AND later.included = 1
+                  AND later.requires_previous_staging = 1
+              )
+            )
+          )
           AND (
             (s.execution_target = 'agent' AND EXISTS (
               SELECT 1 FROM remote_step_runs r
@@ -85,18 +102,4 @@ WHERE s.deployment_id = sqlc.arg(deployment_id) AND s.step_index = sqlc.arg(step
 SELECT DISTINCT s.deployment_id FROM deployment_staging_snapshots s
 JOIN deployments d ON d.id = s.deployment_id
 WHERE d.status = 'failed' AND d.finished_at <= CAST(sqlc.arg(finished_before) AS BIGINT)
-  AND NOT EXISTS (
-    SELECT 1 FROM deployment_step_retry_slots r
-    WHERE r.source_deployment_id = s.deployment_id AND r.original_step_index = s.step_index
-  ) ORDER BY s.deployment_id;
-
--- name: DeleteExpiredRetryStaging :exec
-DELETE FROM deployment_staging_snapshots
-WHERE deployment_id = sqlc.arg(deployment_id) AND EXISTS (
-  SELECT 1 FROM deployments d WHERE d.id = deployment_staging_snapshots.deployment_id
-    AND d.status = 'failed' AND d.finished_at <= CAST(sqlc.arg(finished_before) AS BIGINT)
-) AND NOT EXISTS (
-  SELECT 1 FROM deployment_step_retry_slots r
-  WHERE r.source_deployment_id = deployment_staging_snapshots.deployment_id
-    AND r.original_step_index = deployment_staging_snapshots.step_index
-);
+ORDER BY s.deployment_id;

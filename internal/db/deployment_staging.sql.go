@@ -75,28 +75,6 @@ func (q *Queries) CreateStagingSnapshot(ctx context.Context, arg CreateStagingSn
 	return err
 }
 
-const deleteExpiredRetryStaging = `-- name: DeleteExpiredRetryStaging :exec
-DELETE FROM deployment_staging_snapshots
-WHERE deployment_id = ?1 AND EXISTS (
-  SELECT 1 FROM deployments d WHERE d.id = deployment_staging_snapshots.deployment_id
-    AND d.status = 'failed' AND d.finished_at <= CAST(?2 AS BIGINT)
-) AND NOT EXISTS (
-  SELECT 1 FROM deployment_step_retry_slots r
-  WHERE r.source_deployment_id = deployment_staging_snapshots.deployment_id
-    AND r.original_step_index = deployment_staging_snapshots.step_index
-)
-`
-
-type DeleteExpiredRetryStagingParams struct {
-	DeploymentID   int64 `json:"deployment_id"`
-	FinishedBefore int64 `json:"finished_before"`
-}
-
-func (q *Queries) DeleteExpiredRetryStaging(ctx context.Context, arg DeleteExpiredRetryStagingParams) error {
-	_, err := q.db.ExecContext(ctx, deleteExpiredRetryStaging, arg.DeploymentID, arg.FinishedBefore)
-	return err
-}
-
 const deleteStepStaging = `-- name: DeleteStepStaging :exec
 DELETE FROM deployment_staging_snapshots WHERE deployment_id = ? AND step_index = ?
 `
@@ -237,10 +215,7 @@ const listExpiredRetryStagingDeployments = `-- name: ListExpiredRetryStagingDepl
 SELECT DISTINCT s.deployment_id FROM deployment_staging_snapshots s
 JOIN deployments d ON d.id = s.deployment_id
 WHERE d.status = 'failed' AND d.finished_at <= CAST(?1 AS BIGINT)
-  AND NOT EXISTS (
-    SELECT 1 FROM deployment_step_retry_slots r
-    WHERE r.source_deployment_id = s.deployment_id AND r.original_step_index = s.step_index
-  ) ORDER BY s.deployment_id
+ORDER BY s.deployment_id
 `
 
 func (q *Queries) ListExpiredRetryStagingDeployments(ctx context.Context, finishedBefore int64) ([]int64, error) {
@@ -309,11 +284,28 @@ DELETE FROM deployment_staging_snapshots WHERE EXISTS (
       d.status = 'failed' AND d.kind = 'deployment' AND d.finished_at IS NOT NULL
       AND NULLIF(deployment_staging_snapshots.producer, '') IS NULL
       AND deployment_staging_snapshots.step_index > 0
-      AND NOT EXISTS (SELECT 1 FROM deployment_step_retries r WHERE r.child_deployment_id = d.id)
+      AND NOT EXISTS (
+        SELECT 1 FROM deployment_step_retries r
+        WHERE r.child_deployment_id = d.id
+          AND r.original_step_index = deployment_staging_snapshots.step_index
+      )
       AND EXISTS (
         SELECT 1 FROM deployment_steps s
         WHERE s.deployment_id = d.id AND s.step_index = deployment_staging_snapshots.step_index
-          AND s.requires_previous_staging = 1 AND s.included = 1
+          AND s.included = 1
+          AND (
+            s.requires_previous_staging = 1
+            OR (
+              s.execution_target = 'local'
+              AND EXISTS (
+                SELECT 1 FROM deployment_steps later
+                WHERE later.deployment_id = s.deployment_id
+                  AND later.step_index > s.step_index
+                  AND later.included = 1
+                  AND later.requires_previous_staging = 1
+              )
+            )
+          )
           AND (
             (s.execution_target = 'agent' AND EXISTS (
               SELECT 1 FROM remote_step_runs r

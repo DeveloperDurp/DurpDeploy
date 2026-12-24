@@ -132,7 +132,7 @@ func IsImmutableImageIdentity(ref string) bool {
 	if strings.HasPrefix(ref, "sha256:") {
 		return isHex64(strings.TrimPrefix(ref, "sha256:"))
 	}
-	return false
+	return isHex64(ref)
 }
 
 func isHex64(s string) bool {
@@ -265,9 +265,34 @@ func (r *Repository) createDeploymentStepRetry(
 		return DeploymentStepRetryResult{}, err
 	}
 
-	pinnedImage, err := validateStepRetryContainerImage(selected)
-	if err != nil {
-		return DeploymentStepRetryResult{}, err
+	includeFollowing := agentID == ""
+	includedSet := make(map[int]bool, releaseStepCount)
+	pinnedImages := make(map[int]string)
+	includedSnapshots := make([]DeploymentStepSnapshot, 0, releaseStepCount)
+	for i := 0; i < int(releaseStepCount); i++ {
+		step := sourceSteps[i]
+		isSelected := int64(i) == req.StepIndex
+		if !isSelected &&
+			(!includeFollowing || int64(i) <= req.StepIndex ||
+				step.Included == 0) {
+			continue
+		}
+		pinnedImage, err := validateStepRetryContainerImageWithGate(
+			ctx, q, source.ID, step,
+		)
+		if err != nil {
+			return DeploymentStepRetryResult{}, err
+		}
+		includedSet[i] = true
+		pinnedImages[i] = pinnedImage
+		image := step.ContainerImage
+		if pinnedImage != "" {
+			image = pinnedImage
+		}
+		includedSnapshots = append(
+			includedSnapshots,
+			stepSnapshotFromDeploymentStep(step, image, pinnedImage),
+		)
 	}
 
 	varSnapshot, err := q.GetDeploymentVariableSnapshot(ctx, source.ID)
@@ -302,22 +327,16 @@ func (r *Repository) createDeploymentStepRetry(
 	); err != nil {
 		return DeploymentStepRetryResult{}, err
 	}
-	if _, err := q.GetDeploymentStepRetrySlot(
-		ctx,
-		db.GetDeploymentStepRetrySlotParams{
-			EnvironmentID:      source.EnvironmentID,
-			SourceDeploymentID: rootID,
-			OriginalStepIndex:  req.StepIndex,
-			TargetKey:          agentID,
-		},
-	); err == nil {
-		return DeploymentStepRetryResult{}, ErrStepRetryActiveConflict
-	} else if !errors.Is(err, sql.ErrNoRows) {
+	slots, err := q.ListDeploymentStepRetrySlotsBySource(ctx, rootID)
+	if err != nil {
 		return DeploymentStepRetryResult{}, err
 	}
+	if hasOverlappingRetrySlot(slots, req.StepIndex, agentID) {
+		return DeploymentStepRetryResult{}, ErrStepRetryActiveConflict
+	}
 
-	selectedSnapshot, err := r.validateSelectedRetryStepSnapshot(
-		ctx, q, source, sourceSteps, selected, pinnedImage,
+	gated, err := r.validateSelectedRetryStepSnapshots(
+		ctx, q, source, sourceSteps, includedSnapshots,
 	)
 	if err != nil {
 		return DeploymentStepRetryResult{}, err
@@ -327,8 +346,18 @@ func (r *Repository) createDeploymentStepRetry(
 	if err != nil {
 		return DeploymentStepRetryResult{}, err
 	}
-	if req.StepIndex > 0 && selected.RequiresPreviousStaging != 0 {
-		if err := r.checkRetryStaging(ctx, q, rootID, req.StepIndex, now); err != nil {
+	if stepNeedsPriorStaging(
+		sourceSteps[:releaseStepCount], req.StepIndex, includedSet,
+	) {
+		ownerID, err := resolveRetryStagingOwner(
+			ctx, q, source.ID, req.StepIndex,
+		)
+		if err != nil {
+			return DeploymentStepRetryResult{}, err
+		}
+		if err := r.checkRetryStaging(
+			ctx, q, ownerID, req.StepIndex, now,
+		); err != nil {
 			return DeploymentStepRetryResult{}, err
 		}
 	}
@@ -391,9 +420,14 @@ func (r *Repository) createDeploymentStepRetry(
 	if err := txRepo.validateAnsibleCapturedVariables(
 		ctx,
 		child,
-		[]DeploymentStepSnapshot{selectedSnapshot},
+		includedSnapshots,
 	); err != nil {
 		return DeploymentStepRetryResult{}, err
+	}
+	if gated {
+		if err := q.CreateArtifactGateRun(ctx, child.ID); err != nil {
+			return DeploymentStepRetryResult{}, err
+		}
 	}
 
 	if hasPackagePin {
@@ -412,8 +446,9 @@ func (r *Repository) createDeploymentStepRetry(
 		child.ID,
 		sourceSteps[:releaseStepCount],
 		req.StepIndex,
+		includedSet,
 		agentID,
-		pinnedImage,
+		pinnedImages,
 		stepSource.StepsJson,
 	)
 	if err != nil {
@@ -629,6 +664,36 @@ func validateStepRetryArtifact(
 	return nil
 }
 
+func validateStepRetryContainerImageWithGate(
+	ctx context.Context,
+	q *db.Queries,
+	sourceID int64,
+	step db.DeploymentStep,
+) (string, error) {
+	pinnedImage, err := validateStepRetryContainerImage(step)
+	if err == nil || !errors.Is(err, ErrStepRetryMutableImage) ||
+		step.ExecutionTarget != "local" {
+		return pinnedImage, err
+	}
+	imageID, gateErr := q.GetArtifactGateImage(
+		ctx,
+		db.GetArtifactGateImageParams{
+			DeploymentID: sourceID,
+			StepIndex:    step.StepIndex,
+		},
+	)
+	if errors.Is(gateErr, sql.ErrNoRows) {
+		return "", err
+	}
+	if gateErr != nil {
+		return "", gateErr
+	}
+	if IsImmutableImageIdentity(imageID) {
+		return imageID, nil
+	}
+	return "", err
+}
+
 func validateStepRetryContainerImage(
 	selected db.DeploymentStep,
 ) (string, error) {
@@ -677,31 +742,64 @@ func validateStepRetryPackagePin(
 	return false, nil
 }
 
-func (r *Repository) validateSelectedRetryStepSnapshot(
+func hasOverlappingRetrySlot(
+	slots []db.DeploymentStepRetrySlot,
+	stepIndex int64,
+	agentID string,
+) bool {
+	for _, slot := range slots {
+		if slot.OriginalStepIndex == stepIndex && slot.TargetKey == agentID {
+			return true
+		}
+		if agentID == "" {
+			if slot.TargetKey == "" || slot.OriginalStepIndex >= stepIndex {
+				return true
+			}
+			continue
+		}
+		if slot.TargetKey == "" && slot.OriginalStepIndex <= stepIndex {
+			return true
+		}
+	}
+	return false
+}
+
+func stepNeedsPriorStaging(
+	steps []db.DeploymentStep,
+	stepIndex int64,
+	includedSet map[int]bool,
+) bool {
+	if stepIndex <= 0 {
+		return false
+	}
+	for i := int(stepIndex); i < len(steps); i++ {
+		if (i == int(stepIndex) || includedSet[i]) &&
+			steps[i].RequiresPreviousStaging != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *Repository) validateSelectedRetryStepSnapshots(
 	ctx context.Context,
 	q *db.Queries,
 	source db.Deployment,
 	sourceSteps []db.DeploymentStep,
-	selected db.DeploymentStep,
-	pinnedImage string,
-) (DeploymentStepSnapshot, error) {
+	includedSnapshots []DeploymentStepSnapshot,
+) (bool, error) {
 	release, err := q.GetRelease(ctx, source.ReleaseID)
 	if err != nil {
-		return DeploymentStepSnapshot{}, err
+		return false, err
 	}
-	image := selected.ContainerImage
-	if pinnedImage != "" {
-		image = pinnedImage
-	}
-	snapshot := stepSnapshotFromDeploymentStep(selected, image, pinnedImage)
-	if err := agentexecution.ValidateLimitsWithPolicy(
-		selected.TimeoutSeconds,
-		selected.MaxRetries,
-		r.ResourceLimits().Execution,
-	); err != nil {
-		return DeploymentStepSnapshot{}, fmt.Errorf(
-			"step %q: %w", selected.Name, err,
-		)
+	for _, snapshot := range includedSnapshots {
+		if err := agentexecution.ValidateLimitsWithPolicy(
+			snapshot.TimeoutSeconds,
+			snapshot.MaxRetries,
+			r.ResourceLimits().Execution,
+		); err != nil {
+			return false, fmt.Errorf("step %q: %w", snapshot.Name, err)
+		}
 	}
 	allSnapshots := make([]DeploymentStepSnapshot, len(sourceSteps))
 	for i, step := range sourceSteps {
@@ -713,7 +811,7 @@ func (r *Repository) validateSelectedRetryStepSnapshot(
 		source.AnsibleCheckMode.Int64,
 		allSnapshots,
 	); err != nil {
-		return DeploymentStepSnapshot{}, err
+		return false, err
 	}
 	txRepo := *r
 	txRepo.Queries = q
@@ -721,11 +819,11 @@ func (r *Repository) validateSelectedRetryStepSnapshot(
 		ctx,
 		release.ProjectID,
 		source.EnvironmentID,
-		[]DeploymentStepSnapshot{snapshot},
+		includedSnapshots,
 	); err != nil {
-		return DeploymentStepSnapshot{}, err
+		return false, err
 	}
-	return snapshot, nil
+	return validateDeploymentArtifactGate(release.Kind, includedSnapshots)
 }
 
 func stepSnapshotFromDeploymentStep(
@@ -765,7 +863,10 @@ func copyStepRetrySteps(
 	sourceID, childID int64,
 	sourceSteps []db.DeploymentStep,
 	selectedIndex int64,
-	agentID, pinnedImage, stepsJSON string,
+	includedSet map[int]bool,
+	agentID string,
+	pinnedImages map[int]string,
+	stepsJSON string,
 ) ([]DeploymentStepSelectionInfo, error) {
 	n, err := q.LockDeploymentSnapshot(ctx, childID)
 	if err != nil {
@@ -777,19 +878,23 @@ func copyStepRetrySteps(
 	selection := make([]DeploymentStepSelectionInfo, len(sourceSteps))
 	for i, step := range sourceSteps {
 		isSelected := int64(i) == selectedIndex
-		skipReason := StepSkipOutsideRetry
+		isIncluded := includedSet[i]
+		skipReason := ""
 		targetAgent := sql.NullString{}
 		image := step.ContainerImage
 		resolved := step.ResolvedImage
-		if isSelected {
-			skipReason = ""
-			if agentID != "" {
+		if isIncluded {
+			if isSelected && agentID != "" {
 				targetAgent = sql.NullString{String: agentID, Valid: true}
 			}
-			if pinnedImage != "" {
+			if pinnedImage := pinnedImages[i]; pinnedImage != "" {
 				image = pinnedImage
 				resolved = pinnedImage
 			}
+		} else if step.Included == 0 && step.SkipReason != "" {
+			skipReason = step.SkipReason
+		} else {
+			skipReason = StepSkipOutsideRetry
 		}
 		if _, err := q.CreateDeploymentStep(ctx, db.CreateDeploymentStepParams{
 			DeploymentID:              childID,
@@ -820,7 +925,7 @@ func copyStepRetrySteps(
 		}); err != nil {
 			return nil, err
 		}
-		if isSelected {
+		if isIncluded {
 			selectors, err := q.ListDeploymentStepSelectors(
 				ctx,
 				db.ListDeploymentStepSelectorsParams{
@@ -848,7 +953,7 @@ func copyStepRetrySteps(
 			StepIndex:               int64(i),
 			Name:                    step.Name,
 			ExecutionTarget:         step.ExecutionTarget,
-			Included:                isSelected,
+			Included:                isIncluded,
 			SkipReason:              skipReason,
 			TargetAgentID:           targetAgent.String,
 			RequiresPreviousStaging: step.RequiresPreviousStaging != 0,
@@ -878,10 +983,12 @@ func copyStepRetrySteps(
 			ctx,
 			db.CreateStepDeploymentLogParams{
 				DeploymentID: childID,
-				Line:         "Not run: skipped (outside_retry).",
-				StepIndex:    sql.NullInt64{Int64: item.StepIndex, Valid: true},
-				StepName:     sql.NullString{String: item.Name, Valid: true},
-				StepState:    sql.NullString{},
+				Line: fmt.Sprintf(
+					"Not run: skipped (%s).", item.SkipReason,
+				),
+				StepIndex: sql.NullInt64{Int64: item.StepIndex, Valid: true},
+				StepName:  sql.NullString{String: item.Name, Valid: true},
+				StepState: sql.NullString{},
 			},
 		); err != nil {
 			return nil, err

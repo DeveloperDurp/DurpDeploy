@@ -4706,6 +4706,7 @@ Keep all schedules disabled after testing.
 17. Confirm that retrying a container step with a floating tag, a runbook execution, or an artifact-gated suffix returns `422`.
 18. Confirm that a viewer cannot see **Retry step** and receives `403` on the API endpoint.
 19. Open `/admin/audit` and confirm a `retry_deployment_step` event records the source, child, step index, and actor.
+20. Repeat with Step 1 failing (and Step 2 failing with a Step 3 excluded by step selection) and confirm that retrying the failed step runs all following scheduled steps while keeping earlier steps skipped as `outside_retry` and excluded steps skipped as `operator_excluded`.
 
 ## Deployment step selection
 

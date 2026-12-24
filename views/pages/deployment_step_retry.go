@@ -102,6 +102,19 @@ func (v DeploymentStepRetryView) isRemoteStep(stepIndex int) bool {
 	return ok && step.Included != 0 && step.ExecutionTarget == "agent"
 }
 
+func (v DeploymentStepRetryView) bannerLabel() string {
+	included := 0
+	for _, s := range v.Steps {
+		if s.Included != 0 {
+			included++
+		}
+	}
+	if included > 1 {
+		return "Retry"
+	}
+	return "Single-step retry"
+}
+
 func stepRetryAgentVals(agentID string) string {
 	raw, _ := json.Marshal(map[string]string{"agent_id": agentID})
 	return string(raw)

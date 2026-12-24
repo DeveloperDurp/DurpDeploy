@@ -547,6 +547,17 @@ func (r *DeploymentRunner) restoreRunApproval(
 	return true
 }
 
+func (r *deploymentRun) hasFollowingStagingDependent(stepIndex int) bool {
+	for i := stepIndex + 1; i < len(r.steps); i++ {
+		if r.stepIncluded(i) &&
+			stepdefinition.Definition(r.steps[i]).
+				RequiresStagingFromPrevious() {
+			return true
+		}
+	}
+	return false
+}
+
 func (r *DeploymentRunner) runDeploymentSteps(
 	ctx, runCtx context.Context,
 	cancel context.CancelFunc,
@@ -603,7 +614,8 @@ func (r *DeploymentRunner) runDeploymentStep(
 		scrubber:     run.scrubber,
 	}
 	if run.keepRetryStaging && stepIndex > 0 &&
-		stepdefinition.Definition(step).RequiresStagingFromPrevious() {
+		(stepdefinition.Definition(step).RequiresStagingFromPrevious() ||
+			run.hasFollowingStagingDependent(stepIndex)) {
 		if err := r.restoreStepRetryStaging(runCtx, run, stepIndex); err != nil {
 			_ = logWriter.failStaging(err, runCtx.Err() != nil)
 			r.failUnlessCancelled(ctx, runCtx, deploymentID)
@@ -787,7 +799,8 @@ func (r *DeploymentRunner) runLocalDeploymentStep(
 		return false
 	}
 	keepRetryInput := run.keepRetryStaging && logWriter.stepIndex.Int64 > 0 &&
-		stepdefinition.Definition(step).RequiresStagingFromPrevious() &&
+		(stepdefinition.Definition(step).RequiresStagingFromPrevious() ||
+			run.hasFollowingStagingDependent(int(logWriter.stepIndex.Int64))) &&
 		repository.IsImmutableImageIdentity(step.ContainerImage) &&
 		step.ApprovalArtifactPath == "" && run.gateRun.NextStep == 0
 	var probes localStepProbes

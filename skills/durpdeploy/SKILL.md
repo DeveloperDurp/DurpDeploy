@@ -178,21 +178,23 @@ Creating a release freezes the applied Git ArgoCD snapshot.
 When neither the caller nor the project `default_repository_url` provides provenance, release creation also records the applied Git ArgoCD `repository_url` and `commit_sha`.
 Subsequent `POST /argocd/application-plan` calls use that frozen snapshot without contacting Git or requiring a ZIP package repository.
 
-## Retry a single failed deployment step
+## Retry a failed deployment step
 
-Use `POST /api/v1/deployments/{id}/steps/{stepIndex}/retry` to retry one failed step without running earlier steps again.
+Use `POST /api/v1/deployments/{id}/steps/{stepIndex}/retry` to retry a failed step without running earlier steps again.
 The request requires effective `deployer` permission on the deployment's project.
 Include an optional `Idempotency-Key` header for safe retries on uncertain writes.
-For a server step, send an empty body or `{}`.
-For a remote agent step, send `{"agent_id":"<agent-id>"}` to target one failed agent.
+For a server step, send an empty body or `{}`. The server runs the failed step and continues any following steps that were scheduled in the source deployment.
+For a remote agent step, send `{"agent_id":"<agent-id>"}` to target only that failed agent step.
 
 The server creates a linked child deployment and returns `201` with `step_retry` and `step_selection`.
 The original failed deployment and its logs remain unchanged.
 The child deployment copies the source deployment's frozen steps, encrypted variable capture, and retained package pin.
 Later project edits, release refreshes, and credential rotations do not change the child deployment's inputs.
 The child deployment captures the current environment name at retry time, matching standard new deployments.
-Unrelated steps are marked as skipped with `outside_retry` and do not run.
-A successful single-step retry does not satisfy whole-release promotion, deployed-version, or rollback eligibility.
+Steps before the retried step are marked as skipped with `outside_retry` (or preserve their original `skip_reason` if excluded in the source deployment) and do not run.
+Following steps that were excluded in the source deployment (such as `operator_excluded`) stay skipped with their original `skip_reason`.
+For single-agent remote retries (`agent_id` set), unrelated steps after the retried step are also marked as skipped with `outside_retry`.
+A successful retry child does not satisfy whole-release promotion, deployed-version, or rollback eligibility.
 The child deployment re-evaluates current lifecycle and pre-deployment approval requirements instead of inheriting prior approval.
 
 This endpoint supports server containers (Docker or Podman) and remote agent steps (host mode or container mode) on SQLite, PostgreSQL, and SQL Server.

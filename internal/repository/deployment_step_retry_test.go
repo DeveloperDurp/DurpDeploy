@@ -638,10 +638,52 @@ BEGIN SELECT RAISE(ABORT, 'retry lock rejected'); END`); err != nil {
 
 		// Queued cancellation on a step-retry child must write outside_retry
 		// (NULL state) for excluded steps and cancelled only for included step.
-		queuedChild, err := repo.CreateDeploymentStepRetry(
+		// First confirm an overlapping step-2 retry of the same root is rejected.
+		if _, err := repo.CreateDeploymentStepRetry(
 			ctx,
 			DeploymentStepRetryRequest{
 				SourceDeploymentID: sourceID,
+				StepIndex:          2,
+				ActorUserID:        sql.NullInt64{Int64: actor.ID, Valid: true},
+			},
+		); !errors.Is(err, ErrStepRetryActiveConflict) {
+			t.Fatalf(
+				"overlapping same-root retry err = %v, want conflict",
+				err,
+			)
+		}
+		// Retry a separate failed deployment in the same environment so it
+		// queues behind step0Child without overlapping step0Child's root.
+		queuedSourceRes, err := repo.CreateDeployment(
+			ctx,
+			db.CreateDeploymentParams{
+				ReleaseID:     release.ID,
+				EnvironmentID: env.ID,
+				Status:        "pending",
+			},
+		)
+		if err != nil {
+			t.Fatalf("create queued source deployment: %v", err)
+		}
+		markStepState(
+			t,
+			repo,
+			queuedSourceRes.Deployment.ID,
+			2,
+			"Step C",
+			"failed",
+		)
+		finishDeploymentClean(
+			t,
+			repo,
+			queuedSourceRes.Deployment.ID,
+			env.ID,
+			"failed",
+		)
+		queuedChild, err := repo.CreateDeploymentStepRetry(
+			ctx,
+			DeploymentStepRetryRequest{
+				SourceDeploymentID: queuedSourceRes.Deployment.ID,
 				StepIndex:          2,
 				ActorUserID:        sql.NullInt64{Int64: actor.ID, Valid: true},
 			},
@@ -1228,6 +1270,740 @@ func finishDeploymentClean(
 		t.Fatalf("finish deployment %d (%s): %v", deploymentID, status, err)
 	}
 	_ = envID
+}
+
+func TestDeploymentStepRetryContinuesFollowingScheduledSteps(t *testing.T) {
+	forEachDeploymentCreationEngine(t, func(t *testing.T, name string) {
+		conn := OpenRepositoryDatabase(t, name)
+		repo := New(conn)
+		box, err := secret.NewBox(testSecretKey(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		repo.secrets = box
+		ctx := t.Context()
+
+		project, err := repo.Queries.CreateProject(ctx, db.CreateProjectParams{
+			Name: "Retry Continue Project " + name,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		env, err := repo.Queries.CreateEnvironment(
+			ctx,
+			db.CreateEnvironmentParams{
+				Name: "prod " + name,
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		actor, err := repo.Queries.CreateUser(ctx, db.CreateUserParams{
+			Email:        "retry-cont@example.com",
+			Name:         "Retry Cont",
+			PasswordHash: "hash",
+			Role:         "deployer",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		noPrev := false
+		stepsJSON, err := json.Marshal([]stepdefinition.Definition{
+			{
+				Kind:            "script",
+				Name:            "Step 0",
+				ScriptBody:      "echo 0",
+				Interpreter:     "bash",
+				ExecutionTarget: "local",
+				ContainerImage:  testPinnedContainerImage,
+				NetworkMode:     "none",
+			},
+			{
+				Kind:                    "script",
+				Name:                    "Step 1",
+				ScriptBody:              "echo 1",
+				Interpreter:             "bash",
+				ExecutionTarget:         "local",
+				ContainerImage:          testPinnedContainerImage,
+				NetworkMode:             "none",
+				RequiresPreviousStaging: &noPrev,
+			},
+			{
+				Kind:            "script",
+				Name:            "Step 2 excluded",
+				ScriptBody:      "echo 2",
+				Interpreter:     "bash",
+				ExecutionTarget: "local",
+				ContainerImage:  testPinnedContainerImage,
+				NetworkMode:     "none",
+			},
+			{
+				Kind:                    "script",
+				Name:                    "Step 3 remote",
+				ScriptBody:              "echo 3",
+				Interpreter:             "bash",
+				ExecutionTarget:         "agent",
+				AgentExecutionMode:      "host",
+				AgentSelectors:          []string{"tier=web"},
+				RequiresPreviousStaging: &noPrev,
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rel, err := repo.Queries.CreateRelease(ctx, db.CreateReleaseParams{
+			ProjectID: project.ID,
+			Version:   "1.0.0",
+			StepsJson: string(stepsJSON),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		src, err := repo.CreateDeploymentWithSelection(
+			ctx,
+			db.CreateDeploymentParams{
+				ReleaseID:     rel.ID,
+				EnvironmentID: env.ID,
+				Status:        "pending",
+			},
+			&StepSelectionRequest{
+				SnapshotSHA256: ReleaseStepsSnapshotSHA256(string(stepsJSON)),
+				StepIndices:    []int{0, 1, 3},
+			},
+		)
+		if err != nil {
+			t.Fatalf("create selected deployment: %v", err)
+		}
+		markStepState(t, repo, src.Deployment.ID, 0, "Step 0", "succeeded")
+		markStepState(t, repo, src.Deployment.ID, 1, "Step 1", "failed")
+		finishDeploymentClean(t, repo, src.Deployment.ID, env.ID, "failed")
+
+		child, err := repo.CreateDeploymentStepRetry(
+			ctx,
+			DeploymentStepRetryRequest{
+				SourceDeploymentID: src.Deployment.ID,
+				StepIndex:          1,
+				ActorUserID:        sql.NullInt64{Int64: actor.ID, Valid: true},
+			},
+		)
+		if err != nil {
+			t.Fatalf("create continuation retry: %v", err)
+		}
+		if len(child.Selection) != 4 {
+			t.Fatalf("selection len = %d, want 4", len(child.Selection))
+		}
+		if child.Selection[0].Included ||
+			child.Selection[0].SkipReason != StepSkipOutsideRetry ||
+			!child.Selection[1].Included ||
+			child.Selection[2].Included ||
+			child.Selection[2].SkipReason != StepSkipReasonOperatorExcluded ||
+			!child.Selection[3].Included ||
+			child.Selection[3].SkipReason != "" {
+			t.Fatalf("unexpected continuation selection: %+v", child.Selection)
+		}
+		selectors, err := repo.Queries.ListDeploymentStepSelectors(
+			ctx,
+			db.ListDeploymentStepSelectorsParams{
+				DeploymentID: child.Deployment.ID,
+				StepIndex:    3,
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(selectors) != 1 || selectors[0] != "tier=web" {
+			t.Fatalf(
+				"following remote selectors = %v, want [tier=web]",
+				selectors,
+			)
+		}
+		logs, err := repo.Queries.ListDeploymentLogsByDeployment(
+			ctx,
+			child.Deployment.ID,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		foundExcluded := false
+		for _, entry := range logs {
+			if entry.StepIndex.Valid && entry.StepIndex.Int64 == 2 &&
+				strings.Contains(entry.Line, StepSkipReasonOperatorExcluded) {
+				foundExcluded = true
+			}
+		}
+		if !foundExcluded {
+			t.Fatalf("missing operator_excluded skip log marker: %+v", logs)
+		}
+
+		// Mutable container image on a following included step must be rejected.
+		mutableJSON, err := json.Marshal([]stepdefinition.Definition{
+			{
+				Kind:            "script",
+				Name:            "Step 0 pinned",
+				ScriptBody:      "echo 0",
+				Interpreter:     "bash",
+				ExecutionTarget: "local",
+				ContainerImage:  testPinnedContainerImage,
+				NetworkMode:     "none",
+			},
+			{
+				Kind:            "script",
+				Name:            "Step 1 floating",
+				ScriptBody:      "echo 1",
+				Interpreter:     "bash",
+				ExecutionTarget: "local",
+				ContainerImage:  "docker.io/library/alpine:latest",
+				NetworkMode:     "none",
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		relMut, err := repo.Queries.CreateRelease(ctx, db.CreateReleaseParams{
+			ProjectID: project.ID,
+			Version:   "2.0.0",
+			StepsJson: string(mutableJSON),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		srcMut, err := repo.CreateDeployment(ctx, db.CreateDeploymentParams{
+			ReleaseID:     relMut.ID,
+			EnvironmentID: env.ID,
+			Status:        "pending",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		markStepState(
+			t,
+			repo,
+			srcMut.Deployment.ID,
+			0,
+			"Step 0 pinned",
+			"failed",
+		)
+		finishDeploymentClean(t, repo, srcMut.Deployment.ID, env.ID, "failed")
+		_, err = repo.CreateDeploymentStepRetry(ctx, DeploymentStepRetryRequest{
+			SourceDeploymentID: srcMut.Deployment.ID,
+			StepIndex:          0,
+			ActorUserID:        sql.NullInt64{Int64: actor.ID, Valid: true},
+		})
+		if !errors.Is(err, ErrStepRetryMutableImage) {
+			t.Fatalf(
+				"mutable following step err = %v, want ErrStepRetryMutableImage",
+				err,
+			)
+		}
+
+		// Dependent step failing in a retry child keeps its archive through
+		// PurgeTerminalStaging and stays pinned by root slot during expiry.
+		noPrevBool := false
+		yesPrevBool := true
+		chainJSON, err := json.Marshal([]stepdefinition.Definition{
+			{
+				Kind: "script", Name: "S0", ScriptBody: "echo 0",
+				Interpreter: "bash", ExecutionTarget: "local",
+				ContainerImage: testPinnedContainerImage, NetworkMode: "none",
+				RequiresPreviousStaging: &noPrevBool,
+			},
+			{
+				Kind: "script", Name: "S1", ScriptBody: "echo 1",
+				Interpreter: "bash", ExecutionTarget: "local",
+				ContainerImage: testPinnedContainerImage, NetworkMode: "none",
+				RequiresPreviousStaging: &noPrevBool,
+			},
+			{
+				Kind: "script", Name: "S2", ScriptBody: "echo 2",
+				Interpreter: "bash", ExecutionTarget: "local",
+				ContainerImage: testPinnedContainerImage, NetworkMode: "none",
+				RequiresPreviousStaging: &yesPrevBool,
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		relChain, err := repo.Queries.CreateRelease(ctx, db.CreateReleaseParams{
+			ProjectID: project.ID, Version: "3.0.0",
+			StepsJson: string(chainJSON),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		srcChain, err := repo.CreateDeployment(ctx, db.CreateDeploymentParams{
+			ReleaseID: relChain.ID, EnvironmentID: env.ID, Status: "pending",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		markStepState(t, repo, srcChain.Deployment.ID, 0, "S0", "failed")
+		finishDeploymentClean(t, repo, srcChain.Deployment.ID, env.ID, "failed")
+		child1, err := repo.CreateDeploymentStepRetry(
+			ctx, DeploymentStepRetryRequest{
+				SourceDeploymentID: srcChain.Deployment.ID, StepIndex: 0,
+				ActorUserID: sql.NullInt64{Int64: actor.ID, Valid: true},
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := repo.Queries.CreateStagingSnapshot(
+			ctx, db.CreateStagingSnapshotParams{
+				DeploymentID: child1.Deployment.ID, StepIndex: 1,
+				Producer: "", Sha256: "abc", Size: 2048,
+			},
+		); err != nil {
+			t.Fatal(err)
+		}
+		markStepState(t, repo, child1.Deployment.ID, 0, "S0", "succeeded")
+		markStepState(t, repo, child1.Deployment.ID, 1, "S1", "failed")
+		finishDeploymentClean(t, repo, child1.Deployment.ID, env.ID, "failed")
+		now, err := repo.Queries.CurrentUnixTime(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := conn.ExecContext(
+			ctx,
+			"UPDATE deployments SET finished_at = ? WHERE id = ?",
+			now, child1.Deployment.ID,
+		); err != nil {
+			t.Fatal(err)
+		}
+		if err := repo.Queries.PurgeTerminalStaging(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := repo.Queries.GetStagingSnapshot(
+			ctx, db.GetStagingSnapshotParams{
+				DeploymentID: child1.Deployment.ID, StepIndex: 1,
+			},
+		); err != nil {
+			t.Fatalf("child1 independent boundary staging purged: %v", err)
+		}
+		// Create and finish an unrelated sibling retry of step 0 under the
+		// same root BEFORE starting child2 so slots never overlap.
+		sibling, err := repo.CreateDeploymentStepRetry(
+			ctx, DeploymentStepRetryRequest{
+				SourceDeploymentID: srcChain.Deployment.ID, StepIndex: 0,
+				ActorUserID: sql.NullInt64{Int64: actor.ID, Valid: true},
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := repo.Queries.CreateStagingSnapshot(
+			ctx, db.CreateStagingSnapshotParams{
+				DeploymentID: sibling.Deployment.ID, StepIndex: 1,
+				Producer: "", Sha256: "sib", Size: 2048,
+			},
+		); err != nil {
+			t.Fatal(err)
+		}
+		markStepState(t, repo, sibling.Deployment.ID, 0, "S0", "succeeded")
+		markStepState(t, repo, sibling.Deployment.ID, 1, "S1", "failed")
+		finishDeploymentClean(t, repo, sibling.Deployment.ID, env.ID, "failed")
+		child2, err := repo.CreateDeploymentStepRetry(
+			ctx, DeploymentStepRetryRequest{
+				SourceDeploymentID: child1.Deployment.ID, StepIndex: 1,
+				ActorUserID: sql.NullInt64{Int64: actor.ID, Valid: true},
+			},
+		)
+		if err != nil {
+			t.Fatalf("retry child1 dependent step 1: %v", err)
+		}
+		// Add an unused restored copy on child2 (original_step_index == 1) and
+		// confirm PurgeTerminalStaging drops it immediately.
+		if err := repo.Queries.CreateStagingSnapshot(
+			ctx, db.CreateStagingSnapshotParams{
+				DeploymentID: child2.Deployment.ID, StepIndex: 1,
+				Producer: "", Sha256: "dup", Size: 2048,
+			},
+		); err != nil {
+			t.Fatal(err)
+		}
+		markStepState(t, repo, child2.Deployment.ID, 1, "S1", "failed")
+		finishDeploymentClean(t, repo, child2.Deployment.ID, env.ID, "failed")
+		if err := repo.Queries.PurgeTerminalStaging(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := repo.Queries.GetStagingSnapshot(
+			ctx, db.GetStagingSnapshotParams{
+				DeploymentID: child2.Deployment.ID, StepIndex: 1,
+			},
+		); !errors.Is(err, sql.ErrNoRows) {
+			t.Fatalf(
+				"child2 duplicate staging survived terminal purge: %v",
+				err,
+			)
+		}
+		// Chain child3 -> child2 -> child1; child3 holds active slot (root, 1).
+		// Age child1 and sibling after child3 is admitted: only child1 may
+		// stay pinned during expiry; sibling must be deleted.
+		child3, err := repo.CreateDeploymentStepRetry(
+			ctx, DeploymentStepRetryRequest{
+				SourceDeploymentID: child2.Deployment.ID, StepIndex: 1,
+				ActorUserID: sql.NullInt64{Int64: actor.ID, Valid: true},
+			},
+		)
+		if err != nil {
+			t.Fatalf("retry child2 dependent step 1: %v", err)
+		}
+		if _, err := conn.ExecContext(
+			ctx,
+			"UPDATE deployments SET finished_at = 1 WHERE id IN (?, ?)",
+			child1.Deployment.ID, sibling.Deployment.ID,
+		); err != nil {
+			t.Fatal(err)
+		}
+		if err := repo.PurgeExpiredRetryStaging(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := repo.Queries.GetStagingSnapshot(
+			ctx, db.GetStagingSnapshotParams{
+				DeploymentID: child1.Deployment.ID, StepIndex: 1,
+			},
+		); err != nil {
+			t.Fatalf("child1 staging expired while child3 slot active: %v", err)
+		}
+		if _, err := repo.Queries.GetStagingSnapshot(
+			ctx, db.GetStagingSnapshotParams{
+				DeploymentID: sibling.Deployment.ID, StepIndex: 1,
+			},
+		); !errors.Is(err, sql.ErrNoRows) {
+			t.Fatalf("unrelated sibling staging pinned by child3 slot: %v", err)
+		}
+		finishDeploymentClean(t, repo, child3.Deployment.ID, env.ID, "failed")
+		if err := repo.Queries.ReleaseCompletedStepRetrySlots(
+			ctx, env.ID,
+		); err != nil {
+			t.Fatal(err)
+		}
+		if err := repo.PurgeExpiredRetryStaging(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := repo.Queries.GetStagingSnapshot(
+			ctx, db.GetStagingSnapshotParams{
+				DeploymentID: child1.Deployment.ID, StepIndex: 1,
+			},
+		); !errors.Is(err, sql.ErrNoRows) {
+			t.Fatalf(
+				"child1 staging survived expiry after slot release: %v",
+				err,
+			)
+		}
+
+		// Captured artifact_gate_images ID allows retrying before a tagged gate.
+		gateJSON, err := json.Marshal([]stepdefinition.Definition{
+			{
+				Kind: "script", Name: "Prep", ScriptBody: "echo p",
+				Interpreter: "bash", ExecutionTarget: "local",
+				ContainerImage: testPinnedContainerImage, NetworkMode: "none",
+				RequiresPreviousStaging: &noPrevBool,
+			},
+			{
+				Kind: "script", Name: "Gate", ScriptBody: "echo g",
+				Interpreter: "bash", ExecutionTarget: "local",
+				ContainerImage:          "docker.io/library/alpine:latest",
+				NetworkMode:             "none",
+				ApprovalArtifactPath:    "plan.bin",
+				ApprovalReviewPath:      "review.json",
+				ApprovalReviewFormat:    "terraform",
+				RequiresPreviousStaging: &noPrevBool,
+			},
+			{
+				Kind: "script", Name: "Apply", ScriptBody: "echo a",
+				Interpreter: "bash", ExecutionTarget: "local",
+				ContainerImage: testPinnedContainerImage, NetworkMode: "none",
+				RequiresPreviousStaging: &noPrevBool,
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		relGate, err := repo.Queries.CreateRelease(ctx, db.CreateReleaseParams{
+			ProjectID: project.ID, Version: "4.0.0",
+			StepsJson: string(gateJSON),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		srcGate, err := repo.CreateDeployment(ctx, db.CreateDeploymentParams{
+			ReleaseID: relGate.ID, EnvironmentID: env.ID, Status: "pending",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		capturedID := "sha256:ce64758a109eb420d874a118f87920e625e12d3634e03b4a5573fd9f6e5d3507"
+		markStepState(t, repo, srcGate.Deployment.ID, 0, "Prep", "failed")
+		finishDeploymentClean(t, repo, srcGate.Deployment.ID, env.ID, "failed")
+		// Without captured gate image, tagged gate must be rejected.
+		if _, err := repo.CreateDeploymentStepRetry(
+			ctx, DeploymentStepRetryRequest{
+				SourceDeploymentID: srcGate.Deployment.ID, StepIndex: 0,
+				ActorUserID: sql.NullInt64{Int64: actor.ID, Valid: true},
+			},
+		); !errors.Is(err, ErrStepRetryMutableImage) {
+			t.Fatalf("uncaptured tagged gate err = %v, want mutable", err)
+		}
+		if err := repo.Queries.CreateArtifactGateImage(
+			ctx, db.CreateArtifactGateImageParams{
+				DeploymentID: srcGate.Deployment.ID, StepIndex: 1,
+				ImageID: capturedID,
+			},
+		); err != nil {
+			t.Fatal(err)
+		}
+		gateRetry, err := repo.CreateDeploymentStepRetry(
+			ctx, DeploymentStepRetryRequest{
+				SourceDeploymentID: srcGate.Deployment.ID, StepIndex: 0,
+				ActorUserID: sql.NullInt64{Int64: actor.ID, Valid: true},
+			},
+		)
+		if err != nil {
+			t.Fatalf("captured gate image retry failed: %v", err)
+		}
+		gateSteps, err := repo.Queries.ListDeploymentSteps(
+			ctx, gateRetry.Deployment.ID,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if gateSteps[1].ContainerImage != capturedID ||
+			gateSteps[1].ResolvedImage != capturedID {
+			t.Fatalf("captured gate image not preserved: %+v", gateSteps[1])
+		}
+
+		// Bare 64-hex Podman gate image IDs are also accepted.
+		bareID := "ce64758a109eb420d874a118f87920e625e12d3634e03b4a5573fd9f6e5d3507"
+		srcPodman, err := repo.CreateDeployment(ctx, db.CreateDeploymentParams{
+			ReleaseID: relGate.ID, EnvironmentID: env.ID, Status: "pending",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		markStepState(t, repo, srcPodman.Deployment.ID, 0, "Prep", "failed")
+		finishDeploymentClean(
+			t,
+			repo,
+			srcPodman.Deployment.ID,
+			env.ID,
+			"failed",
+		)
+		if err := repo.Queries.CreateArtifactGateImage(
+			ctx, db.CreateArtifactGateImageParams{
+				DeploymentID: srcPodman.Deployment.ID, StepIndex: 1,
+				ImageID: bareID,
+			},
+		); err != nil {
+			t.Fatal(err)
+		}
+		podmanRetry, err := repo.CreateDeploymentStepRetry(
+			ctx, DeploymentStepRetryRequest{
+				SourceDeploymentID: srcPodman.Deployment.ID, StepIndex: 0,
+				ActorUserID: sql.NullInt64{Int64: actor.ID, Valid: true},
+			},
+		)
+		if err != nil {
+			t.Fatalf("bare hex64 Podman gate image retry failed: %v", err)
+		}
+		podmanSteps, err := repo.Queries.ListDeploymentSteps(
+			ctx, podmanRetry.Deployment.ID,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if podmanSteps[1].ContainerImage != bareID ||
+			podmanSteps[1].ResolvedImage != bareID {
+			t.Fatalf("bare gate image not preserved: %+v", podmanSteps[1])
+		}
+
+		// Independent failed remote step must NOT retain staging even when a
+		// later step requires previous staging.
+		remJSON, err := json.Marshal([]stepdefinition.Definition{
+			{
+				Kind: "script", Name: "S0", ScriptBody: "echo 0",
+				Interpreter: "bash", ExecutionTarget: "local",
+				ContainerImage: testPinnedContainerImage, NetworkMode: "none",
+				RequiresPreviousStaging: &noPrevBool,
+			},
+			{
+				Kind: "script", Name: "R1", ScriptBody: "echo r",
+				Interpreter: "bash", ExecutionTarget: "agent",
+				AgentExecutionMode:      "host",
+				RequiresPreviousStaging: &noPrevBool,
+			},
+			{
+				Kind: "script", Name: "S2", ScriptBody: "echo 2",
+				Interpreter: "bash", ExecutionTarget: "local",
+				ContainerImage: testPinnedContainerImage, NetworkMode: "none",
+				RequiresPreviousStaging: &yesPrevBool,
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		relRem, err := repo.Queries.CreateRelease(ctx, db.CreateReleaseParams{
+			ProjectID: project.ID, Version: "5.0.0", StepsJson: string(remJSON),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		srcRem, err := repo.CreateDeployment(ctx, db.CreateDeploymentParams{
+			ReleaseID: relRem.ID, EnvironmentID: env.ID, Status: "pending",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := repo.Queries.CreateStagingSnapshot(
+			ctx, db.CreateStagingSnapshotParams{
+				DeploymentID: srcRem.Deployment.ID, StepIndex: 1,
+				Producer: "", Sha256: "rem", Size: 2048,
+			},
+		); err != nil {
+			t.Fatal(err)
+		}
+		seedEligibleTestAgent(t, repo, "agent-a", env.ID, "tier=web")
+		if _, err := conn.ExecContext(
+			ctx,
+			"INSERT INTO remote_step_runs (deployment_id, step_index, agent_id, state) VALUES (?, 1, 'agent-a', 'failed')",
+			srcRem.Deployment.ID,
+		); err != nil {
+			t.Fatal(err)
+		}
+		finishDeploymentClean(t, repo, srcRem.Deployment.ID, env.ID, "failed")
+		if err := repo.Queries.PurgeTerminalStaging(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := repo.Queries.GetStagingSnapshot(
+			ctx, db.GetStagingSnapshotParams{
+				DeploymentID: srcRem.Deployment.ID, StepIndex: 1,
+			},
+		); !errors.Is(err, sql.ErrNoRows) {
+			t.Fatalf("independent remote step retained staging: %v", err)
+		}
+
+		// Overlapping local suffix retries for the same root must conflict in
+		// either order, while disjoint single-agent retries remain allowed.
+		ovJSON, err := json.Marshal([]stepdefinition.Definition{
+			{
+				Kind: "script", Name: "O0", ScriptBody: "echo 0",
+				Interpreter: "bash", ExecutionTarget: "local",
+				ContainerImage: testPinnedContainerImage, NetworkMode: "none",
+				RequiresPreviousStaging: &noPrevBool,
+			},
+			{
+				Kind: "script", Name: "O1", ScriptBody: "echo 1",
+				Interpreter: "bash", ExecutionTarget: "local",
+				ContainerImage: testPinnedContainerImage, NetworkMode: "none",
+				RequiresPreviousStaging: &noPrevBool,
+			},
+			{
+				Kind: "script", Name: "O2", ScriptBody: "echo 2",
+				Interpreter: "bash", ExecutionTarget: "local",
+				ContainerImage: testPinnedContainerImage, NetworkMode: "none",
+				RequiresPreviousStaging: &noPrevBool,
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		relOv, err := repo.Queries.CreateRelease(ctx, db.CreateReleaseParams{
+			ProjectID: project.ID, Version: "6.0.0", StepsJson: string(ovJSON),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rootOv, err := repo.CreateDeployment(ctx, db.CreateDeploymentParams{
+			ReleaseID: relOv.ID, EnvironmentID: env.ID, Status: "pending",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		markStepState(t, repo, rootOv.Deployment.ID, 0, "O0", "failed")
+		finishDeploymentClean(t, repo, rootOv.Deployment.ID, env.ID, "failed")
+		childOv, err := repo.CreateDeploymentStepRetry(
+			ctx, DeploymentStepRetryRequest{
+				SourceDeploymentID: rootOv.Deployment.ID, StepIndex: 0,
+				ActorUserID: sql.NullInt64{Int64: actor.ID, Valid: true},
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Create childA failed cleanly at step 1, then start childB retrying
+		// root at step 0 (active). Retrying childA at step 1 must conflict.
+		markStepState(t, repo, childOv.Deployment.ID, 0, "O0", "succeeded")
+		markStepState(t, repo, childOv.Deployment.ID, 1, "O1", "failed")
+		finishDeploymentClean(t, repo, childOv.Deployment.ID, env.ID, "failed")
+		childB, err := repo.CreateDeploymentStepRetry(
+			ctx, DeploymentStepRetryRequest{
+				SourceDeploymentID: rootOv.Deployment.ID, StepIndex: 0,
+				ActorUserID: sql.NullInt64{Int64: actor.ID, Valid: true},
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := repo.CreateDeploymentStepRetry(
+			ctx, DeploymentStepRetryRequest{
+				SourceDeploymentID: childOv.Deployment.ID, StepIndex: 1,
+				ActorUserID: sql.NullInt64{Int64: actor.ID, Valid: true},
+			},
+		); !errors.Is(err, ErrStepRetryActiveConflict) {
+			t.Fatalf(
+				"child step-1 retry while root step-0 active err = %v, want conflict",
+				err,
+			)
+		}
+		// Reverse order: finish childB, start step-1 retry, then reject step-0.
+		finishDeploymentClean(t, repo, childB.Deployment.ID, env.ID, "failed")
+		childOv2, err := repo.CreateDeploymentStepRetry(
+			ctx, DeploymentStepRetryRequest{
+				SourceDeploymentID: childOv.Deployment.ID, StepIndex: 1,
+				ActorUserID: sql.NullInt64{Int64: actor.ID, Valid: true},
+			},
+		)
+		if err != nil {
+			t.Fatalf("child step-1 retry after slot release: %v", err)
+		}
+		if _, err := repo.CreateDeploymentStepRetry(
+			ctx, DeploymentStepRetryRequest{
+				SourceDeploymentID: rootOv.Deployment.ID, StepIndex: 0,
+				ActorUserID: sql.NullInt64{Int64: actor.ID, Valid: true},
+			},
+		); !errors.Is(err, ErrStepRetryActiveConflict) {
+			t.Fatalf(
+				"root step-0 retry while child step-1 active err = %v, want conflict",
+				err,
+			)
+		}
+		finishDeploymentClean(t, repo, childOv2.Deployment.ID, env.ID, "failed")
+		if !hasOverlappingRetrySlot(
+			[]db.DeploymentStepRetrySlot{
+				{OriginalStepIndex: 1, TargetKey: "agent-a"},
+			}, 0, "",
+		) || !hasOverlappingRetrySlot(
+			[]db.DeploymentStepRetrySlot{
+				{OriginalStepIndex: 0, TargetKey: ""},
+			}, 1, "agent-a",
+		) || hasOverlappingRetrySlot(
+			[]db.DeploymentStepRetrySlot{
+				{OriginalStepIndex: 0, TargetKey: "agent-a"},
+			}, 1, "",
+		) || hasOverlappingRetrySlot(
+			[]db.DeploymentStepRetrySlot{
+				{OriginalStepIndex: 1, TargetKey: ""},
+			}, 0, "agent-a",
+		) || hasOverlappingRetrySlot(
+			[]db.DeploymentStepRetrySlot{
+				{OriginalStepIndex: 1, TargetKey: "agent-a"},
+			}, 1, "agent-b",
+		) {
+			t.Fatal(
+				"hasOverlappingRetrySlot returned unexpected overlap matrix",
+			)
+		}
+	})
 }
 
 func testSecretKey(t *testing.T) []byte {

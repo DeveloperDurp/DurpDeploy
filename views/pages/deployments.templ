@@ -632,7 +632,7 @@ templ DeploymentStepRetryParentBanner(retryView DeploymentStepRetryView) {
 	{{ parent := retryView.Lineage.Parent }}
 	<div class="alert alert-info text-sm" data-step-retry-parent>
 		<div class="flex flex-wrap items-center gap-2">
-			<span class="font-semibold">Single-step retry #{ strconv.FormatInt(parent.RetrySequence, 10) }</span>
+			<span class="font-semibold">{ retryView.bannerLabel() } #{ strconv.FormatInt(parent.RetrySequence, 10) }</span>
 			<span>of <a class="link font-medium" href={ templ.URL(fmt.Sprintf("/deployments/%d", parent.SourceDeploymentID)) }>Deployment #{ strconv.FormatInt(parent.SourceDeploymentID, 10) }</a></span>
 			if parent.RootDeploymentID != parent.SourceDeploymentID {
 				<span>(root <a class="link font-medium" href={ templ.URL(fmt.Sprintf("/deployments/%d", parent.RootDeploymentID)) }>#{ strconv.FormatInt(parent.RootDeploymentID, 10) }</a>)</span>
@@ -700,7 +700,7 @@ templ DeploymentStepRetryControls(deployment db.Deployment, stepIndex int, stepN
 						class="btn btn-secondary btn-xs"
 						data-step-retry-btn={ strconv.Itoa(stepIndex) }
 						hx-post={ fmt.Sprintf("/deployments/%d/steps/%d/retry", deployment.ID, stepIndex) }
-						hx-confirm={ fmt.Sprintf("Retry Step %d (%s) using the original immutable release snapshot, variables, and pins? Original logs remain unchanged.", stepIndex+1, stepName) }
+						hx-confirm={ fmt.Sprintf("Retry Step %d (%s) and continue any following scheduled steps using the original immutable release snapshot, variables, and pins? Earlier steps stay skipped and original logs remain unchanged.", stepIndex+1, stepName) }
 						hx-disable-elt
 						data-toast-success="Step retry started"
 						data-toast-error="Cannot retry step"

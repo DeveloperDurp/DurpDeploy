@@ -46,9 +46,10 @@ type deploymentStepRetryResponse struct {
 
 // swagger:route POST /deployments/{id}/steps/{stepIndex}/retry deployments retryDeploymentStep
 //
-// Retry a single failed deployment step or failed remote agent target without
-// rerunning earlier successful steps. Creates a linked child deployment using
-// the source deployment's immutable execution inputs.
+// Retry a failed deployment step and continue any following scheduled steps
+// without rerunning earlier successful steps. Requests that specify agent_id
+// retry only that failed remote agent target. Creates a linked child deployment
+// using the source deployment's immutable execution inputs.
 //
 //	Consumes:
 //	- application/json
