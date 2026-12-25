@@ -122,10 +122,14 @@ func checkProjectPanelBrowser(
    .find(el => el.querySelector('[data-project-environment-name]')?.textContent === %q);
  if (!card || !card.innerText.includes('own-success') || !card.innerText.includes('own-attempt') ||
  card.textContent.includes('No successful deploys') || card.textContent.includes('foreign-version')) return false;
+ const attemptLink = card.querySelector('a.project-env-version');
+ const liveLink = card.querySelector('.project-env-footer a[href]');
  const indicator = card.querySelector('[data-project-status-indicator="failed"]');
  const timeEl = card.querySelector('time[data-project-deployment-time]');
  const visibleText = card.innerText.toLowerCase();
- return !card.querySelector('span.w-2') &&
+ return attemptLink?.getAttribute('href') === %q &&
+ liveLink?.getAttribute('href') === %q &&
+ !card.querySelector('span.w-2') &&
  card.dataset.projectDeploymentStatus === 'failed' &&
  card.dataset.statusTone === 'error' &&
  !!indicator?.querySelector('svg') &&
@@ -133,9 +137,13 @@ func checkProjectPanelBrowser(
  !!timeEl?.getAttribute('datetime') &&
  timeEl.innerText.trim().length > 0 &&
  document.documentElement.scrollWidth <= innerWidth;
-})()`, f.environment.Name))) != "true" {
+})()`,
+		f.environment.Name,
+		fmt.Sprintf("/projects/%d/deployments/%d", f.project.ID, p.attempt.ID),
+		fmt.Sprintf("/projects/%d/deployments/%d", f.project.ID, p.success.ID),
+	))) != "true" {
 		t.Fatal(
-			"project detail must show visual status card, live release, and deployment time without history dots or visible failed text",
+			"project detail must show visual status card, project-scoped deployment links, live release, and deployment time without history dots or visible failed text",
 		)
 	}
 	b.screenshot(
@@ -147,6 +155,44 @@ func checkProjectPanelBrowser(
 			width,
 		),
 	)
+	if lifecycleID != 0 && role == "deployer" && width == 1280 {
+		attemptPath := fmt.Sprintf(
+			"/projects/%d/deployments/%d",
+			f.project.ID,
+			p.attempt.ID,
+		)
+		livePath := fmt.Sprintf(
+			"/projects/%d/deployments/%d",
+			f.project.ID,
+			p.success.ID,
+		)
+		b.evaluate(t, fmt.Sprintf(`(() => {
+ const card = [...document.querySelectorAll('#project-detail [data-project-environment-cards] > li')]
+   .find(el => el.querySelector('[data-project-environment-name]')?.textContent === %q);
+ card.querySelector('a.project-env-version').click();
+ return true;
+})()`, f.environment.Name))
+		b.wait(t, fmt.Sprintf(
+			`location.pathname === %q && !!document.querySelector('[data-project-subnav]')`,
+			attemptPath,
+		))
+		b.screenshot(t, "project-panel-attempt-deployment-1280")
+		b.navigateBackTest(
+			t,
+			fmt.Sprintf("%s/projects/%d", f.baseURL, f.project.ID),
+		)
+		b.evaluate(t, fmt.Sprintf(`(() => {
+ const card = [...document.querySelectorAll('#project-detail [data-project-environment-cards] > li')]
+   .find(el => el.querySelector('[data-project-environment-name]')?.textContent === %q);
+ card.querySelector('.project-env-footer a[href]').click();
+ return true;
+})()`, f.environment.Name))
+		b.wait(t, fmt.Sprintf(
+			`location.pathname === %q && !!document.querySelector('[data-project-subnav]')`,
+			livePath,
+		))
+		b.screenshot(t, "project-panel-live-deployment-1280")
+	}
 }
 
 func TestProjectPanelLastDeploymentVisualBrowserE2E(t *testing.T) {

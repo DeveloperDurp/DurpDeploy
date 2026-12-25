@@ -191,14 +191,14 @@ templ LifecyclePanelSection(project db.Project, panel LifecyclePanel) {
 			}
 			<ol class="project-env-list" role="list" data-project-environment-cards>
 				for i, s := range panel.Stages {
-					@LifecycleStageCard(i, s, panel.Lifecycle.ID != 0)
+					@LifecycleStageCard(project.ID, i, s, panel.Lifecycle.ID != 0)
 				}
 			</ol>
 		}
 	</div>
 }
 
-templ LifecycleStageCard(index int, s LifecyclePanelStage, hasLifecycle bool) {
+templ LifecycleStageCard(projectID int64, index int, s LifecyclePanelStage, hasLifecycle bool) {
 	{{
 		status := projectStageStatus(s)
 		tone := projectStageStatusTone(status)
@@ -230,7 +230,7 @@ templ LifecycleStageCard(index int, s LifecyclePanelStage, hasLifecycle bool) {
 					if s.LatestAttempt != nil {
 						<div class="flex flex-wrap items-center gap-1.5 max-w-full">
 							<a
-								href={ templ.SafeURL(fmt.Sprintf("/deployments/%d", s.LatestAttempt.ID)) }
+								href={ templ.SafeURL(deploymentDetailURL(projectID, s.LatestAttempt.ID)) }
 								class="project-env-version font-mono font-bold max-w-full break-all"
 								title={ fmt.Sprintf("Deployment #%d · %s", s.LatestAttempt.ID, label) }
 							>{ s.AttemptVersion }</a>
@@ -261,7 +261,7 @@ templ LifecycleStageCard(index int, s LifecyclePanelStage, hasLifecycle bool) {
 								<svg class="w-3.5 h-3.5 text-success shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 13l4 4L19 7"></path></svg>
 								<span class="text-sm text-base-content font-semibold">Live</span>
 								<a
-									href={ templ.SafeURL(fmt.Sprintf("/deployments/%d", s.LatestDeployment.ID)) }
+									href={ templ.SafeURL(deploymentDetailURL(projectID, s.LatestDeployment.ID)) }
 									class="font-mono text-sm font-bold text-success link link-hover break-all"
 								>{ s.LatestVersion }</a>
 								if s.LatestDeployment.Forced == 1 {
