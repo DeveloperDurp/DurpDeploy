@@ -39,7 +39,9 @@ try {
                 if (-not $response.Headers.Location -or $redirect -eq 5) {
                     throw 'Invalid redirect'
                 }
-                $target = [uri]::new($target, $response.Headers.Location)
+                # PowerShell 7.4.2 can fail to combine two Uri objects when
+                # an absolute Location has a port and no trailing slash.
+                $target = [uri]::new($target, $response.Headers.Location.OriginalString)
                 continue
             }
             if ($status -lt 200 -or $status -ge 300) {

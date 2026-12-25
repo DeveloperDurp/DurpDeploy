@@ -74,6 +74,7 @@ func artifactHTTPSFixture(
 	var mu sync.RWMutex
 	contents := "package"
 	credential := "artifact-secret"
+	var redirectURL string
 	srv := httptest.NewUnstartedServer(
 		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			mu.RLock()
@@ -82,6 +83,10 @@ func artifactHTTPSFixture(
 			mu.RUnlock()
 			if r.Header.Get("Authorization") != "Bearer "+expectedCredential {
 				w.WriteHeader(401)
+				return
+			}
+			if r.URL.Path == "/library-redirect" {
+				http.Redirect(w, r, redirectURL, http.StatusFound)
 				return
 			}
 			serveArtifactFixtureResponse(t, w, r, text)
@@ -94,6 +99,11 @@ func artifactHTTPSFixture(
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Use the fixture's absolute URL with a port and no trailing slash.
+	redirectURL = libraryContainerURL(
+		t,
+		"https://"+srv.Listener.Addr().String(),
+	)
 	srv.TLS = &tls.Config{
 		Certificates: []tls.Certificate{
 			{Certificate: [][]byte{der}, PrivateKey: key},

@@ -104,7 +104,7 @@ func checkLibraryLanguageContainers(t *testing.T, suffix, image string) {
 	values := map[string]string{
 		"ARTIFACT_URL": libraryContainerURL(
 			t,
-			upstream,
+			upstream+"/library-redirect",
 		), "ARTIFACT_TOKEN": "artifact-secret",
 		"INSTALL_PATH": "/tmp/installed-app", "SERVICE_NAME": "example.service",
 		"HEALTH_URL": libraryContainerURL(
@@ -121,10 +121,9 @@ func checkLibraryLanguageContainers(t *testing.T, suffix, image string) {
 	prefix := libraryRuntimePrefix(suffix)
 	order := 0
 	for _, slug := range []string{"linux-service", "compose-application"} {
-		entry, err := repository.GetLibraryTemplate(slug + "-" + suffix)
-		if err != nil {
-			t.Fatal(err)
-		}
+		var entry repository.LibraryTemplate
+		path := "/api/v1/template-library/" + slug + "-" + suffix
+		decodeStepLogTest(t, f.api(t, "GET", path, nil, 200), &entry)
 		for _, step := range entry.Snapshot.Steps {
 			order++
 			f.api(t, "POST", f.base()+"/steps", map[string]any{
