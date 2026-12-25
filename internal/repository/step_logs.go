@@ -50,12 +50,9 @@ func (r *Repository) FinishRemoteStepWithLogs(
 		ctx,
 		identity.DeploymentID,
 		func(ctx context.Context, q *db.Queries) error {
-			locked, err := q.LockDeploymentLogStream(ctx, identity.DeploymentID)
+			err := lockDeploymentLogStream(ctx, q, identity.DeploymentID)
 			if err != nil {
 				return err
-			}
-			if locked != 1 {
-				return sql.ErrNoRows
 			}
 			if state == "cancelled" {
 				_, handled, err = acknowledgeRemoteStepCancellation(
@@ -109,12 +106,9 @@ func (r *Repository) FinishRemoteDeploymentWithLogs(
 		func(ctx context.Context, q *db.Queries) error {
 			inserted = nil
 			result = RemoteTerminalResult{}
-			locked, err := q.LockDeploymentLogStream(ctx, identity.DeploymentID)
+			err := lockDeploymentLogStream(ctx, q, identity.DeploymentID)
 			if err != nil {
 				return err
-			}
-			if locked != 1 {
-				return sql.ErrNoRows
 			}
 			dep, err = q.GetDeployment(ctx, identity.DeploymentID)
 			if err != nil {

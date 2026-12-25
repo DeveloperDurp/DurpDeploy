@@ -88,11 +88,7 @@ func (s *Server) Logs(w http.ResponseWriter, r *http.Request) {
 	if !writeLifecycleStatus(w, err) {
 		return
 	}
-	if s.broker != nil {
-		for _, log := range inserted {
-			s.broker.Broadcast(deploymentID, log.Line)
-		}
-	}
+	s.broadcastLogs(deploymentID, inserted)
 	w.WriteHeader(http.StatusNoContent)
 }
 

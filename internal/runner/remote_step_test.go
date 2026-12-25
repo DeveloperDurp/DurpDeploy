@@ -26,13 +26,34 @@ func seedAgentWithInterpreter(
 	agentID, interpreter string,
 ) {
 	t.Helper()
+	seedAgentWithProtocol(
+		t,
+		repo,
+		environmentID,
+		agentID,
+		interpreter,
+		"agent/2",
+	)
+}
+
+func seedAgentWithProtocol(
+	t *testing.T,
+	repo *repository.Repository,
+	environmentID int64,
+	agentID, interpreter, protocol string,
+) {
+	t.Helper()
 	ctx := t.Context()
 	fingerprint := strings.Repeat(agentID[len(agentID)-1:], 64)
+	var proto sql.NullString
+	if protocol != "" {
+		proto = sql.NullString{String: protocol, Valid: true}
+	}
 	if _, err := repo.DB.ExecContext(ctx, `INSERT INTO agents(
 		id,name,endpoint,status,certificate_pem,certificate_fingerprint,
 		encrypted_identity,agent_protocol)
-		VALUES(?,?,?,'active','certificate',?,'identity','agent/2')`,
-		agentID, agentID, "https://agent.invalid", fingerprint,
+		VALUES(?,?,?,'active','certificate',?,'identity',?)`,
+		agentID, agentID, "https://agent.invalid", fingerprint, proto,
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -342,41 +363,7 @@ func TestRunnerWaitsForEveryRemoteAgentBeforeContinuing(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, agentID := range []string{"agent-a", "agent-b"} {
-		fingerprint := strings.Repeat(string(agentID[len(agentID)-1]), 64)
-		if _, err := repo.DB.ExecContext(ctx, `
-INSERT INTO agents(
-    id,name,endpoint,status,certificate_pem,certificate_fingerprint,
-    encrypted_identity
-) VALUES(?,?,?,'active','certificate',?,'identity')`,
-			agentID, agentID, "https://agent.invalid", fingerprint,
-		); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := repo.DB.ExecContext(ctx, `
-INSERT INTO agent_pairings(
-    agent_id,pairing_code_hash,agent_public_identity,agent_pin,
-    server_public_identity,server_pin,encrypted_identity,state,expires_at,paired_at
-) VALUES(?,?,'public',?,'server-public',?,'identity',
-    'paired',9999999999,1)`,
-			agentID, bytes.Repeat([]byte(agentID[len(agentID)-1:]), 32),
-			fingerprint, fingerprint,
-		); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := repo.DB.ExecContext(
-			ctx,
-			"INSERT INTO agent_labels(agent_id,label) VALUES(?,'linux')",
-			agentID,
-		); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := repo.DB.ExecContext(ctx, `
-INSERT INTO agent_environment_labels(agent_id,environment_id) VALUES(?,?)`,
-			agentID, environment.ID,
-		); err != nil {
-			t.Fatal(err)
-		}
-		addAgentInterpreter(t, repo, agentID, "bash")
+		seedAgentWithProtocol(t, repo, environment.ID, agentID, "bash", "")
 	}
 	marker := filepath.Join(t.TempDir(), "order.txt")
 	t.Setenv("PODMAN_MARKER", marker)
@@ -511,39 +498,7 @@ func TestRunnerRequestsCancellationBeforeTimeoutFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, agentID := range []string{"a", "b"} {
-		fingerprint := strings.Repeat(agentID[len(agentID)-1:], 64)
-		if _, err := repo.DB.ExecContext(ctx, `INSERT INTO agents(
-			id,name,endpoint,status,certificate_pem,certificate_fingerprint,
-			encrypted_identity)
-			VALUES(?,?,?,'active','certificate',?,'identity')`,
-			agentID, agentID, "https://agent.invalid", fingerprint,
-		); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := repo.DB.ExecContext(ctx, `INSERT INTO agent_pairings(
-			agent_id,pairing_code_hash,agent_public_identity,agent_pin,
-			server_public_identity,server_pin,encrypted_identity,state,
-			expires_at,paired_at)
-			VALUES(?,?,'public',?,'server-public',?,'identity','paired',
-			9999999999,1)`, agentID, bytes.Repeat([]byte(agentID), 32),
-			fingerprint, fingerprint,
-		); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := repo.DB.ExecContext(
-			ctx,
-			"INSERT INTO agent_labels(agent_id,label) VALUES(?,'linux')",
-			agentID,
-		); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := repo.DB.ExecContext(ctx,
-			`INSERT INTO agent_environment_labels(agent_id,environment_id)
-			 VALUES(?,?)`, agentID, environment.ID,
-		); err != nil {
-			t.Fatal(err)
-		}
-		addAgentInterpreter(t, repo, agentID, "bash")
+		seedAgentWithProtocol(t, repo, environment.ID, agentID, "bash", "")
 	}
 	steps, err := json.Marshal([]map[string]any{{
 		"name": "remote", "script_body": "echo remote",

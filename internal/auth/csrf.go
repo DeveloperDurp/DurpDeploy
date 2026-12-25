@@ -111,12 +111,16 @@ func viewerSecurityWrite(path string) bool {
 // "danger"|"warning"|...,"message": "..."}) and documented in
 // static/js/app.js; pulling in handler.toast just to reuse a 5-line
 // helper would create a cycle.
-func blockViewerWrite(w http.ResponseWriter, r *http.Request) {
+func writeForbiddenOrToast(
+	w http.ResponseWriter,
+	r *http.Request,
+	message, htmlBody string,
+) {
 	if r.Header.Get("HX-Request") == "true" {
 		event := map[string]map[string]string{
 			"makeToast": {
 				"level":   "danger",
-				"message": viewerWriteBlockMessage,
+				"message": message,
 			},
 		}
 		data, _ := json.Marshal(event)
@@ -126,11 +130,13 @@ func blockViewerWrite(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
-	// Non-HTMX: render a standalone 403 page with the shared Back behavior.
-	// Most viewers never hit this path because CanWrite hides write controls.
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusForbidden)
-	_, _ = w.Write([]byte(viewerForbiddenHTML))
+	_, _ = w.Write([]byte(htmlBody))
+}
+
+func blockViewerWrite(w http.ResponseWriter, r *http.Request) {
+	writeForbiddenOrToast(w, r, viewerWriteBlockMessage, viewerForbiddenHTML)
 }
 
 const viewerForbiddenHTML = `<!DOCTYPE html>
@@ -164,23 +170,12 @@ a:hover { text-decoration: underline; }
 // package can't import views/pages without a cycle — so this mirrors
 // viewerForbiddenHTML's inline-HTML approach.
 func RenderUnauthorized(w http.ResponseWriter, r *http.Request) {
-	if r.Header.Get("HX-Request") == "true" {
-		event := map[string]map[string]string{
-			"makeToast": {
-				"level":   "danger",
-				"message": permissionDeniedMessage(r),
-			},
-		}
-		data, _ := json.Marshal(event)
-		w.Header().Set("HX-Trigger", string(data))
-		w.Header().Set("HX-Reswap", "none")
-		w.Header().Set("HX-Push-Url", "false")
-		w.WriteHeader(http.StatusOK)
-		return
-	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(http.StatusForbidden)
-	_, _ = w.Write([]byte(permissionDeniedHTML(r)))
+	writeForbiddenOrToast(
+		w,
+		r,
+		permissionDeniedMessage(r),
+		permissionDeniedHTML(r),
+	)
 }
 
 const unauthorizedMessage = "You don't have access to this"

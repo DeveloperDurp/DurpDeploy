@@ -134,14 +134,9 @@ func pollWithResourcePolicy(
 	values []string,
 ) *http.Response {
 	t.Helper()
-	request, err := http.NewRequestWithContext(t.Context(), http.MethodPost,
-		f.server.URL+agentproto.PollPath, strings.NewReader(pollBody))
-	require.NoError(t, err)
-	request.Header.Set("Content-Type", "application/json")
+	headers := http.Header{}
 	for _, value := range values {
-		request.Header.Add(resourcepolicy.CapabilityHeader, value)
+		headers.Add(resourcepolicy.CapabilityHeader, value)
 	}
-	response, err := f.client.Do(request)
-	require.NoError(t, err)
-	return response
+	return postAgent(t, f, agentproto.PollPath, pollBody, headers)
 }

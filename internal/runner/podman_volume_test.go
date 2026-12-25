@@ -195,17 +195,9 @@ func TestNativePodmanStageRequiresMatchingCreateReceipt(t *testing.T) {
 		{"upstream error", http.StatusInternalServerError, true, true},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "podman.sock")
-			socket, err := net.Listen("unix", path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			endpoint := containerEndpoint{
-				kind: "podman", namespace: "test",
-				podmanAPI: newPodmanAPIClient(path),
-			}
-			server := &http.Server{
-				Handler: http.HandlerFunc(
+			endpoint := serveTestPodmanSocket(
+				t,
+				http.HandlerFunc(
 					func(w http.ResponseWriter, r *http.Request) {
 						if r.Method != http.MethodPost ||
 							r.URL.Path != "/v5.0.0/libpod/volumes/create" {
@@ -225,9 +217,7 @@ func TestNativePodmanStageRequiresMatchingCreateReceipt(t *testing.T) {
 						_ = json.NewEncoder(w).Encode(volume)
 					},
 				),
-			}
-			go func() { _ = server.Serve(socket) }()
-			t.Cleanup(func() { _ = server.Close() })
+			)
 			handled, err := endpoint.createPodmanStage(
 				t.Context(), "owned-volume", "size=4096,nr_inodes=32",
 			)
@@ -281,36 +271,29 @@ func TestKeeperStageUsesRuntimeClientWithoutNativeCreateIntent(t *testing.T) {
 }
 
 func TestLivePodmanVolumeCleanupRejectsForeignOwner(t *testing.T) {
-	socketPath := filepath.Join(t.TempDir(), "podman.sock")
-	listener, err := net.Listen("unix", socketPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	server := &http.Server{Handler: http.HandlerFunc(
-		func(w http.ResponseWriter, req *http.Request) {
-			if req.Method != http.MethodGet {
-				t.Errorf(
-					"cleanup attempted to remove foreign volume: %s",
-					req.Method,
-				)
-				w.WriteHeader(http.StatusNoContent)
-				return
-			}
-			_ = json.NewEncoder(w).Encode(podmanVolume{
-				Name: "stage",
-				Labels: map[string]string{
-					"io.durpdeploy.namespace": "podman:other",
-					"io.durpdeploy.artifact":  "true",
-				},
-			})
-		},
-	)}
-	go func() { _ = server.Serve(listener) }()
-	t.Cleanup(func() { _ = server.Close() })
-	endpoint := containerEndpoint{
-		kind: "podman", namespace: "owned", url: "unix://" + socketPath,
-		podmanAPI: newPodmanAPIClient(socketPath),
-	}
+	endpoint := serveTestPodmanSocket(
+		t,
+		http.HandlerFunc(
+			func(w http.ResponseWriter, req *http.Request) {
+				if req.Method != http.MethodGet {
+					t.Errorf(
+						"cleanup attempted to remove foreign volume: %s",
+						req.Method,
+					)
+					w.WriteHeader(http.StatusNoContent)
+					return
+				}
+				_ = json.NewEncoder(w).Encode(podmanVolume{
+					Name: "stage",
+					Labels: map[string]string{
+						"io.durpdeploy.namespace": "podman:other",
+						"io.durpdeploy.artifact":  "true",
+					},
+				})
+			},
+		),
+	)
+	endpoint.namespace = "owned"
 	if err := endpoint.removeStageVolume(t.Context(), "stage"); err == nil {
 		t.Fatal("cleanup accepted a foreign staging volume")
 	}
@@ -390,13 +373,9 @@ func TestSocketAttemptRequiresTerminalExitReceipt(t *testing.T) {
 		{`{"Status":"stopping"}`, "0", true},
 	} {
 		t.Run(scenario.state, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "podman.sock")
-			listener, err := net.Listen("unix", path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			srv := &http.Server{
-				Handler: http.HandlerFunc(
+			endpoint := serveTestPodmanSocket(
+				t,
+				http.HandlerFunc(
 					func(w http.ResponseWriter, r *http.Request) {
 						if r.Method == http.MethodPost && scenario.wait != "" &&
 							r.URL.Path == "/v5.0.0/libpod/containers/attempt/wait" {
@@ -413,10 +392,7 @@ func TestSocketAttemptRequiresTerminalExitReceipt(t *testing.T) {
 						)
 					},
 				),
-			}
-			go func() { _ = srv.Serve(listener) }()
-			t.Cleanup(func() { _ = srv.Close() })
-			endpoint := containerEndpoint{podmanAPI: newPodmanAPIClient(path)}
+			)
 			if err := endpoint.checkPodmanExit(
 				t.Context(),
 				"attempt",

@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -364,26 +365,12 @@ func (r *Repository) validatePinnedRunbookGrants(
 }
 
 func compareRunbookGrants(a, b TokenRunbookGrant) int {
-	switch {
-	case a.ProjectID != b.ProjectID:
-		return cmpInt64(a.ProjectID, b.ProjectID)
-	case a.EnvironmentID != b.EnvironmentID:
-		return cmpInt64(a.EnvironmentID, b.EnvironmentID)
-	case a.RunbookID != b.RunbookID:
-		return cmpInt64(a.RunbookID, b.RunbookID)
-	default:
-		return cmpInt64(a.VersionID, b.VersionID)
-	}
-}
-
-func cmpInt64(a, b int64) int {
-	if a < b {
-		return -1
-	}
-	if a > b {
-		return 1
-	}
-	return 0
+	return cmp.Or(
+		cmp.Compare(a.ProjectID, b.ProjectID),
+		cmp.Compare(a.EnvironmentID, b.EnvironmentID),
+		cmp.Compare(a.RunbookID, b.RunbookID),
+		cmp.Compare(a.VersionID, b.VersionID),
+	)
 }
 
 func (r *Repository) validateProjectEnvironmentEligibility(

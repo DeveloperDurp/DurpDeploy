@@ -72,18 +72,13 @@ func (r *Repository) saveCredentialRotationTx(ctx context.Context,
 	q *db.Queries, lifecycle bool, kind string,
 	params db.UpdateProjectCredentialRotationParams, replacement string,
 ) (CredentialRotationResult, error) {
-	var locked int64
-	var err error
-	if lifecycle {
-		locked, err = q.LockLifecycle(ctx, params.OwnerID)
-	} else {
-		locked, err = q.LockProject(ctx, params.OwnerID)
-	}
-	if err != nil {
+	if err := lockCredentialOwner(
+		ctx,
+		q,
+		params.OwnerID,
+		lifecycle,
+	); err != nil {
 		return CredentialRotationResult{}, err
-	}
-	if locked == 0 {
-		return CredentialRotationResult{}, sql.ErrNoRows
 	}
 	params.RotatedAt = time.Now().Unix()
 	switch kind {
