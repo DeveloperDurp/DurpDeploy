@@ -108,9 +108,7 @@ func TestListDashboardDeployments(t *testing.T) {
 	}
 
 	// Nothing exists: both sections empty.
-	if len(attention) != 0 {
-		t.Fatalf("empty rows = %v", attention)
-	}
+	want(nil)
 	next("running")
 	next("failed")
 	// Reserving the next rollout stage does not resolve a failure.

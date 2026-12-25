@@ -1538,9 +1538,8 @@ echo "  Release snapshot secret masked: OK"
 
 # A deployment using the masked round-trip still resolves the real
 # value: metadata-only update keeps it, the deploy substitutes it into
-# the step environment, and the log scrubber redacts it. The secret is
-# written in two halves so the scrubber must stitch the literal across
-# chunk boundaries; the live ndjson read below catches a regression.
+# the step environment, and the log scrubber redacts it. The live ndjson
+# read below catches a regression if the literal leaks unredacted.
 SECRET_MASKED_STEP=$(api_post \
     "{\"name\":\"echo-secret\",\"script_body\":\"echo secret=\u0024E2E_SECRET\",\"container_image\":\"$BASH_IMAGE\",\"variable_names\":[\"E2E_SECRET\"]}" \
     "$BASE/api/v1/projects/$API_PROJECT_ID/steps")

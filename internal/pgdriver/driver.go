@@ -24,9 +24,10 @@ func (wrappedDriver) Open(name string) (driver.Conn, error) {
 	return &wrappedConn{conn}, nil
 }
 
-// wrappedConn embeds driver.Conn so unrelated optional interfaces (e.g.
-// driver.Pinger, driver.SessionResetter) implemented by pgx's connection
-// keep working unmodified; only the query-executing methods are overridden.
+// wrappedConn embeds driver.Conn and overrides the query-executing methods.
+// Optional interfaces implemented only by the underlying pgx connection (e.g.
+// driver.Pinger, driver.SessionResetter) are not promoted unless explicitly
+// forwarded by methods on wrappedConn.
 type wrappedConn struct {
 	driver.Conn
 }

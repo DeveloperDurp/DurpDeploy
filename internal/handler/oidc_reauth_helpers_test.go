@@ -100,9 +100,9 @@ func beginOIDCReauth(
 	if err != nil {
 		t.Fatalf("parse OIDC reauthentication callback URL: %v", err)
 	}
-	callbackServer := httptest.NewServer(auth.AuthMiddleware(h.repo)(
+	callbackServer := httptest.NewServer(
 		http.HandlerFunc(h.authHandler.LoginOIDCCallbackGet),
-	))
+	)
 	t.Cleanup(callbackServer.Close)
 	return oidcReauthFlow{
 		fixture:           fixture,

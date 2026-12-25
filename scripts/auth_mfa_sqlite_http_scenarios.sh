@@ -200,7 +200,7 @@ PY
     auth_mfa_form_request "$user_jar" POST /settings/security/totp/confirm \
         "csrf_token=$(auth_mfa_urlencode "$enrollment_csrf")&challenge_token=$(auth_mfa_urlencode "$challenge_token")&challenge_csrf=$(auth_mfa_urlencode "$challenge_csrf")&code=$(auth_mfa_urlencode "$MATRIX_TOTP_CODE")"
     auth_mfa_assert_status 200
-    recovery_count=$(grep -o 'recovery-code' "$AUTH_MFA_HTTP_BODY" | wc -l)
+    recovery_count=$({ grep -o 'recovery-code' "$AUTH_MFA_HTTP_BODY" || true; } | wc -l)
     [[ $recovery_count == 10 ]] || auth_mfa_fail "TOTP enrollment did not create ten recovery codes"
     MATRIX_RECOVERY_CODE=$(python3 - "$AUTH_MFA_HTTP_BODY" <<'PY'
 import re

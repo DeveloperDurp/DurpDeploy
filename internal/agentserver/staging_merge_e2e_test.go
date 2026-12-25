@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"durpdeploy/internal/db"
@@ -112,7 +113,7 @@ func injectStagingMergeResult(
 func TestDeploymentStagingMergeBudgetAPIE2E(t *testing.T) {
 	for _, scenario := range []string{"bytes", "entries", "outputs"} {
 		t.Run(scenario, func(t *testing.T) {
-			var repo *repository.Repository
+			var repo atomic.Pointer[repository.Repository]
 			var once sync.Once
 			var injectionErr error
 			s := newStagingE2EWithTransfers(
@@ -125,7 +126,7 @@ func TestDeploymentStagingMergeBudgetAPIE2E(t *testing.T) {
 								once.Do(func() {
 									injectionErr = injectStagingMergeResult(
 										r,
-										repo,
+										repo.Load(),
 										scenario,
 									)
 								})
@@ -140,7 +141,7 @@ func TestDeploymentStagingMergeBudgetAPIE2E(t *testing.T) {
 					)
 				},
 			)
-			repo = s.f.repo
+			repo.Store(s.f.repo)
 			var project, environment, release, deployment struct{ ID int64 }
 			decode := func(data []byte, into any) {
 				t.Helper()

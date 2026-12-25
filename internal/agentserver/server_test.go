@@ -90,6 +90,25 @@ func buildAgentFixture(
 	settings ...config.Config,
 ) agentFixture {
 	t.Helper()
+	return buildAgentFixtureWithWrap(
+		t,
+		conn,
+		interval,
+		requestStarted,
+		nil,
+		settings...,
+	)
+}
+
+func buildAgentFixtureWithWrap(
+	t *testing.T,
+	conn *sql.DB,
+	interval time.Duration,
+	requestStarted func(*http.Request),
+	wrap func(http.Handler) http.Handler,
+	settings ...config.Config,
+) agentFixture {
+	t.Helper()
 	repo := repository.New(conn)
 	if len(settings) > 0 {
 		repo = repository.NewConfigured(conn, settings[0])
@@ -166,6 +185,9 @@ func buildAgentFixture(
 				agents.Poll(w, r)
 			}),
 		)
+	}
+	if wrap != nil {
+		handler = wrap(handler)
 	}
 	srv := httptest.NewUnstartedServer(handler)
 	srv.TLS = agents.TLSConfig(context.Background())

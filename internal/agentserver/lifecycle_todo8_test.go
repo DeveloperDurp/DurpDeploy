@@ -61,20 +61,46 @@ func verifyDuplicateHeartbeatTimestamps(t *testing.T) {
 	}
 	path := strings.ReplaceAll(agentproto.HeartbeatPath, "{id}", "1")
 	body := `{"protocol":"agent/1","claim_token":"claim-one"}`
-	for range 2 {
-		response := postAgent(t, fixture, path, body)
-		if response.StatusCode != http.StatusOK {
-			t.Fatalf("heartbeat status=%d", response.StatusCode)
-		}
+	firstHB := postAgent(t, fixture, path, body)
+	if firstHB.StatusCode != http.StatusOK {
+		t.Fatalf("first heartbeat status=%d", firstHB.StatusCode)
+	}
+	before, err := fixture.repo.Queries.GetRemoteDeploymentClaim(
+		t.Context(),
+		1,
+	)
+	if err != nil || !before.StartedAt.Valid || !before.LastHeartbeatAt.Valid {
+		t.Fatalf(
+			"invalid pre-duplicate claim timestamps: %+v err=%v",
+			before,
+			err,
+		)
+	}
+	expectedStart := before.StartedAt.Int64 - 60
+	expectedHeartbeat := before.LastHeartbeatAt.Int64 - 30
+	if _, err := fixture.repo.DB.ExecContext(
+		t.Context(),
+		`UPDATE remote_deployment_claims SET started_at = ?, last_heartbeat_at = ? WHERE deployment_id = 1`,
+		expectedStart,
+		expectedHeartbeat,
+	); err != nil {
+		t.Fatal(err)
+	}
+	secondHB := postAgent(t, fixture, path, body)
+	if secondHB.StatusCode != http.StatusOK {
+		t.Fatalf("duplicate heartbeat status=%d", secondHB.StatusCode)
 	}
 	claim, err := fixture.repo.Queries.GetRemoteDeploymentClaim(
 		t.Context(),
 		1,
 	)
-	if err != nil || claim.StartedAt != claim.LastHeartbeatAt &&
-		claim.StartedAt.Int64 > claim.LastHeartbeatAt.Int64 {
+	if err != nil || !claim.StartedAt.Valid || !claim.LastHeartbeatAt.Valid ||
+		claim.StartedAt.Int64 != expectedStart ||
+		claim.LastHeartbeatAt.Int64 <= expectedHeartbeat {
 		t.Fatalf(
-			"heartbeat reset lifecycle timestamps: %+v err=%v",
+			"heartbeat timestamps invalid: want start=%d hb>%d, got %+v err=%v",
+			expectedStart,
+			expectedHeartbeat,
 			claim,
 			err,
 		)

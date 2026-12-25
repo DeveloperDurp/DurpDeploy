@@ -14,7 +14,9 @@ cleanup() {
     fi
     return "$exit_code"
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 result() {
     local state=$1 detail=${2:-}

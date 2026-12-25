@@ -90,6 +90,7 @@ func TestPollResourcePolicyAcknowledgesClaim(t *testing.T) {
 					headers = []string{advertisement}
 				}
 				response := pollWithResourcePolicy(t, f, headers)
+				defer response.Body.Close()
 				require.Equal(t, http.StatusOK, response.StatusCode)
 				require.Equal(
 					t,

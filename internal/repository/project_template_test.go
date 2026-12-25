@@ -275,16 +275,29 @@ func (f projectTemplateBackendFixture) checkCopiedVariables(
 	if err != nil {
 		t.Fatal(err)
 	}
+	if len(values) == 0 {
+		t.Fatal("expected copied variables")
+	}
+	var sawSecret, sawPlain bool
 	for _, v := range values {
 		if v.Name == "SECRET_VALUE" && v.IsCredential != 1 {
 			t.Fatal("credential classification was not copied")
 		}
-		if v.Secret != 0 && v.Value.String != "fresh-secret-value" {
-			t.Fatal("secret was not replaced")
+		if v.Secret != 0 {
+			sawSecret = true
+			if v.Value.String != "fresh-secret-value" {
+				t.Fatal("secret was not replaced")
+			}
+		} else {
+			sawPlain = true
+			if v.Value.String != "copied-default" {
+				t.Fatal("non-secret default was not copied")
+			}
 		}
-		if v.Secret == 0 && v.Value.String != "copied-default" {
-			t.Fatal("non-secret default was not copied")
-		}
+	}
+	if !sawSecret || !sawPlain {
+		t.Fatalf("missing variable kinds: secret=%v plain=%v",
+			sawSecret, sawPlain)
 	}
 }
 

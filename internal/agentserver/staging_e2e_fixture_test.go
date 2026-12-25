@@ -94,7 +94,7 @@ func newStagingE2EConfigured(
 		settings = append(settings, captured)
 	}
 	conn := sqlitefixture.Open(t, filepath.Join(t.TempDir(), "stage.db"), "")
-	f := buildAgentFixture(t, conn, 0, nil, settings...)
+	f := buildAgentFixtureWithWrap(t, conn, 0, nil, config.wrap, settings...)
 	box, err := secret.NewBox(make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
@@ -159,9 +159,6 @@ func newStagingE2EConfigured(
 	s := &stagingE2E{
 		f: f, app: app, token: token, notifications: notifications,
 		agentLogs: make(map[string]string),
-	}
-	if config.wrap != nil {
-		f.server.Config.Handler = config.wrap(f.server.Config.Handler)
 	}
 	s.startStagingAgents(t, binary, config.agentEnv)
 	return s

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -36,7 +37,7 @@ func TestDeploymentStagingAdmissionAPIE2E(t *testing.T) {
 
 func testDeploymentStagingAdmission(t *testing.T, action string) {
 	t.Helper()
-	var repo *repository.Repository
+	var repo atomic.Pointer[repository.Repository]
 	var once sync.Once
 	var permitMu sync.Mutex
 	var permits []func()
@@ -65,7 +66,11 @@ func testDeploymentStagingAdmission(t *testing.T, action string) {
 					once.Do(func() {
 						permitMu.Lock()
 						defer permitMu.Unlock()
-						permits = occupyStagingAdmissionPermits(t, repo, action)
+						permits = occupyStagingAdmissionPermits(
+							t,
+							repo.Load(),
+							action,
+						)
 					})
 					response := &stagingAdmissionResponse{
 						ResponseWriter: w,
@@ -81,7 +86,7 @@ func testDeploymentStagingAdmission(t *testing.T, action string) {
 			)
 		},
 	)
-	repo = s.f.repo
+	repo.Store(s.f.repo)
 	t.Cleanup(releasePermits)
 	var project, environment, release, deployment struct{ ID int64 }
 	decode := func(data []byte, into any) {

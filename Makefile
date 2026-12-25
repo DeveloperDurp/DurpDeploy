@@ -389,7 +389,7 @@ golines-check:
 
 clean:
 	rm -f $(BINARY_NAME)
-	rm -f *_templ.go
+	find . -name '*_templ.go' -delete
 	-podman rm -f $(DEV_POSTGRES_CONTAINER) $(DEV_MSSQL_CONTAINER)
 
 # Go unit/integration tests (mirrors CI's exact command).

@@ -968,7 +968,7 @@ func TestNewDeploymentPage_ReleaseAwareGateState(t *testing.T) {
 	if resp2 != 303 {
 		t.Fatalf("dev deploy got %d, want 303", resp2)
 	}
-	h.waitForDeploymentToSucceed(proj.ID, v1.ID, dev.ID)
+	h.waitForDeploymentToSucceed(v1.ID, dev.ID)
 
 	resp, err = h.authedClient().Get(
 		fmt.Sprintf(
@@ -1051,8 +1051,9 @@ func (h *projectHarness) postDeployRelease(
 }
 
 func (h *projectHarness) waitForDeploymentToSucceed(
-	projectID, releaseID, envID int64,
+	releaseID, envID int64,
 ) {
+	h.t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		dep, err := h.repo.Queries.GetLatestSuccessfulDeploymentForReleaseEnv(
@@ -1067,6 +1068,11 @@ func (h *projectHarness) waitForDeploymentToSucceed(
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
+	h.t.Fatalf(
+		"timed out waiting for release %d in env %d to succeed",
+		releaseID,
+		envID,
+	)
 }
 
 // ---------------------------------------------------------------------------

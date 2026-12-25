@@ -334,7 +334,7 @@ func TestProjectPanelLastDeploymentVisualBrowserE2E(t *testing.T) {
 			fmt.Sprintf("project-panel-relaxed-%d", width),
 		)
 
-		// Open Profile page, verify controls, save Compact + Light, then Mocha + Compact.
+		// Open Profile page, verify controls, and save Light + Compact.
 		b.navigateBackTest(t, f.baseURL+"/settings/profile")
 		b.wait(
 			t,

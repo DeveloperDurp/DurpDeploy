@@ -581,7 +581,7 @@ async function main() {
 				if (status.status === expected) return;
 				if (["failed", "cancelled"].includes(status.status)) {
 					const failedLogs = await command("sqlite3", ["-readonly", database,
-						`SELECT 'claim|'||state||'|'||COALESCE(reason,'') FROM remote_deployment_claims WHERE deployment_id=${deploymentID} UNION ALL SELECT 'log|'||COALESCE(step_name,'')||'|'||line FROM deployment_logs WHERE deployment_id=${deploymentID};`]);
+						`SELECT 'run|'||state||'|'||step_index FROM remote_step_runs WHERE deployment_id=${deploymentID} UNION ALL SELECT 'log|'||COALESCE(step_name,'')||'|'||line FROM deployment_logs WHERE deployment_id=${deploymentID};`]);
 					throw new Error(`deployment ${deploymentID} became ${status.status}: ${redact(JSON.stringify(failedLogs))}`);
 				}
 				await new Promise((resolvePromise) => setTimeout(resolvePromise, 100));

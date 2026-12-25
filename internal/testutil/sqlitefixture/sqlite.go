@@ -107,6 +107,7 @@ func Memory(t *testing.T) *sql.DB {
 		t.Fatalf("migrate fixture template: %v", err)
 	}
 	db := open(t, ":memory:?_pragma=foreign_keys(1)")
+	db.SetMaxOpenConns(1)
 	conn, err := db.Conn(t.Context())
 	if err != nil {
 		t.Fatal(err)

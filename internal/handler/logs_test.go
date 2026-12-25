@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -350,7 +351,7 @@ func TestExportLogs(t *testing.T) {
 		t.Errorf("expected '[build]' step label in body, got:\n%s", bodyStr)
 	}
 
-	if !strings.Contains(bodyStr, "[202") {
+	if !regexp.MustCompile(`\[[0-9]{4}-`).MatchString(bodyStr) {
 		t.Errorf(
 			"expected a timestamp in [YYYY format in body, got:\n%s",
 			bodyStr,
