@@ -440,10 +440,6 @@ SCHEDULE_NOTE="Scheduled: $SCHEDULE_ID - e2e-scheduled"
 
 echo "=== F3.5: Lifecycle Gate ==="
 # Separate project + envs + lifecycle so the F3.1 project stays free-floating.
-LC_PROJECT_ID=$(curl_body "$BASE/projects" | grep -oP 'href="/projects/\K[0-9]+' | sed -n '1p')
-# We can't easily mint unique names via grep, so use a deterministic counter trick.
-# Use the project list and grab the highest id.
-LC_PROJECT_ID=$(curl_body "$BASE/projects" | grep -oP 'href="/projects/\K[0-9]+' | sort -n | tail -1)
 LC_NAME="LC-Project-$(date +%s)"
 CODE=$(curl_silent -X POST -d "name=$LC_NAME&csrf_token=$CSRF" "$BASE/projects")
 [[ "$CODE" == "303" ]] || { echo "FAIL: create lifecycle project got $CODE"; exit 1; }

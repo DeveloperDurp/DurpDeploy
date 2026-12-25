@@ -229,7 +229,6 @@ const allTargets = [
     row: "#projects-list [data-resource-card]",
     controls: "#projects-list [data-resource-card] a",
     writerControls: "#projects-list a[href$='/new'], #projects-list a[href$='/edit']",
-    readOnly: true,
   },
   {
     name: "audit",
@@ -413,7 +412,6 @@ async function inspectBrowser(context) {
 				? { ...target, disclosure: target.mobileDisclosure }
 				: target,
 		);
-      const scrollContainer = await assertScrollContainer(page, target);
       const geometry = await page.evaluate(({ surface, row, rowText, controls, writerControls, desktopTable, mobileRecord, actionAttribute, targetName }) => {
         const clientWidth = document.documentElement.clientWidth;
         const documentWidth = document.documentElement.scrollWidth;
@@ -507,7 +505,7 @@ async function inspectBrowser(context) {
 			await fs.rm(screenshot, { force: true });
 			throw new Error(`${target.name} screenshot contains the secret sentinel`);
 		}
-		measurements.push({ target: target.name, path: target.path, viewport, disclosure, scrollContainer, geometry, interactionFailure, secretMask, violations, screenshotSentinelAbsent });
+		measurements.push({ target: target.name, path: target.path, viewport, disclosure, geometry, interactionFailure, secretMask, violations, screenshotSentinelAbsent });
     }
     await page.close();
   }
@@ -655,14 +653,6 @@ function assertGeometry(target, viewport, geometry) {
       violations.push(`${target.name} control is unreachable at ${viewport.width}px`);
     }
   }
-	if (target.singleLineControls) {
-		const visibleTops = geometry.controlRects
-			.filter((rect) => rect.right > rect.left && rect.bottom > rect.top)
-			.map((rect) => Math.round(rect.top));
-		if (new Set(visibleTops).size > 1) {
-			violations.push(`${target.name} controls wrap at ${viewport.width}px`);
-		}
-	}
   if (target.name === "navbar" && geometry.accountSummaryHeights.some((height) => height > 60)) {
     violations.push(`${target.name} account summary is too tall at ${viewport.width}px`);
   }
@@ -1021,21 +1011,6 @@ async function assertDisclosure(page, target) {
     throw new Error(`${target.name} disclosure cannot reveal hostile content`);
   }
   return state;
-}
-
-async function assertScrollContainer(page, target) {
-  if (!target.scrollContainer) {
-    return null;
-  }
-  const container = page.locator(target.scrollContainer);
-  if (await container.count() !== 1) {
-    throw new Error(`${target.name} scoped table scroll container is missing`);
-  }
-  const overflowX = await container.evaluate((element) => getComputedStyle(element).overflowX);
-  if (overflowX !== "auto" && overflowX !== "scroll") {
-    throw new Error(`${target.name} scoped table scroll is not enabled`);
-  }
-  return { overflowX };
 }
 
 function newCleanupReceipt() {

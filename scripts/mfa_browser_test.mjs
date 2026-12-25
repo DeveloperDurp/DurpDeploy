@@ -402,7 +402,7 @@ async function securityDisableConfirmationContract(page, url, token, artifactDir
 	}
 }
 
-async function enrollPasskey(page, url, name, authenticator, artifactDir) {
+async function enrollPasskey(page, url, name, artifactDir) {
 	await reauthenticate(page, url);
 	const nameInput = page.locator("#passkey-name");
 	check(await nameInput.getAttribute("maxlength") === "255", "passkey name lacks the shared browser limit");
@@ -415,19 +415,6 @@ async function enrollPasskey(page, url, name, authenticator, artifactDir) {
 		});
 		check(response.status() === 422, "passkey enrollment API accepts an oversized name");
 		check((await response.text()).includes("1 to 255"), "passkey enrollment API hides the name error");
-	}
-	if (authenticator) {
-		// Chrome allows one internal virtual authenticator; remove its first
-		// credential after reauthentication to model enrolling a second device.
-		const { credentials } = await authenticator.cdp.send(
-			"WebAuthn.getCredentials",
-			{ authenticatorId: authenticator.authenticatorId },
-		);
-		check(credentials.length === 1, "virtual authenticator credential count is wrong");
-		await authenticator.cdp.send("WebAuthn.removeCredential", {
-			authenticatorId: authenticator.authenticatorId,
-			credentialId: credentials[0].credentialId,
-		});
 	}
 	let registrationBegins = 0;
 	const countRegistrationBegin = (request) => {
@@ -688,7 +675,6 @@ async function run() {
 			deployerPage,
 			app.url,
 			"virtual authenticator one",
-			null,
 			artifactDir,
 		);
 		await passkeyCounterWarningContract(deployerPage, adminPage, app, deployerAuthenticator, deployerToken, adminToken, artifactDir);

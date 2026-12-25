@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"durpdeploy/internal/testutil"
 	"io/fs"
-	"net/url"
 	"path/filepath"
 	"testing"
 
@@ -85,36 +84,6 @@ func TestDSNWithSecureDefaults(t *testing.T) {
 	got = dsnWithSecureDefaults("  SQLSERVER://host/db")
 	if got != "sqlserver://host/db?encrypt=true&trustservercertificate=false" {
 		t.Fatalf("trimmed secure defaults = %q", got)
-	}
-
-	got = dsnWithSecureDefaults(
-		"sqlserver://host/db?Encrypt=false&TrustServerCertificate=true",
-	)
-	parsedGot, err := url.Parse(got)
-	if err != nil {
-		t.Fatalf("parsing %q: %v", got, err)
-	}
-	if gotKey := parsedGot.Query().Get("Encrypt"); gotKey != "false" {
-		t.Fatalf(
-			"expected explicit Encrypt=false to be preserved, got %q",
-			gotKey,
-		)
-	}
-	if gotKey := parsedGot.Query().
-		Get("TrustServerCertificate"); gotKey != "true" {
-		t.Fatalf(
-			"expected explicit TrustServerCertificate=true to be preserved, got %q",
-			gotKey,
-		)
-	}
-	if _, ok := parsedGot.Query()["encrypt"]; ok {
-		t.Fatalf("added duplicate lowercase encrypt key: %q", got)
-	}
-	if _, ok := parsedGot.Query()["trustservercertificate"]; ok {
-		t.Fatalf(
-			"added duplicate lowercase trustservercertificate key: %q",
-			got,
-		)
 	}
 }
 

@@ -8,7 +8,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 
 const root = process.env.OIDC_DOCS_ROOT
 	? resolve(process.env.OIDC_DOCS_ROOT)

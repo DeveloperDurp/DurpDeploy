@@ -507,9 +507,6 @@ LC_PROJECT_ID=$(db_query "SELECT id FROM projects WHERE name='$LC_NAME';")
 echo "Lifecycle Project ID: $LC_PROJECT_ID"
 
 # Reuse the same environments across projects and test runs.
-LC_DEV=dev
-LC_TEST=test
-LC_PROD=prod
 LC_DEV_ID=$ENV_ID
 LC_TEST_ID=$TEST_ENV_ID
 LC_PROD_ID=$PROD_ENV_ID
@@ -969,8 +966,7 @@ echo "  Project CRUD: OK ($API_PROJECT_ID)"
 
 # A4: Environment CRUD.
 API_ENV_ID=$ENV_ID
-API_ENV=$(api_get "$BASE/api/v1/environments/$API_ENV_ID")
-[[ -n "$API_ENV_ID" ]] || { echo "FAIL: create env did not return id: $API_ENV"; exit 1; }
+[[ -n "$API_ENV_ID" ]] || { echo "FAIL: missing API_ENV_ID"; exit 1; }
 CRUD_ENV=$(api_post "{\"name\":\"environment-crud-$E2E_RUN_ID\"}" "$BASE/api/v1/environments")
 CRUD_ENV_ID=$(echo "$CRUD_ENV" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
 api_get "$BASE/api/v1/environments/$CRUD_ENV_ID" | python3 -c 'import json,sys; assert json.load(sys.stdin)["id"] == int(sys.argv[1])' "$CRUD_ENV_ID"

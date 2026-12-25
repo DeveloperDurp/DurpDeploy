@@ -118,10 +118,6 @@ export async function passwordLogin(page, url, email, password) {
 	]);
 }
 
-export async function csrf(page) {
-	return page.locator('meta[name="csrf-token"]').getAttribute("content");
-}
-
 export async function mintToken(page, url) {
 	const token = await page.evaluate(async () => {
 		const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content;

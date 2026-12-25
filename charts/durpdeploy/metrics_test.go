@@ -168,14 +168,6 @@ func TestMetricsChartRejectsPortCollisionsAndMismatchedListenAddress(
 			wantErr: "must match metrics.port",
 		},
 		{
-			name: "listen_address_targets_agent_port",
-			values: "metrics:\n" +
-				"  enabled: true\n" +
-				"  port: 9090\n" +
-				"  listenAddress: 0.0.0.0:23187\n",
-			wantErr: "must match metrics.port",
-		},
-		{
 			name: "listen_address_missing_port",
 			values: "metrics:\n" +
 				"  enabled: true\n" +

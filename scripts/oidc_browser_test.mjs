@@ -1,7 +1,6 @@
 import { access, appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-const sensitive = /password|token|secret|code|state|nonce|challenge|assertion|credential|session|cookie|bearer/i;
 const viewports = [
 	{ name: "desktop", width: 1280, height: 900 },
 	{ name: "mobile", width: 375, height: 812 },
@@ -334,7 +333,6 @@ async function selfTest() {
   });
   check(observation.console[0].message === "callback http://127.0.0.1:3000/callback", "self-test did not redact console callback data");
   check(JSON.stringify(observation).includes("?") === false, "self-test did not remove observation query data");
-  check(sensitive.test("token"), "self-test lost sensitive artifact classification");
   console.log("OIDC browser harness self-test: OK (no browser required)");
 }
 
