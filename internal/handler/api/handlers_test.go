@@ -1409,6 +1409,46 @@ func TestTemplate_GetUpdateDelete(t *testing.T) {
 	h.assertStatus(t, rec, http.StatusNoContent)
 }
 
+func TestTemplateHistory_ClearsLegacyAnsibleCheck(t *testing.T) {
+	h := newHarness(t)
+	token := h.adminToken(t)
+	tpl := h.seedTemplate(t, "ans")
+	if _, err := h.repo.DB.ExecContext(
+		t.Context(),
+		`UPDATE step_template_versions SET kind = 'ansible', ansible_json = ? WHERE template_id = ?`,
+		`{"playbook":"- hosts: localhost\n  tasks: []\n","check":true}`,
+		tpl.ID,
+	); err != nil {
+		t.Fatal(err)
+	}
+	rec := h.request(
+		t,
+		http.MethodGet,
+		"/api/v1/templates/"+itoa(tpl.ID)+"/history",
+		token,
+		"",
+	)
+	h.assertStatus(t, rec, http.StatusOK)
+	var history []struct {
+		Ansible map[string]any `json:"ansible"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &history); err != nil {
+		t.Fatal(err)
+	}
+	if len(history) != 1 {
+		t.Fatalf("got %d history entries, want 1", len(history))
+	}
+	if history[0].Ansible == nil {
+		t.Fatal("expected ansible object in history response")
+	}
+	if _, leaked := history[0].Ansible["check"]; leaked {
+		t.Fatalf(
+			"history leaked deprecated ansible.check: %v",
+			history[0].Ansible,
+		)
+	}
+}
+
 func TestTemplate_Picker(t *testing.T) {
 	h := newHarness(t)
 	admin := h.seedUser(t, "admin@example.com", "admin")

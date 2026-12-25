@@ -3107,6 +3107,17 @@
         ],
         "summary": "Update global notification settings.",
         "operationId": "updateNotificationSettings",
+        "parameters": [
+          {
+            "x-go-name": "Body",
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/GlobalNotificationRequest"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "GlobalNotification holds the global notification settings.",
@@ -13653,9 +13664,9 @@
         ],
         "responses": {
           "200": {
-            "description": "StepListResponse is a list of project steps.",
+            "description": "Paginated list envelope.",
             "schema": {
-              "$ref": "#/definitions/StepListResponse"
+              "$ref": "#/definitions/PaginatedResponse"
             }
           },
           "400": {

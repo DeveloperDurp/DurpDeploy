@@ -60,7 +60,7 @@ type reorderStepsRequest struct {
 //	  bearer:
 //
 //	Responses:
-//	  200: body:StepListResponse
+//	  200: body:PaginatedResponse
 //	  400: body:BadRequestError
 //	  401: body:UnauthorizedError
 //	  404: body:NotFoundError

@@ -226,7 +226,7 @@ func newStepTemplateVersionResponses(
 	}
 	responses := make([]stepTemplateVersionResponse, len(versions))
 	for index, version := range versions {
-		ansible, _ := stepdefinition.DecodeAnsible(version.AnsibleJson)
+		ansible := responseAnsible(version.AnsibleJson)
 		if version.Kind == stepdefinition.AnsibleKind {
 			version.Interpreter = ""
 		}

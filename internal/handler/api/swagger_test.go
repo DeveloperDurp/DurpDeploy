@@ -404,3 +404,47 @@ func TestSwagger_RunbookWritesDocumentBodiesAndResponses(t *testing.T) {
 		}
 	}
 }
+
+func TestSwagger_ListStepsAndGlobalNotificationsContract(t *testing.T) {
+	spec, err := swagger.ReadSpec()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Paths map[string]map[string]struct {
+			Parameters []struct {
+				Name   string `json:"name"`
+				In     string `json:"in"`
+				Schema struct {
+					Ref string `json:"$ref"`
+				} `json:"schema"`
+			} `json:"parameters"`
+			Responses map[string]struct {
+				Schema struct {
+					Ref string `json:"$ref"`
+				} `json:"schema"`
+			} `json:"responses"`
+		} `json:"paths"`
+	}
+	if err := json.Unmarshal(spec, &doc); err != nil {
+		t.Fatal(err)
+	}
+	listResp := doc.Paths["/projects/{id}/steps"]["get"].Responses["200"]
+	if listResp.Schema.Ref != "#/definitions/PaginatedResponse" {
+		t.Fatalf("listSteps 200 schema = %q, want PaginatedResponse",
+			listResp.Schema.Ref)
+	}
+	foundBody := false
+	for _, p := range doc.Paths["/admin/notifications/settings"]["put"].
+		Parameters {
+		if p.In == "body" && p.Name == "body" &&
+			p.Schema.Ref == "#/definitions/GlobalNotificationRequest" {
+			foundBody = true
+		}
+	}
+	if !foundBody {
+		t.Fatal(
+			"updateNotificationSettings missing GlobalNotificationRequest body",
+		)
+	}
+}

@@ -265,6 +265,15 @@ type projectNotificationBodyParam struct {
 	Body swaggerProjectNotificationRequest `json:"body"`
 }
 
+// swagger:parameters updateNotificationSettings
+//
+//nolint:unused // Used by Swagger specification generation.
+type globalNotificationBodyParam struct {
+	// in: body
+	// required: true
+	Body swaggerGlobalNotificationRequest `json:"body"`
+}
+
 // swagger:parameters createEnvironment updateEnvironment
 //
 //nolint:unused // Used by Swagger specification generation.
