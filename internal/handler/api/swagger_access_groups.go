@@ -135,7 +135,7 @@ type swaggerProjectAccessGroupResponse struct {
 // swagger:model ProjectAccessGroupListResponse
 //
 //nolint:unused // Used by Swagger specification generation.
-type swaggerProjectAccessGroupListResponse []swaggerProjectAccessGroupResponse
+type swaggerProjectAccessGroupListResponse []db.ListProjectAccessGroupsRow
 
 // swagger:model EffectiveProjectMemberListResponse
 //

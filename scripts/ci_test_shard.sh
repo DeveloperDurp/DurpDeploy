@@ -238,7 +238,7 @@ case ${1:?usage: ci_test_shard.sh SUITE} in
       '^TestSharedEnvironment.*BrowserE2E$'
       '^TestGlobalVisibilityBrowserE2E$'
       '^TestSharedTemplateVisibilityBrowserE2E$'
-      '^Test(APITokenTelemetry|UserUpdateAtomic|LastAdministrator|RoleChangeRevocation|ProjectPanelFailure|StepExecutionLimits|StepFields|PermissionGuidance(Deployment)?|UsersFormAccessibility|UsersDefaultRole|UsersPhone|ProjectStaleSave|ProjectMemberRoles|UserModalPermissionFeedback|MemberErrorFeedback|ProjectPanelScope|ProjectEditPage|ResourceCreateModal|ResourceEditModal|StepEditModal|StepAddModal|MobileFormFocus|RunbookEditor|AlpineEditForms|AlpineDialogs|RolePermissions)BrowserE2E$'
+      '^Test(APITokenTelemetry|UserUpdateAtomic|LastAdministrator|RoleChangeRevocation|ProjectPanelFailure|StepExecutionLimits|StepFields|PermissionGuidance(Deployment)?|UsersFormAccessibility|UsersDefaultRole|UsersPhone|ProjectStaleSave|ProjectMemberRoles|UserModalPermissionFeedback|MemberErrorFeedback|ProjectPanelScope|ProjectEditPage|ResourceCreateModal|ResourceEditModal|StepEditModal|StepAddModal|MobileFormFocus|RunbookEditor|AlpineEditForms|AlpineDialogs|RolePermissions|AccessGroups)BrowserE2E$'
       '^TestRunbookDeletionBrowserE2E$'
       '^TestSecretExport.*BrowserE2E$'
     )

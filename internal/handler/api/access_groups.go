@@ -67,6 +67,7 @@ type projectAccessGroupRoleRequest struct {
 // Responses:
 //
 //	200: body:PaginatedResponse
+//	400: body:BadRequestError
 //	401: body:UnauthorizedError
 //	403: body:ForbiddenError
 //	500: body:ServerError
