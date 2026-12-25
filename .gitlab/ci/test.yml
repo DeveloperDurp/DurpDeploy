@@ -167,6 +167,57 @@ backup-restore-server:
     expire_in: 4 hours
     paths: [artifacts/backup-restore-bin/durpdeploy]
 
+# Run concurrency tests without Docker or database containers on every MR and schedule.
+race-tests:
+  extends: .test
+  stage: validate
+  cache: *race_build_cache
+  before_script: *restore_race_build
+  needs:
+    - job: lint
+      artifacts: false
+    - job: test-assets
+      optional: true
+  timeout: 15 minutes
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+    - if: '$CI_FULL_TESTS == "true" && $CI_PIPELINE_SOURCE == "web"'
+  variables:
+    CI_RUNTIME: none
+    KUBERNETES_CPU_REQUEST: "1"
+    KUBERNETES_CPU_LIMIT: "2"
+    KUBERNETES_MEMORY_REQUEST: 1Gi
+    KUBERNETES_MEMORY_LIMIT: 3Gi
+    GOMEMLIMIT: 1GiB
+  script:
+    # Standalone schedules can omit the coverage asset build.
+    - |-
+      if [[ ! -s bin/ci/go-test-cleanup ]]; then
+        make -j2 templ-generate swagger-ui-copy
+        go build -ldflags=-w -o bin/ci/go-test-cleanup scripts/go_test_cleanup.go
+      fi
+    - |-
+      race_packages=(
+        cmd/server
+        internal/agentserver
+        internal/handler
+        internal/mfa
+        internal/migrate
+        internal/oidc
+        internal/repository
+        internal/runner
+      )
+      for pkg in "${race_packages[@]}"; do
+        selected=$(grep -hEo '^func Test[A-Za-z0-9_]*(Race|Concurrent|Atomic|Deadlock)[A-Za-z0-9_]*' "$pkg"/*_test.go |
+          sed 's/^func //' | grep -vE 'SQLServer|Postgres|MSSQL' | sort -u | paste -sd'|' -)
+        test -n "$selected"
+        bash scripts/go_test.sh -race -count=1 -timeout=10m \
+          -run "^(${selected})$" \
+          -skip '^.*/(PostgreSQL|SQLServer|postgres|mssql)$' \
+          "./$pkg"
+      done
+
 # Keep fuzzing behind coverage and ahead of short jobs when runners are busy.
 fuzz:
   stage: validate

@@ -25,6 +25,11 @@ Full pipelines reuse the race-enabled API test binary.
 Standard pipelines compile the test from the shared build inputs.
 The security scanners can run while the test builds.
 
+The `race-tests` job runs concurrency tests with race detection on every merge request, regular schedule, and manual `CI_FULL_TESTS=true` web run.
+It uses `CI_RUNTIME: none` and skips Docker and external database subtests.
+It selects `Race`, `Concurrent`, `Atomic`, and `Deadlock` tests in eight core packages.
+It reads the shared race build cache when available and skips protected `main` pushes.
+
 The `transport-security` job enters the validation queue when that image is available.
 It builds the tools image and compiles the Go test binaries in parallel.
 Both builds must pass before the fixture starts.

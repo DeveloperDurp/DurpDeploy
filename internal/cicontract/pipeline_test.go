@@ -277,7 +277,7 @@ func TestProtectedMainPushesSkipTestSuites(t *testing.T) {
 	}
 	for _, name := range []string{
 		"e2e", "native-server", "argocd-stock", "dev-stacks", "fuzz",
-		"pre-commit", "auth-mfa-parity", "transport-security",
+		"race-tests", "pre-commit", "auth-mfa-parity", "transport-security",
 		"resilience-calibration",
 	} {
 		if rulesEnabled(t, jobs[name].Rules, env) {
@@ -647,6 +647,7 @@ func TestArtifactDownloadsOnlyReachConsumers(t *testing.T) {
 		"agent-rollout-handler": {browserBinary, db, "test-assets"},
 		"agent-rollout-gate":    {"test-assets", db},
 		"fuzz":                  {"test-assets"},
+		"race-tests":            {"test-assets"},
 		"agent-smoke":           {nativeBinary, "agent-image"},
 		".agent-canary-runtime": {"agent-canary-server"},
 		"agent-canary-main":     {"agent-canary-server"},
@@ -779,6 +780,7 @@ func TestGoBuildCacheIsolation(t *testing.T) {
 		"backup-restore-server":     "browser-test-binary",
 		"agent-rollout-gate":        "browser-test-binary",
 		"agent-rollout-handler":     "browser-test-binary",
+		"race-tests":                "browser-test-binary",
 	}
 	for name, source := range readers {
 		checkReadOnlyBuildCache(t, jobs[name], name, source)
@@ -845,6 +847,58 @@ func TestBundleStressRunsTheVettedBuild(t *testing.T) {
 		!strings.Contains(run, `--binary "$binary"`) ||
 		!strings.Contains(run, `--require "$required"`) {
 		t.Fatal("require the large bundle case from the shared vet build")
+	}
+}
+
+func TestRaceTestsJobIsLowImpactAndBlocking(t *testing.T) {
+	data, err := os.ReadFile("../../.gitlab/ci/test.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var config struct {
+		RaceTests struct {
+			Timeout string `yaml:"timeout"`
+		} `yaml:"race-tests"`
+	}
+	if err := yaml.Unmarshal(data, &config); err != nil {
+		t.Fatal(err)
+	}
+	jobs := pipeline(t)
+	race := jobs["race-tests"]
+	if race.Stage != "validate" || config.RaceTests.Timeout != "15 minutes" ||
+		race.allowsFailure() ||
+		race.Environment.Name != "" || race.When != "" ||
+		race.Variables["CI_RUNTIME"] != "none" ||
+		race.Variables["KUBERNETES_CPU_REQUEST"] != "1" ||
+		race.Variables["KUBERNETES_CPU_LIMIT"] != "2" ||
+		race.Variables["KUBERNETES_MEMORY_REQUEST"] != "1Gi" ||
+		race.Variables["KUBERNETES_MEMORY_LIMIT"] != "3Gi" ||
+		race.Variables["GOMEMLIMIT"] != "1GiB" {
+		t.Fatal("race-tests must stay low-impact, isolated, and blocking")
+	}
+	hasOptionalAssets := slices.ContainsFunc(race.Needs, func(n need) bool {
+		return n.Job == "test-assets" && n.Optional
+	})
+	if !race.needs("lint") || !hasOptionalAssets {
+		t.Fatal("race-tests must follow lint and allow standalone schedules")
+	}
+	wantRules := []rule{
+		{If: `$CI_PIPELINE_SOURCE == "merge_request_event"`},
+		{If: `$CI_PIPELINE_SOURCE == "schedule"`},
+		{If: `$CI_FULL_TESTS == "true" && $CI_PIPELINE_SOURCE == "web"`},
+	}
+	if !slices.Equal(race.Rules, wantRules) {
+		t.Fatalf("unexpected race-tests rules: %+v", race.Rules)
+	}
+	script := strings.Join(race.Script, "\n")
+	for _, token := range []string{
+		"-race -count=1",
+		"-skip '^.*/(PostgreSQL|SQLServer|postgres|mssql)$'",
+		"grep -vE 'SQLServer|Postgres|MSSQL'",
+	} {
+		if !strings.Contains(script, token) {
+			t.Fatalf("race-tests script missing %q", token)
+		}
 	}
 }
 
