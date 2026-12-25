@@ -741,7 +741,6 @@ html:has(#home-deployments)::view-transition-group(*) {
   }
   [data-theme="light"] :is([data-environment-release-update], .project-env-body) .text-info { color: #075985; }
   .page-header:has(+ [data-project-subnav]) { @apply mb-3; }
-  html { scroll-behavior: smooth; }
   @keyframes page-content-enter {
     from { opacity: .6; }
     to { opacity: 1; }
@@ -753,7 +752,6 @@ html:has(#home-deployments)::view-transition-group(*) {
     animation: page-content-enter 180ms ease-out;
   }
   @media (prefers-reduced-motion: reduce) {
-    html { scroll-behavior: auto; }
     #page-content > #form-container:not(:has([data-project-subnav])),
     #page-content [data-project-subnav] ~ :not([data-argocd-status]):not(#rollout-status-panel) { animation: none; }
   }
@@ -796,6 +794,9 @@ html:has(#home-deployments)::view-transition-group(*) {
   }
   .page-header > :not(:first-child) {
     @apply justify-self-start md:justify-self-end;
+  }
+  #step-edit-dialog .page-header > :not(:first-child) {
+    @apply justify-self-end;
   }
   .page-header .btn {
     @apply min-h-8 h-8 px-3 text-sm;

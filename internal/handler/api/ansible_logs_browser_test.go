@@ -238,7 +238,7 @@ func assertAnsibleLogRendering(t *testing.T, b *packageBrowser) {
 	if string(b.evaluate(t, `(() => {
  const rows = [...document.querySelectorAll('.ansible-log-line')];
  const colored = (text, color) => rows.some(row => [...row.querySelectorAll('.'+color)].some(span => span.textContent === text));
- const time = rows[0].querySelector('.text-gray-500');
+ const time = rows[0].querySelector('[data-log-timestamp]');
  const script = [...document.querySelectorAll('[data-log-id]')].at(-1);
  return colored('TASK [configure target]', 'text-info') && colored('PLAY RECAP', 'text-info') &&
  colored('ok: [target]', 'text-success') && colored('changed: [target]', 'text-warning') &&

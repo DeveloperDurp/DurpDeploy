@@ -33,7 +33,7 @@ func (f *artifactE2E) verifyStreamingLogTimestamp(
 	timestamp := "[" + time.Unix(stored.CreatedAt, 0).
 		Format("2006-01-02 15:04:05") + "] "
 	assertion := fmt.Sprintf(
-		`document.querySelector('[data-log-id="%s"] .text-gray-500')?.textContent === %q`,
+		`document.querySelector('[data-log-id="%s"] [data-log-timestamp]')?.textContent === %q`,
 		logID,
 		timestamp,
 	)
@@ -47,7 +47,7 @@ func (f *artifactE2E) verifyStreamingLogTimestamp(
  const panel = row.closest('details');
  const wasOpen = panel.open;
  panel.open = true;
- const timestamp = row.querySelector('.text-gray-500');
+ const timestamp = row.querySelector('[data-log-timestamp]');
  const range = document.createRange();
  range.setStart(row.parentElement.querySelector('[data-log-id]'), 0);
  range.setEnd(row, row.childNodes.length);

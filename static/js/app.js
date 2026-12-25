@@ -389,7 +389,7 @@ document.addEventListener('htmx:beforeSwap', handleBoostedError);
 document.addEventListener('htmx:sendError', (event) => {
 	if (isBoostedRequest(event.detail?.requestConfig)) {
 		restoreSubnavFocus = false;
-		handleBoostedSendError(event);
+		if (!event.defaultPrevented) handleBoostedSendError(event);
 		return;
 	}
 	if (event.target?.closest?.('#deployment-filters')) {
@@ -801,7 +801,8 @@ Alpine.data('deploymentForm', () => ({
 		}
 		window.location.href = address.href;
 	},
-	releaseLoadFailed() {
+	releaseLoadFailed(event) {
+		event?.preventDefault();
 		this.releaseID = this.$root.dataset.releaseId ?? '';
 		this.loadingRelease = false;
 		window.showToast('Could not load the release. Try again.', 'error');

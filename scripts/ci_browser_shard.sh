@@ -70,7 +70,7 @@ else
   # Local callers without the helper image retain the container runtime.
   unset DURPDEPLOY_TEST_BROWSER_EXECUTABLE
   mcr_prefix=${DURPDEPLOY_MCR_MIRROR:-mcr.microsoft.com}
-  playwright_image=${DURPDEPLOY_E2E_PLAYWRIGHT_IMAGE:-${mcr_prefix%/}/playwright:v1.66.0-resolute}
+  playwright_image=${DURPDEPLOY_E2E_PLAYWRIGHT_IMAGE:-${mcr_prefix%/}/playwright:v1.66.1-resolute}
   bash "$(dirname -- "${BASH_SOURCE[0]}")/ensure_fixture_image.sh" \
     "$playwright_image" "$engine"
   "$engine" run --detach --rm --pull=missing --name "$name" \

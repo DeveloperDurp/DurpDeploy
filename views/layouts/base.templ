@@ -51,6 +51,7 @@ templ Base(title string, currentPath string, skipContent ...bool) {
 					html[data-theme="light"] { color-scheme: light; background-color: #fff; }
 				}
 			</style>
+			<script>addEventListener('pagereveal',e=>{e.viewTransition?.ready.catch(()=>{});e.viewTransition?.finished.catch(()=>{})})</script>
 			<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
 			<title>{ title }</title>
 			<link rel="icon" type="image/png" sizes="64x64" href="/static/icons/favicon-64.png"/>

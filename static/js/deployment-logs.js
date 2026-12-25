@@ -128,7 +128,7 @@ function styleAnsibleRow(element, line) {
 	const row = element.closest('[data-log-id]');
 	row.classList.add('ansible-log-line');
 	row.classList.toggle('ansible-log-blank', line.trim() === '');
-	const timestamp = row.querySelector('.text-gray-500');
+	const timestamp = row.querySelector('[data-log-timestamp]');
 	if (timestamp) {
 		timestamp.title ||= timestamp.textContent.trim().slice(1, -1);
 		timestamp.textContent = `[${timestamp.title.slice(-8)}]`;
@@ -200,7 +200,8 @@ function renderColoredLogLine(element, line, style) {
 function renderLogEntry(element, entry) {
 	element.replaceChildren();
 	const timestamp = document.createElement('span');
-	timestamp.className = 'text-gray-500 select-none';
+	timestamp.className = 'text-base-content/75 select-none';
+	timestamp.dataset.logTimestamp = '';
 	timestamp.textContent = `[${entry.display_timestamp}] `;
 	element.append(timestamp);
 	if (entry.step?.includes(' @ ')) {

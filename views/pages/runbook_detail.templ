@@ -326,7 +326,7 @@ templ RunbookExecutionPage(project db.Project, book db.Runbook, execution db.Get
 					for _, log := range logs {
 						<div class="whitespace-pre-wrap" data-log-id={ strconv.FormatInt(log.ID, 10) } data-log-kind={ logStepKind(steps, log) }>
 							if logStepKind(steps, log) == "ansible" {
-								<span class="text-gray-500 select-none">[{ formatUnixTime(log.CreatedAt) }] </span>
+								<span class="text-base-content/75 select-none" data-log-timestamp>[{ formatUnixTime(log.CreatedAt) }] </span>
 								<span x-data="ansibleLog">{ log.Line }</span>
 							} else {
 								{ log.Line }

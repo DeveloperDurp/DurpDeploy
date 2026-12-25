@@ -110,7 +110,7 @@ func e2ePlaywrightImage() string {
 	if prefix == "" {
 		prefix = "mcr.microsoft.com"
 	}
-	return prefix + "/playwright:v1.66.0-resolute"
+	return prefix + "/playwright:v1.66.1-resolute"
 }
 
 func waitForPackageBrowser(t *testing.T, stderr io.Reader) string {
