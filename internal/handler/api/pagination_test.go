@@ -152,82 +152,31 @@ func callAPI(
 
 // --- Pagination param validation ---
 
-func TestPagination_LimitTooLarge(t *testing.T) {
-	h := newHarness(t)
-	token := h.adminToken(t)
-	rec := h.request(
-		t,
-		http.MethodGet,
-		"/api/v1/environments?limit=5000",
-		token,
-		"",
-	)
-	h.assertStatus(t, rec, http.StatusBadRequest)
-}
-
-func TestPagination_LimitZero(t *testing.T) {
-	h := newHarness(t)
-	token := h.adminToken(t)
-	rec := h.request(
-		t,
-		http.MethodGet,
-		"/api/v1/environments?limit=0",
-		token,
-		"",
-	)
-	h.assertStatus(t, rec, http.StatusBadRequest)
-}
-
-func TestPagination_LimitNegative(t *testing.T) {
-	h := newHarness(t)
-	token := h.adminToken(t)
-	rec := h.request(
-		t,
-		http.MethodGet,
-		"/api/v1/environments?limit=-1",
-		token,
-		"",
-	)
-	h.assertStatus(t, rec, http.StatusBadRequest)
-}
-
-func TestPagination_OffsetNegative(t *testing.T) {
-	h := newHarness(t)
-	token := h.adminToken(t)
-	rec := h.request(
-		t,
-		http.MethodGet,
-		"/api/v1/environments?offset=-1",
-		token,
-		"",
-	)
-	h.assertStatus(t, rec, http.StatusBadRequest)
-}
-
-func TestPagination_OffsetNotInt(t *testing.T) {
-	h := newHarness(t)
-	token := h.adminToken(t)
-	rec := h.request(
-		t,
-		http.MethodGet,
-		"/api/v1/environments?offset=abc",
-		token,
-		"",
-	)
-	h.assertStatus(t, rec, http.StatusBadRequest)
-}
-
-func TestPagination_LimitNotInt(t *testing.T) {
-	h := newHarness(t)
-	token := h.adminToken(t)
-	rec := h.request(
-		t,
-		http.MethodGet,
-		"/api/v1/environments?limit=abc",
-		token,
-		"",
-	)
-	h.assertStatus(t, rec, http.StatusBadRequest)
+func TestPagination_InvalidParams(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		query string
+	}{
+		{"limit too large", "limit=5000"},
+		{"limit zero", "limit=0"},
+		{"limit negative", "limit=-1"},
+		{"offset negative", "offset=-1"},
+		{"offset not int", "offset=abc"},
+		{"limit not int", "limit=abc"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			token := h.adminToken(t)
+			rec := h.request(
+				t,
+				http.MethodGet,
+				"/api/v1/environments?"+tc.query,
+				token,
+				"",
+			)
+			h.assertStatus(t, rec, http.StatusBadRequest)
+		})
+	}
 }
 
 // --- Total = true count, not page size ---

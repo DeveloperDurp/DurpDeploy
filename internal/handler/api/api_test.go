@@ -684,18 +684,28 @@ func TestRedeployDeployment_EnforcesLifecycleGate(t *testing.T) {
 	}
 }
 
-func TestListSchedules(t *testing.T) {
+type scheduleTestFixture struct {
+	h        *harness
+	u        *db.User
+	p        db.Project
+	e        db.Environment
+	r        db.Release
+	parser   cron.Parser
+	schedule db.ScheduledDeployment
+}
+
+func newScheduleTestFixture(t *testing.T) scheduleTestFixture {
+	t.Helper()
 	h := newHandlerHarness(t)
 	u := seedAPIUser(t, h.repo, "admin@example.com", "admin")
 	p := seedProject(t, h.repo)
 	e := seedEnv(t, h.repo)
 	r := seedRelease(t, h.repo, p.ID)
-
 	parser := cron.NewParser(
 		cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow,
 	)
 	next := mustParseCron(t, parser, "0 9 * * *")
-	if _, err := h.repo.Queries.CreateScheduledDeployment(
+	s, err := h.repo.Queries.CreateScheduledDeployment(
 		context.Background(),
 		db.CreateScheduledDeploymentParams{
 			ProjectID:     p.ID,
@@ -707,20 +717,28 @@ func TestListSchedules(t *testing.T) {
 			LastFiredAt:   sql.NullInt64{},
 			Note:          sql.NullString{},
 		},
-	); err != nil {
+	)
+	if err != nil {
 		t.Fatal(err)
 	}
+	return scheduleTestFixture{
+		h: h, u: u, p: p, e: e, r: r, parser: parser, schedule: s,
+	}
+}
 
+func TestListSchedules(t *testing.T) {
+	f := newScheduleTestFixture(t)
 	req := httptest.NewRequest(
 		http.MethodGet,
-		fmt.Sprintf("/api/v1/projects/%d/schedules", p.ID),
+		fmt.Sprintf("/api/v1/projects/%d/schedules", f.p.ID),
 		nil,
 	)
-	req = withAPIUser(req, u)
-	req = withAPIURLParam(req, "id", fmt.Sprint(p.ID))
+	req = withAPIUser(req, f.u)
+	req = withAPIURLParam(req, "id", fmt.Sprint(f.p.ID))
 	rec := httptest.NewRecorder()
 
-	api.NewScheduledDeploymentHandler(h.repo, parser).ListSchedules(rec, req)
+	api.NewScheduledDeploymentHandler(f.h.repo, f.parser).
+		ListSchedules(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
 	}
@@ -874,98 +892,64 @@ func TestCreateSchedule_InvalidCron(t *testing.T) {
 }
 
 func TestGetSchedule(t *testing.T) {
-	h := newHandlerHarness(t)
-	u := seedAPIUser(t, h.repo, "admin@example.com", "admin")
-	p := seedProject(t, h.repo)
-	e := seedEnv(t, h.repo)
-	r := seedRelease(t, h.repo, p.ID)
-
-	parser := cron.NewParser(
-		cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow,
-	)
-	next := mustParseCron(t, parser, "0 9 * * *")
-	s, err := h.repo.Queries.CreateScheduledDeployment(
-		context.Background(),
-		db.CreateScheduledDeploymentParams{
-			ProjectID:     p.ID,
-			ReleaseID:     r.ID,
-			EnvironmentID: e.ID,
-			Cron:          "0 9 * * *",
-			NextRunAt:     next.Unix(),
-			Enabled:       1,
-			LastFiredAt:   sql.NullInt64{},
-			Note:          sql.NullString{},
-		},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-
+	f := newScheduleTestFixture(t)
 	req := httptest.NewRequest(
 		http.MethodGet,
-		fmt.Sprintf("/api/v1/projects/%d/schedules/%d", p.ID, s.ID),
+		fmt.Sprintf(
+			"/api/v1/projects/%d/schedules/%d",
+			f.p.ID,
+			f.schedule.ID,
+		),
 		nil,
 	)
-	req = withAPIUser(req, u)
-	req = withAPIURLParam(req, "id", fmt.Sprint(p.ID))
-	req = withAPIURLParam(req, "schedId", fmt.Sprint(s.ID))
-	req = withAPIProjectID(req, p.ID)
+	req = withAPIUser(req, f.u)
+	req = withAPIURLParam(req, "id", fmt.Sprint(f.p.ID))
+	req = withAPIURLParam(req, "schedId", fmt.Sprint(f.schedule.ID))
+	req = withAPIProjectID(req, f.p.ID)
 	rec := httptest.NewRecorder()
 
-	api.NewScheduledDeploymentHandler(h.repo, parser).GetSchedule(rec, req)
+	api.NewScheduledDeploymentHandler(f.h.repo, f.parser).
+		GetSchedule(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
 	}
 }
 
 func TestUpdateSchedule(t *testing.T) {
-	h := newHandlerHarness(t)
-	u := seedAPIUser(t, h.repo, "admin@example.com", "admin")
-	p := seedProject(t, h.repo)
-	e := seedEnv(t, h.repo)
-	r := seedRelease(t, h.repo, p.ID)
-
-	parser := cron.NewParser(
-		cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow,
-	)
-	next := mustParseCron(t, parser, "0 9 * * *")
+	f := newScheduleTestFixture(t)
 	lastFired := sql.NullInt64{Int64: 1700000123, Valid: true}
-	s, err := h.repo.Queries.CreateScheduledDeployment(
-		context.Background(),
-		db.CreateScheduledDeploymentParams{
-			ProjectID:     p.ID,
-			ReleaseID:     r.ID,
-			EnvironmentID: e.ID,
-			Cron:          "0 9 * * *",
-			NextRunAt:     next.Unix(),
-			Enabled:       1,
-			LastFiredAt:   lastFired,
-			Note:          sql.NullString{},
-		},
-	)
-	if err != nil {
+	if _, err := f.h.repo.DB.ExecContext(
+		t.Context(),
+		"UPDATE scheduled_deployments SET last_fired_at = ? WHERE id = ?",
+		lastFired.Int64,
+		f.schedule.ID,
+	); err != nil {
 		t.Fatal(err)
 	}
-
 	body := strings.NewReader(
 		fmt.Sprintf(
 			`{"release_id":%d,"environment_id":%d,"cron":"0 10 * * *","enabled":false,"note":"updated"}`,
-			r.ID,
-			e.ID,
+			f.r.ID,
+			f.e.ID,
 		),
 	)
 	req := httptest.NewRequest(
 		http.MethodPut,
-		fmt.Sprintf("/api/v1/projects/%d/schedules/%d", p.ID, s.ID),
+		fmt.Sprintf(
+			"/api/v1/projects/%d/schedules/%d",
+			f.p.ID,
+			f.schedule.ID,
+		),
 		body,
 	)
-	req = withAPIUser(req, u)
-	req = withAPIURLParam(req, "id", fmt.Sprint(p.ID))
-	req = withAPIURLParam(req, "schedId", fmt.Sprint(s.ID))
-	req = withAPIProjectID(req, p.ID)
+	req = withAPIUser(req, f.u)
+	req = withAPIURLParam(req, "id", fmt.Sprint(f.p.ID))
+	req = withAPIURLParam(req, "schedId", fmt.Sprint(f.schedule.ID))
+	req = withAPIProjectID(req, f.p.ID)
 	rec := httptest.NewRecorder()
 
-	api.NewScheduledDeploymentHandler(h.repo, parser).UpdateSchedule(rec, req)
+	api.NewScheduledDeploymentHandler(f.h.repo, f.parser).
+		UpdateSchedule(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
 	}
@@ -977,7 +961,10 @@ func TestUpdateSchedule(t *testing.T) {
 	if resp["enabled"] != float64(0) {
 		t.Fatalf("expected disabled, got %v", resp["enabled"])
 	}
-	got, err := h.repo.Queries.GetScheduledDeployment(t.Context(), s.ID)
+	got, err := f.h.repo.Queries.GetScheduledDeployment(
+		t.Context(),
+		f.schedule.ID,
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1020,90 +1007,48 @@ func TestUpdateScheduleRejectsForeignRelease(t *testing.T) {
 }
 
 func TestDeleteSchedule(t *testing.T) {
-	h := newHandlerHarness(t)
-	u := seedAPIUser(t, h.repo, "admin@example.com", "admin")
-	p := seedProject(t, h.repo)
-	e := seedEnv(t, h.repo)
-	r := seedRelease(t, h.repo, p.ID)
-
-	parser := cron.NewParser(
-		cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow,
-	)
-	next := mustParseCron(t, parser, "0 9 * * *")
-	s, err := h.repo.Queries.CreateScheduledDeployment(
-		context.Background(),
-		db.CreateScheduledDeploymentParams{
-			ProjectID:     p.ID,
-			ReleaseID:     r.ID,
-			EnvironmentID: e.ID,
-			Cron:          "0 9 * * *",
-			NextRunAt:     next.Unix(),
-			Enabled:       1,
-			LastFiredAt:   sql.NullInt64{},
-			Note:          sql.NullString{},
-		},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-
+	f := newScheduleTestFixture(t)
 	req := httptest.NewRequest(
 		http.MethodDelete,
-		fmt.Sprintf("/api/v1/projects/%d/schedules/%d", p.ID, s.ID),
+		fmt.Sprintf(
+			"/api/v1/projects/%d/schedules/%d",
+			f.p.ID,
+			f.schedule.ID,
+		),
 		nil,
 	)
-	req = withAPIUser(req, u)
-	req = withAPIURLParam(req, "id", fmt.Sprint(p.ID))
-	req = withAPIURLParam(req, "schedId", fmt.Sprint(s.ID))
-	req = withAPIProjectID(req, p.ID)
+	req = withAPIUser(req, f.u)
+	req = withAPIURLParam(req, "id", fmt.Sprint(f.p.ID))
+	req = withAPIURLParam(req, "schedId", fmt.Sprint(f.schedule.ID))
+	req = withAPIProjectID(req, f.p.ID)
 	rec := httptest.NewRecorder()
 
-	api.NewScheduledDeploymentHandler(h.repo, parser).DeleteSchedule(rec, req)
+	api.NewScheduledDeploymentHandler(f.h.repo, f.parser).
+		DeleteSchedule(rec, req)
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("expected 204, got %d", rec.Code)
 	}
 }
 
 func TestToggleSchedule(t *testing.T) {
-	h := newHandlerHarness(t)
-	u := seedAPIUser(t, h.repo, "admin@example.com", "admin")
-	p := seedProject(t, h.repo)
-	e := seedEnv(t, h.repo)
-	r := seedRelease(t, h.repo, p.ID)
-
-	parser := cron.NewParser(
-		cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow,
-	)
-	next := mustParseCron(t, parser, "0 9 * * *")
-	s, err := h.repo.Queries.CreateScheduledDeployment(
-		context.Background(),
-		db.CreateScheduledDeploymentParams{
-			ProjectID:     p.ID,
-			ReleaseID:     r.ID,
-			EnvironmentID: e.ID,
-			Cron:          "0 9 * * *",
-			NextRunAt:     next.Unix(),
-			Enabled:       1,
-			LastFiredAt:   sql.NullInt64{},
-			Note:          sql.NullString{},
-		},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-
+	f := newScheduleTestFixture(t)
 	req := httptest.NewRequest(
 		http.MethodPost,
-		fmt.Sprintf("/api/v1/projects/%d/schedules/%d/toggle", p.ID, s.ID),
+		fmt.Sprintf(
+			"/api/v1/projects/%d/schedules/%d/toggle",
+			f.p.ID,
+			f.schedule.ID,
+		),
 		nil,
 	)
-	req = withAPIUser(req, u)
-	req = withAPIURLParam(req, "id", fmt.Sprint(p.ID))
-	req = withAPIURLParam(req, "schedId", fmt.Sprint(s.ID))
-	req = withAPIProjectID(req, p.ID)
+	req = withAPIUser(req, f.u)
+	req = withAPIURLParam(req, "id", fmt.Sprint(f.p.ID))
+	req = withAPIURLParam(req, "schedId", fmt.Sprint(f.schedule.ID))
+	req = withAPIProjectID(req, f.p.ID)
 	rec := httptest.NewRecorder()
 
-	api.NewScheduledDeploymentHandler(h.repo, parser).ToggleSchedule(rec, req)
+	api.NewScheduledDeploymentHandler(f.h.repo, f.parser).
+		ToggleSchedule(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
 	}
@@ -1115,11 +1060,11 @@ func TestToggleSchedule(t *testing.T) {
 
 	// Set a stale past next_run_at and re-enable; next_run_at must advance.
 	stale := time.Now().Add(-24 * time.Hour).Unix()
-	if err := h.repo.Queries.UpdateScheduledDeploymentNextRun(
+	if err := f.h.repo.Queries.UpdateScheduledDeploymentNextRun(
 		t.Context(),
 		db.UpdateScheduledDeploymentNextRunParams{
 			NextRunAt: stale,
-			ID:        s.ID,
+			ID:        f.schedule.ID,
 		},
 	); err != nil {
 		t.Fatal(err)
@@ -1127,15 +1072,20 @@ func TestToggleSchedule(t *testing.T) {
 	before := time.Now().Unix()
 	req = httptest.NewRequest(
 		http.MethodPost,
-		fmt.Sprintf("/api/v1/projects/%d/schedules/%d/toggle", p.ID, s.ID),
+		fmt.Sprintf(
+			"/api/v1/projects/%d/schedules/%d/toggle",
+			f.p.ID,
+			f.schedule.ID,
+		),
 		nil,
 	)
-	req = withAPIUser(req, u)
-	req = withAPIURLParam(req, "id", fmt.Sprint(p.ID))
-	req = withAPIURLParam(req, "schedId", fmt.Sprint(s.ID))
-	req = withAPIProjectID(req, p.ID)
+	req = withAPIUser(req, f.u)
+	req = withAPIURLParam(req, "id", fmt.Sprint(f.p.ID))
+	req = withAPIURLParam(req, "schedId", fmt.Sprint(f.schedule.ID))
+	req = withAPIProjectID(req, f.p.ID)
 	rec = httptest.NewRecorder()
-	api.NewScheduledDeploymentHandler(h.repo, parser).ToggleSchedule(rec, req)
+	api.NewScheduledDeploymentHandler(f.h.repo, f.parser).
+		ToggleSchedule(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf(
 			"re-enable expected 200, got %d: %s",
@@ -1155,12 +1105,12 @@ func TestToggleSchedule(t *testing.T) {
 	}
 
 	// Invalid cron on disabled schedule must return 422 without enabling.
-	bad, err := h.repo.Queries.CreateScheduledDeployment(
+	bad, err := f.h.repo.Queries.CreateScheduledDeployment(
 		t.Context(),
 		db.CreateScheduledDeploymentParams{
-			ProjectID:     p.ID,
-			ReleaseID:     r.ID,
-			EnvironmentID: e.ID,
+			ProjectID:     f.p.ID,
+			ReleaseID:     f.r.ID,
+			EnvironmentID: f.e.ID,
 			Cron:          "invalid cron",
 			NextRunAt:     stale,
 			Enabled:       0,
@@ -1171,19 +1121,27 @@ func TestToggleSchedule(t *testing.T) {
 	}
 	req = httptest.NewRequest(
 		http.MethodPost,
-		fmt.Sprintf("/api/v1/projects/%d/schedules/%d/toggle", p.ID, bad.ID),
+		fmt.Sprintf(
+			"/api/v1/projects/%d/schedules/%d/toggle",
+			f.p.ID,
+			bad.ID,
+		),
 		nil,
 	)
-	req = withAPIUser(req, u)
-	req = withAPIURLParam(req, "id", fmt.Sprint(p.ID))
+	req = withAPIUser(req, f.u)
+	req = withAPIURLParam(req, "id", fmt.Sprint(f.p.ID))
 	req = withAPIURLParam(req, "schedId", fmt.Sprint(bad.ID))
-	req = withAPIProjectID(req, p.ID)
+	req = withAPIProjectID(req, f.p.ID)
 	rec = httptest.NewRecorder()
-	api.NewScheduledDeploymentHandler(h.repo, parser).ToggleSchedule(rec, req)
+	api.NewScheduledDeploymentHandler(f.h.repo, f.parser).
+		ToggleSchedule(rec, req)
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("invalid cron toggle = %d, want 422", rec.Code)
 	}
-	afterBad, err := h.repo.Queries.GetScheduledDeployment(t.Context(), bad.ID)
+	afterBad, err := f.h.repo.Queries.GetScheduledDeployment(
+		t.Context(),
+		bad.ID,
+	)
 	if err != nil || afterBad.Enabled != 0 {
 		t.Fatalf("invalid cron schedule changed: %+v err=%v", afterBad, err)
 	}
@@ -1217,14 +1175,14 @@ func (h *harness) authenticatedStreamRequest(
 	return authenticated
 }
 
-func TestStreamLogs_SSE(t *testing.T) {
+func runStreamLogsFixture(t *testing.T, query string) (int, string, string) {
+	t.Helper()
 	h := newHandlerHarness(t)
 	u := seedAPIUser(t, h.repo, "admin@example.com", "admin")
 	p := seedProject(t, h.repo)
 	e := seedEnv(t, h.repo)
 	r := seedRelease(t, h.repo, p.ID)
 	d := seedDeployment(t, h.repo, r.ID, e.ID, "running")
-
 	if _, err := h.repo.Queries.CreateDeploymentLog(
 		context.Background(),
 		db.CreateDeploymentLogParams{
@@ -1239,8 +1197,8 @@ func TestStreamLogs_SSE(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
-	req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/v1/deployments/%d/logs/stream", d.ID), nil).
-		WithContext(ctx)
+	path := fmt.Sprintf("/api/v1/deployments/%d/logs/stream%s", d.ID, query)
+	req := httptest.NewRequest(http.MethodGet, path, nil).WithContext(ctx)
 	req = h.authenticatedStreamRequest(t, req, u)
 	req = withAPIURLParam(req, "id", fmt.Sprint(d.ID))
 	srv := httptest.NewServer(
@@ -1265,14 +1223,21 @@ func TestStreamLogs_SSE(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return resp.StatusCode, resp.Header.Get(
+			"Content-Type",
+		), first + string(
+			data,
+		)
+}
 
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("expected 200, got %d", resp.StatusCode)
+func TestStreamLogs_SSE(t *testing.T) {
+	status, ct, body := runStreamLogsFixture(t, "")
+	if status != http.StatusOK {
+		t.Fatalf("expected 200, got %d", status)
 	}
-	if ct := resp.Header.Get("Content-Type"); ct != "text/event-stream" {
+	if ct != "text/event-stream" {
 		t.Fatalf("expected text/event-stream, got %s", ct)
 	}
-	body := first + string(data)
 	if !strings.Contains(body, "data: historical log") {
 		t.Fatalf("expected historical log in body, got %s", body)
 	}
@@ -1388,61 +1353,13 @@ func verifyStructuredReplay(t *testing.T, body []byte, ids []int64, start int) {
 }
 
 func TestStreamLogs_NDJSON(t *testing.T) {
-	h := newHandlerHarness(t)
-	u := seedAPIUser(t, h.repo, "admin@example.com", "admin")
-	p := seedProject(t, h.repo)
-	e := seedEnv(t, h.repo)
-	r := seedRelease(t, h.repo, p.ID)
-	d := seedDeployment(t, h.repo, r.ID, e.ID, "running")
-
-	if _, err := h.repo.Queries.CreateDeploymentLog(
-		context.Background(),
-		db.CreateDeploymentLogParams{
-			DeploymentID: d.ID,
-			StepName:     sql.NullString{String: "step1", Valid: true},
-			Line:         "historical log",
-		},
-	); err != nil {
-		t.Fatal(err)
+	status, ct, body := runStreamLogsFixture(t, "?format=ndjson")
+	if status != http.StatusOK {
+		t.Fatalf("expected 200, got %d", status)
 	}
-
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-
-	req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/v1/deployments/%d/logs/stream?format=ndjson", d.ID), nil).
-		WithContext(ctx)
-	req = h.authenticatedStreamRequest(t, req, u)
-	req = withAPIURLParam(req, "id", fmt.Sprint(d.ID))
-	srv := httptest.NewServer(
-		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			api.NewLogHandler(h.broker, h.repo).StreamLogs(w, req)
-		}),
-	)
-	t.Cleanup(func() { closeStreamServer(t, srv) })
-	srv.Client().Timeout = time.Second
-	resp, err := srv.Client().Get(srv.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	reader := bufio.NewReader(resp.Body)
-	first, err := reader.ReadString('\n')
-	if err != nil {
-		t.Fatal(err)
-	}
-	cancel()
-	data, err := io.ReadAll(reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("expected 200, got %d", resp.StatusCode)
-	}
-	if ct := resp.Header.Get("Content-Type"); ct != "application/x-ndjson" {
+	if ct != "application/x-ndjson" {
 		t.Fatalf("expected application/x-ndjson, got %s", ct)
 	}
-	body := first + string(data)
 	if !strings.Contains(body, `"line":"historical log"`) {
 		t.Fatalf("expected ndjson line in body, got %s", body)
 	}

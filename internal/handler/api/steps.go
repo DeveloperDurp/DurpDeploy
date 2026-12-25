@@ -191,30 +191,8 @@ func (h *StepHandler) CreateStep(w http.ResponseWriter, r *http.Request) {
 //	404: body:NotFoundError
 //	500: body:ServerError
 func (h *StepHandler) GetStep(w http.ResponseWriter, r *http.Request) {
-	stepID, err := parseParamInt(r, "stepId")
-	if err != nil {
-		RespondError(w, http.StatusBadRequest, invalidStepIDMessage)
-		return
-	}
-
-	step, err := h.repo.Queries.GetStep(r.Context(), stepID)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			RespondError(w, http.StatusNotFound, stepNotFoundMessage)
-			return
-		}
-		RespondError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-
-	// R2: refuse to serve a step that belongs to a different project
-	// than the URL {id}. 404 (not 403) so we don't leak existence.
-	projectID, ok := requireProjectFromContext(w, r)
+	step, ok := h.loadProjectStep(w, r)
 	if !ok {
-		return
-	}
-	if step.ProjectID != projectID {
-		RespondError(w, http.StatusNotFound, stepNotFoundMessage)
 		return
 	}
 
@@ -248,10 +226,11 @@ func (h *StepHandler) GetStep(w http.ResponseWriter, r *http.Request) {
 //	  404: body:NotFoundError
 //	  500: body:ServerError
 func (h *StepHandler) UpdateStep(w http.ResponseWriter, r *http.Request) {
-	stepID, ok := h.loadProjectStepForMutation(w, r)
+	existing, ok := h.loadProjectStep(w, r)
 	if !ok {
 		return
 	}
+	stepID := existing.ID
 
 	var req stepRequest
 	if !readJSONBool(w, r, &req) {
@@ -303,13 +282,13 @@ func (h *StepHandler) UpdateStep(w http.ResponseWriter, r *http.Request) {
 //	  401: body:UnauthorizedError
 //	  500: body:ServerError
 func (h *StepHandler) DeleteStep(w http.ResponseWriter, r *http.Request) {
-	stepID, ok := h.loadProjectStepForMutation(w, r)
+	existing, ok := h.loadProjectStep(w, r)
 	if !ok {
 		return
 	}
 
 	projectID, _ := auth.ProjectIDFromContext(r.Context())
-	if err := h.repo.DeleteProjectStep(r.Context(), projectID, stepID); err != nil {
+	if err := h.repo.DeleteProjectStep(r.Context(), projectID, existing.ID); err != nil {
 		RespondError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -317,35 +296,35 @@ func (h *StepHandler) DeleteStep(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (h *StepHandler) loadProjectStepForMutation(
+func (h *StepHandler) loadProjectStep(
 	w http.ResponseWriter,
 	r *http.Request,
-) (int64, bool) {
+) (db.Step, bool) {
 	stepID, err := parseParamInt(r, "stepId")
 	if err != nil {
 		RespondError(w, http.StatusBadRequest, invalidStepIDMessage)
-		return 0, false
+		return db.Step{}, false
 	}
 
-	// Match the URL project before mutation. Mask foreign steps as missing.
+	// Match the URL project before access. Mask foreign steps as missing.
 	existing, err := h.repo.Queries.GetStep(r.Context(), stepID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			RespondError(w, http.StatusNotFound, stepNotFoundMessage)
-			return 0, false
+			return db.Step{}, false
 		}
 		RespondError(w, http.StatusInternalServerError, err.Error())
-		return 0, false
+		return db.Step{}, false
 	}
 	projectID, ok := requireProjectFromContext(w, r)
 	if !ok {
-		return 0, false
+		return db.Step{}, false
 	}
 	if existing.ProjectID != projectID {
 		RespondError(w, http.StatusNotFound, stepNotFoundMessage)
-		return 0, false
+		return db.Step{}, false
 	}
-	return stepID, true
+	return existing, true
 }
 
 // swagger:route PATCH /projects/{id}/steps/reorder steps reorderSteps

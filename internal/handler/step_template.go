@@ -111,7 +111,7 @@ func (h *StepTemplateHandler) CreateTemplate(
 			containerErr = invalidRequiresPreviousStagingMessage
 		}
 	}
-	if containerErr != "" {
+	renderError := func(msg string) {
 		tpl := &db.StepTemplate{
 			Name: name,
 			Kind: r.FormValue(
@@ -138,42 +138,17 @@ func (h *StepTemplateHandler) CreateTemplate(
 		WriteFormError(
 			w,
 			r,
-			pages.TemplateFormFragment(tpl, true, containerErr),
-			pages.TemplateForm(tpl, true, containerErr, r.URL.Path),
+			pages.TemplateFormFragment(tpl, true, msg),
+			pages.TemplateForm(tpl, true, msg, r.URL.Path),
 		)
+	}
+	if containerErr != "" {
+		renderError(containerErr)
 		return
 	}
 
 	if name == "" {
-		tpl := &db.StepTemplate{
-			Name: name,
-			Kind: r.FormValue(
-				"kind",
-			), AnsibleJson: formStepFields(r).Ansible.JSON(),
-			ScriptBody:           script,
-			Interpreter:          selectedInterpreter,
-			ContainerImage:       containerImage,
-			AgentExecutionMode:   r.FormValue("agent_execution_mode"),
-			ExecutionTarget:      target,
-			NetworkMode:          r.FormValue("network_mode"),
-			ApprovalArtifactPath: r.FormValue("approval_artifact_path"),
-			ApprovalReviewPath:   r.FormValue("approval_review_path"),
-			ApprovalReviewFormat: r.FormValue("approval_review_format"),
-			SkipApprovalWhenNoChanges: formBoolInt(
-				r.FormValue("skip_approval_when_no_changes"),
-			),
-			RequiresPreviousStaging: formBoolDefaultTrueInt(
-				r,
-				"requires_previous_staging",
-			),
-			VariableNames: marshalStepVariableNames(variableNames),
-		}
-		WriteFormError(
-			w,
-			r,
-			pages.TemplateFormFragment(tpl, true, templateNameRequired),
-			pages.TemplateForm(tpl, true, templateNameRequired, r.URL.Path),
-		)
+		renderError(templateNameRequired)
 		return
 	}
 
@@ -191,44 +166,7 @@ func (h *StepTemplateHandler) CreateTemplate(
 	)
 	if err != nil {
 		if IsUniqueViolation(err) {
-			tplErr := &db.StepTemplate{
-				Name: name,
-				Kind: r.FormValue(
-					"kind",
-				), AnsibleJson: formStepFields(r).Ansible.JSON(),
-				ScriptBody:           script,
-				Interpreter:          selectedInterpreter,
-				ContainerImage:       containerImage,
-				AgentExecutionMode:   r.FormValue("agent_execution_mode"),
-				ExecutionTarget:      target,
-				NetworkMode:          r.FormValue("network_mode"),
-				ApprovalArtifactPath: r.FormValue("approval_artifact_path"),
-				ApprovalReviewPath:   r.FormValue("approval_review_path"),
-				ApprovalReviewFormat: r.FormValue("approval_review_format"),
-				SkipApprovalWhenNoChanges: formBoolInt(
-					r.FormValue("skip_approval_when_no_changes"),
-				),
-				RequiresPreviousStaging: formBoolDefaultTrueInt(
-					r,
-					"requires_previous_staging",
-				),
-				VariableNames: marshalStepVariableNames(variableNames),
-			}
-			WriteFormError(
-				w,
-				r,
-				pages.TemplateFormFragment(
-					tplErr,
-					true,
-					templateNameConflict,
-				),
-				pages.TemplateForm(
-					tplErr,
-					true,
-					templateNameConflict,
-					r.URL.Path,
-				),
-			)
+			renderError(templateNameConflict)
 			return
 		}
 		http.Error(w, err.Error(), http.StatusInternalServerError)

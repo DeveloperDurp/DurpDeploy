@@ -1,13 +1,11 @@
 package server
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"durpdeploy/internal/auth"
 	"durpdeploy/internal/db"
@@ -50,36 +48,7 @@ func TestServerAgentManagementProtection(t *testing.T) {
 	h := newOIDCRouterHarness(t)
 	router := NewRouter(h.repo, h.runner, h.parser, h.authHandler)
 	for _, role := range []string{"admin", "deployer", "viewer"} {
-		user, err := h.repo.Queries.CreateUser(
-			context.Background(),
-			db.CreateUserParams{
-				Email: role + "@test.local", Name: role, PasswordHash: "unused", Role: role,
-			},
-		)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, err = h.repo.Queries.CreateApiToken(
-			context.Background(),
-			db.CreateApiTokenParams{
-				ID: role, UserID: user.ID, Name: "fixture", TokenPrefix: "fixture",
-				TokenHash: auth.HashApiToken(
-					agentTestToken(role),
-				), Scope: "global",
-			},
-		)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, err = h.repo.Queries.CreateSession(
-			context.Background(),
-			db.CreateSessionParams{
-				ID: role, UserID: user.ID, CsrfToken: "csrf", ExpiresAt: time.Now().Add(time.Hour).Unix(),
-			},
-		)
-		if err != nil {
-			t.Fatal(err)
-		}
+		seedAgentRouteUser(t, h, role, role)
 	}
 	for _, tc := range []struct {
 		name, method, path, role, csrf string
