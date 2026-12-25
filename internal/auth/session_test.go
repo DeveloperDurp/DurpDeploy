@@ -4,12 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"net/http"
-	"net/http/httptest"
 	"path/filepath"
 	"sync"
 	"testing"
-	"time"
 
 	"durpdeploy/internal/auth"
 	"durpdeploy/internal/db"
@@ -154,88 +151,5 @@ func TestSessionIssue_creates_final_session_only_after_challenge_consumption(
 		return nil
 	}); !errors.Is(err, mfa.ErrChallengeInvalid) {
 		t.Fatalf("replayed challenge was accepted: %v", err)
-	}
-}
-
-func TestRequireRecentAuth_rejects_session_older_than_five_minutes(
-	t *testing.T,
-) {
-	// Given
-	repo := newSessionRepository(t)
-	user := seedSessionUser(t, repo)
-	session, err := auth.IssueBrowserSession(
-		context.Background(), repo, auth.BrowserSessionIssue{
-			UserID: user.ID,
-			Audit:  func(db.Session) {},
-		},
-	)
-	if err != nil {
-		t.Fatalf("issue session: %v", err)
-	}
-	if err := repo.Queries.MarkSessionReauthenticated(
-		context.Background(), db.MarkSessionReauthenticatedParams{
-			ID: session.ID,
-			ReauthenticatedAt: sql.NullInt64{
-				Int64: time.Now().Add(-6 * time.Minute).Unix(),
-				Valid: true,
-			},
-		},
-	); err != nil {
-		t.Fatalf("mark session stale: %v", err)
-	}
-	handler := auth.AuthMiddleware(
-		repo,
-	)(
-		auth.RequireRecentAuth(http.HandlerFunc(
-			func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) },
-		)),
-	)
-	req := httptest.NewRequest(http.MethodGet, "/settings/security", nil)
-	req.AddCookie(&http.Cookie{Name: "session", Value: session.ID})
-	rec := httptest.NewRecorder()
-
-	// When
-	handler.ServeHTTP(rec, req)
-
-	// Then
-	if rec.Code != http.StatusSeeOther {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusSeeOther)
-	}
-	if location := rec.Header().
-		Get("Location"); location != "/settings/security/reauth" {
-		t.Fatalf("location = %q, want reauth route", location)
-	}
-}
-
-func TestRequireRecentAuth_allows_fresh_session(t *testing.T) {
-	// Given
-	repo := newSessionRepository(t)
-	user := seedSessionUser(t, repo)
-	session, err := auth.IssueBrowserSession(
-		context.Background(), repo, auth.BrowserSessionIssue{
-			UserID: user.ID,
-			Audit:  func(db.Session) {},
-		},
-	)
-	if err != nil {
-		t.Fatalf("issue session: %v", err)
-	}
-	handler := auth.AuthMiddleware(
-		repo,
-	)(
-		auth.RequireRecentAuth(http.HandlerFunc(
-			func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) },
-		)),
-	)
-	req := httptest.NewRequest(http.MethodGet, "/settings/security", nil)
-	req.AddCookie(&http.Cookie{Name: "session", Value: session.ID})
-	rec := httptest.NewRecorder()
-
-	// When
-	handler.ServeHTTP(rec, req)
-
-	// Then
-	if rec.Code != http.StatusNoContent {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusNoContent)
 	}
 }

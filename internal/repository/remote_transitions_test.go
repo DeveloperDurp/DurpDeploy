@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"durpdeploy/internal/db"
+	"durpdeploy/internal/repository"
 )
 
 func TestDeploymentStepRejectsInvalidClaims(t *testing.T) {
@@ -54,18 +55,42 @@ func TestDeploymentStepCancellationAndHeartbeat(t *testing.T) {
 	hb.Now = ni(104)
 	n, err = r.Queries.HeartbeatRemoteDeployment(ctx, hb)
 	assertZero(t, n, err)
-	n, err = r.CancelRemoteDeployment(
+	if _, err := r.DB.ExecContext(
 		ctx,
-		db.RequestRemoteDeploymentCancellationParams{
-			DeploymentID: 1,
-			Now:          106,
-		},
-	)
-	assertOne(t, n, err)
+		"UPDATE deployments SET status = 'running', assigned_agent_id = ? WHERE id = 1",
+		a.AgentID,
+	); err != nil {
+		t.Fatal(err)
+	}
+	before, err := r.Queries.CurrentUnixTime(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = r.CancelAssignedRemoteDeployment(
+		ctx,
+		repository.RemoteAssignedDeployment{DeploymentID: 1, AgentID: a.AgentID},
+	); err != nil {
+		t.Fatal(err)
+	}
+	after, err := r.Queries.CurrentUnixTime(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
 	n, err = r.Queries.FinishRemoteDeployment(ctx, finishArg(a))
 	assertZero(t, n, err)
+	pending, err := r.Queries.GetRemoteDeploymentClaim(ctx, 1)
+	if err != nil || !pending.CancelRequestedAt.Valid ||
+		pending.CancelRequestedAt.Int64 < before ||
+		pending.CancelRequestedAt.Int64 > after {
+		t.Fatalf(
+			"cancel_requested_at=%+v outside [%d,%d] err=%v",
+			pending.CancelRequestedAt, before, after, err,
+		)
+	}
 	n, err = r.Queries.ExpireRemoteCancellation(ctx,
-		db.ExpireRemoteCancellationParams{Now: ni(120), StaleBefore: ni(110)})
+		db.ExpireRemoteCancellationParams{
+			Now: ni(after + 14), StaleBefore: ni(after + 4),
+		})
 	assertOne(t, n, err)
 	a.DeploymentID = 2
 	a.ClaimTokenHash[0] = 2

@@ -7,20 +7,7 @@ import (
 	"durpdeploy/internal/config"
 )
 
-const (
-	MaxRetries        int64 = 10
-	MaxTimeoutSeconds int64 = 24 * 60 * 60
-)
-
 var ErrLimits = errors.New("invalid step execution limits")
-
-func ValidateLimits(timeoutSeconds, maxRetries int64) error {
-	return ValidateLimitsWithPolicy(
-		timeoutSeconds,
-		maxRetries,
-		config.Defaults().Limits.Execution,
-	)
-}
 
 // ValidateLimitsWithPolicy checks seconds before any duration conversion.
 // The policy must come from the validated startup snapshot.

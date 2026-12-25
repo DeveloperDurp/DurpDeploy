@@ -58,11 +58,9 @@ func TestSecurityInvalidation_deletes_browser_state_but_preserves_api_token(
 	}
 
 	// When
-	if err := auth.InvalidateBrowserAuth(
-		context.Background(),
-		repo,
-		user.ID,
-	); err != nil {
+	if err := repo.WithTx(context.Background(), func(q *db.Queries) error {
+		return auth.InvalidateBrowserAuthInTx(context.Background(), q, user.ID)
+	}); err != nil {
 		t.Fatalf("invalidate browser authentication: %v", err)
 	}
 

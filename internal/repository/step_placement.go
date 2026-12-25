@@ -13,21 +13,6 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-func (r *Repository) SetStepPlacement(
-	ctx context.Context,
-	stepID int64,
-	target string,
-	selectors []string,
-) error {
-	step, err := r.Queries.GetStep(ctx, stepID)
-	if err != nil {
-		return err
-	}
-	return r.WithProjectStepsTx(ctx, step.ProjectID, func(q *db.Queries) error {
-		return setStepPlacement(ctx, q, stepID, target, selectors)
-	})
-}
-
 // WithProjectStepsTx serializes edits to the same project's ordered step list.
 func (r *Repository) WithProjectStepsTx(
 	ctx context.Context, projectID int64, fn func(*db.Queries) error,

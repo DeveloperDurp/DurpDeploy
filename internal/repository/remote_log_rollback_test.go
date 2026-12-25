@@ -63,14 +63,23 @@ func TestRemoteDeploymentPreStartCancellationFreesCapacity(t *testing.T) {
 	a := claimArg("a")
 	n, err := r.ClaimRemoteDeployment(ctx, a)
 	assertOne(t, n, err)
-	n, err = r.CancelRemoteDeployment(
+	if _, err := r.DB.ExecContext(
 		ctx,
-		db.RequestRemoteDeploymentCancellationParams{
-			DeploymentID: 1,
-			Now:          105,
-		},
-	)
-	assertOne(t, n, err)
+		"UPDATE deployments SET assigned_agent_id = ? WHERE id = 1",
+		a.AgentID,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if err = r.CancelAssignedRemoteDeployment(
+		ctx,
+		repository.RemoteAssignedDeployment{DeploymentID: 1, AgentID: a.AgentID},
+	); err != nil {
+		t.Fatal(err)
+	}
+	dep, err := r.Queries.GetDeployment(ctx, 1)
+	if err != nil || dep.Status != "cancelled" {
+		t.Fatalf("deployment=%+v err=%v, want cancelled", dep, err)
+	}
 	n, err = r.Queries.StartRemoteDeployment(ctx, startArg(a))
 	assertZero(t, n, err)
 	row, err := r.Queries.GetRemoteDeploymentClaim(ctx, 1)

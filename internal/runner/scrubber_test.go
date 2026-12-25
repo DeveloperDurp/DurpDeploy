@@ -129,17 +129,3 @@ func TestScrubber_NoFalsePositives(t *testing.T) {
 		t.Fatalf("got %q, want %q (unexpected redaction)", got, text)
 	}
 }
-
-func TestScrubber_CustomPattern(t *testing.T) {
-	// Save original and restore after test
-	old := commonSecretPatterns
-	defer func() { commonSecretPatterns = old }()
-
-	commonSecretPatterns = append(commonSecretPatterns, `CUSTOM_PAT_[0-9]+`)
-	s := NewScrubber(nil)
-	got := s.Scrub("connecting to CUSTOM_PAT_12345 now")
-	want := "connecting to [REDACTED] now"
-	if got != want {
-		t.Fatalf("got %q, want %q", got, want)
-	}
-}

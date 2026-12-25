@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"net/http"
 	"time"
 
 	"durpdeploy/internal/db"
@@ -203,21 +202,6 @@ func UpdateAccount(
 	return user, nil
 }
 
-// InvalidateBrowserAuth removes browser sessions and pending MFA challenges.
-// It intentionally does not touch API token rows.
-func InvalidateBrowserAuth(
-	ctx context.Context,
-	repo *repository.Repository,
-	userID int64,
-) error {
-	if err := repo.WithTx(ctx, func(queries *db.Queries) error {
-		return InvalidateBrowserAuthInTx(ctx, queries, userID)
-	}); err != nil {
-		return fmt.Errorf("invalidate browser authentication: %w", err)
-	}
-	return nil
-}
-
 // InvalidateBrowserAuthInTx removes browser-auth state inside a caller-owned
 // transaction. It intentionally leaves API token rows untouched.
 func InvalidateBrowserAuthInTx(
@@ -232,23 +216,6 @@ func InvalidateBrowserAuthInTx(
 		return fmt.Errorf("delete browser sessions: %w", err)
 	}
 	return nil
-}
-
-// RequireRecentAuth redirects requests with an absent, stale, or invalid
-// browser-session freshness timestamp to the reauthentication step.
-func RequireRecentAuth(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !IsRecentlyAuthenticated(SessionFromContext(r.Context())) {
-			http.Redirect(
-				w,
-				r,
-				"/settings/security/reauth",
-				http.StatusSeeOther,
-			)
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
 }
 
 func IsRecentlyAuthenticated(session *db.Session) bool {
