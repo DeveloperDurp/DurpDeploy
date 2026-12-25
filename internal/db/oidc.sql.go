@@ -28,7 +28,7 @@ func (q *Queries) ConsumeOIDCTransaction(ctx context.Context, arg ConsumeOIDCTra
 
 const createOIDCIdentity = `-- name: CreateOIDCIdentity :one
 INSERT INTO oidc_identities (issuer, subject, user_id)
-VALUES (?, ?, ?) RETURNING issuer, subject, user_id, created_at
+VALUES (?, ?, ?) RETURNING issuer, subject, user_id, created_at, last_group_sync_iat
 `
 
 type CreateOIDCIdentityParams struct {
@@ -45,6 +45,7 @@ func (q *Queries) CreateOIDCIdentity(ctx context.Context, arg CreateOIDCIdentity
 		&i.Subject,
 		&i.UserID,
 		&i.CreatedAt,
+		&i.LastGroupSyncIat,
 	)
 	return i, err
 }
@@ -73,7 +74,7 @@ func (q *Queries) DeleteExpiredOIDCTransactions(ctx context.Context, expiresAt i
 }
 
 const getOIDCIdentity = `-- name: GetOIDCIdentity :one
-SELECT issuer, subject, user_id, created_at FROM oidc_identities WHERE issuer = ? AND subject = ?
+SELECT issuer, subject, user_id, created_at, last_group_sync_iat FROM oidc_identities WHERE issuer = ? AND subject = ?
 `
 
 type GetOIDCIdentityParams struct {
@@ -89,12 +90,13 @@ func (q *Queries) GetOIDCIdentity(ctx context.Context, arg GetOIDCIdentityParams
 		&i.Subject,
 		&i.UserID,
 		&i.CreatedAt,
+		&i.LastGroupSyncIat,
 	)
 	return i, err
 }
 
 const getOIDCIdentityByUserID = `-- name: GetOIDCIdentityByUserID :one
-SELECT issuer, subject, user_id, created_at FROM oidc_identities WHERE user_id = ?
+SELECT issuer, subject, user_id, created_at, last_group_sync_iat FROM oidc_identities WHERE user_id = ?
 `
 
 func (q *Queries) GetOIDCIdentityByUserID(ctx context.Context, userID int64) (OidcIdentity, error) {
@@ -105,8 +107,31 @@ func (q *Queries) GetOIDCIdentityByUserID(ctx context.Context, userID int64) (Oi
 		&i.Subject,
 		&i.UserID,
 		&i.CreatedAt,
+		&i.LastGroupSyncIat,
 	)
 	return i, err
+}
+
+const updateOIDCIdentityGroupSyncIAT = `-- name: UpdateOIDCIdentityGroupSyncIAT :execrows
+UPDATE oidc_identities
+SET last_group_sync_iat = ?1
+WHERE issuer = ?2
+  AND subject = ?3
+  AND last_group_sync_iat < ?1
+`
+
+type UpdateOIDCIdentityGroupSyncIATParams struct {
+	IssuedAt int64  `json:"issued_at"`
+	Issuer   string `json:"issuer"`
+	Subject  string `json:"subject"`
+}
+
+func (q *Queries) UpdateOIDCIdentityGroupSyncIAT(ctx context.Context, arg UpdateOIDCIdentityGroupSyncIATParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateOIDCIdentityGroupSyncIAT, arg.IssuedAt, arg.Issuer, arg.Subject)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const updateOIDCUser = `-- name: UpdateOIDCUser :one

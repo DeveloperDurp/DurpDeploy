@@ -528,6 +528,39 @@ Use a global administrator with a global Admin token to manage groups.
 Legacy global administrator tokens without a ceiling also work.
 Create a group with `POST /api/v1/project-groups` and `{"name":"Team"}`.
 Rename a group with `PUT /api/v1/project-groups/$GROUP_ID` and the same body shape.
+
+### Access groups (team RBAC)
+
+Catalog `/api/v1/project-groups` only organizes the project list and grants no access.
+Use `/api/v1/access-groups` to assign teams of users to projects.
+
+Global administrator endpoints (require global `admin` and an unscoped admin token):
+
+- `GET /api/v1/access-groups` — list access groups (paginated).
+- `POST /api/v1/access-groups` — create with `{"name":"payments-team","description":"..."}`.
+- `GET /api/v1/access-groups/{groupId}` — fetch one access group.
+- `PUT /api/v1/access-groups/{groupId}` — update name and description.
+- `DELETE /api/v1/access-groups/{groupId}` — delete the group and its grants.
+- `GET /api/v1/access-groups/{groupId}/members` — list local and OIDC-managed members.
+- `POST /api/v1/access-groups/{groupId}/members` — add a local member with `{"user_id":123}`.
+- `DELETE /api/v1/access-groups/{groupId}/members/{userId}` — remove only the local membership.
+- `GET /api/v1/access-groups/{groupId}/oidc-mappings` — list exact provider-group mappings.
+- `POST /api/v1/access-groups/{groupId}/oidc-mappings` — create with `{"issuer":"...","provider_group":"...","enabled":true}`.
+- `PUT /api/v1/access-groups/{groupId}/oidc-mappings/{mappingId}` — update or disable (disabling immediately removes its synchronized members).
+- `DELETE /api/v1/access-groups/{groupId}/oidc-mappings/{mappingId}` — delete and immediately remove its synchronized members.
+
+Project endpoints (under existing project access rules; writes require project admin):
+
+- `GET /api/v1/projects/{id}/access-groups` — list assigned access groups and roles.
+- `POST /api/v1/projects/{id}/access-groups` — assign with `{"access_group_id":1,"role":"deployer"}`.
+- `PUT /api/v1/projects/{id}/access-groups/{groupId}` — update assigned role.
+- `DELETE /api/v1/projects/{id}/access-groups/{groupId}` — unassign the group from the project.
+- `GET /api/v1/projects/{id}/effective-members` — list effective users, resolved roles, and sources (`direct`, `local_group`, `oidc_group`).
+
+Direct `/api/v1/projects/{id}/members` endpoints continue to manage only direct user grants.
+Effective project role is the highest active grant, limited by the user's global role and token ceiling.
+OIDC group changes synchronize on the user's next successful OIDC login.
+Disabling OIDC retains the last synchronized memberships until the mapping is disabled or deleted.
 Delete a group with `DELETE /api/v1/project-groups/$GROUP_ID`.
 Deletion returns `204` and moves projects to Ungrouped.
 

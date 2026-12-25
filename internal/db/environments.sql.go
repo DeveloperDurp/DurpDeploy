@@ -151,7 +151,7 @@ SELECT e.id, e.name, e.description, e.tags, e.created_at, e.verification_type, e
 WHERE EXISTS (
     SELECT 1 FROM deployments d
     JOIN releases r ON r.id = d.release_id
-    JOIN project_members pm ON pm.project_id = r.project_id
+    JOIN effective_project_members pm ON pm.project_id = r.project_id
     WHERE d.environment_id = e.id AND d.kind = 'deployment'
       AND pm.user_id = ?1
 )

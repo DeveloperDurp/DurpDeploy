@@ -1,10 +1,15 @@
 package handler
 
 import (
+	"context"
+	"database/sql"
+	"encoding/json"
 	"log/slog"
 	"net/http"
 
+	"durpdeploy/internal/audit"
 	"durpdeploy/internal/auth"
+	"durpdeploy/internal/db"
 	"durpdeploy/internal/oidc"
 	"durpdeploy/views/pages"
 )
@@ -56,19 +61,48 @@ func (h *AuthHandler) LoginOIDCCallbackGet(
 			h.redirectOIDCLoginFailure(w, r)
 			return
 		}
-		user, err := oidc.ResolveIdentity(r.Context(), h.repo, identity)
+		var session db.Session
+		var sessionIssue auth.BrowserSessionIssue
+		user, syncResult, err := oidc.ResolveIdentityWithSession(
+			r.Context(), h.repo, identity,
+			func(ctx context.Context, q *db.Queries, resolved db.User) error {
+				sessionIssue = h.finalBrowserSessionIssue(
+					r,
+					finalSessionIssue{
+						UserID: resolved.ID,
+						Factor: finalLoginOIDC,
+					},
+				)
+				var issueErr error
+				session, issueErr = auth.IssueBrowserSessionWith(
+					ctx, q, sessionIssue,
+				)
+				return issueErr
+			},
+		)
 		if err != nil {
 			slog.Info("oidc initial login callback failed", "stage", "identity")
 			h.redirectOIDCLoginFailure(w, r)
 			return
 		}
-		if err := h.issueFinalBrowserSession(w, r, finalSessionIssue{
-			UserID: user.ID,
-			Factor: finalLoginOIDC,
-		}); err != nil {
-			slog.Info("oidc initial login callback failed", "stage", "session")
-			h.redirectOIDCLoginFailure(w, r)
-			return
+		sessionIssue.Audit(session)
+		h.setFinalBrowserSessionCookie(w, session)
+		if len(syncResult.AddedGroupIDs) > 0 ||
+			len(syncResult.RemovedGroupIDs) > 0 {
+			details, _ := json.Marshal(map[string]any{
+				"issuer":            identity.Issuer,
+				"added_group_ids":   syncResult.AddedGroupIDs,
+				"removed_group_ids": syncResult.RemovedGroupIDs,
+				"added_count":       len(syncResult.AddedGroupIDs),
+				"removed_count":     len(syncResult.RemovedGroupIDs),
+			})
+			audit.Record(r.Context(), h.repo, audit.Entry{
+				UserID:     sql.NullInt64{Int64: user.ID, Valid: true},
+				Action:     "oidc_group_sync",
+				EntityType: "user",
+				EntityID:   sql.NullInt64{Int64: user.ID, Valid: true},
+				Details:    string(details),
+			})
 		}
 		http.Redirect(w, r, h.takeLoginDestination(w, r), http.StatusSeeOther)
 	case oidc.TransactionModeReauth:

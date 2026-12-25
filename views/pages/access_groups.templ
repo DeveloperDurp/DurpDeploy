@@ -1,0 +1,325 @@
+package pages
+
+import (
+	"fmt"
+
+	"durpdeploy/internal/db"
+	"durpdeploy/internal/repository"
+	"durpdeploy/views/layouts"
+)
+
+templ AccessGroupsPage(groups []db.ListAccessGroupsRow, errorMsg string, currentPath string) {
+	@layouts.Base("Access Groups", currentPath) {
+		<div class="w-full space-y-6">
+			<div class="page-header">
+				<div>
+					<h1 class="text-3xl font-bold">Access Groups</h1>
+					<p class="text-sm opacity-70">Assign teams to multiple projects. Catalog Project Groups on the Projects page only organize projects and do not grant access.</p>
+				</div>
+			</div>
+			if errorMsg != "" {
+				<div role="alert" class="alert alert-error">{ errorMsg }</div>
+			}
+			if CanWrite(ctx) {
+				<section class="card bg-base-200 border border-base-300">
+					<div class="card-body">
+						<h2 class="card-title text-lg">Create Access Group</h2>
+						<form method="post" action="/admin/access-groups" class="flex flex-wrap gap-3 items-end">
+							<div class="form-control min-w-56 grow">
+								<label class="label" for="new-access-group-name"><span class="label-text">Name</span></label>
+								<input id="new-access-group-name" name="name" type="text" required maxlength="100" class="input input-bordered md:input-sm w-full" placeholder="payments-team"/>
+							</div>
+							<div class="form-control min-w-64 grow">
+								<label class="label" for="new-access-group-description"><span class="label-text">Description</span></label>
+								<input id="new-access-group-description" name="description" type="text" maxlength="500" class="input input-bordered md:input-sm w-full" placeholder="Optional team description"/>
+							</div>
+							<button type="submit" class="btn btn-primary md:btn-sm">Create group</button>
+						</form>
+					</div>
+				</section>
+			} else {
+				@ViewerForbiddenMessage("Access Groups", "manage access groups", "access group", "/projects", currentPath)
+			}
+			<div class="overflow-x-auto">
+				<table class="table table-zebra table-fixed w-full">
+					<thead>
+						<tr>
+							<th class="w-1/4">Name</th>
+							<th class="w-auto">Description</th>
+							<th class="w-24">Members</th>
+							<th class="w-24">Projects</th>
+							<th class="w-28">OIDC maps</th>
+							<th class="w-48">Actions</th>
+						</tr>
+					</thead>
+					<tbody>
+						if len(groups) == 0 {
+							<tr>
+								<td colspan="6" class="text-center opacity-70 py-6">No access groups yet.</td>
+							</tr>
+						}
+						for _, g := range groups {
+							<tr>
+								<td class="truncate font-medium"><a href={ fmt.Sprintf("/admin/access-groups/%d", g.ID) } class="link link-hover">{ g.Name }</a></td>
+								<td class="truncate opacity-80">{ g.Description }</td>
+								<td class="whitespace-nowrap">{ fmt.Sprint(g.MemberCount) }</td>
+								<td class="whitespace-nowrap">{ fmt.Sprint(g.ProjectCount) }</td>
+								<td class="whitespace-nowrap">{ fmt.Sprint(g.MappingCount) }</td>
+								<td class="whitespace-nowrap space-x-1">
+									<a href={ fmt.Sprintf("/admin/access-groups/%d", g.ID) } class="btn btn-ghost btn-xs">Manage</a>
+									if CanWrite(ctx) {
+										<form method="post" action={ fmt.Sprintf("/admin/access-groups/%d/delete", g.ID) } class="inline">
+											<button
+												type="button"
+												class="btn btn-error btn-xs"
+												hx-delete={ fmt.Sprintf("/admin/access-groups/%d", g.ID) }
+												hx-confirm={ fmt.Sprintf("Delete access group %s? Assigned project grants will be removed.", g.Name) }
+											>Delete</button>
+										</form>
+									}
+								</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		</div>
+	}
+}
+
+templ AccessGroupDetailPage(group db.AccessGroup, members []db.ListAccessGroupMembersRow, availableUsers []db.ListUsersRow, mappings []db.OidcAccessGroupMapping, projects []db.ListProjectsForAccessGroupRow, defaultIssuer string, errorMsg string, successMsg string, currentPath string) {
+	@layouts.Base("Access Group: "+group.Name, currentPath) {
+		<div class="w-full space-y-6">
+			<div class="page-header">
+				<div>
+					<p class="text-sm opacity-70"><a href="/admin/access-groups" class="link link-hover">Access Groups</a></p>
+					<h1 class="text-3xl font-bold">{ group.Name }</h1>
+					if group.Description != "" {
+						<p class="text-sm opacity-80">{ group.Description }</p>
+					}
+				</div>
+				if CanWrite(ctx) {
+					<form method="post" action={ fmt.Sprintf("/admin/access-groups/%d/delete", group.ID) }>
+						<button
+							type="button"
+							class="btn btn-error btn-sm"
+							hx-delete={ fmt.Sprintf("/admin/access-groups/%d", group.ID) }
+							hx-confirm={ fmt.Sprintf("Delete access group %s? Assigned project grants will be removed.", group.Name) }
+						>Delete group</button>
+					</form>
+				}
+			</div>
+			if errorMsg != "" {
+				<div role="alert" class="alert alert-error">{ errorMsg }</div>
+			}
+			if successMsg != "" {
+				<div role="status" class="alert alert-success">{ successMsg }</div>
+			}
+			if CanWrite(ctx) {
+				<section class="card bg-base-200 border border-base-300">
+					<div class="card-body">
+						<h2 class="card-title text-lg">Group Details</h2>
+						<form method="post" action={ fmt.Sprintf("/admin/access-groups/%d", group.ID) } class="flex flex-wrap gap-3 items-end">
+							<div class="form-control min-w-56 grow">
+								<label class="label" for="edit-access-group-name"><span class="label-text">Name</span></label>
+								<input id="edit-access-group-name" name="name" type="text" required maxlength="100" value={ group.Name } class="input input-bordered md:input-sm w-full"/>
+							</div>
+							<div class="form-control min-w-64 grow">
+								<label class="label" for="edit-access-group-description"><span class="label-text">Description</span></label>
+								<input id="edit-access-group-description" name="description" type="text" maxlength="500" value={ group.Description } class="input input-bordered md:input-sm w-full"/>
+							</div>
+							<button type="submit" class="btn btn-primary md:btn-sm">Save details</button>
+						</form>
+					</div>
+				</section>
+			}
+			<section class="card bg-base-200 border border-base-300">
+				<div class="card-body space-y-4">
+					<div>
+						<h2 class="card-title text-lg">Members</h2>
+						<p class="text-sm opacity-70">Local memberships persist independently from OIDC. Provider-managed memberships synchronize on successful OIDC login and are removed when their mapping is disabled or deleted.</p>
+					</div>
+					<div class="overflow-x-auto">
+						<table class="table table-zebra table-fixed w-full">
+							<thead>
+								<tr>
+									<th class="w-1/5">User</th>
+									<th class="w-1/4">Email</th>
+									<th class="w-auto">Source</th>
+									if CanWrite(ctx) {
+										<th class="w-48">Actions</th>
+									}
+								</tr>
+							</thead>
+							<tbody>
+								if len(members) == 0 {
+									<tr>
+										<td colspan="4" class="text-center opacity-70 py-4">No members in this group.</td>
+									</tr>
+								}
+								for _, m := range members {
+									<tr>
+										<td class="truncate">{ m.UserName }</td>
+										<td class="truncate">{ m.UserEmail }</td>
+										<td class="truncate">
+											if m.SourceKind == repository.AccessGroupSourceOIDC {
+												<span class="badge badge-info badge-sm">OIDC</span>
+												<span class="text-xs opacity-80 ml-1">
+													if m.OidcProviderGroup.Valid {
+														{ m.OidcProviderGroup.String }
+													}
+													if m.OidcIssuer.Valid {
+														({ m.OidcIssuer.String })
+													}
+													if m.OidcMappingEnabled.Valid && m.OidcMappingEnabled.Int64 == 0 {
+														[disabled]
+													}
+												</span>
+											} else {
+												<span class="badge badge-ghost badge-sm">Local</span>
+											}
+										</td>
+										if CanWrite(ctx) {
+											<td class="whitespace-nowrap">
+												if m.SourceKind == repository.AccessGroupSourceLocal {
+													<button
+														type="button"
+														class="btn btn-error btn-xs"
+														hx-delete={ fmt.Sprintf("/admin/access-groups/%d/members/%d", group.ID, m.UserID) }
+														hx-confirm={ fmt.Sprintf("Remove local membership for %s?", m.UserName) }
+													>Remove</button>
+												} else {
+													<span class="text-xs opacity-60">Managed by OIDC</span>
+												}
+											</td>
+										}
+									</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+					if CanWrite(ctx) && len(availableUsers) > 0 {
+						<form method="post" action={ fmt.Sprintf("/admin/access-groups/%d/members", group.ID) } class="flex flex-wrap gap-2 items-end">
+							<div class="form-control min-w-64 grow">
+								<label class="label" for="add-group-member-user"><span class="label-text">Add local user</span></label>
+								<select id="add-group-member-user" name="user_id" class="select select-bordered md:select-sm w-full">
+									for _, u := range availableUsers {
+										<option value={ fmt.Sprint(u.ID) }>{ u.Name } ({ u.Email })</option>
+									}
+								</select>
+							</div>
+							<button type="submit" class="btn btn-primary md:btn-sm">Add member</button>
+						</form>
+					}
+				</div>
+			</section>
+			<section class="card bg-base-200 border border-base-300">
+				<div class="card-body space-y-4">
+					<div>
+						<h2 class="card-title text-lg">OIDC Provider Group Mappings</h2>
+						<p class="text-sm opacity-70">Matches exact values from the configured <code>DURPDEPLOY_OIDC_GROUP_CLAIM</code>. Provider membership changes are not immediate between logins; they apply on the user's next successful OIDC login. Disabling or deleting a mapping immediately removes its grants. Disabling OIDC retains the last synchronized memberships until removed or disabled here.</p>
+					</div>
+					<div class="overflow-x-auto">
+						<table class="table table-zebra table-fixed w-full">
+							<thead>
+								<tr>
+									<th class="w-2/5">Issuer</th>
+									<th class="w-auto">Provider group (exact)</th>
+									<th class="w-24">Status</th>
+									if CanWrite(ctx) {
+										<th class="w-48">Actions</th>
+									}
+								</tr>
+							</thead>
+							<tbody>
+								if len(mappings) == 0 {
+									<tr>
+										<td colspan="4" class="text-center opacity-70 py-4">No OIDC mappings configured.</td>
+									</tr>
+								}
+								for _, m := range mappings {
+									<tr>
+										<td class="truncate">{ m.Issuer }</td>
+										<td class="truncate font-mono text-xs">{ m.ProviderGroup }</td>
+										<td class="whitespace-nowrap">
+											if m.Enabled == 1 {
+												<span class="badge badge-success badge-sm">Enabled</span>
+											} else {
+												<span class="badge badge-ghost badge-sm">Disabled</span>
+											}
+										</td>
+										if CanWrite(ctx) {
+											<td class="whitespace-nowrap space-x-1">
+												<form method="post" action={ fmt.Sprintf("/admin/access-groups/%d/oidc-mappings/%d", group.ID, m.ID) } class="inline">
+													<input type="hidden" name="toggle" value="1"/>
+													<input type="hidden" name="issuer" value={ m.Issuer }/>
+													<input type="hidden" name="provider_group" value={ m.ProviderGroup }/>
+													if m.Enabled == 1 {
+														<input type="hidden" name="enabled" value="0"/>
+														<button type="submit" class="btn btn-warning btn-xs">Disable</button>
+													} else {
+														<input type="hidden" name="enabled" value="1"/>
+														<button type="submit" class="btn btn-success btn-xs">Enable</button>
+													}
+												</form>
+												<form method="post" action={ fmt.Sprintf("/admin/access-groups/%d/oidc-mappings/%d/delete", group.ID, m.ID) } class="inline">
+													<button
+														type="button"
+														class="btn btn-error btn-xs"
+														hx-delete={ fmt.Sprintf("/admin/access-groups/%d/oidc-mappings/%d", group.ID, m.ID) }
+														hx-confirm="Delete this OIDC mapping and remove its synchronized memberships?"
+													>Delete</button>
+												</form>
+											</td>
+										}
+									</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+					if CanWrite(ctx) {
+						<form method="post" action={ fmt.Sprintf("/admin/access-groups/%d/oidc-mappings", group.ID) } class="flex flex-wrap gap-2 items-end">
+							<div class="form-control min-w-64 grow">
+								<label class="label" for="new-mapping-issuer"><span class="label-text">Issuer URL</span></label>
+								<input id="new-mapping-issuer" name="issuer" type="url" required maxlength="512" value={ defaultIssuer } placeholder="https://auth.example.com/application/o/durpdeploy/" class="input input-bordered md:input-sm w-full"/>
+							</div>
+							<div class="form-control min-w-56 grow">
+								<label class="label" for="new-mapping-group"><span class="label-text">Exact provider group</span></label>
+								<input id="new-mapping-group" name="provider_group" type="text" required maxlength="255" placeholder="payments-team" class="input input-bordered md:input-sm w-full"/>
+							</div>
+							<button type="submit" class="btn btn-primary md:btn-sm">Add mapping</button>
+						</form>
+					}
+				</div>
+			</section>
+			<section class="card bg-base-200 border border-base-300">
+				<div class="card-body space-y-4">
+					<h2 class="card-title text-lg">Assigned Projects</h2>
+					<div class="overflow-x-auto">
+						<table class="table table-zebra table-fixed w-full">
+							<thead>
+								<tr>
+									<th class="w-auto">Project</th>
+									<th class="w-1/4">Role</th>
+								</tr>
+							</thead>
+							<tbody>
+								if len(projects) == 0 {
+									<tr>
+										<td colspan="2" class="text-center opacity-70 py-4">Not assigned to any projects.</td>
+									</tr>
+								}
+								for _, p := range projects {
+									<tr>
+										<td class="truncate"><a href={ fmt.Sprintf("/projects/%d/edit", p.ProjectID) } class="link link-hover">{ p.ProjectName }</a></td>
+										<td class="whitespace-nowrap">{ p.Role }</td>
+									</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+				</div>
+			</section>
+		</div>
+	}
+}

@@ -208,7 +208,11 @@ func TestParseClaimsEmailVerificationPolicy(t *testing.T) {
 			if err != nil {
 				t.Fatalf("ParseClaims() error = %v", err)
 			}
-			if identity != tt.want {
+			if identity.Issuer != tt.want.Issuer ||
+				identity.Subject != tt.want.Subject ||
+				identity.Email != tt.want.Email ||
+				identity.Name != tt.want.Name ||
+				identity.Role != tt.want.Role {
 				t.Fatalf("ParseClaims() = %#v, want %#v", identity, tt.want)
 			}
 		})

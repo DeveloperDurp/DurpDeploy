@@ -120,5 +120,6 @@ func testIdentity() ClaimIdentity {
 	return ClaimIdentity{
 		Issuer: "https://id.example", Subject: "subject-123",
 		Email: "person@example.com", Name: "Person", Role: RoleViewer,
+		IssuedAt: 1000,
 	}
 }

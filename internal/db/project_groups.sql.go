@@ -53,7 +53,7 @@ const listAccessibleProjectGroups = `-- name: ListAccessibleProjectGroups :many
 SELECT g.id, g.name, COUNT(p.id) AS project_count
 FROM project_groups g LEFT JOIN projects p ON p.group_id = g.id
 AND (CAST(?1 AS INTEGER) = 1 OR p.id IN (
-    SELECT pm.project_id FROM project_members pm
+    SELECT pm.project_id FROM effective_project_members pm
     WHERE pm.user_id = ?2))
 AND (CAST(?3 AS TEXT) = '' OR p.id IN (
     SELECT tp.project_id FROM api_token_projects tp
@@ -116,7 +116,7 @@ WITH successful_deployments AS (
 )
 SELECT p.id, p.name, p.description, p.created_at, p.lifecycle_id, p.slack_webhook_url, p.notify_emails, p.gotify_url, p.gotify_token, p.discord_webhook_url, p.group_id, p.default_repository_url, p.auto_deploy_disabled, p.auto_promote, CAST(COUNT(*) OVER () AS BIGINT) AS total FROM projects p
 WHERE (CAST(?1 AS INTEGER) = 1 OR p.id IN (
-    SELECT pm.project_id FROM project_members pm
+    SELECT pm.project_id FROM effective_project_members pm
     WHERE pm.user_id = ?2))
 AND (CAST(?3 AS TEXT) = '' OR p.id IN (
     SELECT tp.project_id FROM api_token_projects tp

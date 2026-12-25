@@ -297,12 +297,14 @@ func (h *UsersHandler) DeleteUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	projects, err := h.repo.Queries.ListProjectsForUser(r.Context(), id)
+	directMemberships, err := h.repo.Queries.CountDirectProjectMembersForUser(
+		r.Context(), id,
+	)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	if len(projects) > 0 {
+	if directMemberships > 0 {
 		http.Error(
 			w,
 			"User still has project memberships; remove them first",

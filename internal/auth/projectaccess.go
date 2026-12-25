@@ -113,7 +113,7 @@ func serveProjectAccess(
 			w,
 			r,
 			repo,
-			db.IsProjectMemberParams{
+			db.IsEffectiveProjectMemberParams{
 				UserID:    user.ID,
 				ProjectID: projectID,
 			},
@@ -298,9 +298,9 @@ func checkDeploymentProjectMembership(
 	if deniedStatus != http.StatusNotFound {
 		return checkProjectMembership(w, r, repo, userID, projectID)
 	}
-	member, err := repo.Queries.IsProjectMember(
+	member, err := repo.Queries.IsEffectiveProjectMember(
 		r.Context(),
-		db.IsProjectMemberParams{UserID: userID, ProjectID: projectID},
+		db.IsEffectiveProjectMemberParams{UserID: userID, ProjectID: projectID},
 	)
 	if err != nil {
 		RenderRequestError(w, r, http.StatusInternalServerError,
@@ -325,8 +325,11 @@ func applyProjectPermission(
 		ProjectAccessKey{}, projectID))
 	user := UserFromContext(r.Context())
 	if user.Role != "admin" {
-		member, err := repo.Queries.GetProjectMember(r.Context(),
-			db.GetProjectMemberParams{ProjectID: projectID, UserID: user.ID})
+		member, err := repo.Queries.GetEffectiveProjectMember(r.Context(),
+			db.GetEffectiveProjectMemberParams{
+				ProjectID: projectID,
+				UserID:    user.ID,
+			})
 		if err != nil {
 			RenderRequestError(
 				w,
@@ -376,7 +379,7 @@ func checkProjectMembership(
 	userID, projectID int64,
 ) bool {
 	return checkProjectMembershipStatus(w, r, repo,
-		db.IsProjectMemberParams{UserID: userID, ProjectID: projectID},
+		db.IsEffectiveProjectMemberParams{UserID: userID, ProjectID: projectID},
 		http.StatusForbidden)
 }
 
@@ -384,10 +387,10 @@ func checkProjectMembershipStatus(
 	w http.ResponseWriter,
 	r *http.Request,
 	repo *repository.Repository,
-	memberParams db.IsProjectMemberParams,
+	memberParams db.IsEffectiveProjectMemberParams,
 	deniedStatus int,
 ) bool {
-	member, err := repo.Queries.IsProjectMember(
+	member, err := repo.Queries.IsEffectiveProjectMember(
 		r.Context(),
 		memberParams,
 	)

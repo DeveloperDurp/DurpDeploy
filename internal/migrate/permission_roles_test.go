@@ -143,9 +143,13 @@ func seedPermissionRoleUser(
 		ID: role, UserID: user.ID, CsrfToken: "retained csrf", ExpiresAt: 4102444800,
 	})
 	requireNoError(t, err, "seed session")
-	_, err = q.CreateOIDCIdentity(ctx, db.CreateOIDCIdentityParams{
-		Issuer: "https://upgrade.test", Subject: role, UserID: user.ID,
-	})
+	_, err = conn.ExecContext(
+		ctx,
+		"INSERT INTO oidc_identities (issuer, subject, user_id) VALUES (?, ?, ?)",
+		"https://upgrade.test",
+		role,
+		user.ID,
+	)
 	requireNoError(t, err, "seed OIDC identity")
 	_, err = conn.ExecContext(
 		ctx,

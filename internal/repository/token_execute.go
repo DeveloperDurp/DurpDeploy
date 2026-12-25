@@ -81,10 +81,13 @@ func EffectiveProjectRole(
 	if user.Role == "admin" {
 		return "admin", true, nil
 	}
-	member, err := q.GetProjectMember(ctx, db.GetProjectMemberParams{
-		ProjectID: projectID,
-		UserID:    user.ID,
-	})
+	member, err := q.GetEffectiveProjectMember(
+		ctx,
+		db.GetEffectiveProjectMemberParams{
+			ProjectID: projectID,
+			UserID:    user.ID,
+		},
+	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, nil
 	}

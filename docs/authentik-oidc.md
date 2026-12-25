@@ -159,6 +159,26 @@ public issue. Restart DurpDeploy after changing the provider settings or
 environment values. Discovery is lazy, so a startup that succeeds does not
 prove the issuer is reachable.
 
+## 5. Map provider groups to project access groups
+
+Role groups above map to global roles.
+To grant project access through teams, create an access group under **Admin → Access groups** or `POST /api/v1/access-groups`.
+Assign that access group to one or more projects with a project role.
+
+Add an OIDC provider-group mapping to the access group with:
+
+- The exact `DURPDEPLOY_OIDC_ISSUER` value.
+- The exact group string emitted in `DURPDEPLOY_OIDC_GROUP_CLAIM`.
+- Enabled status set to active.
+
+DurpDeploy matches provider group strings with exact case-sensitive equality.
+Unmapped groups grant no project access.
+Provider membership additions and removals are not immediate between logins.
+They synchronize on the user's next successful OIDC login.
+Synchronization preserves independently managed local group memberships and direct project grants.
+Disabling or deleting a mapping immediately removes its synchronized memberships.
+Disabling OIDC retains the last synchronized memberships until an administrator disables or deletes the mapping.
+
 ## 5. Verify the complete path
 
 Use a test account before changing production group membership.

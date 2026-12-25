@@ -111,9 +111,9 @@ func templateAuthor(
 	}
 	admin := user.Role == "admin" && actor.Role == "admin" && !actor.Scoped
 	if user.Role != "admin" {
-		member, err := q.GetProjectMember(
+		member, err := q.GetEffectiveProjectMember(
 			ctx,
-			db.GetProjectMemberParams{
+			db.GetEffectiveProjectMemberParams{
 				ProjectID: projectID,
 				UserID:    actor.UserID,
 			},

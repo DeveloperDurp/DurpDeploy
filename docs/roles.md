@@ -44,6 +44,34 @@ Global administrators bypass project membership.
 Other users need membership to read a project.
 Project memberships support all four roles.
 
+### Access groups
+
+Access groups let administrators assign a team of users to one or more projects.
+Direct user assignments remain available in `project_members`.
+Catalog **Project Groups** on `/projects` only organize the project list and grant no access.
+
+The effective project role for a user is the highest role across all active grants:
+
+- Direct membership in `project_members`.
+- Assigned access groups where the user has a local membership.
+- Assigned access groups where the user has an OIDC membership for an enabled mapping.
+
+The role order is `viewer < deployer < maintainer < admin`.
+DurpDeploy still intersects the effective project role with the global role and any token ceiling.
+An access group cannot grant a global role or bypass a global `viewer` restriction.
+
+Only global administrators create, edit, delete, or manage members and OIDC mappings for access groups.
+Global administrators and project administrators with global Maintainer permission can assign existing access groups to a project.
+Effective-member inspection shows each user's resolved role and grant sources without exposing unrelated group members.
+
+With OIDC configured, provider group mappings match exact values from `DURPDEPLOY_OIDC_GROUP_CLAIM`.
+Unmapped groups do not grant project access.
+Provider membership changes are not immediate between logins.
+They synchronize during the user's next successful OIDC login.
+Disabling or deleting a mapping immediately removes its synchronized memberships.
+Disabling OIDC retains the last synchronized memberships until an administrator removes or disables those mappings.
+Synchronization never removes local group memberships or direct project memberships.
+
 Ordinary project operations require permission from the global role, project membership, and any explicit token ceiling.
 A lower permission at any layer restricts the operation.
 

@@ -48,8 +48,11 @@ func (r *Repository) ValidateTokenMint(
 		return grant, nil
 	}
 	for _, id := range grant.ProjectIDs {
-		member, err := r.Queries.GetProjectMember(ctx,
-			db.GetProjectMemberParams{ProjectID: id, UserID: user.ID})
+		member, err := r.Queries.GetEffectiveProjectMember(ctx,
+			db.GetEffectiveProjectMemberParams{
+				ProjectID: id,
+				UserID:    user.ID,
+			})
 		if err != nil {
 			return grant, ErrTokenScope
 		}
@@ -192,8 +195,11 @@ func (r *Repository) validateTokenProjects(
 			return ErrTokenScope
 		}
 		if user.Role != "admin" {
-			member, err := r.Queries.IsProjectMember(ctx,
-				db.IsProjectMemberParams{ProjectID: id, UserID: user.ID})
+			member, err := r.Queries.IsEffectiveProjectMember(ctx,
+				db.IsEffectiveProjectMemberParams{
+					ProjectID: id,
+					UserID:    user.ID,
+				})
 			if err != nil || member != 1 {
 				return ErrTokenScope
 			}

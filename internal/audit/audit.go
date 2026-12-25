@@ -151,6 +151,10 @@ func recordSuccessfulWrite(
 		state.projectGroupChange == nil {
 		return
 	}
+	if isAccessGroupEntityType(entityType) &&
+		state.accessGroupChange == nil {
+		return
+	}
 	if (action == "update_credential_metadata" || action == "rotate_credential" || action == "create_credential" || action == "enroll_credential" || action == "delete_credential") &&
 		state.overridden == nil {
 		return
@@ -201,6 +205,18 @@ func recordSuccessfulWrite(
 			status: status, action: action, reason: reason,
 		}),
 	})
+}
+
+func isAccessGroupEntityType(entityType string) bool {
+	switch entityType {
+	case "access_group",
+		"access_group_member",
+		"oidc_group_mapping",
+		"project_access_group":
+		return true
+	default:
+		return false
+	}
 }
 
 func isStateChanging(method string) bool {
@@ -342,6 +358,9 @@ func addRequestStateDetails(
 	}
 	if state.projectGroupChange != nil {
 		details["project_group_change"] = state.projectGroupChange
+	}
+	if state.accessGroupChange != nil {
+		details["access_group_change"] = state.accessGroupChange
 	}
 	if state.lifecycleStagePolicy != nil {
 		details["lifecycle_stage"] = state.lifecycleStagePolicy

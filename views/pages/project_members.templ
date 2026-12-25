@@ -2,6 +2,7 @@ package pages
 
 import (
 	"durpdeploy/internal/db"
+	"durpdeploy/internal/repository"
 	"fmt"
 )
 
@@ -45,7 +46,6 @@ templ ProjectMembersSection(project db.Project, members []db.ListProjectMembersR
 											x-ref="roleForm"
 											hx-put={ fmt.Sprintf("/projects/%d/members/%d", project.ID, m.UserID) }
 											hx-target="#project-members"
-											hx-select="#project-members"
 											hx-swap="outerHTML"
 										>
 											<select x-ref="role" name="role" aria-label={ "Project role for " + m.Name } class="select select-bordered md:select-sm w-full">
@@ -112,5 +112,159 @@ templ ProjectMembersSection(project db.Project, members []db.ListProjectMembersR
 				<button type="submit" class="btn btn-primary md:btn-sm">Add member</button>
 			</form>
 		}
+	</div>
+}
+
+// ProjectAccessOverview renders assigned access groups and effective access
+// sources below direct project members on the project edit page.
+templ ProjectAccessOverview(projectID int64, assigned []db.ListProjectAccessGroupsRow, available []db.ListAccessGroupOptionsRow, effective []repository.EffectiveProjectMemberView, canManage bool, successMessage string, oob ...bool) {
+	<div
+		id="project-access-groups"
+		if len(oob) > 0 && oob[0] {
+			hx-swap-oob="outerHTML"
+		}
+		class="space-y-6 mt-6 pt-6 border-t border-base-300"
+	>
+		<div class="space-y-3">
+			<div>
+				<h3 class="font-semibold text-base">Assigned Access Groups</h3>
+				<p class="text-sm opacity-70">Assign teams to grant access without adding individual users. Catalog Project Groups only organize the project list and do not grant access.</p>
+			</div>
+			if successMessage != "" {
+				<p role="status" class="text-success">{ successMessage }</p>
+			}
+			<div class="overflow-x-auto">
+				<table class="table table-zebra table-fixed w-full">
+					<thead>
+						<tr>
+							<th class="w-1/4">Group</th>
+							<th class="w-auto">Description</th>
+							<th class="w-1/5">Role</th>
+							if canManage && CanWrite(ctx) {
+								<th class="w-48">Actions</th>
+							}
+						</tr>
+					</thead>
+					<tbody>
+						if len(assigned) == 0 {
+							<tr>
+								<td colspan="4" class="text-center opacity-70 py-4">No access groups assigned.</td>
+							</tr>
+						}
+						for _, g := range assigned {
+							<tr data-access-group-id={ fmt.Sprint(g.AccessGroupID) }>
+								<td class="truncate font-medium">{ g.GroupName }</td>
+								<td class="truncate opacity-80">{ g.GroupDescription }</td>
+								<td>
+									if canManage && CanWrite(ctx) {
+										<form
+											method="post"
+											hx-put={ fmt.Sprintf("/projects/%d/access-groups/%d", projectID, g.AccessGroupID) }
+											class="flex gap-1 items-center"
+										>
+											<select name="role" aria-label={ "Project role for access group " + g.GroupName } class="select select-bordered select-xs">
+												<option value="viewer" selected?={ g.Role == "viewer" }>viewer</option>
+												<option value="deployer" selected?={ g.Role == "deployer" }>deployer</option>
+												<option value="maintainer" selected?={ g.Role == "maintainer" }>maintainer</option>
+												<option value="admin" selected?={ g.Role == "admin" }>admin</option>
+											</select>
+											<button type="submit" class="btn btn-primary btn-xs">Save</button>
+										</form>
+									} else {
+										{ g.Role }
+									}
+								</td>
+								if canManage && CanWrite(ctx) {
+									<td class="whitespace-nowrap">
+										<button
+											type="button"
+											class="btn btn-error btn-xs"
+											hx-delete={ fmt.Sprintf("/projects/%d/access-groups/%d", projectID, g.AccessGroupID) }
+											hx-confirm={ fmt.Sprintf("Unassign access group %s from this project?", g.GroupName) }
+										>Remove</button>
+									</td>
+								}
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+			if canManage && CanWrite(ctx) && len(available) > 0 {
+				<form
+					method="post"
+					action={ fmt.Sprintf("/projects/%d/access-groups", projectID) }
+					hx-post={ fmt.Sprintf("/projects/%d/access-groups", projectID) }
+					class="flex flex-wrap gap-2 items-end"
+				>
+					<div class="form-control grow min-w-56">
+						<label class="label" for={ fmt.Sprintf("assign-access-group-%d", projectID) }>
+							<span class="label-text">Access group</span>
+						</label>
+						<select id={ fmt.Sprintf("assign-access-group-%d", projectID) } name="access_group_id" class="select select-bordered md:select-sm w-full">
+							for _, g := range available {
+								<option value={ fmt.Sprint(g.ID) }>{ g.Name }</option>
+							}
+						</select>
+					</div>
+					<div class="form-control">
+						<label class="label" for={ fmt.Sprintf("assign-access-group-role-%d", projectID) }>
+							<span class="label-text">Role</span>
+						</label>
+						<select id={ fmt.Sprintf("assign-access-group-role-%d", projectID) } name="role" class="select select-bordered md:select-sm">
+							<option value="viewer">viewer</option>
+							<option value="deployer">deployer</option>
+							<option value="maintainer">maintainer</option>
+							<option value="admin">admin</option>
+						</select>
+					</div>
+					<button type="submit" class="btn btn-primary md:btn-sm">Assign group</button>
+				</form>
+			}
+		</div>
+		<div class="space-y-3">
+			<div>
+				<h3 class="font-semibold text-base">Effective Access</h3>
+				<p class="text-sm opacity-70">Highest role across direct membership, local access groups, and enabled OIDC mappings, limited by each user's global role. OIDC membership changes apply on the user's next login.</p>
+			</div>
+			<div class="overflow-x-auto">
+				<table class="table table-zebra table-fixed w-full">
+					<thead>
+						<tr>
+							<th class="w-1/5">Name</th>
+							<th class="w-1/4">Email</th>
+							<th class="w-28">Effective role</th>
+							<th class="w-28">Project grant</th>
+							<th class="w-auto">Sources</th>
+						</tr>
+					</thead>
+					<tbody>
+						if len(effective) == 0 {
+							<tr>
+								<td colspan="5" class="text-center opacity-70 py-4">No users have direct or group-based project access.</td>
+							</tr>
+						}
+						for _, m := range effective {
+							<tr data-effective-user-id={ fmt.Sprint(m.UserID) }>
+								<td class="truncate">{ m.Name }</td>
+								<td class="truncate">{ m.Email }</td>
+								<td class="whitespace-nowrap font-medium">{ m.Role }</td>
+								<td class="whitespace-nowrap">{ m.ProjectRole }</td>
+								<td class="flex flex-wrap gap-1">
+									for _, src := range m.Sources {
+										if src.Kind == "direct" {
+											<span class="badge badge-ghost badge-sm">Direct ({ src.Role })</span>
+										} else if src.Kind == "oidc_group" {
+											<span class="badge badge-info badge-sm">Group: { src.GroupName } (OIDC, { src.Role })</span>
+										} else {
+											<span class="badge badge-secondary badge-sm">Group: { src.GroupName } (local, { src.Role })</span>
+										}
+									}
+								</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		</div>
 	</div>
 }

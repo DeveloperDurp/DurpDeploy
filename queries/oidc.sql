@@ -17,6 +17,13 @@ DELETE FROM oidc_transactions WHERE state_hash = ? AND expires_at > ?;
 -- name: DeleteExpiredOIDCTransactions :exec
 DELETE FROM oidc_transactions WHERE expires_at <= ?;
 
+-- name: UpdateOIDCIdentityGroupSyncIAT :execrows
+UPDATE oidc_identities
+SET last_group_sync_iat = sqlc.arg(issued_at)
+WHERE issuer = sqlc.arg(issuer)
+  AND subject = sqlc.arg(subject)
+  AND last_group_sync_iat < sqlc.arg(issued_at);
+
 -- name: UpdateOIDCUser :one
 UPDATE users
 SET email = sqlc.arg(email),

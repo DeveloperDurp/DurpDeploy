@@ -1,11 +1,11 @@
 -- name: CountDashboardProjects :one
 SELECT COUNT(*) FROM projects p
-WHERE CAST(sqlc.arg(is_admin) AS INTEGER) = 1 OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = sqlc.arg(user_id));
+WHERE CAST(sqlc.arg(is_admin) AS INTEGER) = 1 OR EXISTS (SELECT 1 FROM effective_project_members pm WHERE pm.project_id = p.id AND pm.user_id = sqlc.arg(user_id));
 
 -- name: CountDashboardDeploymentsToday :one
 SELECT COUNT(*) FROM deployments d JOIN releases r ON r.id = d.release_id
 WHERE d.kind = 'deployment' AND d.created_at >= strftime('%s','now','start of day')
-AND (CAST(sqlc.arg(is_admin) AS INTEGER) = 1 OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = r.project_id AND pm.user_id = sqlc.arg(user_id)));
+AND (CAST(sqlc.arg(is_admin) AS INTEGER) = 1 OR EXISTS (SELECT 1 FROM effective_project_members pm WHERE pm.project_id = r.project_id AND pm.user_id = sqlc.arg(user_id)));
 
 -- Dashboard rows come in two sections:
 --
@@ -37,7 +37,7 @@ SELECT d.id, d.release_id, d.environment_id, d.status,
  p.name AS project_name, r.version AS release_version, e.name AS environment_name
 FROM deployments d JOIN releases r ON d.release_id = r.id
 JOIN projects p ON r.project_id = p.id JOIN environments e ON d.environment_id = e.id
-WHERE (CAST(sqlc.arg(is_admin) AS INTEGER) = 1 OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = sqlc.arg(user_id)))
+WHERE (CAST(sqlc.arg(is_admin) AS INTEGER) = 1 OR EXISTS (SELECT 1 FROM effective_project_members pm WHERE pm.project_id = p.id AND pm.user_id = sqlc.arg(user_id)))
 AND (
  (sqlc.arg(section) = 'attention' AND d.kind = 'deployment' AND (
     d.status IN ('pending_approval', 'awaiting_artifact_approval', 'cleanup_unconfirmed')

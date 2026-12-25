@@ -3396,6 +3396,23 @@ As a Maintainer, open Manage Groups to move authorized projects between visible 
 Expect project permissions and deployment links to remain unchanged.
 
 Use `GET /api/v1/project-groups` to inspect authorized groups and counts.
+
+## Access groups (#57)
+
+Keep this check distinct from catalog Project Groups above.
+Catalog Project Groups organize `/projects` and grant no access.
+
+1. As a global administrator, open `/admin/access-groups` and create two groups: `payments-team` and `ops-review`.
+2. Add a local user to `payments-team` and assign `payments-team` to two projects with `deployer` and `maintainer` roles.
+3. Add a direct `viewer` membership for the same user on the first project.
+4. Open `/projects/{id}/edit` and call `GET /api/v1/projects/{id}/effective-members`.
+5. Confirm that the user shows the highest active role and lists both the `direct` and `local_group` sources.
+6. Confirm that an unassigned third project remains inaccessible through both web and API paths.
+7. Remove the direct grant and confirm that group-derived access remains effective.
+8. Add an exact OIDC mapping on `ops-review` and sign in with matching and non-matching provider groups.
+9. Confirm that OIDC synchronization adds and removes only provider-managed memberships while keeping local memberships.
+10. Disable or delete the OIDC mapping and confirm that synchronized access stops immediately.
+11. Confirm that an open deployment log stream closes after removing the user's last active access source.
 Open New Project and select an existing Group.
 Save the project and confirm its group through `GET /api/v1/projects/{id}`.
 Repeat with Ungrouped and confirm `group_id` is `null`.

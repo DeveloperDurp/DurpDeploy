@@ -94,7 +94,7 @@ JOIN releases own_release ON own_release.id=d.release_id
 LEFT JOIN environment_deployment_slots s ON s.environment_id = d.environment_id AND s.project_id=own_release.project_id
 LEFT JOIN deployments active ON active.id = s.deployment_id
     AND (CAST(?1 AS INTEGER) = 1 OR EXISTS (
-        SELECT 1 FROM releases visible JOIN project_members m ON m.project_id = visible.project_id
+        SELECT 1 FROM releases visible JOIN effective_project_members m ON m.project_id = visible.project_id
         WHERE visible.id = active.release_id AND m.user_id = ?2))
 LEFT JOIN releases r ON r.id = active.release_id
 LEFT JOIN runbook_executions x ON x.deployment_id = active.id

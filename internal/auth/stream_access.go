@@ -67,9 +67,9 @@ func CanStreamDeployment(
 	if role == "admin" {
 		return true
 	}
-	member, err := repo.Queries.IsProjectMember(
+	member, err := repo.Queries.IsEffectiveProjectMember(
 		r.Context(),
-		db.IsProjectMemberParams{ProjectID: projectID, UserID: userID},
+		db.IsEffectiveProjectMemberParams{ProjectID: projectID, UserID: userID},
 	)
 	return err == nil && member == 1
 }

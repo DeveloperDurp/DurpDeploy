@@ -8,6 +8,23 @@ import (
 	"database/sql"
 )
 
+type AccessGroup struct {
+	ID          int64  `json:"id"`
+	Name        string `json:"name"`
+	NameKey     string `json:"name_key"`
+	Description string `json:"description"`
+	CreatedAt   int64  `json:"created_at"`
+}
+
+type AccessGroupMember struct {
+	ID            int64         `json:"id"`
+	AccessGroupID int64         `json:"access_group_id"`
+	UserID        int64         `json:"user_id"`
+	SourceKind    string        `json:"source_kind"`
+	OidcMappingID sql.NullInt64 `json:"oidc_mapping_id"`
+	CreatedAt     int64         `json:"created_at"`
+}
+
 type Agent struct {
 	ID                     string         `json:"id"`
 	Name                   string         `json:"name"`
@@ -499,6 +516,12 @@ type DeploymentVerification struct {
 	FinishedAt     sql.NullInt64 `json:"finished_at"`
 }
 
+type EffectiveProjectMember struct {
+	ProjectID int64  `json:"project_id"`
+	UserID    int64  `json:"user_id"`
+	Role      string `json:"role"`
+}
+
 type EligibleRemoteStepAgent struct {
 	DeploymentID int64  `json:"deployment_id"`
 	StepIndex    int64  `json:"step_index"`
@@ -620,11 +643,21 @@ type NotificationEvent struct {
 	CreatedAt     int64         `json:"created_at"`
 }
 
+type OidcAccessGroupMapping struct {
+	ID            int64  `json:"id"`
+	AccessGroupID int64  `json:"access_group_id"`
+	Issuer        string `json:"issuer"`
+	ProviderGroup string `json:"provider_group"`
+	Enabled       int64  `json:"enabled"`
+	CreatedAt     int64  `json:"created_at"`
+}
+
 type OidcIdentity struct {
-	Issuer    string `json:"issuer"`
-	Subject   string `json:"subject"`
-	UserID    int64  `json:"user_id"`
-	CreatedAt int64  `json:"created_at"`
+	Issuer           string `json:"issuer"`
+	Subject          string `json:"subject"`
+	UserID           int64  `json:"user_id"`
+	CreatedAt        int64  `json:"created_at"`
+	LastGroupSyncIat int64  `json:"last_group_sync_iat"`
 }
 
 type OidcTransaction struct {
@@ -661,6 +694,13 @@ type Project struct {
 	DefaultRepositoryUrl string         `json:"default_repository_url"`
 	AutoDeployDisabled   int64          `json:"auto_deploy_disabled"`
 	AutoPromote          int64          `json:"auto_promote"`
+}
+
+type ProjectAccessGroup struct {
+	ProjectID     int64  `json:"project_id"`
+	AccessGroupID int64  `json:"access_group_id"`
+	Role          string `json:"role"`
+	CreatedAt     int64  `json:"created_at"`
 }
 
 type ProjectArtifactRepository struct {

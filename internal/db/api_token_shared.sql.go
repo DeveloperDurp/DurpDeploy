@@ -15,7 +15,7 @@ SELECT e.id, e.name, e.description, e.tags, e.created_at, e.verification_type, e
     JOIN api_token_projects tp ON tp.project_id = p.id
     WHERE tp.token_id = ?1
     AND (CAST(?2 AS INTEGER) = 1 OR EXISTS (
-        SELECT 1 FROM project_members pm
+        SELECT 1 FROM effective_project_members pm
         WHERE pm.project_id = p.id AND pm.user_id = ?3))
     AND (p.lifecycle_id IS NULL OR EXISTS (
         SELECT 1 FROM lifecycle_stages ls
@@ -76,7 +76,7 @@ SELECT lc.id, lc.name, lc.description, lc.created_at FROM lifecycles lc WHERE EX
     JOIN api_token_projects tp ON tp.project_id = p.id
     WHERE tp.token_id = ?1 AND p.lifecycle_id = lc.id
     AND (CAST(?2 AS INTEGER) = 1 OR EXISTS (
-        SELECT 1 FROM project_members pm
+        SELECT 1 FROM effective_project_members pm
         WHERE pm.project_id = p.id AND pm.user_id = ?3))
 ) ORDER BY lc.created_at DESC, lc.id DESC
 `

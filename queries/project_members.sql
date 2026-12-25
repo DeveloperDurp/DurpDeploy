@@ -20,18 +20,21 @@ SELECT * FROM project_members WHERE project_id = ? AND user_id = ?;
 
 -- name: ListProjectsForUser :many
 SELECT p.* FROM projects p
-JOIN project_members pm ON pm.project_id = p.id
+JOIN effective_project_members pm ON pm.project_id = p.id
 WHERE pm.user_id = ?
 ORDER BY p.created_at DESC;
 
 -- name: ListProjectsForUserPaginated :many
 SELECT p.* FROM projects p
-JOIN project_members pm ON pm.project_id = p.id
+JOIN effective_project_members pm ON pm.project_id = p.id
 WHERE pm.user_id = ?
 ORDER BY p.created_at DESC
 LIMIT ? OFFSET ?;
 
 -- name: CountProjectsForUser :one
+SELECT COUNT(*) FROM effective_project_members WHERE user_id = ?;
+
+-- name: CountDirectProjectMembersForUser :one
 SELECT COUNT(*) FROM project_members WHERE user_id = ?;
 
 -- name: ListUsersPaginated :many

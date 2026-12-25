@@ -4,7 +4,7 @@ SELECT lc.* FROM lifecycles lc WHERE EXISTS (
     JOIN api_token_projects tp ON tp.project_id = p.id
     WHERE tp.token_id = sqlc.arg(token_id) AND p.lifecycle_id = lc.id
     AND (CAST(sqlc.arg(is_admin) AS INTEGER) = 1 OR EXISTS (
-        SELECT 1 FROM project_members pm
+        SELECT 1 FROM effective_project_members pm
         WHERE pm.project_id = p.id AND pm.user_id = sqlc.arg(user_id)))
 ) ORDER BY lc.created_at DESC, lc.id DESC;
 
@@ -14,7 +14,7 @@ SELECT e.* FROM environments e WHERE EXISTS (
     JOIN api_token_projects tp ON tp.project_id = p.id
     WHERE tp.token_id = sqlc.arg(token_id)
     AND (CAST(sqlc.arg(is_admin) AS INTEGER) = 1 OR EXISTS (
-        SELECT 1 FROM project_members pm
+        SELECT 1 FROM effective_project_members pm
         WHERE pm.project_id = p.id AND pm.user_id = sqlc.arg(user_id)))
     AND (p.lifecycle_id IS NULL OR EXISTS (
         SELECT 1 FROM lifecycle_stages ls

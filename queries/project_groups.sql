@@ -18,7 +18,7 @@ UPDATE projects SET group_id = ? WHERE id = ? RETURNING *;
 SELECT g.id, g.name, COUNT(p.id) AS project_count
 FROM project_groups g LEFT JOIN projects p ON p.group_id = g.id
 AND (CAST(sqlc.arg(is_admin) AS INTEGER) = 1 OR p.id IN (
-    SELECT pm.project_id FROM project_members pm
+    SELECT pm.project_id FROM effective_project_members pm
     WHERE pm.user_id = sqlc.arg(user_id)))
 AND (CAST(sqlc.arg(token_id) AS TEXT) = '' OR p.id IN (
     SELECT tp.project_id FROM api_token_projects tp
@@ -45,7 +45,7 @@ WITH successful_deployments AS (
 )
 SELECT sqlc.embed(p), CAST(COUNT(*) OVER () AS BIGINT) AS total FROM projects p
 WHERE (CAST(sqlc.arg(is_admin) AS INTEGER) = 1 OR p.id IN (
-    SELECT pm.project_id FROM project_members pm
+    SELECT pm.project_id FROM effective_project_members pm
     WHERE pm.user_id = sqlc.arg(user_id)))
 AND (CAST(sqlc.arg(token_id) AS TEXT) = '' OR p.id IN (
     SELECT tp.project_id FROM api_token_projects tp

@@ -127,9 +127,11 @@ func (h *ProjectTemplateHandler) Sources(
 			sources = append(sources, project)
 			continue
 		}
-		member, err := h.repo.Queries.GetProjectMember(
+		member, err := h.repo.Queries.GetEffectiveProjectMember(
 			r.Context(),
-			db.GetProjectMemberParams{ProjectID: project.ID, UserID: user.ID},
+			db.GetEffectiveProjectMemberParams{
+				ProjectID: project.ID, UserID: user.ID,
+			},
 		)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue

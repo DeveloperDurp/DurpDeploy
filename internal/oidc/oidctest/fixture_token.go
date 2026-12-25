@@ -9,8 +9,25 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"time"
 )
+
+var nextFixtureIssuedAt atomic.Int64
+
+func fixtureIssuedAt() int64 {
+	now := time.Now().Unix()
+	for {
+		prev := nextFixtureIssuedAt.Load()
+		next := now
+		if next <= prev {
+			next = prev + 1
+		}
+		if nextFixtureIssuedAt.CompareAndSwap(prev, next) {
+			return next
+		}
+	}
+}
 
 func (f *Fixture) tokenResponse(nonce string) ([]byte, error) {
 	f.mu.RLock()
@@ -73,6 +90,7 @@ func (f *Fixture) signToken(nonce string, mode TokenMode) (string, error) {
 		Audience:      audience,
 		Subject:       claims.Subject,
 		Nonce:         nonce,
+		IssuedAt:      fixtureIssuedAt(),
 		ExpiresAt:     expiresAt,
 		Email:         claims.Email,
 		EmailVerified: claims.EmailVerified,
@@ -136,6 +154,7 @@ type jwtClaims struct {
 	Audience      string   `json:"aud"`
 	Subject       string   `json:"sub"`
 	Nonce         string   `json:"nonce"`
+	IssuedAt      int64    `json:"iat"`
 	ExpiresAt     int64    `json:"exp"`
 	Email         string   `json:"email"`
 	EmailVerified bool     `json:"email_verified"`

@@ -83,20 +83,6 @@ func (h *AuthHandler) completePasswordLogin(
 	return session, pending, nil
 }
 
-func (h *AuthHandler) issueFinalBrowserSession(
-	w http.ResponseWriter,
-	r *http.Request,
-	issue finalSessionIssue,
-) error {
-	finalIssue := h.finalBrowserSessionIssue(r, issue)
-	session, err := auth.IssueBrowserSession(r.Context(), h.repo, finalIssue)
-	if err != nil {
-		return fmt.Errorf("issue final browser session: %w", err)
-	}
-	h.setFinalBrowserSessionCookie(w, session)
-	return nil
-}
-
 func (h *AuthHandler) finalBrowserSessionIssue(
 	r *http.Request,
 	issue finalSessionIssue,

@@ -14,7 +14,7 @@ const countAccessibleProjectTemplates = `-- name: CountAccessibleProjectTemplate
 SELECT COUNT(*) FROM project_templates t
 WHERE (CAST(?1 AS BIGINT) = 0 OR t.source_project_id = ?1)
     AND (CAST(?2 AS BIGINT) = 1 OR EXISTS (
-        SELECT 1 FROM project_members m
+        SELECT 1 FROM effective_project_members m
         WHERE m.project_id = t.source_project_id AND m.user_id = ?3))
 `
 
@@ -106,7 +106,7 @@ SELECT t.id, t.source_project_id, t.created_by, t.name, t.description, t.created
 FROM project_templates t JOIN projects p ON p.id = t.source_project_id
 WHERE (CAST(?1 AS BIGINT) = 0 OR t.source_project_id = ?1)
     AND (CAST(?2 AS BIGINT) = 1 OR EXISTS (
-        SELECT 1 FROM project_members m
+        SELECT 1 FROM effective_project_members m
         WHERE m.project_id = t.source_project_id AND m.user_id = ?3))
 ORDER BY t.created_at DESC, t.id DESC
 LIMIT ?5 OFFSET ?4

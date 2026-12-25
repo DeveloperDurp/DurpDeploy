@@ -53,7 +53,7 @@ WHERE d.kind = 'deployment'
       SELECT tp.project_id FROM api_token_projects tp
       WHERE tp.token_id = ?1))
   AND (CAST(?4 AS INTEGER) = 1 OR p.id IN (
-      SELECT pm.project_id FROM project_members pm
+      SELECT pm.project_id FROM effective_project_members pm
       WHERE pm.user_id = ?5
         AND pm.role IN ('deployer', 'maintainer', 'admin')))
   AND (CAST(?6 AS INTEGER) IS NULL OR p.id = CAST(?6 AS INTEGER))
@@ -192,7 +192,7 @@ JOIN runbooks rb ON rb.id = rv.runbook_id
 JOIN projects p ON p.id = rb.project_id
 WHERE rb.deleted_at IS NULL
   AND (CAST(?1 AS INTEGER) = 1 OR EXISTS (
-      SELECT 1 FROM project_members pm
+      SELECT 1 FROM effective_project_members pm
       WHERE pm.project_id = p.id AND pm.user_id = ?2
         AND pm.role IN ('maintainer', 'admin')))
 ORDER BY p.name ASC, rb.name ASC, rv.version DESC
@@ -365,7 +365,7 @@ WHERE d.kind = 'deployment'
       SELECT 1 FROM api_token_projects tp
       WHERE tp.project_id = p.id AND tp.token_id = ?1))
   AND (CAST(?4 AS INTEGER) = 1 OR EXISTS (
-      SELECT 1 FROM project_members pm
+      SELECT 1 FROM effective_project_members pm
       WHERE pm.project_id = p.id AND pm.user_id = ?5
         AND pm.role IN ('deployer', 'maintainer', 'admin')))
   AND (CAST(?6 AS INTEGER) IS NULL OR p.id = CAST(?6 AS INTEGER))

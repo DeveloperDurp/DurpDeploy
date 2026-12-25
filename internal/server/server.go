@@ -771,6 +771,17 @@ func newRouter(
 			ppr.Post("/projects/{id}/members", mh.AddMember)
 			ppr.Put("/projects/{id}/members/{userId}", mh.UpdateMemberRole)
 			ppr.Delete("/projects/{id}/members/{userId}", mh.RemoveMember)
+
+			agh := handler.NewAccessGroupsHandler(repo)
+			ppr.Post("/projects/{id}/access-groups", agh.AssignProjectGroup)
+			ppr.Put(
+				"/projects/{id}/access-groups/{groupId}",
+				agh.UpdateProjectGroupRole,
+			)
+			ppr.Delete(
+				"/projects/{id}/access-groups/{groupId}",
+				agh.RemoveProjectGroup,
+			)
 		})
 
 		// Admin-only sub-group. RequireRole gates every /admin/* route so
@@ -852,6 +863,40 @@ func newRouter(
 			ar.Post(
 				"/admin/users/{id}/mfa-reset",
 				authHandler.AdminMFAResetPost,
+			)
+
+			agh := handler.NewAccessGroupsHandler(repo)
+			ar.Get("/admin/access-groups", agh.ListGroups)
+			ar.Post("/admin/access-groups", agh.CreateGroup)
+			ar.Get("/admin/access-groups/{groupId}", agh.Detail)
+			ar.Post("/admin/access-groups/{groupId}", agh.UpdateGroup)
+			ar.Put("/admin/access-groups/{groupId}", agh.UpdateGroup)
+			ar.Post("/admin/access-groups/{groupId}/delete", agh.DeleteGroup)
+			ar.Delete("/admin/access-groups/{groupId}", agh.DeleteGroup)
+			ar.Post("/admin/access-groups/{groupId}/members", agh.AddMember)
+			ar.Delete(
+				"/admin/access-groups/{groupId}/members/{userId}",
+				agh.RemoveMember,
+			)
+			ar.Post(
+				"/admin/access-groups/{groupId}/oidc-mappings",
+				agh.CreateMapping,
+			)
+			ar.Post(
+				"/admin/access-groups/{groupId}/oidc-mappings/{mappingId}",
+				agh.UpdateMapping,
+			)
+			ar.Put(
+				"/admin/access-groups/{groupId}/oidc-mappings/{mappingId}",
+				agh.UpdateMapping,
+			)
+			ar.Post(
+				"/admin/access-groups/{groupId}/oidc-mappings/{mappingId}/delete",
+				agh.DeleteMapping,
+			)
+			ar.Delete(
+				"/admin/access-groups/{groupId}/oidc-mappings/{mappingId}",
+				agh.DeleteMapping,
 			)
 
 			webTokensH := handler.NewTokensHandler(repo)
@@ -981,6 +1026,38 @@ func newRouter(
 			aar.Get("/admin/users/{id}", usersH.GetUser)
 			aar.Put("/admin/users/{id}", usersH.UpdateUser)
 			aar.Delete("/admin/users/{id}", api.EmptyBody(usersH.DeleteUser))
+
+			apiAGH := api.NewAccessGroupHandler(repo)
+			aar.Get("/access-groups", apiAGH.ListGroups)
+			aar.Post("/access-groups", apiAGH.CreateGroup)
+			aar.Get("/access-groups/{groupId}", apiAGH.GetGroup)
+			aar.Put("/access-groups/{groupId}", apiAGH.UpdateGroup)
+			aar.Delete(
+				"/access-groups/{groupId}",
+				api.EmptyBody(apiAGH.DeleteGroup),
+			)
+			aar.Get("/access-groups/{groupId}/members", apiAGH.ListMembers)
+			aar.Post("/access-groups/{groupId}/members", apiAGH.AddMember)
+			aar.Delete(
+				"/access-groups/{groupId}/members/{userId}",
+				api.EmptyBody(apiAGH.RemoveMember),
+			)
+			aar.Get(
+				"/access-groups/{groupId}/oidc-mappings",
+				apiAGH.ListMappings,
+			)
+			aar.Post(
+				"/access-groups/{groupId}/oidc-mappings",
+				apiAGH.CreateMapping,
+			)
+			aar.Put(
+				"/access-groups/{groupId}/oidc-mappings/{mappingId}",
+				apiAGH.UpdateMapping,
+			)
+			aar.Delete(
+				"/access-groups/{groupId}/oidc-mappings/{mappingId}",
+				api.EmptyBody(apiAGH.DeleteMapping),
+			)
 		})
 
 		ar.Post("/tokens", tokensH.CreateToken)
@@ -1333,6 +1410,28 @@ func newRouter(
 			par.Put(
 				"/projects/{id}/members/{userId}",
 				apiMemberH.UpdateMemberRole,
+			)
+
+			apiProjectAGH := api.NewAccessGroupHandler(repo)
+			par.Get(
+				"/projects/{id}/access-groups",
+				apiProjectAGH.ListProjectGroups,
+			)
+			par.Post(
+				"/projects/{id}/access-groups",
+				apiProjectAGH.AssignProjectGroup,
+			)
+			par.Put(
+				"/projects/{id}/access-groups/{groupId}",
+				apiProjectAGH.UpdateProjectGroupRole,
+			)
+			par.Delete(
+				"/projects/{id}/access-groups/{groupId}",
+				api.EmptyBody(apiProjectAGH.RemoveProjectGroup),
+			)
+			par.Get(
+				"/projects/{id}/effective-members",
+				apiProjectAGH.ListEffectiveMembers,
 			)
 
 			par.Get("/projects/{id}/releases", apiRelH.ListReleases)

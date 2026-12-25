@@ -27,7 +27,7 @@ const countTokenProjects = `-- name: CountTokenProjects :one
 SELECT COUNT(*) FROM projects p JOIN api_token_projects tp ON tp.project_id = p.id
 WHERE tp.token_id = ?1
 AND (CAST(?2 AS INTEGER) = 1 OR EXISTS (
-    SELECT 1 FROM project_members pm
+    SELECT 1 FROM effective_project_members pm
     WHERE pm.project_id = p.id AND pm.user_id = ?3))
 `
 
@@ -84,7 +84,7 @@ const listTokenProjectsPaginated = `-- name: ListTokenProjectsPaginated :many
 SELECT p.id, p.name, p.description, p.created_at, p.lifecycle_id, p.slack_webhook_url, p.notify_emails, p.gotify_url, p.gotify_token, p.discord_webhook_url, p.group_id, p.default_repository_url, p.auto_deploy_disabled, p.auto_promote FROM projects p JOIN api_token_projects tp ON tp.project_id = p.id
 WHERE tp.token_id = ?1
 AND (CAST(?2 AS INTEGER) = 1 OR EXISTS (
-    SELECT 1 FROM project_members pm
+    SELECT 1 FROM effective_project_members pm
     WHERE pm.project_id = p.id AND pm.user_id = ?3))
 ORDER BY p.created_at DESC, p.id DESC
 LIMIT ?5 OFFSET ?4

@@ -22,9 +22,12 @@ func CanManageProject(
 	if user.Role == "admin" {
 		return true
 	}
-	member, err := repo.Queries.GetProjectMember(ctx, db.GetProjectMemberParams{
-		ProjectID: projectID,
-		UserID:    user.ID,
-	})
+	member, err := repo.Queries.GetEffectiveProjectMember(
+		ctx,
+		db.GetEffectiveProjectMemberParams{
+			ProjectID: projectID,
+			UserID:    user.ID,
+		},
+	)
 	return err == nil && member.Role == "admin"
 }

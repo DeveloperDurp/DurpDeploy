@@ -29,8 +29,8 @@
   {
     "rule": "G710",
     "file": "internal/handler/oidc_callback.go",
-    "line": "73",
-    "source_sha256": "daacb56b02aa83fc84a064a59a0be57448504e803d1e924e4da32c529083a1ce",
+    "line": "107",
+    "source_sha256": "e00349c1cdf10b13d6d84a5408471e858087a3f949519c44a36f3e22bdbfba46",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "The handler closure restores session authentication before OIDC reauthentication. Redirects use fixed internal routes or the validated, session-bound export ID. The request code is exchanged with the configured provider, not used as a redirect. Evidence: completeOIDCReauthentication and secret export OIDC E2E tests."
@@ -92,8 +92,8 @@
   {
     "rule": "G101",
     "file": "internal/audit/routes.go",
-    "line": "6-285",
-    "source_sha256": "c462cf284261c89bad48ca8743a02dce593623b09d85e7f060e2751bdf531145",
+    "line": "6-311",
+    "source_sha256": "238fd0a48ebea329e4e4d6b6d774dc14384e75933ecfc91243e5b46699838bd3",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "Cookie name or audit action/route metadata, not a credential value. Evidence: passkey binding readers/setters or internal/audit/audit.go consumers."
@@ -272,8 +272,8 @@
   {
     "rule": "G124",
     "file": "internal/handler/login_session.go",
-    "line": "134",
-    "source_sha256": "dc5cd01cd7c7c39cb0a96b25109551707d9d1d4b503c03deae351a0caac25305",
+    "line": "120",
+    "source_sha256": "97f3cb09aeb717f68de4ced6feb87c390c117ae03f0194df8b25fec0a154adba",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "Cookie explicitly sets HttpOnly and SameSite=Lax; Secure follows mfa.LoadConfig HTTPS policy. Public HTTP URL is rejected; unset URL is documented development. Evidence: internal/mfa/config.go; docs/deploy.md HTTPS requirement; auth/transaction-cookie tests."
@@ -498,7 +498,7 @@
     "rule": "G710",
     "file": "internal/handler/deployment.go",
     "line": "100",
-    "source_sha256": "0ffc1ed7cea4a90186264547f79ea33e2b3ea061a0ed4deb1cfd1f42a0cdc798",
+    "source_sha256": "32cc7981a3cad58e03d707a00fc28973e4c0aa12e31ed6f7d3bc42055d07b4b3",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "The redirect uses the fixed project Deploy path with numeric project, release, and environment IDs. It query-escapes the optional plan ID. The only other query value is a fixed review flag. TestArgoOnboardingDeploymentAPIWebE2E checks the shared flow."
@@ -515,8 +515,8 @@
   {
     "rule": "G710",
     "file": "internal/handler/project_members.go",
-    "line": "168",
-    "source_sha256": "aee92d04794e047abba38adf72e280a0911dfd180df8fa8499f209b5fcb2b009",
+    "line": "173",
+    "source_sha256": "383571277eadb3124e515dc44771c8982de55ff856806fcda6b8042c126d703e",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "ListMembers redirects to /projects/{id}/edit with an int64 ID from parseProjectID. Requests cannot set a destination host or path."
@@ -524,8 +524,8 @@
   {
     "rule": "G710",
     "file": "internal/handler/project.go",
-    "line": "480",
-    "source_sha256": "3c1001909c8ab4493bf9d5be00edec9d6b82127a48a74ccffa5fab9d693cae02",
+    "line": "481",
+    "source_sha256": "ab128f42e4e45fdcfc95ceee580e9ea3022861c07af54b87be337d8f9cb5c184",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "The page navigation helper uses fixed local project, release, Argo CD sync, and deployment paths. Callers pass only server-generated or validated integer IDs in paths and query parameters."
@@ -534,7 +534,7 @@
     "rule": "G710",
     "file": "internal/handler/project.go",
     "line": "294",
-    "source_sha256": "3c1001909c8ab4493bf9d5be00edec9d6b82127a48a74ccffa5fab9d693cae02",
+    "source_sha256": "ab128f42e4e45fdcfc95ceee580e9ea3022861c07af54b87be337d8f9cb5c184",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "The redirect uses a fixed /projects/ path prefix and an ID parsed as int64 by parseProjectID. The destination remains on the same origin. Evidence: ProjectHandler.UpdateProjectNotifications and parseProjectID."
@@ -614,8 +614,8 @@
   {
     "rule": "G117",
     "file": "internal/oidc/oidctest/fixture_token.go",
-    "line": "38",
-    "source_sha256": "adcf39d85fd9c104b3b7d61653eaa92e527a073cd6007834d930bed2bb6e045e",
+    "line": "55",
+    "source_sha256": "2713b146992d6b8c96cc9fbe7f8d31b4495e478c101e9ab5c0403d84c1a9f44c",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "OAuth access_token serialization is the protocol of an isolated generated-key oidctest TLS fixture, imported only by tests/browser fixtures. Evidence: internal/oidc/oidctest/fixture.go and fixture_protocol.go."
@@ -623,8 +623,8 @@
   {
     "rule": "G117",
     "file": "internal/oidc/oidctest/fixture_token.go",
-    "line": "28",
-    "source_sha256": "adcf39d85fd9c104b3b7d61653eaa92e527a073cd6007834d930bed2bb6e045e",
+    "line": "45",
+    "source_sha256": "2713b146992d6b8c96cc9fbe7f8d31b4495e478c101e9ab5c0403d84c1a9f44c",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "OAuth access_token serialization is the protocol of an isolated generated-key oidctest TLS fixture, imported only by tests/browser fixtures. Evidence: internal/oidc/oidctest/fixture.go and fixture_protocol.go."
@@ -632,8 +632,8 @@
   {
     "rule": "G117",
     "file": "internal/oidc/oidctest/fixture_token.go",
-    "line": "25",
-    "source_sha256": "adcf39d85fd9c104b3b7d61653eaa92e527a073cd6007834d930bed2bb6e045e",
+    "line": "42",
+    "source_sha256": "2713b146992d6b8c96cc9fbe7f8d31b4495e478c101e9ab5c0403d84c1a9f44c",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "OAuth access_token serialization is the protocol of an isolated generated-key oidctest TLS fixture, imported only by tests/browser fixtures. Evidence: internal/oidc/oidctest/fixture.go and fixture_protocol.go."
@@ -745,5 +745,14 @@
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "VerifyConnection requires the enrolled SHA-256 leaf fingerprint before each TLS handshake completes. Enrollment attempts standard verification first and requires this same check on retry. Enrollment sends no HTTP. TestCertificateProbeVerification checks both trust paths. TestPinnedCertificateRestrictsCredentialDelivery checks rejection before authenticated HTTP."
+  },
+  {
+    "rule": "G710",
+    "file": "internal/handler/access_groups.go",
+    "line": "674",
+    "source_sha256": "14cc5d6f04364a5ba259243d2cd17ad6b5824f4ff1f70044ce62c1da6520b08f",
+    "owner": "DeveloperDurp",
+    "expires": "2027-01-01",
+    "reason": "redirectGroupDetail redirects to the fixed /admin/access-groups/{id} path using an int64 ID validated by parseAccessGroupRouteID. Requests cannot set a destination host or path."
   }
 ]

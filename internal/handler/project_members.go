@@ -143,6 +143,11 @@ func (h *ProjectMembersHandler) UpdateMemberRole(
 		db.Project{ID: id}, members, available, canManage, "Member role updated",
 	).Render(r.Context(), w); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if overview := (&ProjectHandler{repo: h.repo}).
+		loadProjectAccessGroupsComponent(r, id, true); overview != nil {
+		_ = overview.Render(r.Context(), w)
 	}
 }
 

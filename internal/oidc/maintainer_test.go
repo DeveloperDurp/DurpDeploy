@@ -38,9 +38,10 @@ func TestMaintainerOIDCSynchronization(t *testing.T) {
 	fixture.config.ViewerGroup = "viewer"
 	provider := fixture.newProvider(t)
 	repo := newIdentityRepository(t)
-	for _, group := range []string{"maintainer", "deployer"} {
+	for i, group := range []string{"maintainer", "deployer"} {
 		identity, err := provider.ParseClaims([]byte(`{"sub":"role-person",` +
 			`"email":"role-person@example.test","email_verified":true,` +
+			`"iat":` + string(rune('1'+i)) + `000,` +
 			`"groups":["viewer","deployer","` + group + `"]}`))
 		if err != nil {
 			t.Fatal(err)

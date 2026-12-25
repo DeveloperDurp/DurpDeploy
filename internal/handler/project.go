@@ -137,12 +137,12 @@ func (h *ProjectHandler) renderNewProjectForm(
 		return
 	}
 	page := pages.ProjectFormPage(project, false, errorMsg, lifecycles,
-		groups, nil, nil, false, r.URL.Path, nil,
+		groups, nil, nil, false, r.URL.Path, nil, nil,
 		repository.ProjectAutoDeployStatus{})
 	if errorMsg != "" {
 		WriteFormError(w, r,
 			pages.ProjectForm(project, false, errorMsg, lifecycles,
-				groups, nil, nil, false, nil,
+				groups, nil, nil, false, nil, nil,
 				repository.ProjectAutoDeployStatus{}),
 			page,
 		)
@@ -362,6 +362,7 @@ func (h *ProjectHandler) EditProject(w http.ResponseWriter, r *http.Request) {
 	}
 
 	members, available, canManage := h.loadMembersContext(r, id)
+	accessGroups := h.loadProjectAccessGroupsComponent(r, id)
 	autoDeploy, err := h.repo.ProjectAutoDeployStatus(r.Context(), project)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -369,7 +370,7 @@ func (h *ProjectHandler) EditProject(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Cache-Control", "no-store")
-	if err := pages.ProjectFormPage(project, true, "", lifecycles, nil, members, available, canManage, r.URL.Path, h.gitSteps(r.URL.Query().Get("section") == "git"), autoDeploy).
+	if err := pages.ProjectFormPage(project, true, "", lifecycles, nil, members, available, canManage, r.URL.Path, h.gitSteps(r.URL.Query().Get("section") == "git"), accessGroups, autoDeploy).
 		Render(r.Context(), w); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
@@ -489,14 +490,16 @@ func (h *ProjectHandler) renderEditProjectError(
 		return
 	}
 	members, available, canManage := h.loadMembersContext(r, project.ID)
+	accessGroups := h.loadProjectAccessGroupsComponent(r, project.ID)
 	autoDeploy, _ := h.repo.ProjectAutoDeployStatus(r.Context(), project)
 	w.Header().Set("Cache-Control", "no-store")
 	WriteFormError(w, r,
 		pages.ProjectForm(project, true, message, lifecycles, nil,
-			members, available, canManage, h.gitSteps(false), autoDeploy),
+			members, available, canManage, h.gitSteps(false), accessGroups,
+			autoDeploy),
 		pages.ProjectFormPage(project, true, message, lifecycles, nil,
 			members, available, canManage, r.URL.Path, h.gitSteps(false),
-			autoDeploy),
+			accessGroups, autoDeploy),
 	)
 }
 

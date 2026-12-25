@@ -197,6 +197,16 @@ func TokenScopeMiddleware() func(http.Handler) http.Handler {
 					"tokens with a permission ceiling cannot manage API tokens")
 				return
 			}
+			if token != nil && token.Role != "" &&
+				(path == "/access-groups" ||
+					strings.HasPrefix(path, "/access-groups/")) {
+				RenderJSONError(
+					w,
+					http.StatusForbidden,
+					"tokens with a permission ceiling cannot manage access groups",
+				)
+				return
+			}
 			if ScopedTokenID(r.Context()) == "" {
 				next.ServeHTTP(w, r)
 				return

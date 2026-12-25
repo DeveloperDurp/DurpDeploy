@@ -29,7 +29,7 @@ templ ProjectSettingsSection(id string, title string, open bool) {
 	</details>
 }
 
-templ ProjectForm(project db.Project, isEdit bool, errorMsg string, lifecycles []db.Lifecycle, groups []db.ListAccessibleProjectGroupsRow, members []db.ListProjectMembersRow, availableUsers []db.ListUsersRow, canManage bool, gitSteps templ.Component, autoDeploy repository.ProjectAutoDeployStatus) {
+templ ProjectForm(project db.Project, isEdit bool, errorMsg string, lifecycles []db.Lifecycle, groups []db.ListAccessibleProjectGroupsRow, members []db.ListProjectMembersRow, availableUsers []db.ListUsersRow, canManage bool, gitSteps templ.Component, accessGroups templ.Component, autoDeploy repository.ProjectAutoDeployStatus) {
 	<div id="project-settings-panel" data-project-form class={ "w-full", templ.KV("max-w-2xl mx-auto", !isEdit) }>
 		<div class="page-header">
 			<h1 class="text-3xl font-bold">
@@ -65,6 +65,9 @@ templ ProjectForm(project db.Project, isEdit bool, errorMsg string, lifecycles [
 				}
 				@ProjectSettingsSection("project-member-settings", "Members", true) {
 					@ProjectMembersSection(project, members, availableUsers, canManage, "")
+					if accessGroups != nil {
+						@accessGroups
+					}
 				}
 				@ProjectSettingsSection("project-danger-zone", "Danger Zone", false) {
 					<div class="flex flex-wrap items-center justify-between gap-4">
@@ -289,7 +292,7 @@ templ resourceFormDialog(title string, selector string, width string) {
 	</dialog>
 }
 
-templ ProjectFormPage(project db.Project, isEdit bool, errorMsg string, lifecycles []db.Lifecycle, groups []db.ListAccessibleProjectGroupsRow, members []db.ListProjectMembersRow, availableUsers []db.ListUsersRow, canManage bool, currentPath string, gitSteps templ.Component, autoDeploy repository.ProjectAutoDeployStatus) {
+templ ProjectFormPage(project db.Project, isEdit bool, errorMsg string, lifecycles []db.Lifecycle, groups []db.ListAccessibleProjectGroupsRow, members []db.ListProjectMembersRow, availableUsers []db.ListUsersRow, canManage bool, currentPath string, gitSteps templ.Component, accessGroups templ.Component, autoDeploy repository.ProjectAutoDeployStatus) {
 	if !CanWrite(ctx) {
 		if isEdit {
 			@layouts.Base("Members — "+project.Name, currentPath) {
@@ -309,6 +312,9 @@ templ ProjectFormPage(project db.Project, isEdit bool, errorMsg string, lifecycl
 					}
 					@ProjectSettingsSection("project-member-settings", "Members", true) {
 						@ProjectMembersSection(project, members, nil, false, "")
+						if accessGroups != nil {
+							@accessGroups
+						}
 					}
 				</div>
 			}
@@ -323,7 +329,7 @@ templ ProjectFormPage(project db.Project, isEdit bool, errorMsg string, lifecycl
 		}
 	} else {
 		@layouts.Base(projectFormPageTitle(project, isEdit), currentPath) {
-			@ProjectForm(project, isEdit, errorMsg, lifecycles, groups, members, availableUsers, canManage, gitSteps, autoDeploy)
+			@ProjectForm(project, isEdit, errorMsg, lifecycles, groups, members, availableUsers, canManage, gitSteps, accessGroups, autoDeploy)
 		}
 	}
 }

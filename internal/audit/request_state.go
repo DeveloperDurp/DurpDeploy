@@ -21,6 +21,7 @@ type requestState struct {
 	gitImportSHA         string
 	gitImportConfirmed   bool
 	projectGroupChange   map[string]any
+	accessGroupChange    map[string]any
 	lifecycleStagePolicy map[string]any
 	projectAutoDeploy    map[string]any
 	stepRetry            map[string]any
@@ -102,6 +103,14 @@ func SetReleaseGitImport(
 	if state, ok := r.Context().Value(requestStateKey{}).(*requestState); ok {
 		state.gitImportSHA = commitSHA
 		state.gitImportConfirmed = confirmedReplacement
+	}
+}
+
+// SetAccessGroupChange marks a committed access-group, membership, mapping, or
+// project-assignment mutation so denied HTMX 200 toasts are not audited as writes.
+func SetAccessGroupChange(r *http.Request, details map[string]any) {
+	if state, ok := r.Context().Value(requestStateKey{}).(*requestState); ok {
+		state.accessGroupChange = details
 	}
 }
 

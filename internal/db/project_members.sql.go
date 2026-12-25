@@ -26,6 +26,17 @@ func (q *Queries) AddProjectMember(ctx context.Context, arg AddProjectMemberPara
 	return err
 }
 
+const countDirectProjectMembersForUser = `-- name: CountDirectProjectMembersForUser :one
+SELECT COUNT(*) FROM project_members WHERE user_id = ?
+`
+
+func (q *Queries) CountDirectProjectMembersForUser(ctx context.Context, userID int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countDirectProjectMembersForUser, userID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countProjectMembers = `-- name: CountProjectMembers :one
 SELECT COUNT(*) FROM project_members WHERE project_id = ?
 `
@@ -38,7 +49,7 @@ func (q *Queries) CountProjectMembers(ctx context.Context, projectID int64) (int
 }
 
 const countProjectsForUser = `-- name: CountProjectsForUser :one
-SELECT COUNT(*) FROM project_members WHERE user_id = ?
+SELECT COUNT(*) FROM effective_project_members WHERE user_id = ?
 `
 
 func (q *Queries) CountProjectsForUser(ctx context.Context, userID int64) (int64, error) {
@@ -199,7 +210,7 @@ func (q *Queries) ListProjectMembersPaginated(ctx context.Context, arg ListProje
 
 const listProjectsForUser = `-- name: ListProjectsForUser :many
 SELECT p.id, p.name, p.description, p.created_at, p.lifecycle_id, p.slack_webhook_url, p.notify_emails, p.gotify_url, p.gotify_token, p.discord_webhook_url, p.group_id, p.default_repository_url, p.auto_deploy_disabled, p.auto_promote FROM projects p
-JOIN project_members pm ON pm.project_id = p.id
+JOIN effective_project_members pm ON pm.project_id = p.id
 WHERE pm.user_id = ?
 ORDER BY p.created_at DESC
 `
@@ -244,7 +255,7 @@ func (q *Queries) ListProjectsForUser(ctx context.Context, userID int64) ([]Proj
 
 const listProjectsForUserPaginated = `-- name: ListProjectsForUserPaginated :many
 SELECT p.id, p.name, p.description, p.created_at, p.lifecycle_id, p.slack_webhook_url, p.notify_emails, p.gotify_url, p.gotify_token, p.discord_webhook_url, p.group_id, p.default_repository_url, p.auto_deploy_disabled, p.auto_promote FROM projects p
-JOIN project_members pm ON pm.project_id = p.id
+JOIN effective_project_members pm ON pm.project_id = p.id
 WHERE pm.user_id = ?
 ORDER BY p.created_at DESC
 LIMIT ? OFFSET ?

@@ -120,9 +120,9 @@ func (h *TemplateLibraryHandler) destinationProjects(
 	user := auth.UserFromContext(r.Context())
 	for _, project := range projects {
 		if user.Role != "admin" {
-			member, err := h.repo.Queries.GetProjectMember(
+			member, err := h.repo.Queries.GetEffectiveProjectMember(
 				r.Context(),
-				db.GetProjectMemberParams{
+				db.GetEffectiveProjectMemberParams{
 					UserID:    user.ID,
 					ProjectID: project.ID,
 				},

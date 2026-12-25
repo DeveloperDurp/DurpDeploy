@@ -1179,9 +1179,12 @@ func (h *DeploymentHandler) deploymentHistoryByID(
 		return nil, 0, nil
 	}
 	if user.Role != "admin" {
-		_, err := q.GetProjectMember(ctx, db.GetProjectMemberParams{
-			ProjectID: release.ProjectID, UserID: user.ID,
-		})
+		_, err := q.GetEffectiveProjectMember(
+			ctx,
+			db.GetEffectiveProjectMemberParams{
+				ProjectID: release.ProjectID, UserID: user.ID,
+			},
+		)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, 0, nil
 		}

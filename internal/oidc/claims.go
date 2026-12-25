@@ -57,11 +57,13 @@ type GroupMapping struct {
 // Subject is intentionally preserved exactly; it pairs with the configured
 // issuer as the durable identity rather than the mutable email address.
 type ClaimIdentity struct {
-	Issuer  string
-	Subject string
-	Email   string
-	Name    string
-	Role    Role
+	Issuer   string
+	Subject  string
+	Email    string
+	Name     string
+	Role     Role
+	Groups   []string
+	IssuedAt int64
 }
 
 // ParseClaims parses verified ID-token claims without provider-specific types.
@@ -111,13 +113,29 @@ func ParseClaims(
 		return ClaimIdentity{}, err
 	}
 
+	issuedAt := optionalUnixClaim(claims, "iat")
+
 	return ClaimIdentity{
-		Issuer:  issuer,
-		Subject: subject,
-		Email:   email,
-		Name:    name,
-		Role:    role,
+		Issuer:   issuer,
+		Subject:  subject,
+		Email:    email,
+		Name:     name,
+		Role:     role,
+		Groups:   groups,
+		IssuedAt: issuedAt,
 	}, nil
+}
+
+func optionalUnixClaim(claims map[string]json.RawMessage, field string) int64 {
+	raw, ok := claims[field]
+	if !ok {
+		return 0
+	}
+	var seconds int64
+	if err := json.Unmarshal(raw, &seconds); err != nil || seconds <= 0 {
+		return 0
+	}
+	return seconds
 }
 
 func reauthenticationTime(raw []byte) (time.Time, error) {

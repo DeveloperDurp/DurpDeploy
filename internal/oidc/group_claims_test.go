@@ -49,7 +49,9 @@ func TestParseClaimsRejectsNonStringGroupElements(t *testing.T) {
 					ClaimWrongType,
 				)
 			}
-			if identity != (ClaimIdentity{}) {
+			if identity.Issuer != "" || identity.Subject != "" ||
+				identity.Email != "" || identity.Name != "" ||
+				identity.Role != "" || len(identity.Groups) != 0 {
 				t.Fatalf(
 					"ParseClaims() identity = %#v, want zero identity",
 					identity,

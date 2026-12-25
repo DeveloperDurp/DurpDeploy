@@ -254,7 +254,12 @@ func TestParseClaims(t *testing.T) {
 			if err != nil {
 				t.Fatalf("ParseClaims() error = %v", err)
 			}
-			if got != tt.want {
+			got.Groups = nil
+			if got.Issuer != tt.want.Issuer ||
+				got.Subject != tt.want.Subject ||
+				got.Email != tt.want.Email ||
+				got.Name != tt.want.Name ||
+				got.Role != tt.want.Role {
 				t.Fatalf("ParseClaims() = %#v, want %#v", got, tt.want)
 			}
 		})

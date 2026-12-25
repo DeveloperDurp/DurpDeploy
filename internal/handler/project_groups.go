@@ -160,9 +160,9 @@ func (h *ProjectHandler) projectMovePermissions(
 			canMove[project.ID] = true
 			continue
 		}
-		member, err := h.repo.Queries.GetProjectMember(
+		member, err := h.repo.Queries.GetEffectiveProjectMember(
 			r.Context(),
-			db.GetProjectMemberParams{
+			db.GetEffectiveProjectMemberParams{
 				ProjectID: project.ID, UserID: access.UserID,
 			},
 		)
