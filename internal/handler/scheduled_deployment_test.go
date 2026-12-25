@@ -948,3 +948,19 @@ func TestScheduledList_rendersLastErrorWhenDisabled(t *testing.T) {
 		t.Fatalf("schedules list missing schedule-last-error marker")
 	}
 }
+
+func TestScheduledDeployment_InvalidOnMissingProjectReturns404(t *testing.T) {
+	h := newScheduledHarness(t)
+	status, _ := h.scheduleRequest(
+		http.MethodPost,
+		"/projects/999999/schedules",
+		url.Values{
+			"release_id":     {"1"},
+			"environment_id": {"1"},
+			"cron":           {"bad cron"},
+		},
+	)
+	if status != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404", status)
+	}
+}

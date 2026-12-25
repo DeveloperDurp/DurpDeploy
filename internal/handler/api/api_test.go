@@ -929,6 +929,7 @@ func TestUpdateSchedule(t *testing.T) {
 		cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow,
 	)
 	next := mustParseCron(t, parser, "0 9 * * *")
+	lastFired := sql.NullInt64{Int64: 1700000123, Valid: true}
 	s, err := h.repo.Queries.CreateScheduledDeployment(
 		context.Background(),
 		db.CreateScheduledDeploymentParams{
@@ -938,7 +939,7 @@ func TestUpdateSchedule(t *testing.T) {
 			Cron:          "0 9 * * *",
 			NextRunAt:     next.Unix(),
 			Enabled:       1,
-			LastFiredAt:   sql.NullInt64{},
+			LastFiredAt:   lastFired,
 			Note:          sql.NullString{},
 		},
 	)
@@ -975,6 +976,13 @@ func TestUpdateSchedule(t *testing.T) {
 	}
 	if resp["enabled"] != float64(0) {
 		t.Fatalf("expected disabled, got %v", resp["enabled"])
+	}
+	got, err := h.repo.Queries.GetScheduledDeployment(t.Context(), s.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.LastFiredAt != lastFired {
+		t.Fatalf("LastFiredAt = %+v, want %+v", got.LastFiredAt, lastFired)
 	}
 }
 
@@ -1103,6 +1111,81 @@ func TestToggleSchedule(t *testing.T) {
 	mustDecode(t, rec.Body, &resp)
 	if resp["enabled"] != float64(0) {
 		t.Fatalf("expected disabled after toggle, got %v", resp["enabled"])
+	}
+
+	// Set a stale past next_run_at and re-enable; next_run_at must advance.
+	stale := time.Now().Add(-24 * time.Hour).Unix()
+	if err := h.repo.Queries.UpdateScheduledDeploymentNextRun(
+		t.Context(),
+		db.UpdateScheduledDeploymentNextRunParams{
+			NextRunAt: stale,
+			ID:        s.ID,
+		},
+	); err != nil {
+		t.Fatal(err)
+	}
+	before := time.Now().Unix()
+	req = httptest.NewRequest(
+		http.MethodPost,
+		fmt.Sprintf("/api/v1/projects/%d/schedules/%d/toggle", p.ID, s.ID),
+		nil,
+	)
+	req = withAPIUser(req, u)
+	req = withAPIURLParam(req, "id", fmt.Sprint(p.ID))
+	req = withAPIURLParam(req, "schedId", fmt.Sprint(s.ID))
+	req = withAPIProjectID(req, p.ID)
+	rec = httptest.NewRecorder()
+	api.NewScheduledDeploymentHandler(h.repo, parser).ToggleSchedule(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf(
+			"re-enable expected 200, got %d: %s",
+			rec.Code,
+			rec.Body.String(),
+		)
+	}
+	var reenabled db.ScheduledDeployment
+	mustDecode(t, rec.Body, &reenabled)
+	if reenabled.Enabled != 1 || reenabled.NextRunAt <= before {
+		t.Fatalf(
+			"re-enabled schedule stale: enabled=%d next_run_at=%d before=%d",
+			reenabled.Enabled,
+			reenabled.NextRunAt,
+			before,
+		)
+	}
+
+	// Invalid cron on disabled schedule must return 422 without enabling.
+	bad, err := h.repo.Queries.CreateScheduledDeployment(
+		t.Context(),
+		db.CreateScheduledDeploymentParams{
+			ProjectID:     p.ID,
+			ReleaseID:     r.ID,
+			EnvironmentID: e.ID,
+			Cron:          "invalid cron",
+			NextRunAt:     stale,
+			Enabled:       0,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req = httptest.NewRequest(
+		http.MethodPost,
+		fmt.Sprintf("/api/v1/projects/%d/schedules/%d/toggle", p.ID, bad.ID),
+		nil,
+	)
+	req = withAPIUser(req, u)
+	req = withAPIURLParam(req, "id", fmt.Sprint(p.ID))
+	req = withAPIURLParam(req, "schedId", fmt.Sprint(bad.ID))
+	req = withAPIProjectID(req, p.ID)
+	rec = httptest.NewRecorder()
+	api.NewScheduledDeploymentHandler(h.repo, parser).ToggleSchedule(rec, req)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("invalid cron toggle = %d, want 422", rec.Code)
+	}
+	afterBad, err := h.repo.Queries.GetScheduledDeployment(t.Context(), bad.ID)
+	if err != nil || afterBad.Enabled != 0 {
+		t.Fatalf("invalid cron schedule changed: %+v err=%v", afterBad, err)
 	}
 }
 

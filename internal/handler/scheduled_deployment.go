@@ -456,7 +456,7 @@ func (h *ScheduledDeploymentHandler) Update(
 		return
 	}
 
-	existing, ok := h.loadProjectSchedule(w, r, projectID, schedID)
+	_, ok = h.loadProjectSchedule(w, r, projectID, schedID)
 	if !ok {
 		return
 	}
@@ -466,7 +466,7 @@ func (h *ScheduledDeploymentHandler) Update(
 		Valid:  submitted.Note.String != "",
 	}
 
-	_, err = h.repo.UpdateScheduledDeployment(
+	_, err = h.repo.UpdateScheduledDeploymentConfig(
 		r.Context(),
 		db.UpdateScheduledDeploymentParams{
 			ProjectID:     projectID,
@@ -475,7 +475,6 @@ func (h *ScheduledDeploymentHandler) Update(
 			Cron:          submitted.Cron,
 			NextRunAt:     nextRun.Unix(),
 			Enabled:       submitted.Enabled,
-			LastFiredAt:   existing.LastFiredAt,
 			Note:          note,
 			ID:            schedID,
 		},
@@ -615,6 +614,10 @@ func (h *ScheduledDeploymentHandler) renderFormError(
 	offset, _ := scheduleOffset(r)
 	project, err := h.repo.Queries.GetProject(r.Context(), projectID)
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "Project not found", http.StatusNotFound)
+			return
+		}
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}

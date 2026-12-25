@@ -290,7 +290,7 @@ func (h *ScheduleHandler) UpdateSchedule(
 		note = sql.NullString{String: req.Note, Valid: true}
 	}
 
-	schedule, err := h.repo.UpdateScheduledDeployment(
+	schedule, err := h.repo.UpdateScheduledDeploymentConfig(
 		r.Context(),
 		db.UpdateScheduledDeploymentParams{
 			ID:            existing.ID,
@@ -300,7 +300,6 @@ func (h *ScheduleHandler) UpdateSchedule(
 			Cron:          cronExpr,
 			NextRunAt:     sched.Next(time.Now()).Unix(),
 			Enabled:       enabled,
-			LastFiredAt:   sql.NullInt64{},
 			Note:          note,
 		},
 	)
@@ -369,6 +368,7 @@ func (h *ScheduleHandler) DeleteSchedule(
 //	  401: body:UnauthorizedError
 //	  404: body:NotFoundError
 //	  409: body:ConflictError
+//	  422: body:ValidationError
 //	  500: body:ServerError
 func (h *ScheduleHandler) ToggleSchedule(
 	w http.ResponseWriter,
@@ -378,18 +378,48 @@ func (h *ScheduleHandler) ToggleSchedule(
 	if !ok {
 		return
 	}
-	if existing.Enabled == 0 &&
-		!h.validateScheduleRelease(w, r, existing.ReleaseID) {
-		return
+	var nextRunAt int64
+	if existing.Enabled == 0 {
+		if !h.validateScheduleRelease(w, r, existing.ReleaseID) {
+			return
+		}
+		sched, err := handler.ParseAndValidateCron(existing.Cron)
+		if err != nil {
+			RespondError(
+				w,
+				http.StatusUnprocessableEntity,
+				"Invalid or unsatisfiable cron expression",
+			)
+			return
+		}
+		next := sched.Next(time.Now())
+		if next.IsZero() {
+			RespondError(
+				w,
+				http.StatusUnprocessableEntity,
+				"Invalid or unsatisfiable cron expression",
+			)
+			return
+		}
+		nextRunAt = next.Unix()
 	}
 
-	updated, err := h.repo.Queries.ToggleScheduledDeploymentEnabled(
+	updated, err := h.repo.ToggleScheduledDeployment(
 		r.Context(),
-		existing.ID,
+		existing,
+		nextRunAt,
 	)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			RespondError(w, http.StatusNotFound, scheduleNotFoundMessage)
+			return
+		}
+		if errors.Is(err, repository.ErrScheduleConflict) {
+			RespondError(
+				w,
+				http.StatusConflict,
+				"Schedule changed concurrently; retry",
+			)
 			return
 		}
 		RespondError(w, http.StatusInternalServerError, err.Error())

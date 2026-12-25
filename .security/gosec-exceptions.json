@@ -434,8 +434,8 @@
   {
     "rule": "G710",
     "file": "internal/handler/scheduled_deployment.go",
-    "line": "599",
-    "source_sha256": "e293ffd52f3ae824cfc3b0d7f1c745efaf38ff14c4724d2008ecbed28558f04d",
+    "line": "598",
+    "source_sha256": "e58418670f5d144aae0bc5d3d663617c430019b6ec59031450c14bfdd4f6727d",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "Redirect uses pages.ScheduleListURL with a fixed /projects/ path prefix. parseProjectID and scheduleOffset parse IDs and offsets as int64. No user-controlled host or path is accepted. Evidence: scheduled_deployment.go, scheduled_deployment_list.go, scheduled_deployments.templ, TestSchedulePagesBrowserE2E."
@@ -443,8 +443,8 @@
   {
     "rule": "G710",
     "file": "internal/handler/scheduled_deployment.go",
-    "line": "522",
-    "source_sha256": "e293ffd52f3ae824cfc3b0d7f1c745efaf38ff14c4724d2008ecbed28558f04d",
+    "line": "521",
+    "source_sha256": "e58418670f5d144aae0bc5d3d663617c430019b6ec59031450c14bfdd4f6727d",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "Redirect uses pages.ScheduleListURL with a fixed /projects/ path prefix. parseProjectID and scheduleOffset parse IDs and offsets as int64. No user-controlled host or path is accepted. Evidence: scheduled_deployment.go, scheduled_deployment_list.go, scheduled_deployments.templ, TestSchedulePagesBrowserE2E."
@@ -452,8 +452,8 @@
   {
     "rule": "G710",
     "file": "internal/handler/scheduled_deployment.go",
-    "line": "492",
-    "source_sha256": "e293ffd52f3ae824cfc3b0d7f1c745efaf38ff14c4724d2008ecbed28558f04d",
+    "line": "491",
+    "source_sha256": "e58418670f5d144aae0bc5d3d663617c430019b6ec59031450c14bfdd4f6727d",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "Redirect uses pages.ScheduleListURL with a fixed /projects/ path prefix. parseProjectID and scheduleOffset parse IDs and offsets as int64. No user-controlled host or path is accepted. Evidence: scheduled_deployment.go, scheduled_deployment_list.go, scheduled_deployments.templ, TestSchedulePagesBrowserE2E."
@@ -462,7 +462,7 @@
     "rule": "G710",
     "file": "internal/handler/scheduled_deployment.go",
     "line": "337",
-    "source_sha256": "e293ffd52f3ae824cfc3b0d7f1c745efaf38ff14c4724d2008ecbed28558f04d",
+    "source_sha256": "e58418670f5d144aae0bc5d3d663617c430019b6ec59031450c14bfdd4f6727d",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "Redirect uses pages.ScheduleListURL with a fixed /projects/ path prefix. parseProjectID and scheduleOffset parse IDs and offsets as int64. No user-controlled host or path is accepted. Evidence: scheduled_deployment.go, scheduled_deployment_list.go, scheduled_deployments.templ, TestSchedulePagesBrowserE2E."
