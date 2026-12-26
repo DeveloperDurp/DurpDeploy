@@ -478,8 +478,13 @@ func TestArgoPackageOwnedAppProjectUpdateExtendsNamespaceWhitelistAPIE2E(
 		)
 	}
 	wantAddedKinds := []string{
+		"Endpoints",
 		"PersistentVolumeClaim",
+		"Pod",
+		"apps/ReplicaSet",
 		"cert-manager.io/Certificate",
+		"cert-manager.io/CertificateRequest",
+		"discovery.k8s.io/EndpointSlice",
 		"external-secrets.io/ExternalSecret",
 		"networking.k8s.io/Ingress",
 		"traefik.io/IngressRoute",
@@ -555,13 +560,18 @@ func TestArgoPackageOwnedAppProjectUpdateExtendsNamespaceWhitelistAPIE2E(
 	decodeLifecycleTest(t, argo.AppProject(), &after)
 	for _, want := range []argocd.NamespaceResource{
 		{Group: "", Kind: "ConfigMap"},
+		{Group: "", Kind: "Endpoints"},
 		{Group: "", Kind: "PersistentVolumeClaim"},
+		{Group: "", Kind: "Pod"},
 		{Group: "", Kind: "Secret"},
 		{Group: "", Kind: "Service"},
 		{Group: "apps", Kind: "DaemonSet"},
 		{Group: "apps", Kind: "Deployment"},
+		{Group: "apps", Kind: "ReplicaSet"},
 		{Group: "apps", Kind: "StatefulSet"},
 		{Group: "cert-manager.io", Kind: "Certificate"},
+		{Group: "cert-manager.io", Kind: "CertificateRequest"},
+		{Group: "discovery.k8s.io", Kind: "EndpointSlice"},
 		{Group: "external-secrets.io", Kind: "ExternalSecret"},
 		{Group: "networking.k8s.io", Kind: "Ingress"},
 		{Group: "traefik.io", Kind: "IngressRoute"},
@@ -574,9 +584,9 @@ func TestArgoPackageOwnedAppProjectUpdateExtendsNamespaceWhitelistAPIE2E(
 			)
 		}
 	}
-	if len(after.Spec.NamespaceResourceWhitelist) != 11 {
+	if len(after.Spec.NamespaceResourceWhitelist) != 16 {
 		t.Fatalf(
-			"expected exact 11-entry whitelist, got %+v",
+			"expected exact 16-entry whitelist, got %+v",
 			after.Spec.NamespaceResourceWhitelist,
 		)
 	}

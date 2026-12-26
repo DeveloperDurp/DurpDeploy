@@ -55,8 +55,13 @@ func TestMissingAndExtendedNamespaceResources(t *testing.T) {
 		{Group: "apps", Kind: "StatefulSet"},
 	}
 	wantMissing := []NamespaceResource{
+		{Group: "", Kind: "Endpoints"},
 		{Group: "", Kind: "PersistentVolumeClaim"},
+		{Group: "", Kind: "Pod"},
+		{Group: "apps", Kind: "ReplicaSet"},
 		{Group: "cert-manager.io", Kind: "Certificate"},
+		{Group: "cert-manager.io", Kind: "CertificateRequest"},
+		{Group: "discovery.k8s.io", Kind: "EndpointSlice"},
 		{Group: "external-secrets.io", Kind: "ExternalSecret"},
 		{Group: "networking.k8s.io", Kind: "Ingress"},
 		{Group: "traefik.io", Kind: "IngressRoute"},
@@ -65,6 +70,40 @@ func TestMissingAndExtendedNamespaceResources(t *testing.T) {
 		got, wantMissing,
 	) {
 		t.Fatalf("missing = %+v, want %+v", got, wantMissing)
+	}
+	declarative := []NamespaceResource{
+		{Group: "", Kind: "ConfigMap"},
+		{Group: "", Kind: "PersistentVolumeClaim"},
+		{Group: "", Kind: "Secret"},
+		{Group: "", Kind: "Service"},
+		{Group: "apps", Kind: "DaemonSet"},
+		{Group: "apps", Kind: "Deployment"},
+		{Group: "apps", Kind: "StatefulSet"},
+		{Group: "cert-manager.io", Kind: "Certificate"},
+		{Group: "external-secrets.io", Kind: "ExternalSecret"},
+		{Group: "networking.k8s.io", Kind: "Ingress"},
+		{Group: "traefik.io", Kind: "IngressRoute"},
+	}
+	wantChildKinds := []NamespaceResource{
+		{Group: "", Kind: "Endpoints"},
+		{Group: "", Kind: "Pod"},
+		{Group: "apps", Kind: "ReplicaSet"},
+		{Group: "cert-manager.io", Kind: "CertificateRequest"},
+		{Group: "discovery.k8s.io", Kind: "EndpointSlice"},
+	}
+	for _, child := range wantChildKinds {
+		if !slices.Contains(packageNamespaceResources, child) {
+			t.Fatalf("packageNamespaceResources missing child %+v", child)
+		}
+	}
+	if got := missingNamespaceResources(declarative); !slices.Equal(
+		got, wantChildKinds,
+	) {
+		t.Fatalf(
+			"declarative missing = %+v, want %+v",
+			got,
+			wantChildKinds,
+		)
 	}
 	if got := missingNamespaceResources(packageNamespaceResources); len(
 		got,
@@ -155,8 +194,13 @@ func TestMissingAndExtendedNamespaceResources(t *testing.T) {
 		t.Fatalf("unexpected scope prefix: %q", def.PackageConfigScope())
 	}
 	wantFormatted := []string{
+		"Endpoints",
 		"PersistentVolumeClaim",
+		"Pod",
+		"apps/ReplicaSet",
 		"cert-manager.io/Certificate",
+		"cert-manager.io/CertificateRequest",
+		"discovery.k8s.io/EndpointSlice",
 		"external-secrets.io/ExternalSecret",
 		"networking.k8s.io/Ingress",
 		"traefik.io/IngressRoute",

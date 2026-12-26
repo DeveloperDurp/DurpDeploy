@@ -131,6 +131,16 @@ Supported rendered YAML kinds use this explicit allowlist:
 
 Namespaced CRDs can reference cluster-scoped or cross-namespace resources, such as a `ClusterIssuer` or middleware in another namespace.
 Annotations under `argocd.argoproj.io/*` and `helm.sh/*` remain rejected.
+
+Managed AppProjects also include these controller-spawned child kinds in `namespaceResourceWhitelist`:
+- `v1`: Endpoints and Pod.
+- `apps/v1`: ReplicaSet.
+- `cert-manager.io/v1`: CertificateRequest.
+- `discovery.k8s.io/v1`: EndpointSlice.
+
+ArgoCD requires those kinds in `namespaceResourceWhitelist` to show them in the resource tree and in DurpDeploy's Pods view.
+Package validation still rejects direct submissions of those kinds in package YAML and rendered Helm output.
+ArgoCD uses the same whitelist for visibility and sync, so direct ArgoCD sync outside DurpDeploy can target those kinds.
 The bundle limit is 2 MiB and 500 resources.
 Automatic synchronization and pruning remain disabled for managed Applications.
 ArgoCD must reach and trust the stable HTTPS `DURPDEPLOY_URL`.

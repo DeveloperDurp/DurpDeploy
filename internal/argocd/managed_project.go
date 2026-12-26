@@ -321,15 +321,23 @@ type NamespaceResource struct {
 	Kind  string `json:"kind"`
 }
 
+// ArgoCD ties resource-tree visibility to namespaceResourceWhitelist. Include
+// controller-spawned child kinds here while manifests.go continues to reject
+// direct package submissions of those kinds.
 var packageNamespaceResources = []NamespaceResource{
 	{Group: "", Kind: "ConfigMap"},
+	{Group: "", Kind: "Endpoints"},
 	{Group: "", Kind: "PersistentVolumeClaim"},
+	{Group: "", Kind: "Pod"},
 	{Group: "", Kind: "Secret"},
 	{Group: "", Kind: "Service"},
 	{Group: "apps", Kind: "DaemonSet"},
 	{Group: "apps", Kind: "Deployment"},
+	{Group: "apps", Kind: "ReplicaSet"},
 	{Group: "apps", Kind: "StatefulSet"},
 	{Group: "cert-manager.io", Kind: "Certificate"},
+	{Group: "cert-manager.io", Kind: "CertificateRequest"},
+	{Group: "discovery.k8s.io", Kind: "EndpointSlice"},
 	{Group: "external-secrets.io", Kind: "ExternalSecret"},
 	{Group: "networking.k8s.io", Kind: "Ingress"},
 	{Group: "traefik.io", Kind: "IngressRoute"},
