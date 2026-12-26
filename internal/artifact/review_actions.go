@@ -53,7 +53,6 @@ func (s *reviewJSON) actions(details bool) (terraformActions, error) {
 			result.sawChange = true
 		case "forget":
 			result.sawChange = true
-			result.valid = false
 		case "no-op":
 		default:
 			result.sawUnknown = true

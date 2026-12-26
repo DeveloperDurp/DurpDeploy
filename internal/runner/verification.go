@@ -18,45 +18,69 @@ import (
 	"golang.org/x/net/idna"
 )
 
+var checkHTTPVerification = verification.CheckHTTP
+
 func (r *DeploymentRunner) verifyDeployment(
 	ctx, runCtx context.Context, deploymentID int64,
 	environment map[string]string, secretValues []string, stage artifactStage,
 ) error {
-	check, err := r.repo.Queries.GetDeploymentVerification(ctx, deploymentID)
+	setupCtx, cancelSetup := argoPersistenceContext(ctx)
+	check, err := r.repo.Queries.GetDeploymentVerification(
+		setupCtx,
+		deploymentID,
+	)
 	if errors.Is(err, sql.ErrNoRows) {
+		cancelSetup()
 		return nil
 	}
 	if err != nil {
+		cancelSetup()
 		return fmt.Errorf("load verification: %w", err)
 	}
 	if check.Type == string(verification.HTTP) {
 		if !r.beginLocalWork() {
+			cancelSetup()
 			return context.Canceled
 		}
 		defer r.localWork.Done()
 	}
 	started, err := r.repo.Queries.StartDeploymentVerification(
-		ctx,
+		setupCtx,
 		deploymentID,
 	)
+	cancelSetup()
 	if err != nil {
 		return fmt.Errorf("start verification: %w", err)
 	}
 	if started != 1 {
 		return errors.New("verification has already started")
 	}
+	var (
+		checkCtx context.Context
+		cancel   context.CancelFunc
+	)
+	if check.Type == string(verification.HTTP) {
+		if check.TimeoutSeconds > 0 {
+			checkCtx, cancel = context.WithTimeout(runCtx,
+				time.Duration(check.TimeoutSeconds)*time.Second)
+		} else {
+			checkCtx, cancel = context.WithCancel(runCtx)
+		}
+	} else {
+		// Bound setup separately so slow DB/probe work cannot consume the
+		// Bash execution timeout started inside runStepAttempt.
+		checkCtx, cancel = context.WithTimeout(runCtx, 5*time.Second)
+	}
+	defer cancel()
 	writer := &broadcastWriter{
 		broker: r.broker, repo: r.repo, deploymentID: deploymentID,
-		stepName: verification.LogStepName, ctx: ctx,
+		stepName: verification.LogStepName, ctx: checkCtx,
 		scrubber: r.repo.NewScrubber(secretValues),
 	}
 	defer writer.Flush()
 	if _, err := fmt.Fprintln(writer, "Verification started"); err != nil {
 		return err
 	}
-	checkCtx, cancel := context.WithTimeout(runCtx,
-		time.Duration(check.TimeoutSeconds)*time.Second)
-	defer cancel()
 	switch verification.Kind(check.Type) {
 	case verification.HTTP:
 		target, decryptErr := r.repo.DecryptVerificationTarget(check.Target)
@@ -69,17 +93,19 @@ func (r *DeploymentRunner) verifyDeployment(
 			secretValues,
 			r.repo.NewScrubber,
 		)
-		err = verification.CheckHTTP(checkCtx, verification.Settings{
+		err = checkHTTPVerification(checkCtx, verification.Settings{
 			Kind: verification.HTTP, Target: target,
 			TimeoutSeconds: check.TimeoutSeconds,
 		}, writer)
 	case verification.Bash:
-		err = r.verifyBash(ctx, runCtx, deploymentID, check.StepIndex,
+		err = r.verifyBash(checkCtx, runCtx, deploymentID, check.StepIndex,
 			writer, environment, stage)
 	default:
 		err = errors.New("unknown verification type")
 	}
-	if check.Type == string(verification.HTTP) && checkCtx.Err() != nil {
+	if check.Type == string(verification.HTTP) &&
+		err != nil &&
+		checkCtx.Err() != nil {
 		err = checkCtx.Err()
 	}
 	return r.finishVerification(ctx, runCtx, deploymentID, writer, err)
@@ -155,6 +181,13 @@ func (r *DeploymentRunner) finishVerification(
 	ctx, runCtx context.Context, deploymentID int64,
 	writer *broadcastWriter, err error,
 ) error {
+	persistCtx, cancelPersist := context.WithTimeout(
+		context.WithoutCancel(ctx),
+		5*time.Second,
+	)
+	defer cancelPersist()
+	writer.ctx = persistCtx
+	defer writer.Flush()
 	if err != nil {
 		message := "Verification failed"
 		if errors.Is(err, context.DeadlineExceeded) {
@@ -179,7 +212,7 @@ func (r *DeploymentRunner) finishVerification(
 	); writeErr != nil {
 		err = errors.Join(err, writeErr)
 	}
-	if finishErr := r.repo.Queries.FinishDeploymentVerification(ctx,
+	if finishErr := r.repo.Queries.FinishDeploymentVerification(persistCtx,
 		db.FinishDeploymentVerificationParams{
 			Status: status, DeploymentID: deploymentID,
 		}); finishErr != nil {
@@ -188,7 +221,7 @@ func (r *DeploymentRunner) finishVerification(
 			fmt.Errorf("finish verification: %w", finishErr),
 		)
 	}
-	audit.Record(ctx, r.repo, audit.Entry{
+	audit.Record(persistCtx, r.repo, audit.Entry{
 		Action: "verification_" + status, EntityType: "deployment",
 		EntityID: sql.NullInt64{Int64: deploymentID, Valid: true},
 	})

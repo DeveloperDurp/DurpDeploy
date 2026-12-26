@@ -139,7 +139,7 @@ func TestAcceptedCancelCannotRaceTerminalSuccess(t *testing.T) {
 		go func() {
 			defer wait.Done()
 			<-start
-			_, _ = deploymentRunner.completeDeployment(
+			_, _, _ = deploymentRunner.completeDeployment(
 				t.Context(), cancelCtx, deployment.ID, "succeeded", true, false,
 			)
 		}()

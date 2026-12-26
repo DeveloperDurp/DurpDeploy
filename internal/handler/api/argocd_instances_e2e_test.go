@@ -696,6 +696,19 @@ func TestArgoSharedInstanceAPIE2E(t *testing.T) {
 	f.api(t, "GET", fmt.Sprintf("%s/argocd/syncs/%d", f.base(), deployment.ID),
 		nil, 200,
 	)
+	// Unlinked environment with finished ArgoCD sync history must return 409.
+	envPath := fmt.Sprintf("/api/v1/environments/%d", f.environment.ID)
+	delBody := f.api(t, "DELETE", envPath, nil, 409)
+	if !strings.Contains(
+		string(delBody),
+		"environment cannot be deleted while ArgoCD sync history exists",
+	) {
+		t.Fatalf("unexpected 409 body: %s", delBody)
+	}
+	f.api(t, "GET", envPath, nil, 200)
+	f.api(t, "GET", fmt.Sprintf("%s/argocd/syncs/%d", f.base(), deployment.ID),
+		nil, 200,
+	)
 }
 
 func checkUnusedArgoEnvironmentDeletion(

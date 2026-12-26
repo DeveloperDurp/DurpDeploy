@@ -69,6 +69,16 @@ func (r *DeploymentRunner) runStepAttempt(
 		return err
 	}
 	defer func() {
+		if request.verification {
+			persistCtx, persistCancel := context.WithTimeout(
+				context.WithoutCancel(runCtx),
+				5*time.Second,
+			)
+			defer persistCancel()
+			prev := request.logWriter.ctx
+			request.logWriter.ctx = persistCtx
+			defer func() { request.logWriter.ctx = prev }()
+		}
 		request.logWriter.finishState(result, runCtx.Err() != nil)
 	}()
 	if err := request.step.validateLocalContainerImage(); err != nil {
@@ -90,8 +100,14 @@ func (r *DeploymentRunner) runStepAttempt(
 		)
 	}
 	if !request.releaseKeeper {
+		stageCtx := runCtx
+		if request.verification {
+			var cancelStage context.CancelFunc
+			stageCtx, cancelStage = context.WithTimeout(runCtx, 5*time.Second)
+			defer cancelStage()
+		}
 		if err := r.checkLocalStepStaging(
-			runCtx, request.artifact, request.handoff, request.approved,
+			stageCtx, request.artifact, request.handoff, request.approved,
 		); err != nil {
 			return err
 		}
@@ -127,6 +143,13 @@ func (r *DeploymentRunner) runStepAttempt(
 	}
 	stepCtx, cancel := context.WithTimeout(runCtx, timeout)
 	request.logWriter.cancelAttempt = cancel
+	if request.verification {
+		prevLogCtx := request.logWriter.ctx
+		request.logWriter.ctx = stepCtx
+		defer func() {
+			request.logWriter.ctx = prevLogCtx
+		}()
+	}
 	defer cancel()
 	if r.engine.kind == "docker" {
 		err = r.rejectDockerImageVolumes(
@@ -213,6 +236,7 @@ func (r *DeploymentRunner) runStepAttempt(
 	if !split {
 		r.trackAttempt(request.deploymentID, name)
 	}
+	var attemptTimedOut bool
 	defer r.untrackAttempt(request.deploymentID)
 	defer func() {
 		if errors.Is(result, errPendingSocketCreate) {
@@ -225,6 +249,14 @@ func (r *DeploymentRunner) runStepAttempt(
 		)
 		defer cleanupCancel()
 		output, err := r.engine.removeContainer(cleanupCtx, name)
+		persistCtx, persistCancel := context.WithTimeout(
+			context.WithoutCancel(runCtx),
+			5*time.Second,
+		)
+		defer persistCancel()
+		prevLogCtx := request.logWriter.ctx
+		request.logWriter.ctx = persistCtx
+		defer func() { request.logWriter.ctx = prevLogCtx }()
 		request.logWriter.Flush()
 		if err != nil {
 			result = errors.Join(
@@ -252,6 +284,17 @@ func (r *DeploymentRunner) runStepAttempt(
 				))
 			}
 		}
+		if attemptTimedOut {
+			_, _ = io.WriteString(
+				request.logWriter,
+				fmt.Sprintf(
+					"step %q: attempt %d timed out after %s\n",
+					request.step.Name,
+					request.attempt,
+					timeout,
+				),
+			)
+		}
 	}()
 	if split {
 		args[0] = "create"
@@ -262,6 +305,10 @@ func (r *DeploymentRunner) runStepAttempt(
 			args,
 			selectedEnv,
 		); err != nil {
+			if errors.Is(err, context.DeadlineExceeded) &&
+				stepCtx.Err() == context.DeadlineExceeded {
+				attemptTimedOut = true
+			}
 			_, logErr := fmt.Fprintf(
 				request.logWriter,
 				"step %q: attempt %d could not start: %v\n",
@@ -328,15 +375,8 @@ func (r *DeploymentRunner) runStepAttempt(
 	}
 	if err != nil {
 		if stepCtx.Err() == context.DeadlineExceeded {
-			_, _ = io.WriteString(
-				request.logWriter,
-				fmt.Sprintf(
-					"step %q: attempt %d timed out after %s\n",
-					request.step.Name,
-					request.attempt,
-					timeout,
-				),
-			)
+			attemptTimedOut = true
+			return errors.Join(context.DeadlineExceeded, err)
 		} else if runCtx.Err() == nil {
 			_, _ = io.WriteString(
 				request.logWriter,
@@ -415,11 +455,16 @@ func (r *DeploymentRunner) prepareSingleUseAttempt(
 	}
 	// The runtime can finish creating a container after losing its client.
 	// Let create settle before cancellation can remove the container and volume.
-	deadline, _ := ctx.Deadline()
-	setupCtx, finish := context.WithDeadline(
-		context.WithoutCancel(ctx),
-		deadline,
-	)
+	var setupCtx context.Context
+	var finish context.CancelFunc
+	if deadline, ok := ctx.Deadline(); ok {
+		setupCtx, finish = context.WithDeadline(
+			context.WithoutCancel(ctx),
+			deadline,
+		)
+	} else {
+		setupCtx, finish = context.WithCancel(context.WithoutCancel(ctx))
+	}
 	defer finish()
 	stop := context.AfterFunc(ctx, func() {
 		// Bound cancellation and shutdown even if a cold image pull is slow.

@@ -1,10 +1,13 @@
 package repository
 
 import (
+	"database/sql"
 	"errors"
 	"testing"
 
+	"durpdeploy/internal/db"
 	"durpdeploy/internal/stepdefinition"
+	"durpdeploy/internal/testutil/sqlitefixture"
 )
 
 func TestMergePreservedAnsibleBundleRejectsStalePlaybookOnlyUpdate(
@@ -52,5 +55,53 @@ func TestMergePreservedAnsibleBundleRejectsStalePlaybookOnlyUpdate(
 	if err != nil || got == nil || got.Playbook != v1.Playbook ||
 		got.Files["tasks/a.yml"] == "" {
 		t.Fatalf("unexpected merged bundle: %+v %v", got, err)
+	}
+}
+
+func TestDeleteProjectStepRejectsForeignProject(t *testing.T) {
+	conn := sqlitefixture.Memory(t)
+	repo := New(conn)
+	ctx := t.Context()
+
+	p1, err := repo.Queries.CreateProject(ctx, db.CreateProjectParams{
+		Name: "p1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p2, err := repo.Queries.CreateProject(ctx, db.CreateProjectParams{
+		Name: "p2",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	step, err := repo.Queries.CreateStep(ctx, db.CreateStepParams{
+		ProjectID:  p1.ID,
+		SortOrder:  1,
+		Name:       "owned",
+		ScriptBody: "echo hi",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := repo.DeleteProjectStep(ctx, p2.ID, step.ID); !errors.Is(
+		err, sql.ErrNoRows,
+	) {
+		t.Fatalf("cross-project delete err = %v, want sql.ErrNoRows", err)
+	}
+	if _, err := repo.Queries.GetStep(ctx, step.ID); err != nil {
+		t.Fatalf("foreign step must remain intact: %v", err)
+	}
+	if err := repo.DeleteProjectStep(ctx, p1.ID, step.ID); err != nil {
+		t.Fatalf("owner delete failed: %v", err)
+	}
+	if _, err := repo.Queries.GetStep(ctx, step.ID); !errors.Is(
+		err, sql.ErrNoRows,
+	) {
+		t.Fatalf("deleted step still present: %v", err)
+	}
+	if err := repo.DeleteProjectStep(ctx, p1.ID, step.ID); err != nil {
+		t.Fatalf("concurrent duplicate delete must be a no-op: %v", err)
 	}
 }

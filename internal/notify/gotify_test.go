@@ -76,3 +76,42 @@ func TestGotifyNotifier_PostsMessage(t *testing.T) {
 		t.Fatalf("posted message = %q", gotBody["message"])
 	}
 }
+
+func TestGotifyNotifier_PreservesEscapedPathPrefix(t *testing.T) {
+	for _, tc := range []struct {
+		prefix string
+		want   string
+	}{
+		{"/prefix%20path/", "/prefix%20path/message"},
+		{"/prefix%25path/", "/prefix%25path/message"},
+		{"/prefix%2F/", "/prefix%2F/message"},
+		{"/gotify//tenant/", "/gotify//tenant/message"},
+	} {
+		t.Run(tc.prefix, func(t *testing.T) {
+			var gotRawPath string
+			srv := httptest.NewServer(
+				http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					gotRawPath = r.URL.EscapedPath()
+					w.WriteHeader(http.StatusOK)
+				}),
+			)
+			defer srv.Close()
+
+			n := notify.NewGotifyNotifierWithClient(srv.Client())
+			skipped, err := n.Notify(context.Background(), events.Event{
+				Message:     "escaped",
+				GotifyURL:   srv.URL + tc.prefix,
+				GotifyToken: "tok123",
+			})
+			if err != nil {
+				t.Fatalf("notify: %v", err)
+			}
+			if skipped {
+				t.Fatal("expected skipped=false")
+			}
+			if gotRawPath != tc.want {
+				t.Fatalf("escaped path = %q, want %q", gotRawPath, tc.want)
+			}
+		})
+	}
+}

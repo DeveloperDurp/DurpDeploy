@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 
 	"durpdeploy/internal/events"
 )
@@ -38,7 +39,13 @@ func (g *GotifyNotifier) Notify(
 	if err != nil {
 		return false, fmt.Errorf("invalid gotify url: %w", err)
 	}
-	u.Path, _ = url.JoinPath(u.Path, "/message")
+	rawPath := strings.TrimRight(u.EscapedPath(), "/") + "/message"
+	decoded, err := url.PathUnescape(rawPath)
+	if err != nil {
+		return false, fmt.Errorf("invalid gotify url: %w", err)
+	}
+	u.Path = decoded
+	u.RawPath = rawPath
 	q := u.Query()
 	q.Set("token", event.GotifyToken)
 	u.RawQuery = q.Encode()

@@ -167,7 +167,11 @@ func (w *argoPackageRun) updateAppProject(
 	if !w.checkAppProjectWriteApplication(setupCtx, runCtx) {
 		return
 	}
-	claimCtx, closeClaim := argoPersistenceContext(ctx)
+	claimCtx, closeClaim := w.runner.admissionContext(ctx)
+	if claimCtx.Err() != nil {
+		closeClaim()
+		return
+	}
 	claimed, err := w.runner.repo.ClaimArgoAppProjectUpdate(
 		claimCtx,
 		w.deployment.ID,

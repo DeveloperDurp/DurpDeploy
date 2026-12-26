@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -952,6 +953,75 @@ esac
 	if _, err := LoadContainerConfig(os.LookupEnv); err == nil {
 		t.Fatal(
 			"accepted invalid DURPDEPLOY_DOCKERHUB_MIRROR with embedded agent disabled",
+		)
+	}
+}
+
+func TestStagedStartupTimeoutLogsCleanupFailureFirst(t *testing.T) {
+	// Given: staged container creation hits the 1s step deadline and rm fails.
+	r, repo, _ := podmanFixture(t, `
+case "$3" in
+info) printf '{"host":{"security":{"rootless":true}}}';;
+ps) ;;
+create) exec sleep 5;;
+rm) printf 'remove failed\n'; exit 7;;
+esac
+`)
+	writer := attemptLogWriter(t, r, repo, 1)
+	imageReady := make(chan bool, 1)
+	imageReady <- true
+
+	// When: a split startup attempt runs with an unpinned handoff volume.
+	err := r.runStepAttempt(t.Context(), localStepAttempt{
+		localStepProbes: localStepProbes{imagePresent: imageReady},
+		deploymentID:    1,
+		attempt:         1,
+		logWriter:       writer,
+		handoff:         artifactStage{volume: "durpdeploy-stage-1"},
+		step: deploymentStep{
+			Name:           "staged-startup",
+			ContainerImage: "example.com/worker:1",
+			TimeoutSeconds: 1,
+		},
+	})
+
+	// Then: both errors are joined and cleanup failure is logged before timeout.
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("error = %v, want context.DeadlineExceeded", err)
+	}
+	if !errors.Is(err, errContainerCleanup) {
+		t.Fatalf("error = %v, want errContainerCleanup", err)
+	}
+	logs, err := repo.Queries.ListDeploymentLogsByDeployment(t.Context(), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleanupID, timeoutID := int64(-1), int64(-1)
+	for _, entry := range logs {
+		if (cleanupID == -1 || entry.ID < cleanupID) &&
+			strings.Contains(
+				entry.Line,
+				`step "staged-startup": container cleanup unconfirmed:`,
+			) {
+			cleanupID = entry.ID
+		}
+		if (timeoutID == -1 || entry.ID < timeoutID) &&
+			strings.Contains(entry.Line, "attempt 1 timed out after") {
+			timeoutID = entry.ID
+		}
+	}
+	if cleanupID == -1 {
+		t.Fatalf("missing cleanup failure diagnostic in logs: %+v", logs)
+	}
+	if timeoutID == -1 {
+		t.Fatalf("missing timeout diagnostic in logs: %+v", logs)
+	}
+	if cleanupID >= timeoutID {
+		t.Fatalf(
+			"cleanup diagnostic ID %d must be < timeout ID %d: %+v",
+			cleanupID,
+			timeoutID,
+			logs,
 		)
 	}
 }

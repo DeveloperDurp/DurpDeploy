@@ -536,7 +536,8 @@ func advanceResolvedSlotTx(
 		if err != nil {
 			return false, err
 		}
-		canAdvance = ownerState.CleanupEvidence || ownerState.CleanupOverridden
+		canAdvance = ownerState.BufferedLogs == 0 &&
+			(ownerState.CleanupEvidence || ownerState.CleanupOverridden)
 	}
 	if !canAdvance {
 		return false, nil

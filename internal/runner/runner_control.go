@@ -26,6 +26,72 @@ func (r *DeploymentRunner) SetMetrics(m *metrics.Metrics) {
 	r.metrics = m
 }
 
+// BeginShutdown closes new-run and ArgoCD mutation admission without taking
+// r.mu, so listener drain cannot stall behind a blocked claim query.
+// Terminal-retry admission stays open until KillAll runs after drain.
+func (r *DeploymentRunner) BeginShutdown() {
+	r.admissionClosed.Store(true)
+	r.admissionMu.Lock()
+	cancel := r.admissionCancel
+	claims := make([]context.CancelFunc, 0, len(r.claimCancels))
+	for _, c := range r.claimCancels {
+		claims = append(claims, c)
+	}
+	r.claimCancels = nil
+	r.admissionMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	for _, c := range claims {
+		c()
+	}
+}
+
+func (r *DeploymentRunner) admissionClaimContext(
+	ctx context.Context,
+) (context.Context, func()) {
+	claimCtx, cancel := context.WithCancel(ctx)
+	r.admissionMu.Lock()
+	if r.admissionClosed.Load() {
+		r.admissionMu.Unlock()
+		cancel()
+		return claimCtx, func() {}
+	}
+	if r.claimCancels == nil {
+		r.claimCancels = make(map[int64]context.CancelFunc)
+	}
+	r.nextClaimID++
+	id := r.nextClaimID
+	r.claimCancels[id] = cancel
+	r.admissionMu.Unlock()
+	return claimCtx, func() {
+		r.admissionMu.Lock()
+		delete(r.claimCancels, id)
+		r.admissionMu.Unlock()
+		cancel()
+	}
+}
+
+func (r *DeploymentRunner) admissionContext(
+	_ context.Context,
+) (context.Context, context.CancelFunc) {
+	r.admissionMu.Lock()
+	if r.admissionCtx == nil {
+		r.admissionCtx, r.admissionCancel = context.WithCancel(
+			context.Background(),
+		)
+	}
+	if r.admissionClosed.Load() {
+		r.admissionCancel()
+	}
+	admCtx := r.admissionCtx
+	r.admissionMu.Unlock()
+	if admCtx.Err() != nil {
+		return admCtx, func() {}
+	}
+	return context.WithTimeout(admCtx, 5*time.Second)
+}
+
 // KillAll closes admission, cancels attempts, and drains local cleanup and
 // admitted terminal-status retries. Retries have a 30-second shutdown budget.
 // Remote cancellation still requires agent acknowledgement or lease expiry.
@@ -36,6 +102,7 @@ func (r *DeploymentRunner) KillAll() {
 }
 
 func (r *DeploymentRunner) killAll(retryCtx context.Context) {
+	r.BeginShutdown()
 	r.mu.Lock()
 	r.stopping = true
 	retryCancels := make([]context.CancelFunc, 0, len(r.completionCancels))
@@ -43,12 +110,32 @@ func (r *DeploymentRunner) killAll(retryCtx context.Context) {
 		retryCancels = append(retryCancels, cancel)
 	}
 	names := make([]string, 0, len(r.attempts))
-	for _, cancel := range r.cancels {
+	for id, cancel := range r.cancels {
+		if r.retryOwnsCancelLocked(id) {
+			continue
+		}
+		if tok := r.cancelTokens[id]; tok != 0 &&
+			r.explicitCancels[id] != tok {
+			if r.shutdownCancelled == nil {
+				r.shutdownCancelled = make(map[int64]uint64)
+			}
+			r.shutdownCancelled[id] = tok
+		}
 		cancel()
 	}
 	for id, name := range r.attempts {
 		names = append(names, name)
+		if r.retryOwnsCancelLocked(id) {
+			continue
+		}
 		if cancel := r.cancels[id]; cancel != nil {
+			if tok := r.cancelTokens[id]; tok != 0 &&
+				r.explicitCancels[id] != tok {
+				if r.shutdownCancelled == nil {
+					r.shutdownCancelled = make(map[int64]uint64)
+				}
+				r.shutdownCancelled[id] = tok
+			}
 			cancel()
 		}
 	}
@@ -139,13 +226,59 @@ func (r *DeploymentRunner) UnregisterCancel(deploymentID int64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	delete(r.cancels, deploymentID)
+	delete(r.cancelTokens, deploymentID)
+	delete(r.explicitCancels, deploymentID)
+	delete(r.shutdownCancelled, deploymentID)
 	delete(r.argoRuns, deploymentID)
+}
+
+func (r *DeploymentRunner) retryOwnsCancelLocked(deploymentID int64) bool {
+	retryToken := r.completionTokens[deploymentID]
+	return retryToken != 0 && retryToken == r.cancelTokens[deploymentID]
+}
+
+func (r *DeploymentRunner) unregisterCancelIfTokenLocked(
+	deploymentID int64,
+	token uint64,
+) {
+	if r.cancelTokens[deploymentID] != token {
+		return
+	}
+	delete(r.cancels, deploymentID)
+	delete(r.cancelTokens, deploymentID)
+	delete(r.explicitCancels, deploymentID)
+	delete(r.shutdownCancelled, deploymentID)
+	delete(r.argoRuns, deploymentID)
+}
+
+func (r *DeploymentRunner) markExplicitCancelLocked(deploymentID int64) {
+	tok := r.cancelTokens[deploymentID]
+	if tok == 0 {
+		return
+	}
+	if r.explicitCancels == nil {
+		r.explicitCancels = make(map[int64]uint64)
+	}
+	r.explicitCancels[deploymentID] = tok
+	if r.shutdownCancelled[deploymentID] == tok {
+		delete(r.shutdownCancelled, deploymentID)
+	}
+}
+
+func (r *DeploymentRunner) unregisterCancelIfToken(
+	deploymentID int64,
+	token uint64,
+) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.unregisterCancelIfTokenLocked(deploymentID, token)
 }
 
 func (r *DeploymentRunner) Cancel(deploymentID int64) error {
 	// Preserve immediate cancellation of finite scripts during a database outage.
 	r.mu.Lock()
 	if cancel, ok := r.cancels[deploymentID]; ok && !r.argoRuns[deploymentID] {
+		r.markExplicitCancelLocked(deploymentID)
 		cancel()
 		r.mu.Unlock()
 		return nil
@@ -164,6 +297,7 @@ func (r *DeploymentRunner) Cancel(deploymentID int64) error {
 	r.mu.Lock()
 	cancel, ok := r.cancels[deploymentID]
 	if ok {
+		r.markExplicitCancelLocked(deploymentID)
 		cancel()
 		r.mu.Unlock()
 		return nil

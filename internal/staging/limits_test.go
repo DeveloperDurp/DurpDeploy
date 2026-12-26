@@ -35,7 +35,7 @@ func TestConfiguredSnapshotLimits(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	_, err = ReadWithLimits(ctx, file, config.Defaults().Limits.Staging)
-	require.ErrorIs(t, err, ErrInvalid)
+	require.ErrorIs(t, err, context.Canceled)
 }
 
 func TestConfiguredMergerLimits(t *testing.T) {

@@ -231,6 +231,16 @@ func (r *Repository) DeleteProjectStep(
 	ctx context.Context, projectID, stepID int64,
 ) error {
 	return r.WithProjectStepsTx(ctx, projectID, func(q *db.Queries) error {
+		step, err := q.GetStep(ctx, stepID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if step.ProjectID != projectID {
+			return sql.ErrNoRows
+		}
 		return q.DeleteStep(ctx, stepID)
 	})
 }

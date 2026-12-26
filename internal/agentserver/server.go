@@ -29,13 +29,18 @@ type Config struct {
 }
 
 type Server struct {
-	repository       *repository.Repository
-	dispatcher       *dispatch.Dispatcher
-	identity         agenttls.Identity
-	broker           *runner.LogBroker
-	eventBus         *events.Bus
-	healthAlerts     chan events.Event
-	healthAlertsOnce sync.Once
+	repository    *repository.Repository
+	dispatcher    *dispatch.Dispatcher
+	identity      agenttls.Identity
+	broker        *runner.LogBroker
+	eventBus      *events.Bus
+	healthMu      sync.Mutex
+	healthAlerts  chan events.Event
+	healthStop    chan struct{}
+	healthDone    chan struct{}
+	healthCancel  context.CancelFunc
+	healthStarted bool
+	healthStopped bool
 }
 
 func New(config Config) (*Server, error) {

@@ -115,3 +115,24 @@ func TestReviewJSONPropagatesReadFailure(t *testing.T) {
 		}
 	}
 }
+
+func TestReviewJSONAcceptsTerraformForgetAction(t *testing.T) {
+	raw := `{"format_version":"1.2","resource_changes":[{"change":{"actions":["forget"]}}]}`
+	if _, err := ParseGateReviewReader(
+		strings.NewReader(raw), "terraform",
+	); err != nil {
+		t.Fatalf("ParseGateReviewReader rejected forget action: %v", err)
+	}
+	changes, err := TerraformReviewReader(strings.NewReader(raw), nil)
+	if err != nil {
+		t.Fatalf("TerraformReviewReader rejected forget action: %v", err)
+	}
+	if len(changes) != 1 || len(changes[0].Actions) != 1 ||
+		changes[0].Actions[0] != "forget" {
+		t.Fatalf("unexpected changes: %+v", changes)
+	}
+	actions, err := newReviewJSON(strings.NewReader(`["forget"]`)).actions(true)
+	if err != nil || !actions.valid || !actions.sawChange {
+		t.Fatalf("actions=%+v err=%v", actions, err)
+	}
+}

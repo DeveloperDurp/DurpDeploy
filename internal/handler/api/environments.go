@@ -419,6 +419,14 @@ func (h *EnvironmentHandler) DeleteEnvironment(
 	}
 
 	if err := h.repo.DeleteEnvironment(r.Context(), id); err != nil {
+		if errors.Is(err, repository.ErrArgoHistory) {
+			RespondError(
+				w,
+				http.StatusConflict,
+				"environment cannot be deleted while ArgoCD sync history exists",
+			)
+			return
+		}
 		if errors.Is(err, repository.ErrEnvironmentHasActiveDeployment) ||
 			errors.Is(err, repository.ErrEnvironmentReferenced) {
 			RespondError(w, http.StatusConflict, err.Error())

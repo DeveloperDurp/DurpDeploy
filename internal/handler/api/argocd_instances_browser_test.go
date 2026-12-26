@@ -408,6 +408,57 @@ func checkArgoEnvironmentRetirementBrowser(
 	confirmArgoBrowserAction(t, browser, `button[hx-delete]`)
 	browser.wait(t, `location.pathname === '/environments'`)
 	f.api(t, "GET", "/api/v1"+path, nil, 404)
+
+	// Unlinked environment with finished ArgoCD sync history returns 409.
+	var histEnv db.Environment
+	decodeLifecycleTest(t, f.api(t, "POST", "/api/v1/environments",
+		map[string]string{"name": "argo-history-env"}, 201), &histEnv)
+	histPath := fmt.Sprintf("/environments/%d", histEnv.ID)
+	rel, err := f.h.repo.Queries.CreateRelease(
+		t.Context(),
+		db.CreateReleaseParams{
+			ProjectID: grant.ProjectID,
+			Version:   "argo-hist-v1",
+			StepsJson: "[]",
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dep, err := f.h.repo.Queries.CreateDeployment(
+		t.Context(),
+		db.CreateDeploymentParams{
+			ReleaseID:     rel.ID,
+			EnvironmentID: histEnv.ID,
+			Status:        "succeeded",
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.h.repo.DB.ExecContext(
+		t.Context(),
+		`INSERT INTO argocd_sync_requests(
+			deployment_id, config_ciphertext, config_key, snapshot_json,
+			operation_key, actor_id, state, created_at
+		) VALUES(?, 'ct', 'k', '{}', 'browser-op-1', 1, 'finished', 1)`,
+		dep.ID,
+	); err != nil {
+		t.Fatal(err)
+	}
+	f.api(t, "DELETE", "/api/v1"+histPath, nil, 409)
+	browser.navigateBackTest(t, f.baseURL+histPath+"/edit")
+	browser.evaluate(
+		t,
+		`document.body.addEventListener('htmx:afterRequest', event => {
+   window.environmentHistoryDeleteStatus = event.detail.xhr.status;
+   window.environmentHistoryDeleteBody = event.detail.xhr.responseText;
+ }, {once: true}); true`,
+	)
+	confirmArgoBrowserAction(t, browser, `button[hx-delete]`)
+	browser.wait(t, `window.environmentHistoryDeleteStatus === 409 &&
+   window.environmentHistoryDeleteBody?.includes('environment cannot be deleted while ArgoCD sync history exists')`)
+	f.api(t, "GET", "/api/v1"+histPath, nil, 200)
 }
 
 func checkArgoEndpointValidation(

@@ -397,6 +397,7 @@ func runServer() {
 			10*time.Second,
 		)
 		defer shutdownCancel()
+		rnr.BeginShutdown()
 		cancel()
 		if err := agentRuntime.shutdown(shutdownCtx); err != nil {
 			slog.Error("agent shutdown failed", "err", err)

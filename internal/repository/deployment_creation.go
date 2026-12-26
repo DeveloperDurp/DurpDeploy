@@ -176,9 +176,11 @@ func (r *Repository) CreateDeploymentIdempotentWithSelectionForToken(
 				); err != nil {
 					return err
 				}
-				if tok, err := q.GetApiTokenByID(ctx, inv.TokenID); err == nil {
-					isExecuteToken = tok.Scope == TokenScopeExecute
+				tok, err := q.GetApiTokenByID(ctx, inv.TokenID)
+				if err != nil {
+					return err
 				}
+				isExecuteToken = tok.Scope == TokenScopeExecute
 			}
 			if err := request.Claim(ctx, q); err != nil {
 				return err

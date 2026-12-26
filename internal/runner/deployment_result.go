@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"log/slog"
 	"time"
 
@@ -24,15 +25,32 @@ func (r *DeploymentRunner) failStep(
 	}
 }
 
+var errStaleRunOwnership = errors.New("stale deployment run ownership")
+
+func (r *DeploymentRunner) isStaleRunLocked(
+	deploymentID int64,
+	ownedToken uint64,
+) bool {
+	activeToken := r.cancelTokens[deploymentID]
+	return (ownedToken == 0 && activeToken != 0) ||
+		(ownedToken != 0 && activeToken != 0 && activeToken != ownedToken)
+}
+
 func (r *DeploymentRunner) completeDeployment(
 	ctx, cancelCtx context.Context,
 	deploymentID int64,
 	status string,
 	cancellationWins, localCleanupConfirmed bool,
-) (string, error) {
+) (string, bool, error) {
+	ownedToken := cancelTokenFromContext(cancelCtx)
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if cancellationWins && cancelCtx.Err() != nil {
+	if r.isStaleRunLocked(deploymentID, ownedToken) {
+		return status, false, errStaleRunOwnership
+	}
+	explicitCancel := ownedToken == 0 ||
+		r.shutdownCancelled[deploymentID] != ownedToken
+	if cancellationWins && cancelCtx.Err() != nil && explicitCancel {
 		status = "cancelled"
 	}
 	var (
@@ -103,6 +121,9 @@ func (r *DeploymentRunner) completeDeployment(
 	)
 	if err == nil {
 		delete(r.cancels, deploymentID)
+		delete(r.cancelTokens, deploymentID)
+		delete(r.explicitCancels, deploymentID)
+		delete(r.shutdownCancelled, deploymentID)
 		delete(r.argoRuns, deploymentID)
 		if transitioned {
 			duration := -time.Second
@@ -121,7 +142,7 @@ func (r *DeploymentRunner) completeDeployment(
 		}
 		r.repo.NotifyRollout()
 	}
-	return status, err
+	return status, transitioned, err
 }
 
 func argoCompletionStatus(
@@ -174,11 +195,18 @@ func finishDeploymentGates(
 }
 
 func (r *DeploymentRunner) finalizeCancellation(
-	ctx context.Context,
+	ctx, cancelCtx context.Context,
 	deploymentID int64,
 ) {
-	r.persistCompletion(
-		ctx, context.Background(), deploymentID, "cancelled", false,
+	r.persistCompletionDetached(
+		ctx,
+		withCancelToken(
+			context.Background(),
+			cancelTokenFromContext(cancelCtx),
+		),
+		deploymentID,
+		"cancelled",
+		false,
 	)
 }
 
@@ -188,13 +216,50 @@ func (r *DeploymentRunner) persistCompletion(
 	status string,
 	cancellationWins bool,
 ) (string, bool) {
+	return r.persistCompletionWithMode(
+		ctx, cancelCtx, deploymentID, status, cancellationWins, false,
+	)
+}
+
+func (r *DeploymentRunner) persistCompletionDetached(
+	ctx, cancelCtx context.Context,
+	deploymentID int64,
+	status string,
+	cancellationWins bool,
+) (string, bool) {
+	return r.persistCompletionWithMode(
+		ctx, cancelCtx, deploymentID, status, cancellationWins, true,
+	)
+}
+
+func (r *DeploymentRunner) persistCompletionWithMode(
+	ctx, cancelCtx context.Context,
+	deploymentID int64,
+	status string,
+	cancellationWins, detachWrite bool,
+) (string, bool) {
+	ownedToken := cancelTokenFromContext(cancelCtx)
+	r.mu.Lock()
+	stale := r.isStaleRunLocked(deploymentID, ownedToken)
+	r.mu.Unlock()
+	if stale {
+		return status, false
+	}
 	localCleanupConfirmed := r.cleanupArtifact(deploymentID) == nil
 	if !localCleanupConfirmed {
 		status = "cleanup_unconfirmed"
 		cancellationWins = false
 	}
-	finalStatus, err := r.completeDeployment(
-		ctx,
+	var writeCtx context.Context
+	var cancelWrite context.CancelFunc
+	if detachWrite {
+		writeCtx, cancelWrite = argoPersistenceContext(ctx)
+	} else {
+		writeCtx, cancelWrite = context.WithTimeout(ctx, 5*time.Second)
+	}
+	defer cancelWrite()
+	finalStatus, _, err := r.completeDeployment(
+		writeCtx,
 		cancelCtx,
 		deploymentID,
 		status,
@@ -204,17 +269,40 @@ func (r *DeploymentRunner) persistCompletion(
 	if err == nil {
 		return finalStatus, true
 	}
-	r.UnregisterCancel(deploymentID)
+	if errors.Is(err, errStaleRunOwnership) {
+		return finalStatus, false
+	}
 	r.mu.Lock()
+	var runCancel context.CancelFunc
+	var runToken uint64
+	if ownedToken != 0 && r.cancelTokens[deploymentID] == ownedToken {
+		runCancel = r.cancels[deploymentID]
+		runToken = ownedToken
+	}
+	if r.stopping || errors.Is(err, repository.ErrArgoPending) {
+		if runToken != 0 {
+			r.unregisterCancelIfTokenLocked(deploymentID, runToken)
+		}
+	}
 	if r.stopping {
 		r.mu.Unlock()
 		slog.Error("terminal status left for startup recovery",
 			"deployment_id", deploymentID, "status", finalStatus, "err", err)
 		return finalStatus, false
 	}
+	if errors.Is(err, repository.ErrArgoPending) {
+		r.mu.Unlock()
+		return finalStatus, false
+	}
 	if _, exists := r.completionCancels[deploymentID]; exists {
 		r.mu.Unlock()
 		return finalStatus, false
+	}
+	if runCancel != nil && runToken != 0 {
+		if r.cancelTransferred == nil {
+			r.cancelTransferred = make(map[int64]uint64)
+		}
+		r.cancelTransferred[deploymentID] = runToken
 	}
 	retryCtx, cancelRetry := context.WithTimeout(
 		context.WithoutCancel(ctx), 30*time.Second,
@@ -222,18 +310,39 @@ func (r *DeploymentRunner) persistCompletion(
 	if r.completionCancels == nil {
 		r.completionCancels = make(map[int64]context.CancelFunc)
 	}
+	if r.completionTokens == nil {
+		r.completionTokens = make(map[int64]uint64)
+	}
 	r.completionCancels[deploymentID] = cancelRetry
+	if runToken != 0 {
+		r.completionTokens[deploymentID] = runToken
+	}
 	r.completionWork.Add(1)
 	r.mu.Unlock()
 	go func() {
 		defer r.completionWork.Done()
 		defer func() {
 			r.mu.Lock()
+			if runToken != 0 {
+				r.unregisterCancelIfTokenLocked(deploymentID, runToken)
+			}
 			delete(r.completionCancels, deploymentID)
+			if r.completionTokens[deploymentID] == runToken {
+				delete(r.completionTokens, deploymentID)
+			}
 			r.mu.Unlock()
+			if runCancel != nil && runToken != 0 {
+				runCancel()
+			}
 		}()
-		r.retryCompletion(retryCtx, cancelRetry, cancelCtx,
-			deploymentID, status, cancellationWins, localCleanupConfirmed)
+		r.retryCompletion(retryCtx, cancelRetry, completionRetry{
+			cancelCtx:             cancelCtx,
+			deploymentID:          deploymentID,
+			runToken:              runToken,
+			status:                status,
+			cancellationWins:      cancellationWins,
+			localCleanupConfirmed: localCleanupConfirmed,
+		})
 	}()
 	slog.Error(
 		"persist deployment terminal status",
@@ -244,13 +353,19 @@ func (r *DeploymentRunner) persistCompletion(
 	return finalStatus, false
 }
 
+type completionRetry struct {
+	cancelCtx             context.Context
+	deploymentID          int64
+	runToken              uint64
+	status                string
+	cancellationWins      bool
+	localCleanupConfirmed bool
+}
+
 func (r *DeploymentRunner) retryCompletion(
 	ctx context.Context,
 	cancel context.CancelFunc,
-	cancelCtx context.Context,
-	deploymentID int64,
-	status string,
-	cancellationWins, localCleanupConfirmed bool,
+	req completionRetry,
 ) {
 	defer cancel()
 	ticker := time.NewTicker(time.Second)
@@ -260,26 +375,36 @@ func (r *DeploymentRunner) retryCompletion(
 		case <-ctx.Done():
 			slog.Error(
 				"deployment terminal status retry exhausted",
-				"deployment_id", deploymentID,
-				"status", status,
+				"deployment_id", req.deploymentID,
+				"status", req.status,
 				"err", ctx.Err(),
 			)
 			return
 		case <-ticker.C:
-			finalStatus, err := r.completeDeployment(
+			r.mu.Lock()
+			stale := r.isStaleRunLocked(req.deploymentID, req.runToken)
+			r.mu.Unlock()
+			if stale {
+				return
+			}
+			finalStatus, _, err := r.completeDeployment(
 				ctx,
-				cancelCtx,
-				deploymentID,
-				status,
-				cancellationWins,
-				localCleanupConfirmed,
+				req.cancelCtx,
+				req.deploymentID,
+				req.status,
+				req.cancellationWins,
+				req.localCleanupConfirmed,
 			)
 			if err == nil {
 				slog.Info(
 					"recovered deployment terminal status",
-					"deployment_id", deploymentID,
+					"deployment_id", req.deploymentID,
 					"status", finalStatus,
 				)
+				return
+			}
+			if errors.Is(err, repository.ErrArgoPending) ||
+				errors.Is(err, errStaleRunOwnership) {
 				return
 			}
 		}
@@ -303,7 +428,7 @@ func (r *DeploymentRunner) failUnlessCancelled(
 	deploymentID int64,
 ) {
 	if cancelCtx.Err() != nil {
-		r.finalizeCancellation(ctx, deploymentID)
+		r.finalizeCancellation(ctx, cancelCtx, deploymentID)
 		return
 	}
 	deployment, err := r.repo.Queries.GetDeployment(ctx, deploymentID)

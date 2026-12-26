@@ -87,32 +87,24 @@ func RewriteSQL(query string) string {
 
 // rewritePlaceholders renumbers SQLite placeholders to PostgreSQL
 // placeholders, skipping `?` characters that appear inside single- or
-// double-quoted literals. It preserves sqlc/SQLite numbered placeholders
-// (`?1` -> `$1`) so repeated references keep pointing at the same arg.
+// double-quoted literals and SQL comments. It preserves sqlc/SQLite numbered
+// placeholders (`?1` -> `$1`) so repeated references keep pointing at the same
+// arg.
 func rewritePlaceholders(query string) string {
 	var b strings.Builder
 	b.Grow(len(query) + 8)
 	n := 0
-	inSingle, inDouble := false, false
 	for i := 0; i < len(query); i++ {
 		c := query[i]
 		switch {
-		case inSingle:
-			b.WriteByte(c)
-			if c == '\'' {
-				inSingle = false
-			}
-		case inDouble:
-			b.WriteByte(c)
-			if c == '"' {
-				inDouble = false
-			}
+		case c == '-' && i+1 < len(query) && query[i+1] == '-':
+			i = copyDelimited(&b, query, i, "--", "\n")
+		case c == '/' && i+1 < len(query) && query[i+1] == '*':
+			i = copyDelimited(&b, query, i, "/*", "*/")
 		case c == '\'':
-			inSingle = true
-			b.WriteByte(c)
+			i = copyDelimited(&b, query, i, "'", "'")
 		case c == '"':
-			inDouble = true
-			b.WriteByte(c)
+			i = copyDelimited(&b, query, i, `"`, `"`)
 		case c == '?':
 			i, n = writePlaceholder(&b, query, i, n)
 		default:
@@ -120,6 +112,23 @@ func rewritePlaceholders(query string) string {
 		}
 	}
 	return b.String()
+}
+
+func copyDelimited(
+	b *strings.Builder,
+	query string,
+	start int,
+	openSeq, closeSeq string,
+) int {
+	b.WriteString(openSeq)
+	rest := query[start+len(openSeq):]
+	if idx := strings.Index(rest, closeSeq); idx >= 0 {
+		end := idx + len(closeSeq)
+		b.WriteString(rest[:end])
+		return start + len(openSeq) + end - 1
+	}
+	b.WriteString(rest)
+	return len(query) - 1
 }
 
 func writePlaceholder(

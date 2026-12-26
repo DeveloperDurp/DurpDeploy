@@ -51,8 +51,11 @@ func (w *argoPackageRun) claimPhase(
 	ctx context.Context,
 	next string,
 ) (bool, error) {
-	persistCtx, finish := argoPersistenceContext(ctx)
+	persistCtx, finish := w.runner.admissionContext(ctx)
 	defer finish()
+	if persistCtx.Err() != nil {
+		return false, nil
+	}
 	return w.runner.repo.ClaimArgoPackagePhase(
 		persistCtx, w.deployment.ID, w.op.Phase, next,
 	)
@@ -244,9 +247,16 @@ func (w *argoPackageRun) repositoryReady(ctx, runCtx context.Context) {
 	if !w.checkPackagePrerequisites(ctx, runCtx) {
 		return
 	}
-	persistCtx, finish := argoPersistenceContext(ctx)
+	persistCtx, finish := w.runner.admissionContext(ctx)
+	if persistCtx.Err() != nil {
+		finish()
+		return
+	}
 	if err := w.runner.repo.PublishArgoPackage(persistCtx, w.deployment.ID, w.bundle); err != nil {
 		finish()
+		if w.runner.admissionClosed.Load() {
+			return
+		}
 		w.fail(ctx, runCtx, "Cannot publish the approved package source.")
 		return
 	}
@@ -415,14 +425,14 @@ func (w *argoPackageRun) applicationReady(
 	if !w.checkPackageNamespaceScope(setupCtx, runCtx) {
 		return
 	}
-	claimCtx, closeClaim := argoPersistenceContext(ctx)
-	defer closeClaim()
 	if matches && w.definition.ReplacesUID != "" {
+		recoverCtx, closeRecover := argoPersistenceContext(ctx)
 		err := w.runner.repo.ConfirmArgoPackageRecovery(
-			claimCtx,
+			recoverCtx,
 			w.deployment.ID,
 			current,
 		)
+		closeRecover()
 		if errors.Is(err, argocd.ErrChanged) {
 			w.fail(
 				ctx,
@@ -432,6 +442,11 @@ func (w *argoPackageRun) applicationReady(
 			return
 		}
 		w.acknowledged(err)
+		return
+	}
+	claimCtx, closeClaim := w.runner.admissionContext(ctx)
+	defer closeClaim()
+	if claimCtx.Err() != nil {
 		return
 	}
 	claimed, err := w.runner.repo.ClaimArgoPackageApplicationWrite(

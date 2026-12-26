@@ -131,6 +131,13 @@ func advanceDeploymentQueue(
 		return nil
 	}
 	if err == nil {
+		ownerState, err := deploymentQueueRecovery(ctx, q, owner)
+		if err != nil {
+			return err
+		}
+		if ownerState.BufferedLogs > 0 {
+			return nil
+		}
 		if err := q.DeleteDeploymentSlot(
 			ctx,
 			owner,

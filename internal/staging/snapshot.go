@@ -79,11 +79,20 @@ func readSnapshotEntries(
 	for {
 		// Bound PAX/GNU metadata allocation inside archive/tar.Next.
 		count.remaining = 16 << 20
+		count.lastErr = nil
 		header, err := reader.Next()
 		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
+			if count.lastErr != nil {
+				if errors.Is(count.lastErr, ErrInvalid) {
+					return Snapshot{}, fmt.Errorf(
+						"read staging header: %w", ErrInvalid,
+					)
+				}
+				return Snapshot{}, count.lastErr
+			}
 			return Snapshot{}, fmt.Errorf("read staging header: %w", ErrInvalid)
 		}
 		name, err := snapshotEntryName(header, seen)
@@ -188,7 +197,13 @@ func checkSnapshotTrailer(count *boundedReader) error {
 	// A TAR EOF must not conceal a second archive or unbounded trailing bytes.
 	count.remaining = 16 << 20
 	trailer, err := io.ReadAll(io.LimitReader(count, (16<<20)+1))
-	if err != nil || len(trailer) > 16<<20 {
+	if err != nil {
+		if errors.Is(err, ErrInvalid) || errors.Is(err, io.ErrUnexpectedEOF) {
+			return ErrInvalid
+		}
+		return err
+	}
+	if len(trailer) > 16<<20 {
 		return ErrInvalid
 	}
 	for _, value := range trailer {
@@ -206,13 +221,16 @@ type boundedReader struct {
 	reader    io.Reader
 	offset    int64
 	remaining int64
+	lastErr   error
 }
 
 func (r *boundedReader) Read(data []byte) (int, error) {
 	if err := r.ctx.Err(); err != nil {
+		r.lastErr = err
 		return 0, err
 	}
 	if r.remaining <= 0 {
+		r.lastErr = ErrInvalid
 		return 0, ErrInvalid
 	}
 	if int64(len(data)) > r.remaining {
@@ -221,5 +239,8 @@ func (r *boundedReader) Read(data []byte) (int, error) {
 	n, err := r.reader.Read(data)
 	r.offset += int64(n)
 	r.remaining -= int64(n)
+	if err != nil && !errors.Is(err, io.EOF) {
+		r.lastErr = err
+	}
 	return n, err
 }

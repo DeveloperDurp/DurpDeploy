@@ -124,6 +124,7 @@ type agentListenerDependencies struct {
 
 type agentListener struct {
 	server   *http.Server
+	agents   *agentserver.Server
 	listener net.Listener
 	done     chan error
 	maintain chan struct{}
@@ -156,6 +157,7 @@ func startAgentListener(
 	srv.BaseContext = func(net.Listener) context.Context { return ctx }
 	result := &agentListener{
 		server:   srv,
+		agents:   agents,
 		listener: ln, done: make(chan error, 1),
 		maintain: make(chan struct{}), cancel: cancel,
 	}
@@ -183,6 +185,7 @@ func startAgentListener(
 
 func (l *agentListener) shutdown(ctx context.Context) error {
 	l.cancel()
+	l.agents.BeginStopHealthAlerts()
 	err := l.server.Shutdown(ctx)
 	if err != nil {
 		err = errors.Join(err, l.server.Close())
@@ -192,6 +195,7 @@ func (l *agentListener) shutdown(ctx context.Context) error {
 	case <-ctx.Done():
 		return errors.Join(err, ctx.Err())
 	}
+	err = errors.Join(err, l.agents.StopHealthAlerts(ctx))
 	serveErr := <-l.done
 	if !errors.Is(serveErr, http.ErrServerClosed) {
 		err = errors.Join(err, serveErr)

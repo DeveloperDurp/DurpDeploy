@@ -69,6 +69,16 @@ func TestRewriteSQL(t *testing.T) {
 			query: "id BIGSERIAL PRIMARY KEY, created_at BIGINT DEFAULT (extract(epoch from now())::bigint)",
 			want:  "id BIGSERIAL PRIMARY KEY, created_at BIGINT DEFAULT (extract(epoch from now())::bigint)",
 		},
+		{
+			name:  "apostrophe in line comment does not suppress placeholders",
+			query: "-- it's a comment with ?\nSELECT * FROM projects WHERE id = ?",
+			want:  "-- it's a comment with ?\nSELECT * FROM projects WHERE id = $1",
+		},
+		{
+			name:  "apostrophe in block comment does not suppress placeholders",
+			query: "/* don't touch ? */ SELECT * FROM projects WHERE id = ?",
+			want:  "/* don't touch ? */ SELECT * FROM projects WHERE id = $1",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

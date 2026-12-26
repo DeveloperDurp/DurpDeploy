@@ -37,7 +37,6 @@ func (r *DeploymentRunner) runArgoSync(
 	deployment db.Deployment,
 	release db.Release,
 ) {
-	defer r.UnregisterCancel(deployment.ID)
 	if !r.beginLocalWork() {
 		return
 	}
@@ -89,11 +88,11 @@ func (r *DeploymentRunner) runArgoSync(
 	if !errors.Is(err, sql.ErrNoRows) {
 		return
 	}
-	r.pollArgoSync(pollCtx, runCtx, deployment, release, request)
+	r.pollArgoSync(pollCtx, ctx, runCtx, deployment, release, request)
 }
 
 func (r *DeploymentRunner) pollArgoSync(
-	pollCtx, runCtx context.Context,
+	pollCtx, ctx, runCtx context.Context,
 	deployment db.Deployment,
 	release db.Release,
 	request db.ArgocdSyncRequest,
@@ -159,6 +158,7 @@ func (r *DeploymentRunner) pollArgoSync(
 		var submitted bool
 		app, submitted = r.submitArgoSync(
 			pollCtx,
+			ctx,
 			runCtx,
 			request,
 			client,
@@ -192,14 +192,14 @@ func (r *DeploymentRunner) pollArgoSync(
 }
 
 func (r *DeploymentRunner) submitArgoSync(
-	ctx, runCtx context.Context,
+	ctx, shutdownCtx, runCtx context.Context,
 	request db.ArgocdSyncRequest,
 	client *argocd.Client,
 	snapshot argocd.Snapshot,
 	app argocd.Application,
 	finish func(phase, expectedState string),
 ) (argocd.Application, bool) {
-	if runCtx.Err() != nil {
+	if runCtx.Err() != nil || shutdownCtx.Err() != nil || ctx.Err() != nil {
 		return app, false
 	}
 	if _, err := client.CheckApplicationPermissions(ctx, "get", "sync"); err != nil {
@@ -216,12 +216,19 @@ func (r *DeploymentRunner) submitArgoSync(
 		finish("Failed", "ready")
 		return app, false
 	}
-	claimCtx, closeClaim := argoPersistenceContext(ctx)
+	r.mu.Lock()
+	if r.admissionClosed.Load() || r.stopping || runCtx.Err() != nil ||
+		shutdownCtx.Err() != nil || ctx.Err() != nil {
+		r.mu.Unlock()
+		return app, false
+	}
+	claimCtx, closeClaim := context.WithTimeout(shutdownCtx, 5*time.Second)
 	claimed, err := r.repo.ClaimArgoSyncSubmission(
 		claimCtx,
 		request.DeploymentID,
 	)
 	closeClaim()
+	r.mu.Unlock()
 	if errors.Is(err, argocd.ErrChanged) {
 		finish("Failed", "ready")
 		return app, false
@@ -391,7 +398,7 @@ func (r *DeploymentRunner) finishArgoSync(
 			message = "Deployment cancelled before synchronization. Completed Application setup remains in ArgoCD."
 		}
 		r.argoLog(ctx, deployment.ID, message)
-		r.finalizeCancellation(persistCtx, deployment.ID)
+		r.finalizeCancellation(persistCtx, runCtx, deployment.ID)
 		return
 	}
 	if phase != "Succeeded" {

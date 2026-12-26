@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"sync"
+	"sync/atomic"
 
 	"durpdeploy/internal/agentexecution"
 	"durpdeploy/internal/artifact"
@@ -26,6 +27,11 @@ type DeploymentRunner struct {
 	broker            *LogBroker
 	mu                sync.Mutex
 	cancels           map[int64]context.CancelFunc
+	cancelTokens      map[int64]uint64
+	cancelTransferred map[int64]uint64
+	explicitCancels   map[int64]uint64
+	shutdownCancelled map[int64]uint64
+	nextCancelToken   uint64
 	argoRuns          map[int64]bool
 	attempts          map[int64]string
 	engine            containerEndpoint
@@ -34,9 +40,16 @@ type DeploymentRunner struct {
 	stageClaims       map[int64]bool
 	transfers         map[int64]*os.File
 	stopping          bool
+	admissionClosed   atomic.Bool
+	admissionMu       sync.Mutex
+	admissionCtx      context.Context
+	admissionCancel   context.CancelFunc
+	claimCancels      map[int64]context.CancelFunc
+	nextClaimID       int64
 	localWork         sync.WaitGroup
 	completionWork    sync.WaitGroup
 	completionCancels map[int64]context.CancelFunc
+	completionTokens  map[int64]uint64
 	// bus publishes deployment_started/succeeded/failed events for the
 	// Slack/email notifiers (Stage 3). Nil until SetEventBus is called —
 	// existing callers (tests, recovery path) that never call it simply
@@ -55,19 +68,37 @@ func (r *DeploymentRunner) ContainerRuntimeReady() bool {
 	return r.localErr == nil
 }
 
+type cancelTokenKey struct{}
+
+func withCancelToken(ctx context.Context, token uint64) context.Context {
+	return context.WithValue(ctx, cancelTokenKey{}, token)
+}
+
+func cancelTokenFromContext(ctx context.Context) uint64 {
+	token, _ := ctx.Value(cancelTokenKey{}).(uint64)
+	return token
+}
+
+var onClaimHandoff func()
+
 func (r *DeploymentRunner) Run(
 	ctx context.Context,
 	deploymentID, releaseID, environmentID int64,
 ) {
+	if r.admissionClosed.Load() {
+		return
+	}
 	r.mu.Lock()
 	stopping := r.stopping
 	r.mu.Unlock()
 	if stopping {
 		return
 	}
-	runCtx, cancel := context.WithCancel(ctx)
+	// Detach runCtx from queue cancellation so SIGTERM relies on KillAll
+	// instead of turning completed deployments' terminal retries into cancels.
+	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	r.mu.Lock()
-	if r.stopping {
+	if r.stopping || r.admissionClosed.Load() {
 		r.mu.Unlock()
 		cancel()
 		return
@@ -79,7 +110,9 @@ func (r *DeploymentRunner) Run(
 	}
 	// Load the frozen deployment inputs before claiming the work. A read
 	// failure leaves the deployment available to the next queue poll.
-	deployment, err := r.repo.Queries.GetDeployment(ctx, deploymentID)
+	claimCtx, releaseClaim := r.admissionClaimContext(ctx)
+	defer releaseClaim()
+	deployment, err := r.repo.Queries.GetDeployment(claimCtx, deploymentID)
 	if err != nil {
 		r.mu.Unlock()
 		cancel()
@@ -87,7 +120,15 @@ func (r *DeploymentRunner) Run(
 			"err", err)
 		return
 	}
-	gateRun, gated, gateErr := r.repo.BeginArtifactGateRun(ctx, deploymentID)
+	if r.admissionClosed.Load() {
+		r.mu.Unlock()
+		cancel()
+		return
+	}
+	gateRun, gated, gateErr := r.repo.BeginArtifactGateRun(
+		claimCtx,
+		deploymentID,
+	)
 	if gateErr != nil {
 		r.mu.Unlock()
 		cancel()
@@ -99,15 +140,22 @@ func (r *DeploymentRunner) Run(
 				"err",
 				gateErr,
 			)
-			r.failUnlessCancelled(context.WithoutCancel(ctx), ctx, deploymentID)
+			if ctx.Err() == nil && !r.admissionClosed.Load() {
+				r.failUnclaimedDeployment(ctx, deploymentID)
+			}
 		}
 		return
 	}
 	resumingArgo := false
 	if !gated {
-		started, err := r.repo.StartLocalDeployment(ctx, deploymentID)
+		if r.admissionClosed.Load() {
+			r.mu.Unlock()
+			cancel()
+			return
+		}
+		started, err := r.repo.StartLocalDeployment(claimCtx, deploymentID)
 		if err == nil && !started {
-			resumingArgo = r.resumeArgoSync(ctx, deploymentID)
+			resumingArgo = r.resumeArgoSync(claimCtx, deploymentID)
 		}
 		if err != nil || (!started && !resumingArgo) {
 			r.mu.Unlock()
@@ -132,17 +180,59 @@ func (r *DeploymentRunner) Run(
 	}
 	r.broker.beginDeployment(deploymentID)
 	defer r.broker.endDeployment(deploymentID)
+	r.nextCancelToken++
+	token := r.nextCancelToken
+	runCtx = withCancelToken(runCtx, token)
+	if r.cancelTokens == nil {
+		r.cancelTokens = make(map[int64]uint64)
+	}
 	r.cancels[deploymentID] = cancel
+	r.cancelTokens[deploymentID] = token
+	holdPermit := !resumingArgo &&
+		deployment.Operation != repository.ArgoSyncOperation
+	if holdPermit {
+		r.localWork.Add(1)
+	}
 	r.mu.Unlock()
+	releaseClaim()
+	if onClaimHandoff != nil {
+		onClaimHandoff()
+	}
+	if holdPermit {
+		if r.admissionClosed.Load() {
+			defer r.localWork.Done()
+			cancel()
+			r.finalizeCancellation(ctx, runCtx, deploymentID)
+			return
+		}
+		r.localWork.Done()
+	}
 
-	if r.runClaimedDeployment(ctx, runCtx, cancel, deploymentRunClaim{
+	autoResume := false
+	defer func() {
+		r.mu.Lock()
+		retryOwnsCancel := r.cancelTransferred[deploymentID] == token
+		if retryOwnsCancel {
+			delete(r.cancelTransferred, deploymentID)
+		}
+		r.mu.Unlock()
+		if !autoResume && !retryOwnsCancel {
+			r.unregisterCancelIfToken(deploymentID, token)
+		}
+		if !retryOwnsCancel {
+			cancel()
+		}
+	}()
+	autoResume = r.runClaimedDeployment(ctx, runCtx, cancel, deploymentRunClaim{
 		deploymentID:  deploymentID,
 		releaseID:     releaseID,
 		environmentID: environmentID,
 		gateRun:       gateRun,
 		gated:         gated,
 		resumingArgo:  resumingArgo,
-	}, deployment) {
+	}, deployment)
+	if autoResume {
+		r.unregisterCancelIfToken(deploymentID, token)
 		go r.Run(
 			context.WithoutCancel(ctx),
 			deploymentID,
@@ -219,7 +309,7 @@ func (r *DeploymentRunner) runClaimedDeployment(
 		return false
 	}
 	if !r.beginLocalWork() {
-		r.finalizeCancellation(ctx, deploymentID)
+		r.finalizeCancellation(ctx, runCtx, deploymentID)
 		return false
 	}
 	run.artifactWork = true
@@ -528,7 +618,7 @@ func (r *DeploymentRunner) restoreRunApproval(
 	if run.gated && run.gateRun.NextStep > 0 {
 		if !run.artifactWork {
 			if !r.beginLocalWork() {
-				r.finalizeCancellation(ctx, deploymentID)
+				r.finalizeCancellation(ctx, runCtx, deploymentID)
 				return false
 			}
 			run.artifactWork = true
@@ -586,7 +676,7 @@ func (r *DeploymentRunner) runDeploymentSteps(
 			step.ContainerImage = imageID
 		}
 		if runCtx.Err() != nil {
-			r.finalizeCancellation(ctx, deploymentID)
+			r.finalizeCancellation(ctx, runCtx, deploymentID)
 			return false
 		}
 		if !r.runDeploymentStep(ctx, runCtx, cancel, run, stepIndex, step) {
@@ -635,7 +725,7 @@ func (r *DeploymentRunner) runDeploymentStep(
 	case "", "local":
 		if !run.artifactWork {
 			if !r.beginLocalWork() {
-				r.finalizeCancellation(ctx, deploymentID)
+				r.finalizeCancellation(ctx, runCtx, deploymentID)
 				return false
 			}
 			run.artifactWork = true
@@ -734,7 +824,7 @@ func (r *DeploymentRunner) runRemoteDeploymentStep(
 		}
 		if errors.Is(err, errDeploymentCancelled) ||
 			(stagingFailed && runCtx.Err() != nil) {
-			r.finalizeCancellation(ctx, deploymentID)
+			r.finalizeCancellation(ctx, runCtx, deploymentID)
 			return false
 		}
 		r.failStep(ctx, runCtx, events.Event{
@@ -880,7 +970,7 @@ func (r *DeploymentRunner) runLocalDeploymentStep(
 	}
 	if lastErr != nil {
 		if errors.Is(lastErr, errContainerCleanup) {
-			r.persistCompletion(ctx, runCtx, deploymentID,
+			r.persistCompletionDetached(ctx, runCtx, deploymentID,
 				"cleanup_unconfirmed", false)
 			return false
 		}
@@ -939,7 +1029,7 @@ func (r *DeploymentRunner) runLocalDeploymentAttempts(
 			break
 		}
 		if runCtx.Err() != nil {
-			r.finalizeCancellation(ctx, deploymentID)
+			r.finalizeCancellation(ctx, runCtx, deploymentID)
 			return lastErr, false
 		}
 
@@ -1000,6 +1090,7 @@ func (r *DeploymentRunner) pauseDeploymentRun(
 			)
 			if err == nil {
 				delete(r.cancels, deploymentID)
+				delete(r.cancelTokens, deploymentID)
 			}
 		}
 		r.mu.Unlock()
@@ -1083,6 +1174,46 @@ func (r *DeploymentRunner) RecoverAutoApproveArtifactGates(
 	return nil
 }
 
+func (r *DeploymentRunner) failUnclaimedDeployment(
+	ctx context.Context,
+	deploymentID int64,
+) {
+	deployment, err := r.repo.Queries.GetDeployment(ctx, deploymentID)
+	if err != nil {
+		slog.Error("load deployment after pre-claim failure",
+			"deployment_id", deploymentID, "err", err)
+		return
+	}
+	switch deployment.Status {
+	case "succeeded", "failed", "cancelled", "rejected", "expired",
+		"cleanup_unconfirmed":
+		return
+	}
+	release, relErr := r.repo.Queries.GetRelease(ctx, deployment.ReleaseID)
+	finalStatus, transitioned, err := r.completeDeployment(
+		ctx, ctx, deploymentID, "failed", false, true,
+	)
+	if err != nil {
+		if !errors.Is(err, errStaleRunOwnership) {
+			slog.Error("persist pre-claim deployment failure",
+				"deployment_id", deploymentID, "err", err)
+		}
+		return
+	}
+	if relErr != nil {
+		slog.Error("load release after pre-claim failure",
+			"deployment_id", deploymentID, "err", relErr)
+		return
+	}
+	if transitioned && finalStatus == "failed" {
+		r.publish(ctx, events.Event{
+			Type: events.DeploymentFailed, DeploymentID: deploymentID,
+			ProjectID: release.ProjectID, EnvironmentID: deployment.EnvironmentID,
+			Message: "Deployment failed",
+		})
+	}
+}
+
 func (r *DeploymentRunner) finishDeploymentRun(
 	ctx, runCtx context.Context,
 	run *deploymentRun,
@@ -1091,37 +1222,57 @@ func (r *DeploymentRunner) finishDeploymentRun(
 	projectID, environmentID := run.projectID, run.environmentID
 	envName := run.envName
 	if runCtx.Err() != nil {
-		r.finalizeCancellation(ctx, deploymentID)
+		r.finalizeCancellation(ctx, runCtx, deploymentID)
 		return
+	}
+	releaseLocalWork := func() {}
+	if r.beginLocalWork() {
+		var releaseOnce sync.Once
+		releaseLocalWork = func() {
+			releaseOnce.Do(r.localWork.Done)
+		}
+		defer releaseLocalWork()
 	}
 	if err := r.verifyDeployment(ctx, runCtx, deploymentID,
 		run.environment, run.secretValues, run.artifact); err != nil {
 		if errors.Is(err, errContainerCleanup) {
-			r.persistCompletion(ctx, runCtx, deploymentID,
+			r.persistCompletionDetached(ctx, runCtx, deploymentID,
 				"cleanup_unconfirmed", false)
+			return
+		}
+		if errors.Is(err, context.Canceled) &&
+			ctx.Err() != nil &&
+			runCtx.Err() == nil {
 			return
 		}
 		if errors.Is(err, errDeploymentCancelled) ||
 			(errors.Is(err, context.Canceled) && runCtx.Err() != nil) {
-			r.finalizeCancellation(ctx, deploymentID)
+			r.finalizeCancellation(ctx, runCtx, deploymentID)
 			return
 		}
-		r.failStep(ctx, runCtx, events.Event{
-			Type:          events.DeploymentFailed,
-			DeploymentID:  deploymentID,
-			ProjectID:     projectID,
-			EnvironmentID: environmentID,
-			Message: fmt.Sprintf(
-				"Deployment #%d failed on %s: verification failed",
-				deploymentID,
-				envName,
-			),
-		}, runCtx.Err() == nil)
+		status, persisted := r.persistCompletionDetached(
+			ctx, runCtx, deploymentID, "failed", runCtx.Err() == nil,
+		)
+		releaseLocalWork()
+		if persisted && status == "failed" {
+			r.publish(ctx, events.Event{
+				Type:          events.DeploymentFailed,
+				DeploymentID:  deploymentID,
+				ProjectID:     projectID,
+				EnvironmentID: environmentID,
+				Message: fmt.Sprintf(
+					"Deployment #%d failed on %s: verification failed",
+					deploymentID,
+					envName,
+				),
+			})
+		}
 		return
 	}
-	status, persisted := r.persistCompletion(
+	status, persisted := r.persistCompletionDetached(
 		ctx, runCtx, deploymentID, "succeeded", true,
 	)
+	releaseLocalWork()
 	if !persisted {
 		return
 	}

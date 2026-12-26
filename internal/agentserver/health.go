@@ -47,25 +47,68 @@ func (s *Server) maintainHealth(ctx context.Context) error {
 	return nil
 }
 
-func (s *Server) publishHealthAlert(ctx context.Context, evt events.Event) {
-	s.healthAlertsOnce.Do(func() {
+func (s *Server) publishHealthAlert(_ context.Context, evt events.Event) {
+	s.healthMu.Lock()
+	if s.healthStopped {
+		s.healthMu.Unlock()
+		return
+	}
+	if !s.healthStarted {
 		// ponytail: bounded, ordered best-effort delivery; a durable outbox
 		// is only needed if full queues or failed deliveries must retry.
 		s.healthAlerts = make(chan events.Event, 128)
+		s.healthStop = make(chan struct{})
+		s.healthDone = make(chan struct{})
+		healthCtx, healthCancel := context.WithCancel(context.Background())
+		s.healthCancel = healthCancel
+		s.healthStarted = true
+		alerts, stop, done := s.healthAlerts, s.healthStop, s.healthDone
 		go func() {
+			defer close(done)
 			for {
 				select {
-				case <-ctx.Done():
+				case <-stop:
 					return
-				case alert := <-s.healthAlerts:
-					s.eventBus.Publish(ctx, alert)
+				case alert := <-alerts:
+					s.eventBus.Publish(healthCtx, alert)
 				}
 			}
 		}()
-	})
+	}
 	select {
 	case s.healthAlerts <- evt:
 	default:
 		slog.Warn("Agent health alert queue full", "event_type", evt.Type)
+	}
+	s.healthMu.Unlock()
+}
+
+// BeginStopHealthAlerts signals the background health alert worker to stop and
+// cancels any in-flight alert delivery without blocking.
+func (s *Server) BeginStopHealthAlerts() (started bool, done <-chan struct{}) {
+	s.healthMu.Lock()
+	defer s.healthMu.Unlock()
+	if !s.healthStopped {
+		s.healthStopped = true
+		if s.healthStarted {
+			s.healthCancel()
+			close(s.healthStop)
+		}
+	}
+	return s.healthStarted, s.healthDone
+}
+
+// StopHealthAlerts stops the background health alert worker and waits until
+// it exits or ctx expires.
+func (s *Server) StopHealthAlerts(ctx context.Context) error {
+	started, done := s.BeginStopHealthAlerts()
+	if !started {
+		return nil
+	}
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 }

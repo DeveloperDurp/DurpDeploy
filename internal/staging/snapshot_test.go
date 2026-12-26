@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"durpdeploy/internal/config"
 	"durpdeploy/internal/testutil"
 	"errors"
 	"fmt"
@@ -189,6 +190,52 @@ func TestSnapshotHonorsCancellation(t *testing.T) {
 		t.Fatalf("write error = %v", err)
 	}
 }
+
+func TestSnapshotTrailerPropagatesCancellation(t *testing.T) {
+	var buf bytes.Buffer
+	writer := tar.NewWriter(&buf)
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	count := &boundedReader{
+		ctx:       ctx,
+		reader:    bytes.NewReader(buf.Bytes()),
+		remaining: int64(buf.Len()),
+	}
+	if err := checkSnapshotTrailer(count); !errors.Is(err, context.Canceled) {
+		t.Fatalf("trailer cancel error = %v, want context.Canceled", err)
+	}
+}
+
+func TestSnapshotHeaderAndTrailerPropagateIOError(t *testing.T) {
+	closed, err := os.CreateTemp(t.TempDir(), "closed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := closed.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readSnapshotEntries(
+		t.Context(), closed, config.Defaults().Limits.Staging,
+	); !errors.Is(err, os.ErrClosed) {
+		t.Fatalf("header I/O error = %v, want os.ErrClosed", err)
+	}
+	ioErr := errors.New("disk read failed")
+	count := &boundedReader{
+		ctx:       t.Context(),
+		reader:    errReader{err: ioErr},
+		remaining: 16 << 20,
+	}
+	if err := checkSnapshotTrailer(count); !errors.Is(err, ioErr) {
+		t.Fatalf("trailer I/O error = %v, want %v", err, ioErr)
+	}
+}
+
+type errReader struct{ err error }
+
+func (r errReader) Read([]byte) (int, error) { return 0, r.err }
 
 func TestSnapshotRejectsTruncatedContent(t *testing.T) {
 	for _, size := range []int{0, 512} {

@@ -118,7 +118,7 @@ func TestFinalRemoteStagingPurgedWithTerminalState(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	status, err := r.completeDeployment(
+	status, _, err := r.completeDeployment(
 		t.Context(), t.Context(), key.DeploymentID, "succeeded", true, true,
 	)
 	if err != nil || status != "succeeded" {

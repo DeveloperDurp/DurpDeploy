@@ -49,64 +49,84 @@ func checkEnvironmentIdle(ctx context.Context, q *db.Queries, id int64) error {
 
 func (r *Repository) DeleteEnvironment(ctx context.Context, id int64) error {
 	err := withSQLiteBusyRetry(ctx, func() error {
-		return r.WithTx(ctx, func(q *db.Queries) error {
-			if _, err := q.LockDeploymentEnvironment(ctx, id); err != nil {
-				return err
-			}
-			if err := checkEnvironmentIdle(ctx, q, id); err != nil {
-				return err
-			}
-			refs, err := q.CountEnvironmentReferences(ctx, id)
-			if err != nil {
-				return err
-			}
-			if refs != 0 {
-				return fmt.Errorf(
-					"%w by %d lifecycle stages; remove these references first",
-					ErrEnvironmentReferenced, refs)
-			}
-			targets, err := q.CountArgoEnvironmentConnections(ctx, id)
-			if err != nil {
-				return err
-			}
-			if targets != 0 {
-				return fmt.Errorf(
-					"%w by ArgoCD targets; unlink them first",
-					ErrEnvironmentReferenced,
-				)
-			}
-			deployments, err := q.ListEnvironmentDeploymentIDs(ctx, id)
-			if err != nil {
-				return err
-			}
-			for _, deploymentID := range deployments {
-				if err := deleteDeploymentHistory(
-					ctx,
-					q,
-					deploymentID,
-				); err != nil {
-					return err
-				}
-			}
-			if err := q.DeleteArgoEnvironmentBindings(ctx, id); err != nil {
-				return err
-			}
-			if err := q.DeleteArgoEnvironmentGrants(ctx, id); err != nil {
-				return err
-			}
-			if err := q.DeleteApiTokenRunbookGrantsByEnvironment(
-				ctx, id,
-			); err != nil {
-				return err
-			}
-			if err := q.ClearRolloutStageEnvironmentReference(
+		tx, err := r.DB.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
+		q := r.Queries.WithTx(tx)
+		if _, err := q.LockDeploymentEnvironment(ctx, id); err != nil {
+			return err
+		}
+		if err := checkEnvironmentIdle(ctx, q, id); err != nil {
+			return err
+		}
+		refs, err := q.CountEnvironmentReferences(ctx, id)
+		if err != nil {
+			return err
+		}
+		if refs != 0 {
+			return fmt.Errorf(
+				"%w by %d lifecycle stages; remove these references first",
+				ErrEnvironmentReferenced, refs)
+		}
+		targets, err := q.CountArgoEnvironmentConnections(ctx, id)
+		if err != nil {
+			return err
+		}
+		if targets != 0 {
+			return fmt.Errorf(
+				"%w by ArgoCD targets; unlink them first",
+				ErrEnvironmentReferenced,
+			)
+		}
+		var argoHistory int64
+		if err := tx.QueryRowContext(
+			ctx,
+			`SELECT COUNT(*) FROM deployments d
+JOIN argocd_sync_requests a ON a.deployment_id = d.id
+WHERE d.environment_id = ?`,
+			id,
+		).Scan(&argoHistory); err != nil {
+			return err
+		}
+		if argoHistory != 0 {
+			return ErrArgoHistory
+		}
+		deployments, err := q.ListEnvironmentDeploymentIDs(ctx, id)
+		if err != nil {
+			return err
+		}
+		for _, deploymentID := range deployments {
+			if err := deleteDeploymentHistory(
 				ctx,
-				sql.NullInt64{Int64: id, Valid: true},
+				q,
+				deploymentID,
 			); err != nil {
 				return err
 			}
-			return q.DeleteEnvironment(ctx, id)
-		})
+		}
+		if err := q.DeleteArgoEnvironmentBindings(ctx, id); err != nil {
+			return err
+		}
+		if err := q.DeleteArgoEnvironmentGrants(ctx, id); err != nil {
+			return err
+		}
+		if err := q.DeleteApiTokenRunbookGrantsByEnvironment(
+			ctx, id,
+		); err != nil {
+			return err
+		}
+		if err := q.ClearRolloutStageEnvironmentReference(
+			ctx,
+			sql.NullInt64{Int64: id, Valid: true},
+		); err != nil {
+			return err
+		}
+		if err := q.DeleteEnvironment(ctx, id); err != nil {
+			return err
+		}
+		return tx.Commit()
 	})
 	if isForeignKeyViolation(err) {
 		return fmt.Errorf("%w; remove dependent references and try again",

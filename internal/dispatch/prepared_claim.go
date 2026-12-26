@@ -157,9 +157,11 @@ func selectRemoteVariables(
 	variables []runner.ResolvedVariable,
 ) ([]runner.ResolvedVariable, error) {
 	selected := make(map[string]struct{})
+	unrestricted := false
 	for _, step := range steps {
 		if step.VariableNames == "" {
-			return variables, nil
+			unrestricted = true
+			continue
 		}
 		var names []string
 		if err := json.Unmarshal(
@@ -173,7 +175,8 @@ func selectRemoteVariables(
 			)
 		}
 		if len(names) == 0 {
-			return variables, nil
+			unrestricted = true
+			continue
 		}
 		for _, name := range names {
 			selected[name] = struct{}{}
@@ -197,6 +200,9 @@ func selectRemoteVariables(
 			"selected remote variables are unavailable: %s",
 			strings.Join(missing, ", "),
 		)
+	}
+	if unrestricted {
+		return variables, nil
 	}
 	return result, nil
 }

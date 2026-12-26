@@ -4,7 +4,60 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"durpdeploy/internal/db"
+	"durpdeploy/internal/verification"
 )
+
+func TestBashVerificationSetupDoesNotConsumeAttemptTimeout(t *testing.T) {
+	r, repo, _ := podmanFixture(t, `
+case "$3" in
+info) sleep 0.4; printf '{"host":{"security":{"rootless":true}}}';;
+ps) ;;
+run) cat >/dev/null; sleep 0.85; printf 'ok\n';;
+esac
+`)
+	dep := stagingDeployment(t, repo)
+	if err := repo.Queries.UpdateDeploymentStatus(
+		t.Context(),
+		db.UpdateDeploymentStatusParams{ID: dep.ID, Status: "running"},
+	); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.DB.ExecContext(
+		t.Context(),
+		`UPDATE deployment_steps SET timeout_seconds = 1 WHERE deployment_id = ?`,
+		dep.ID,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Queries.CreateDeploymentVerification(
+		t.Context(),
+		db.CreateDeploymentVerificationParams{
+			DeploymentID:   dep.ID,
+			Type:           string(verification.Bash),
+			StepIndex:      0,
+			TimeoutSeconds: 1,
+		},
+	); err != nil {
+		t.Fatal(err)
+	}
+	err := r.verifyDeployment(
+		t.Context(),
+		t.Context(),
+		dep.ID,
+		nil,
+		nil,
+		artifactStage{},
+	)
+	if err != nil {
+		t.Fatalf("verifyDeployment with slow setup failed: %v", err)
+	}
+	check, err := repo.Queries.GetDeploymentVerification(t.Context(), dep.ID)
+	if err != nil || check.Status != "succeeded" {
+		t.Fatalf("verification status = %+v, %v; want succeeded", check, err)
+	}
+}
 
 func TestVerificationRejectsExplicitStartupVariables(t *testing.T) {
 	for _, name := range []string{"BASH_ENV", "ENV", "SHELLOPTS", "BASHOPTS",

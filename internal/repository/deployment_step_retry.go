@@ -395,6 +395,7 @@ func (r *Repository) createDeploymentStepRetry(
 		Forced:           0,
 		Note:             sql.NullString{String: noteText, Valid: true},
 		AnsibleCheckMode: source.AnsibleCheckMode,
+		ActivatedSeq:     -1,
 	})
 	if err != nil {
 		if isForeignKeyViolation(err) {

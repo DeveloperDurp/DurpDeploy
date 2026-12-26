@@ -78,6 +78,21 @@ func TestSelectRemoteVariablesRejectsUnavailableAllowlistEntries(t *testing.T) {
 	}
 }
 
+func TestSelectRemoteVariablesValidatesAllowlistBesideUnrestrictedStep(
+	t *testing.T,
+) {
+	_, err := selectRemoteVariables(
+		[]db.DeploymentStep{
+			{Name: "open", VariableNames: ``},
+			{Name: "restricted", VariableNames: `["MISSING"]`},
+		},
+		[]runner.ResolvedVariable{{Name: "AVAILABLE", Value: "yes"}},
+	)
+	if err == nil || !strings.Contains(err.Error(), "MISSING") {
+		t.Fatalf("unrestricted step bypassed allowlist check: %v", err)
+	}
+}
+
 func TestRuntimeMaintenanceExpiresPairings(t *testing.T) {
 	conn, err := migrate.Run(":memory:?_pragma=foreign_keys(1)")
 	if err != nil {
