@@ -20,8 +20,17 @@ func (r *Repository) CancelAssignedRemoteDeployment(
 	ctx context.Context,
 	assigned RemoteAssignedDeployment,
 ) error {
+	_, err := r.CancelAssignedRemoteDeploymentStatus(ctx, assigned)
+	return err
+}
+
+func (r *Repository) CancelAssignedRemoteDeploymentStatus(
+	ctx context.Context,
+	assigned RemoteAssignedDeployment,
+) (string, error) {
 	var (
 		cancelled  bool
+		status     = "cancellation_requested"
 		dep        db.Deployment
 		finishedAt int64
 	)
@@ -30,6 +39,7 @@ func (r *Repository) CancelAssignedRemoteDeployment(
 		assigned.DeploymentID,
 		func(ctx context.Context, q *db.Queries) error {
 			cancelled = false
+			status = "cancellation_requested"
 			now, err := q.CurrentUnixTime(ctx)
 			if err != nil {
 				return err
@@ -55,6 +65,7 @@ func (r *Repository) CancelAssignedRemoteDeployment(
 					return err
 				}
 				cancelled = true
+				status = "cancelled"
 				dep = deployment
 				finishedAt = now
 				return nil
@@ -71,6 +82,7 @@ func (r *Repository) CancelAssignedRemoteDeployment(
 				}
 			case "cancelled":
 				if deployment.Status == "cancelled" {
+					status = "cancelled"
 					return nil
 				}
 			}
@@ -86,7 +98,7 @@ func (r *Repository) CancelAssignedRemoteDeployment(
 			finishedAt,
 		)
 	}
-	return err
+	return status, err
 }
 
 func cancelUnstartedRemoteDeployment(

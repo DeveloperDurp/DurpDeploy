@@ -1229,6 +1229,7 @@ var allowedStatuses = map[string]struct{}{
 	"awaiting_artifact_approval": {},
 	"rejected":                   {},
 	"expired":                    {},
+	"cleanup_unconfirmed":        {},
 }
 
 const (

@@ -212,6 +212,10 @@ func (h *LifecycleHandler) SaveLifecycle(
 			},
 		)
 		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				http.NotFound(w, r)
+				return
+			}
 			if IsUniqueViolation(err) {
 				lc := db.Lifecycle{
 					ID:   id,

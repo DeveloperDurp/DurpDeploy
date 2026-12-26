@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -36,7 +37,9 @@ func formNumber(value string) (int64, error) {
 	return strconv.ParseInt(value, 10, 64)
 }
 
-func (h *RunbookHandler) formSteps(r *http.Request) (string, error) {
+func (h *RunbookHandler) formSteps(
+	r *http.Request, projectID int64,
+) (string, error) {
 	names := r.Form["step_name"]
 	if len(names) == 0 {
 		return "", errors.New("add at least one step")
@@ -54,7 +57,9 @@ func (h *RunbookHandler) formSteps(r *http.Request) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if err := h.validateRunbookFormStep(r.Form, i, &step, available); err != nil {
+		if err := h.validateRunbookFormStep(
+			r.Context(), projectID, r.Form, i, &step, available,
+		); err != nil {
 			return "", err
 		}
 		steps[i] = runbookFormStep(step)
@@ -141,6 +146,8 @@ func splitRunbookStepList(raw string) []string {
 }
 
 func (h *RunbookHandler) validateRunbookFormStep(
+	ctx context.Context,
+	projectID int64,
 	form url.Values,
 	i int,
 	step *stepdefinition.Definition,
@@ -182,5 +189,25 @@ func (h *RunbookHandler) validateRunbookFormStep(
 	); err != nil {
 		return err
 	}
-	return step.ValidateWrite()
+	if err := step.ValidateWrite(); err != nil {
+		return err
+	}
+	if step.Ansible != nil {
+		if err := h.repo.ValidateAnsibleReferences(
+			ctx, projectID, step.Ansible,
+		); err != nil {
+			if errors.Is(err, stepdefinition.ErrInvalidAnsible) {
+				return err
+			}
+			return runbookLookupError{err: err}
+		}
+	}
+	return nil
 }
+
+type runbookLookupError struct {
+	err error
+}
+
+func (e runbookLookupError) Error() string { return e.err.Error() }
+func (e runbookLookupError) Unwrap() error { return e.err }

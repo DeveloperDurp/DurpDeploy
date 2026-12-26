@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 
 	"durpdeploy/internal/audit"
@@ -147,11 +148,28 @@ func (h *RolloutHandler) ListRollouts(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	query := r.URL.Query()
-	limit, _ := strconv.ParseInt(query.Get("limit"), 10, 64)
-	offset, err := strconv.ParseInt(query.Get("offset"), 10, 64)
-	if err != nil || offset < 0 {
-		offset = 0
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		RespondError(w, http.StatusBadRequest, "Invalid query parameters")
+		return
+	}
+	var limit int64
+	if query.Has("limit") {
+		var err error
+		limit, err = strconv.ParseInt(query.Get("limit"), 10, 64)
+		if err != nil || limit < 1 || limit > 100 {
+			RespondError(w, http.StatusBadRequest, "Invalid limit")
+			return
+		}
+	}
+	var offset int64
+	if query.Has("offset") {
+		var err error
+		offset, err = strconv.ParseInt(query.Get("offset"), 10, 64)
+		if err != nil || offset < 0 {
+			RespondError(w, http.StatusBadRequest, "Invalid offset")
+			return
+		}
 	}
 	items, total, err := h.repo.ListRollouts(
 		r.Context(), projectID, limit, offset,

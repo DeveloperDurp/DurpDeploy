@@ -77,7 +77,7 @@ func serveProjectAccess(
 ) {
 	user := UserFromContext(r.Context())
 	if user == nil {
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		RenderRequestError(w, r, http.StatusUnauthorized, "Unauthorized")
 		return
 	}
 
@@ -87,7 +87,7 @@ func serveProjectAccess(
 	idStr := chi.URLParam(r, "id")
 	projectID, err := strconv.ParseInt(idStr, 10, 64)
 	if err != nil || projectID <= 0 {
-		http.Error(w, "Invalid project id", http.StatusBadRequest)
+		RenderRequestError(w, r, http.StatusBadRequest, "Invalid project id")
 		return
 	}
 
@@ -105,7 +105,11 @@ func serveProjectAccess(
 			r.Context(),
 			projectID,
 		); err != nil {
-			http.NotFound(w, r)
+			msg := "Not Found"
+			if deniedStatus == http.StatusNotFound {
+				msg = "Runbook not found"
+			}
+			RenderRequestError(w, r, http.StatusNotFound, msg)
 			return
 		}
 

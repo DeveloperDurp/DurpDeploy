@@ -381,6 +381,13 @@ func (h *StepHandler) gitPlanFromSource(
 		(row.PendingSteps == "" && row.PendingArgocdSnapshot == "") {
 		return gitStepPlan{}, errNoGitPreview
 	}
+	if row.AppliedArgocdSnapshot != "" {
+		if _, err := h.repo.DecryptGitArgoSnapshot(
+			row.AppliedArgocdSnapshot,
+		); err != nil {
+			return gitStepPlan{}, err
+		}
+	}
 	var source gitsteps.Source
 	if err := json.Unmarshal([]byte(row.SourceJson), &source); err != nil {
 		return gitStepPlan{}, err

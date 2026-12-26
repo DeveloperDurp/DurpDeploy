@@ -445,6 +445,10 @@ func (h *ProjectHandler) UpdateProject(w http.ResponseWriter, r *http.Request) {
 		req.LifecycleID,
 	)
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			RespondError(w, http.StatusNotFound, "Project not found")
+			return
+		}
 		if errors.Is(err, repository.ErrProjectName) {
 			RespondError(w, http.StatusUnprocessableEntity, err.Error())
 			return

@@ -508,18 +508,25 @@ func (h *CredentialHandler) Save(w http.ResponseWriter, r *http.Request) {
 		chi.URLParam(r, "kind"),
 	)
 	input.Revision, err = strconv.ParseInt(r.FormValue("revision"), 10, 64)
+	if err != nil {
+		err = repository.ErrCredentialInput
+	}
 	if err == nil {
 		err = lookupErr
 	}
 	if err == nil {
-		input.ExpiresAt, err = credentialFormTime(
+		if input.ExpiresAt, err = credentialFormTime(
 			r.FormValue("expires_at"), current.ExpiresAt,
-		)
+		); err != nil {
+			err = repository.ErrCredentialInput
+		}
 	}
 	if err == nil {
-		input.RotationDueAt, err = credentialFormTime(
+		if input.RotationDueAt, err = credentialFormTime(
 			r.FormValue("rotation_due_at"), current.RotationDueAt,
-		)
+		); err != nil {
+			err = repository.ErrCredentialInput
+		}
 	}
 	rotate := input.Value != ""
 	if err == nil {
@@ -532,8 +539,6 @@ func (h *CredentialHandler) Save(w http.ResponseWriter, r *http.Request) {
 			input,
 			rotate,
 		)
-	} else {
-		err = repository.ErrCredentialInput
 	}
 	AuditCredentialResult(r, h.repo, chi.URLParam(r, "kind"), id, rotate, err)
 	if err != nil {

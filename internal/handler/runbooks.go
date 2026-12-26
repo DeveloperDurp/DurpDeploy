@@ -173,8 +173,21 @@ func (h *RunbookHandler) Save(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid form", http.StatusBadRequest)
 		return
 	}
-	stepsJSON, err := h.formSteps(r)
+	stepsJSON, err := h.formSteps(r, projectID)
 	if err != nil {
+		var lookupErr runbookLookupError
+		if errors.As(err, &lookupErr) {
+			if errors.Is(err, sql.ErrNoRows) {
+				http.NotFound(w, r)
+				return
+			}
+			http.Error(
+				w,
+				"Failed to validate runbook step",
+				http.StatusInternalServerError,
+			)
+			return
+		}
 		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 		return
 	}

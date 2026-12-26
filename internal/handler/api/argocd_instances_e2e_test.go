@@ -788,6 +788,16 @@ func bindAsArgoMaintainer(
 	if len(apps) != 1 || apps[0].Name != grant.Application.Name {
 		t.Fatal("discovery returned an Application outside the grant")
 	}
+	// Body-only environment_id discovery must succeed without query param.
+	var bodyApps []argocd.Application
+	decodeLifecycleTest(
+		t,
+		f.api(t, "POST", f.base()+"/argocd/applications", body, 200),
+		&bodyApps,
+	)
+	if len(bodyApps) != 1 || bodyApps[0].Name != grant.Application.Name {
+		t.Fatal("body-only discovery returned unexpected Applications")
+	}
 	var connection repository.ArgoConnection
 	decodeLifecycleTest(t, f.api(t, "PUT", f.base()+"/argocd/connection",
 		body, 200,

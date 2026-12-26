@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"strings"
 
 	"durpdeploy/internal/artifact"
@@ -123,7 +124,10 @@ func (r *Repository) credentialScopeAllowed(
 		return nil
 	}
 	if _, err := r.Queries.GetEnvironment(ctx, scope.Int64); err != nil {
-		return ErrCredentialInput
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrCredentialInput
+		}
+		return err
 	}
 	var allowed bool
 	var err error

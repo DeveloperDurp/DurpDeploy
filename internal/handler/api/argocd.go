@@ -278,7 +278,7 @@ func (h *ArgoHandler) Delete(w http.ResponseWriter, r *http.Request) {
 //	401: body:UnauthorizedError
 //	422: body:ValidationError
 func (h *ArgoHandler) Discover(w http.ResponseWriter, r *http.Request) {
-	id, environmentID, ok := h.target(w, r)
+	id, ok := h.project(w, r)
 	if !ok {
 		return
 	}
@@ -286,9 +286,23 @@ func (h *ArgoHandler) Discover(w http.ResponseWriter, r *http.Request) {
 	if !readJSONBool(w, r, &input) {
 		return
 	}
-	if input.NewTarget != nil {
+	if input.NewTarget != nil || input.EnvironmentID < 0 {
 		argoError(w, argocd.ErrInvalid)
 		return
+	}
+	environmentID, err := handler.ParseArgoEnvironmentID(
+		r.URL.Query().Get("environment_id"),
+	)
+	if err != nil {
+		argoError(w, err)
+		return
+	}
+	if input.EnvironmentID > 0 {
+		if environmentID > 0 && environmentID != input.EnvironmentID {
+			argoError(w, argocd.ErrInvalid)
+			return
+		}
+		environmentID = input.EnvironmentID
 	}
 	if input.GrantID != "" {
 		if input.Config != (argocd.Config{}) {

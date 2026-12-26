@@ -132,6 +132,10 @@ func (h *UsersHandler) CreateUser(w http.ResponseWriter, r *http.Request) {
 		Role:         role,
 	})
 	if err != nil {
+		if !IsUniqueViolation(err) {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
 		h.renderFormError(
 			w, r,
 			&db.User{Email: email, Name: name, Role: role},

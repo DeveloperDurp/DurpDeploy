@@ -199,6 +199,10 @@ func (h *StepTemplateHandler) EditTemplateForm(
 
 	tpl, err := h.repo.Queries.GetStepTemplate(r.Context(), id)
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			http.NotFound(w, r)
+			return
+		}
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -230,6 +234,10 @@ func (h *StepTemplateHandler) UpdateTemplate(
 	// dispatch to a remote agent and must not carry a container image.
 	existing, err := h.repo.Queries.GetStepTemplate(r.Context(), id)
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			http.NotFound(w, r)
+			return
+		}
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -359,6 +367,10 @@ func (h *StepTemplateHandler) UpdateTemplate(
 		r.FormValue("ansible_bundle_revision"),
 	)
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			http.NotFound(w, r)
+			return
+		}
 		if IsUniqueViolation(err) ||
 			errors.Is(err, stepdefinition.ErrInvalidAnsible) ||
 			errors.Is(err, repository.ErrStaleAnsibleBundle) {
@@ -487,6 +499,10 @@ func (h *StepTemplateHandler) InsertTemplate(
 
 	tpl, err := h.repo.Queries.GetStepTemplate(r.Context(), templateID)
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			http.NotFound(w, r)
+			return
+		}
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}

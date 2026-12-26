@@ -352,25 +352,29 @@ func (h *EnvironmentHandler) UpdateEnvironment(
 	if req.hasVerification() {
 		configure = 1
 	}
-	env, err := h.repo.UpdateEnvironment(
-		r.Context(),
-		db.UpdateEnvironmentParams{
-			ID:                         id,
-			ConfigureVerification:      configure,
-			Name:                       name,
-			VerificationType:           string(check.Kind),
-			VerificationTarget:         check.Target,
-			VerificationTimeoutSeconds: check.TimeoutSeconds,
-			Description: sql.NullString{
-				String: req.Description,
-				Valid:  req.Description != "",
-			},
-			Tags: sql.NullString{
-				String: req.Tags,
-				Valid:  req.Tags != "",
-			},
+	params := db.UpdateEnvironmentParams{
+		ID:                         id,
+		ConfigureVerification:      configure,
+		Name:                       name,
+		VerificationType:           string(check.Kind),
+		VerificationTarget:         check.Target,
+		VerificationTimeoutSeconds: check.TimeoutSeconds,
+		Description: sql.NullString{
+			String: req.Description,
+			Valid:  req.Description != "",
 		},
-	)
+		Tags: sql.NullString{
+			String: req.Tags,
+			Valid:  req.Tags != "",
+		},
+	}
+	var env db.Environment
+	if req.VerificationTimeoutSeconds != nil &&
+		req.VerificationType == nil && req.VerificationTarget == nil {
+		env, err = h.repo.UpdateEnvironmentTimeoutOnly(r.Context(), params)
+	} else {
+		env, err = h.repo.UpdateEnvironment(r.Context(), params)
+	}
 	if err != nil {
 		if handler.IsUniqueViolation(err) {
 			RespondError(

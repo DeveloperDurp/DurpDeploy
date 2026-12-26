@@ -420,7 +420,7 @@ func (h *RunbookHandler) Cancel(w http.ResponseWriter, r *http.Request) {
 			(dep.Status == "pending" || dep.Status == "pending_approval") {
 		status, err = h.runner.CancelPrestart(r.Context(), dep.ID)
 	} else if dep.AssignedAgentID.Valid {
-		err = h.repo.CancelAssignedRemoteDeployment(r.Context(),
+		status, err = h.repo.CancelAssignedRemoteDeploymentStatus(r.Context(),
 			repository.RemoteAssignedDeployment{
 				DeploymentID: dep.ID, AgentID: dep.AssignedAgentID.String,
 			})

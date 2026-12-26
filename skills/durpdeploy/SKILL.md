@@ -1537,6 +1537,7 @@ Runbook definition and version endpoints return `404` after deletion.
 
 Use `GET /api/v1/deployments/$DID/logs/page` for bounded history.
 Runbooks support `GET /api/v1/projects/$PID/runbook-executions/$XID/logs/page`.
+Cancel a runbook execution with `POST /api/v1/projects/$PID/runbook-executions/$XID/cancel`. It returns `cancelled` when canceled immediately or `cancellation_requested` while an agent stops it.
 Responses contain `items`, `next_before`, `last_id`, `limit`, `before`, `byte_limit`, and `line_byte_limit`.
 By default, each page contains at most 500 entries, ordered by increasing persisted ID.
 The default JSON response budget is 1 MiB, including its envelope.

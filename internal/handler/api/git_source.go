@@ -552,7 +552,8 @@ func (h *StepHandler) checkGitSource(
 				markGitRecheckIfActive(h.repo.DB, row.ProjectID)
 				return nil
 			}
-			if result.PendingSha == current.AppliedSha {
+			if result.PendingSha != "" &&
+				result.PendingSha == current.AppliedSha {
 				if appliedSourceMatches(current) {
 					result.PendingSha = ""
 					result.PendingSteps = ""
@@ -612,9 +613,16 @@ func (h *StepHandler) fetchGitCandidate(
 	folder := normalizeGitSource(source.Source).Folder
 	var baseDenyPaths []string
 	if row.AppliedArgocdSnapshot != "" {
-		if appliedSnap, decErr := h.repo.DecryptGitArgoSnapshot(
+		appliedSnap, decErr := h.repo.DecryptGitArgoSnapshot(
 			row.AppliedArgocdSnapshot,
-		); decErr == nil && appliedSnap.Manifest.WorkloadPath != "" {
+		)
+		if decErr != nil {
+			result.PendingSha = ""
+			result.PendingSteps = ""
+			result.PendingArgocdSnapshot = ""
+			return decErr
+		}
+		if appliedSnap.Manifest.WorkloadPath != "" {
 			baseDenyPaths = append(
 				baseDenyPaths, appliedSnap.Manifest.WorkloadPath,
 			)

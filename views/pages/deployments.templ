@@ -145,6 +145,7 @@ templ DeploymentsFilterBar(view DeploymentsView) {
 				<option value="awaiting_artifact_approval" selected?={ view.FilterStatus.String == "awaiting_artifact_approval" }>Awaiting artifact approval</option>
 				<option value="rejected" selected?={ view.FilterStatus.String == "rejected" }>rejected</option>
 				<option value="expired" selected?={ view.FilterStatus.String == "expired" }>expired</option>
+				<option value="cleanup_unconfirmed" selected?={ view.FilterStatus.String == "cleanup_unconfirmed" }>Cleanup unconfirmed</option>
 			</select>
 		</label>
 		<label class="form-control min-w-0">

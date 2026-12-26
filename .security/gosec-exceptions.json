@@ -192,7 +192,7 @@
     "rule": "G118",
     "file": "internal/handler/api/runbook_executions.go",
     "line": "492",
-    "source_sha256": "0b5ccb874eb6aad48e998656448b3f471048cb5b6265e52dd4dc82a0a4b6a261",
+    "source_sha256": "caad742b765f8ad9dfede5c22cb3cdf045f6754824a021330f5d5c65d536c604",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "Detached persisted deployment must outlive its HTTP/scheduler/startup request. DeploymentRunner.Run owns cancel registration; Cancel and KillAll cancel/drain work. Evidence: runner_control.go, shutdown_test.go, runbook_cancel_test.go."
@@ -470,8 +470,8 @@
   {
     "rule": "G710",
     "file": "internal/handler/runbooks.go",
-    "line": "228",
-    "source_sha256": "417c8a760553da744d8887d6cf45b7127c1d22e4b1b2a938199284606b4d1e46",
+    "line": "241",
+    "source_sha256": "32275cc58c9821b7c4e9a51f6ac5ff553ebd8aef4c580a1256194c0d3a247cdc",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "Destination has a fixed same-origin path prefix; project/release IDs are parsed integers. Agent routes retain /admin/agents/. Evidence: corresponding handler and internal/server/server.go route; workflow redirect tests."
@@ -498,7 +498,7 @@
     "rule": "G710",
     "file": "internal/handler/deployment.go",
     "line": "100",
-    "source_sha256": "32cc7981a3cad58e03d707a00fc28973e4c0aa12e31ed6f7d3bc42055d07b4b3",
+    "source_sha256": "2b44bb8d3ba3231deec39509a3d30857c3b2a6a6d99bf1fc9737d8cecd2ce064",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "The redirect uses the fixed project Deploy path with numeric project, release, and environment IDs. It query-escapes the optional plan ID. The only other query value is a fixed review flag. TestArgoOnboardingDeploymentAPIWebE2E checks the shared flow."
@@ -543,7 +543,7 @@
     "rule": "G710",
     "file": "internal/handler/step.go",
     "line": "239",
-    "source_sha256": "4efc3ec95d542088863714b0b1ddbef9d56df6950d1ec92b217ce7901415ab95",
+    "source_sha256": "5042b2c31dcfd76e35ca887dba38c92332b06ac02102f1a52fbad9c6c6d8c25c",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "The redirect uses the fixed /projects/ prefix and /steps-page suffix. parseProjectID parses the only variable as int64. Evidence: StepHandler.ListSteps and parseProjectID."
@@ -677,8 +677,8 @@
   {
     "rule": "G710",
     "file": "internal/handler/credentials.go",
-    "line": "547",
-    "source_sha256": "c51a93d00e2d8cb18cf4ede44926e7f08e3c39f7670f2aa62a6543393f33942e",
+    "line": "552",
+    "source_sha256": "c7034e663ef7e9748326e8d10dc58d7de657280004d20b27cc57099140bfd5d4",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "The redirect uses a fixed project or lifecycle path with positive int64 identifiers. SaveCredentialRotation rejects kinds outside variable, lifecycle, and package before redirecting. Evidence: CredentialHandler.Save, SaveCredentialRotation, and credential API/browser E2E checks."

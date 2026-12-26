@@ -206,6 +206,10 @@ func (h *EnvironmentHandler) EditEnvironment(
 
 	env, err := h.Repo.GetEnvironment(r.Context(), id)
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			http.NotFound(w, r)
+			return
+		}
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -221,6 +225,19 @@ func (h *EnvironmentHandler) EditEnvironment(
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 		}
 	}
+}
+
+func environmentVerificationMode(
+	r *http.Request,
+) (timeoutOnly, missingType bool) {
+	if auth.RoleFromContext(r.Context()) != "admin" ||
+		r.Form.Has("verification_type") {
+		return false, false
+	}
+	if r.Form.Has("verification_target") {
+		return false, true
+	}
+	return r.Form.Has("verification_timeout_seconds"), false
 }
 
 func (h *EnvironmentHandler) UpdateEnvironment(
@@ -263,6 +280,11 @@ func (h *EnvironmentHandler) UpdateEnvironment(
 	if !environmentVerificationAllowed(w, r) {
 		return
 	}
+	timeoutOnly, missingType := environmentVerificationMode(r)
+	if missingType {
+		environmentVerificationError(w, r, id, false)
+		return
+	}
 	check, err := environmentVerificationForm(r)
 	if err != nil {
 		environmentVerificationError(w, r, id, false)
@@ -288,8 +310,17 @@ func (h *EnvironmentHandler) UpdateEnvironment(
 		params.ConfigureVerification = 1
 	}
 
-	env, err := h.Repo.UpdateEnvironment(r.Context(), params)
+	var env db.Environment
+	if timeoutOnly {
+		env, err = h.Repo.UpdateEnvironmentTimeoutOnly(r.Context(), params)
+	} else {
+		env, err = h.Repo.UpdateEnvironment(r.Context(), params)
+	}
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			http.NotFound(w, r)
+			return
+		}
 		if IsUniqueViolation(err) {
 			env := &db.Environment{
 				ID: id, Name: name, Description: params.Description,

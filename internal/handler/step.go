@@ -416,10 +416,14 @@ func (h *StepHandler) prepareStepForm(
 			message = err.Error()
 		}
 	}
-	if err := agentexecution.ValidateLimitsWithPolicy(
-		step.TimeoutSeconds, step.MaxRetries, h.repo.ResourceLimits().Execution,
-	); err != nil {
-		message = err.Error()
+	if message == "" {
+		if err := agentexecution.ValidateLimitsWithPolicy(
+			step.TimeoutSeconds,
+			step.MaxRetries,
+			h.repo.ResourceLimits().Execution,
+		); err != nil {
+			message = err.Error()
+		}
 	}
 	if message == "" {
 		switch {

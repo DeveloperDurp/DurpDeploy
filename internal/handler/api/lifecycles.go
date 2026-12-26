@@ -335,6 +335,10 @@ func (h *LifecycleHandler) SaveLifecycle(
 		},
 	)
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			RespondError(w, http.StatusNotFound, "Lifecycle not found")
+			return
+		}
 		if handler.IsUniqueViolation(err) {
 			RespondError(
 				w,

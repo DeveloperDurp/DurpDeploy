@@ -297,7 +297,7 @@ func (r *Repository) validateTemplateStep(s ProjectTemplateStep) error {
 		return templateInvalid(err.Error())
 	}
 	if err := (stepdefinition.Definition(s)).ValidateKind(); err != nil {
-		return err
+		return templateInvalid(err.Error())
 	}
 	if _, err := interpreter.Validate(s.Interpreter); s.Kind != stepdefinition.AnsibleKind &&
 		err != nil {

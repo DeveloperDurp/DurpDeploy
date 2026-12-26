@@ -11,7 +11,10 @@ import (
 	"durpdeploy/internal/stepdefinition"
 )
 
-const invalidTemplateIDMessage = "Invalid template ID"
+const (
+	invalidTemplateIDMessage = "Invalid template ID"
+	templateNotFoundMessage  = "Template not found"
+)
 
 type StepTemplateHandler struct {
 	repo *repository.Repository
@@ -254,7 +257,7 @@ func (h *StepTemplateHandler) GetTemplate(
 	tpl, err := h.repo.Queries.GetStepTemplate(r.Context(), id)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			RespondError(w, http.StatusNotFound, "Template not found")
+			RespondError(w, http.StatusNotFound, templateNotFoundMessage)
 			return
 		}
 		RespondError(w, http.StatusInternalServerError, err.Error())
@@ -321,6 +324,10 @@ func (h *StepTemplateHandler) UpdateTemplate(
 		prepared.AgentSelectors,
 	)
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			RespondError(w, http.StatusNotFound, templateNotFoundMessage)
+			return
+		}
 		if handler.IsUniqueViolation(err) {
 			RespondError(
 				w,
@@ -404,7 +411,7 @@ func (h *StepTemplateHandler) ListTemplateHistory(
 
 	if _, err := h.repo.Queries.GetStepTemplate(r.Context(), id); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			RespondError(w, http.StatusNotFound, "Template not found")
+			RespondError(w, http.StatusNotFound, templateNotFoundMessage)
 			return
 		}
 		RespondError(w, http.StatusInternalServerError, err.Error())
