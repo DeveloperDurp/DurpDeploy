@@ -375,6 +375,8 @@ If a resource stays unhealthy, ask your platform team to inspect its events in A
 Include the resource name and destination namespace.
 
 An Application can be synchronized while its workloads are progressing.
+A deployment succeeds only after ArgoCD reports Healthy status for the approved revision.
+OutOfSync status blocks success unless only resources that require pruning remain OutOfSync.
 Unavailable or stale observations show unknown synchronization and health.
 Observations become stale after five minutes.
 Connection reads do not synchronize workloads.

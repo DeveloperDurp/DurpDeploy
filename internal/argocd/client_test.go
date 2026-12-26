@@ -553,3 +553,111 @@ func TestConfigRejectsUnsafeSettings(t *testing.T) {
 		t.Fatal("trust replacement preserved endpoint identity")
 	}
 }
+
+func TestProjectOperationFinishedAtAndPruneOnlyOutOfSync(t *testing.T) {
+	finishedAt := time.Date(2026, 12, 26, 12, 0, 5, 0, time.UTC)
+	cases := []struct {
+		name      string
+		sync      string
+		resources []any
+		wantPrune bool
+	}{
+		{
+			name: "synced",
+			sync: "Synced",
+			resources: []any{
+				map[string]any{
+					"kind": "ConfigMap", "name": "old",
+					"namespace": "dev", "status": "Synced",
+					"requiresPruning": true,
+				},
+			},
+			wantPrune: false,
+		},
+		{
+			name: "prune only",
+			sync: "OutOfSync",
+			resources: []any{
+				map[string]any{
+					"kind": "ConfigMap", "name": "old",
+					"namespace": "dev", "status": "OutOfSync",
+					"requiresPruning": true,
+				},
+				map[string]any{
+					"kind": "Deployment", "name": "app",
+					"namespace": "dev", "status": "Synced",
+				},
+			},
+			wantPrune: true,
+		},
+		{
+			name: "mixed active drift",
+			sync: "OutOfSync",
+			resources: []any{
+				map[string]any{
+					"kind": "ConfigMap", "name": "old",
+					"namespace": "dev", "status": "OutOfSync",
+					"requiresPruning": true,
+				},
+				map[string]any{
+					"kind": "Deployment", "name": "app",
+					"namespace": "dev", "status": "OutOfSync",
+				},
+			},
+			wantPrune: false,
+		},
+		{
+			name: "out of sync without prune markers",
+			sync: "OutOfSync",
+			resources: []any{
+				map[string]any{
+					"kind": "Deployment", "name": "app",
+					"namespace": "dev", "status": "Synced",
+				},
+			},
+			wantPrune: false,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			client, _ := fixtureClient(
+				t,
+				func(w http.ResponseWriter, _ *http.Request) {
+					app := fixtureApplication()
+					status := app["status"].(map[string]any)
+					status["sync"].(map[string]any)["status"] = tc.sync
+					status["resources"] = tc.resources
+					status["operationState"] = map[string]any{
+						"phase": "Succeeded",
+						"operation": map[string]any{
+							"info": []Info{{
+								Name:  "durpdeploy.operation",
+								Value: "op-1",
+							}},
+						},
+						"finishedAt": finishedAt.Format(time.RFC3339),
+					}
+					_ = json.NewEncoder(w).Encode(app)
+				},
+			)
+			app, err := client.Get(t.Context(), false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !app.OperationFinishedAt.Equal(finishedAt) {
+				t.Fatalf(
+					"got OperationFinishedAt %v, want %v",
+					app.OperationFinishedAt,
+					finishedAt,
+				)
+			}
+			if app.PruneOnlyOutOfSync != tc.wantPrune {
+				t.Fatalf(
+					"got PruneOnlyOutOfSync %v, want %v",
+					app.PruneOnlyOutOfSync,
+					tc.wantPrune,
+				)
+			}
+		})
+	}
+}

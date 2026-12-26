@@ -17,6 +17,7 @@ import (
 )
 
 const argoRequestTimeout = 20 * time.Second
+const argoHealthTimeout = 10 * time.Minute
 
 func argoPersistenceContext(
 	ctx context.Context,
@@ -293,6 +294,23 @@ func (r *DeploymentRunner) observeArgoApplication(
 				failure = "ArgoCD's operation result did not match the approved Application, destination, or source revision."
 			} else if phase != "Succeeded" {
 				failure = argoSyncFailure(app)
+			} else if request.CancelRequested == 0 {
+				now := time.Now()
+				failure = argoHealthPending(app, snapshot, now)
+				if failure != "" {
+					if app.OperationFinishedAt.IsZero() ||
+						now.Sub(app.OperationFinishedAt) < argoHealthTimeout {
+						r.argoPackageWait(
+							pollCtx,
+							request,
+							"observing",
+							"Waiting for health",
+							"ArgoCD finished applying changes. Waiting for ArgoCD to report healthy status for the approved revision.",
+						)
+						return
+					}
+					phase = "Failed"
+				}
 			}
 			r.finishArgoSync(
 				pollCtx,
@@ -311,6 +329,38 @@ func (r *DeploymentRunner) observeArgoApplication(
 		state, phase = "uncertain", "Unconfirmed"
 	}
 	r.observeArgoSync(pollCtx, deployment.ID, state, phase, "")
+}
+
+func argoHealthPending(
+	app argocd.Application,
+	snapshot argocd.Snapshot,
+	now time.Time,
+) string {
+	switch {
+	case app.ActiveOperation != "":
+		return "ArgoCD had another active operation before health could be confirmed for the approved revision."
+	case !app.HasCurrentComparison() ||
+		!slices.Equal(app.Revisions, snapshot.Revisions):
+		return "ArgoCD did not report current status for the approved revision before the health timeout."
+	case !app.OperationFinishedAt.IsZero() &&
+		app.ReconciledAt.Before(app.OperationFinishedAt):
+		return "ArgoCD did not reconcile the Application after the sync operation finished before the health timeout."
+	case now.Sub(app.ReconciledAt) > 5*time.Minute ||
+		now.Sub(app.ReconciledAt) < -time.Minute:
+		return "ArgoCD observations remained stale before the health timeout."
+	case app.Sync != "Synced" && !app.PruneOnlyOutOfSync:
+		return fmt.Sprintf(
+			"ArgoCD reported %s sync status for the approved revision before the health timeout.",
+			app.Sync,
+		)
+	case app.Health != "Healthy":
+		return fmt.Sprintf(
+			"ArgoCD reported %s health instead of Healthy before the health timeout.",
+			app.Health,
+		)
+	default:
+		return ""
+	}
 }
 
 func argoSyncFailure(app argocd.Application) string {

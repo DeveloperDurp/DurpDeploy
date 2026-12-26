@@ -825,6 +825,9 @@ func argoOperationLabel(record repository.ArgoSyncRecord) string {
 			return "Preparing ArgoCD synchronization"
 		}
 	case "observing":
+		if record.Phase == "Waiting for health" {
+			return "Waiting for ArgoCD health"
+		}
 		return "Synchronizing with ArgoCD"
 	default:
 		return argoStatusLabel(record.Status)

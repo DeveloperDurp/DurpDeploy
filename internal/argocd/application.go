@@ -115,7 +115,9 @@ type Application struct {
 	ActiveOperation      string     `json:"-"`
 	Operation            string     `json:"-"`
 	Phase                string     `json:"-"`
+	OperationFinishedAt  time.Time  `json:"-"`
 	OperationRevisions   []string   `json:"-"`
+	PruneOnlyOutOfSync   bool       `json:"-"`
 	FailedSyncResources  int        `json:"-"`
 	MissingSyncNamespace bool       `json:"-"`
 	FailedSyncNamespace  bool       `json:"-"`
@@ -248,6 +250,7 @@ type applicationStatusWire struct {
 	OperationState *struct {
 		Operation  operationWire `json:"operation"`
 		Phase      string        `json:"phase"`
+		FinishedAt time.Time     `json:"finishedAt"`
 		SyncResult struct {
 			Resources []syncResultResourceWire `json:"resources"`
 		} `json:"syncResult"`
@@ -264,13 +267,14 @@ type syncResultResourceWire struct {
 }
 
 type resourceWire struct {
-	Group     string `json:"group"`
-	Kind      string `json:"kind"`
-	Version   string `json:"version"`
-	Namespace string `json:"namespace"`
-	Name      string `json:"name"`
-	Status    string `json:"status"`
-	Health    struct {
+	Group           string `json:"group"`
+	Kind            string `json:"kind"`
+	Version         string `json:"version"`
+	Namespace       string `json:"namespace"`
+	Name            string `json:"name"`
+	Status          string `json:"status"`
+	RequiresPruning bool   `json:"requiresPruning"`
+	Health          struct {
 		Status string `json:"status"`
 	} `json:"health"`
 }
@@ -340,6 +344,7 @@ func (c *Client) project(wire applicationWire) (Application, error) {
 			*spec.SyncPolicy.Automated.Enabled
 	}
 	a.projectOperation(wire)
+	a.PruneOnlyOutOfSync = pruneOnlyOutOfSync(a.Sync, wire.Status.Resources)
 	if err := a.projectResources(wire.Status.Resources); err != nil {
 		return Application{}, err
 	}
@@ -459,6 +464,7 @@ func (a *Application) projectOperation(wire applicationWire) {
 		return
 	}
 	a.Operation, a.Phase = operationID(&state.Operation), state.Phase
+	a.OperationFinishedAt = state.FinishedAt
 	if state.Phase == "Failed" || state.Phase == "Error" {
 		a.projectSyncFailures(state.SyncResult.Resources)
 	}
@@ -497,6 +503,23 @@ func (a *Application) projectSyncFailures(results []syncResultResourceWire) {
 			a.MissingSyncNamespace = true
 		}
 	}
+}
+
+func pruneOnlyOutOfSync(sync string, resources []resourceWire) bool {
+	if sync != "OutOfSync" {
+		return false
+	}
+	hasPrune := false
+	for _, resource := range resources {
+		if resource.Status != "OutOfSync" {
+			continue
+		}
+		if !resource.RequiresPruning {
+			return false
+		}
+		hasPrune = true
+	}
+	return hasPrune
 }
 
 func (a *Application) projectResources(resources []resourceWire) error {

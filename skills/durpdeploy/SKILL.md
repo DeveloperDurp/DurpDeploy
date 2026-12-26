@@ -163,6 +163,8 @@ The generic deployment API still creates separate script deployments.
 Use `POST /argocd/sync` for Application synchronization.
 Do not use generic retry, re-run, or rollback for an ArgoCD deployment.
 An unconfirmed submission keeps the queue blocked and is never submitted again automatically.
+A deployment succeeds only after ArgoCD reports `Healthy` status for the approved revision.
+If health does not converge within 10 minutes after the sync operation finishes, the deployment fails.
 Cancellation waits for external completion and does not undo cluster changes.
 Use `DELETE /connection?environment_id={id}&revision={revision}` to unlink a target and retain its workloads.
 Unsettled operations block unlinking.
