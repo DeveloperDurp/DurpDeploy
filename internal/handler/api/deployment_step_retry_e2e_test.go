@@ -142,6 +142,17 @@ func testStepRetryABCImmutable(t *testing.T) {
 	release := verificationRelease(t, f, "retry-abc-1")
 	source := verificationDeploy(t, f, release)
 	f.completion(t, source.ID, events.DeploymentFailed)
+	assertDashboardRows(
+		t,
+		dashboardDocument(
+			t,
+			f.web(t, "GET", "/dashboard/deployments", nil, 200),
+		),
+		map[string]map[int64]string{
+			"home-attention": {source.ID: "failed"},
+			"home-running":   {},
+		},
+	)
 
 	// Record source logs before retry to prove immutability.
 	origLogs := fetchDeploymentLogsText(t, f, source.ID)
@@ -260,6 +271,17 @@ func testStepRetryABCImmutable(t *testing.T) {
 	validateStepRetrySwaggerSchema(t, respReplay)
 
 	f.completion(t, child.ID, events.DeploymentSucceeded)
+	assertDashboardRows(
+		t,
+		dashboardDocument(
+			t,
+			f.web(t, "GET", "/dashboard/deployments", nil, 200),
+		),
+		map[string]map[int64]string{
+			"home-attention": {},
+			"home-running":   {},
+		},
+	)
 
 	// Verify child logs ran ONLY Step C and never reran A or B, and redacted secret.
 	childLogs := fetchDeploymentLogsText(t, f, child.ID)

@@ -167,3 +167,176 @@ func TestListDashboardDeployments(t *testing.T) {
 	want([]string{"running", "pending_approval",
 		"awaiting_artifact_approval", "cleanup_unconfirmed"})
 }
+
+func TestListDashboardDeploymentsStepRetry(t *testing.T) {
+	ctx := context.Background()
+	dbConn := sqlitefixture.Memory(t)
+	q := db.New(dbConn)
+
+	proj, err := q.CreateProject(ctx, db.CreateProjectParams{Name: "retries"})
+	if err != nil {
+		t.Fatalf("create project: %v", err)
+	}
+	env, err := q.CreateEnvironment(ctx, db.CreateEnvironmentParams{
+		Name: "unraid",
+	})
+	if err != nil {
+		t.Fatalf("create environment: %v", err)
+	}
+	rel1, err := q.CreateRelease(ctx, db.CreateReleaseParams{
+		ProjectID: proj.ID, Version: "v1", StepsJson: "[]",
+	})
+	if err != nil {
+		t.Fatalf("create release v1: %v", err)
+	}
+	rel2, err := q.CreateRelease(ctx, db.CreateReleaseParams{
+		ProjectID: proj.ID, Version: "v2", StepsJson: "[]",
+	})
+	if err != nil {
+		t.Fatalf("create release v2: %v", err)
+	}
+
+	var tick int64
+	createDep := func(
+		relID int64,
+		status string,
+		checkMode, activatedSeq int64,
+	) int64 {
+		t.Helper()
+		tick++
+		row, err := q.CreateDeployment(ctx, db.CreateDeploymentParams{
+			ReleaseID:        relID,
+			EnvironmentID:    env.ID,
+			Status:           status,
+			AnsibleCheckMode: sql.NullInt64{Int64: checkMode, Valid: true},
+			ActivatedSeq:     activatedSeq,
+		})
+		if err != nil {
+			t.Fatalf("create deployment: %v", err)
+		}
+		if _, err := dbConn.ExecContext(ctx,
+			"UPDATE deployments SET created_at = ? WHERE id = ?",
+			1798290000+tick, row.ID); err != nil {
+			t.Fatalf("set created_at: %v", err)
+		}
+		return row.ID
+	}
+	linkRetry := func(child, source, root, seq int64, agent string) {
+		t.Helper()
+		if _, err := q.CreateDeploymentStepRetry(
+			ctx,
+			db.CreateDeploymentStepRetryParams{
+				ChildDeploymentID:  child,
+				SourceDeploymentID: source,
+				RootDeploymentID:   root,
+				OriginalStepIndex:  0,
+				OriginalAgentID: sql.NullString{
+					String: agent,
+					Valid:  agent != "",
+				},
+				RetrySequence: seq,
+				CreatedAt:     1798290000 + tick,
+			},
+		); err != nil {
+			t.Fatalf("link step retry: %v", err)
+		}
+	}
+	attentionIDs := func() []int64 {
+		t.Helper()
+		rows, err := q.ListDashboardDeployments(
+			ctx,
+			db.ListDashboardDeploymentsParams{
+				IsAdmin: 1, UserID: 1, Section: "attention", RowLimit: 50,
+			},
+		)
+		if err != nil {
+			t.Fatalf("list attention: %v", err)
+		}
+		ids := make([]int64, len(rows))
+		for i, row := range rows {
+			ids[i] = row.ID
+		}
+		return ids
+	}
+
+	root := createDep(rel1.ID, "failed", 0, 1)
+	if got := attentionIDs(); !slices.Equal(got, []int64{root}) {
+		t.Fatalf("root failure attention = %v, want [%d]", got, root)
+	}
+
+	// Failed retry keeps the root failure visible and does not duplicate it.
+	retry1 := createDep(rel1.ID, "failed", 0, -1)
+	linkRetry(retry1, root, root, 1, "")
+	if got := attentionIDs(); !slices.Equal(got, []int64{root}) {
+		t.Fatalf("after failed retry attention = %v, want [%d]", got, root)
+	}
+
+	// Succeeded check-mode retry does not resolve the real failure.
+	checkRetry := createDep(rel1.ID, "succeeded", 1, -1)
+	linkRetry(checkRetry, retry1, root, 2, "")
+	if got := attentionIDs(); !slices.Equal(got, []int64{root}) {
+		t.Fatalf("after check retry attention = %v, want [%d]", got, root)
+	}
+
+	// Succeeded legacy check-mode retry (NULL flag + check step) stays isolated.
+	legacyCheck := createDep(rel1.ID, "succeeded", 0, -1)
+	if _, err := dbConn.ExecContext(
+		ctx,
+		"UPDATE deployments SET ansible_check_mode = NULL WHERE id = ?",
+		legacyCheck,
+	); err != nil {
+		t.Fatalf("clear ansible_check_mode: %v", err)
+	}
+	if _, err := dbConn.ExecContext(
+		ctx,
+		`INSERT INTO deployment_steps (
+			deployment_id, step_index, name, script_body, timeout_seconds,
+			max_retries, execution_target, container_image, variable_names,
+			network_mode, included, kind, ansible_json
+		) VALUES (?, 0, 'check', '', 0, 0, 'local', '', '', '', 1, 'ansible', '{"check":true}')`,
+		legacyCheck,
+	); err != nil {
+		t.Fatalf("insert legacy check step: %v", err)
+	}
+	linkRetry(legacyCheck, retry1, root, 3, "")
+	if got := attentionIDs(); !slices.Equal(got, []int64{root}) {
+		t.Fatalf(
+			"after legacy check retry attention = %v, want [%d]",
+			got,
+			root,
+		)
+	}
+
+	// Succeeded single-agent fan-out retry leaves the root failure visible.
+	agentRetry := createDep(rel1.ID, "succeeded", 0, -1)
+	linkRetry(agentRetry, retry1, root, 4, "agent-a")
+	if got := attentionIDs(); !slices.Equal(got, []int64{root}) {
+		t.Fatalf("after agent retry attention = %v, want [%d]", got, root)
+	}
+
+	// Succeeded chained non-agent-scoped retry clears its own root failure.
+	retry2 := createDep(rel1.ID, "succeeded", 0, -1)
+	linkRetry(retry2, retry1, root, 5, "")
+	if got := attentionIDs(); len(got) != 0 {
+		t.Fatalf("after succeeded root retry attention = %v, want []", got)
+	}
+
+	// Positive activated_seq ordering also clears its own root failure.
+	seqRoot := createDep(rel1.ID, "failed", 0, 10)
+	seqRetry := createDep(rel1.ID, "succeeded", 0, 11)
+	linkRetry(seqRetry, seqRoot, seqRoot, 1, "")
+	if got := attentionIDs(); len(got) != 0 {
+		t.Fatalf("after positive-seq root retry attention = %v, want []", got)
+	}
+
+	// A newer failed release stays visible when an older root retry succeeds.
+	v2Fail := createDep(rel2.ID, "failed", 0, 20)
+	retryAfterV2 := createDep(rel1.ID, "succeeded", 0, -1)
+	linkRetry(retryAfterV2, retry1, root, 6, "")
+	if got := attentionIDs(); !slices.Equal(got, []int64{v2Fail}) {
+		t.Fatalf(
+			"after older root retry attention = %v, want [%d]",
+			got, v2Fail,
+		)
+	}
+}

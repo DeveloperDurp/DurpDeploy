@@ -68,7 +68,18 @@ AND (
              AND newer.status NOT IN ('cancelled', 'rejected', 'waiting_rollout')
              AND COALESCE(newer.ansible_check_mode, 0) = 0
              AND NOT EXISTS (SELECT 1 FROM deployment_steps s WHERE newer.ansible_check_mode IS NULL AND s.deployment_id = newer.id AND s.included = 1 AND s.kind = 'ansible' AND s.ansible_json LIKE '%"check":true%')
-             AND NOT EXISTS (SELECT 1 FROM deployment_step_retries sr WHERE sr.child_deployment_id = newer.id)
+             AND (
+                 NOT EXISTS (SELECT 1 FROM deployment_step_retries sr WHERE sr.child_deployment_id = newer.id)
+                 OR (
+                     newer.status = 'succeeded'
+                     AND EXISTS (
+                         SELECT 1 FROM deployment_step_retries sr
+                         WHERE sr.child_deployment_id = newer.id
+                           AND sr.root_deployment_id = d.id
+                           AND COALESCE(sr.original_agent_id, '') = ''
+                     )
+                 )
+             )
              AND ((d.activated_seq > 0 AND newer.activated_seq > d.activated_seq)
                   OR ((newer.activated_seq <= 0 OR d.activated_seq <= 0)
                       AND (newer.created_at > d.created_at OR (newer.created_at = d.created_at AND newer.id > d.id)))))
@@ -113,7 +124,8 @@ type ListDashboardDeploymentsRow struct {
 //	  deployment collapses them, and a newer in-flight deployment (pending,
 //	  queued, running, publishing_artifact, pending_approval,
 //	  awaiting_artifact_approval) means the retry is already handling it.
-//	  Cancelled, rejected and dormant stages leave the failure visible.
+//	  A succeeded non-agent-scoped step retry also resolves its own root
+//	  failure. Cancelled, rejected and dormant stages leave the failure visible.
 //	  Slot admission orders real attempts after delayed promotion. One failure row
 //	  per project + environment. Rejected rows never appear as attention:
 //	  a rejection is a deliberate human decision, so it is not attention.
