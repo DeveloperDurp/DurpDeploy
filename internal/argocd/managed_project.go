@@ -315,6 +315,26 @@ type namedClusterResource struct {
 	Name  string `json:"name"`
 }
 
+// NamespaceResource identifies one allowed Kubernetes resource group and kind.
+type NamespaceResource struct {
+	Group string `json:"group"`
+	Kind  string `json:"kind"`
+}
+
+var packageNamespaceResources = []NamespaceResource{
+	{Group: "", Kind: "ConfigMap"},
+	{Group: "", Kind: "PersistentVolumeClaim"},
+	{Group: "", Kind: "Secret"},
+	{Group: "", Kind: "Service"},
+	{Group: "apps", Kind: "DaemonSet"},
+	{Group: "apps", Kind: "Deployment"},
+	{Group: "apps", Kind: "StatefulSet"},
+	{Group: "cert-manager.io", Kind: "Certificate"},
+	{Group: "external-secrets.io", Kind: "ExternalSecret"},
+	{Group: "networking.k8s.io", Kind: "Ingress"},
+	{Group: "traefik.io", Kind: "IngressRoute"},
+}
+
 type namespacePolicy struct {
 	mode                string
 	controllerNamespace string
@@ -326,6 +346,7 @@ type namespacePolicy struct {
 	SourceNamespaces    []string               `json:"sourceNamespaces"`
 	Allowed             []namedClusterResource `json:"clusterResourceWhitelist"`
 	Denied              []namedClusterResource `json:"clusterResourceBlacklist"`
+	NamespaceAllowed    []NamespaceResource    `json:"namespaceResourceWhitelist"`
 	ProjectClustersOnly bool                   `json:"permitOnlyProjectScopedClusters"`
 }
 
@@ -601,14 +622,7 @@ func (c *Client) plannedAppProject(
 		"clusterResourceBlacklist": []map[string]string{
 			{"group": "*", "kind": "*"},
 		},
-		"namespaceResourceWhitelist": []map[string]string{
-			{"group": "", "kind": "ConfigMap"},
-			{"group": "", "kind": "Secret"},
-			{"group": "", "kind": "Service"},
-			{"group": "apps", "kind": "DaemonSet"},
-			{"group": "apps", "kind": "Deployment"},
-			{"group": "apps", "kind": "StatefulSet"},
-		},
+		"namespaceResourceWhitelist": packageNamespaceResources,
 	}
 	if definition.NamespaceServer == planned.Server {
 		project.Metadata.Annotations[managedNamespaceAnnotation] = namespaceSingleTarget

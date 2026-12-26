@@ -783,8 +783,19 @@ templ ArgoDeploymentInfo(projectID int64, record repository.ArgoSyncRecord) {
 				<p>Create AppProject <strong>{ record.Snapshot.AppProjectToCreate }</strong>.</p>
 			}
 			if record.Snapshot.AppProjectToUpdate != "" && record.Status == "pending_approval" {
-				<p>Update AppProject <strong>{ record.Snapshot.AppProjectToUpdate }</strong> to allow this destination and its Helm source.</p>
-				<p class="break-all">Helm source: { record.Snapshot.AppProjectSource }</p>
+				if len(record.Snapshot.AppProjectResourceKinds) == 0 {
+					<p>Update AppProject <strong>{ record.Snapshot.AppProjectToUpdate }</strong> to allow this destination and its Helm source.</p>
+				} else if record.Snapshot.AppProjectSource == "" {
+					<p>Update AppProject <strong>{ record.Snapshot.AppProjectToUpdate }</strong> to allow additional namespaced resource kinds.</p>
+				} else {
+					<p>Update AppProject <strong>{ record.Snapshot.AppProjectToUpdate }</strong> to allow this destination, its Helm source, and additional namespaced resource kinds.</p>
+				}
+				if record.Snapshot.AppProjectSource != "" {
+					<p class="break-all">Helm source: { record.Snapshot.AppProjectSource }</p>
+				}
+				if len(record.Snapshot.AppProjectResourceKinds) > 0 {
+					<p class="break-words">Added resource kinds: { strings.Join(record.Snapshot.AppProjectResourceKinds, ", ") }</p>
+				}
 				<p>All Applications in this AppProject share the policy. An applied policy update stays in place after cancellation.</p>
 			}
 			<a class="link" href={ ArgoEnvironmentPath(fmt.Sprintf("/projects/%d/argocd", projectID), record.EnvironmentID) } hx-boost="false">View Application</a>

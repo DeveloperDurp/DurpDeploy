@@ -144,19 +144,30 @@ func TestWorkloadBundleRejectsUnsafeDocuments(t *testing.T) {
 		)
 	}
 	cases := map[string]string{
-		"empty":              "",
-		"comment-only":       "# no rendered resources\n",
-		"malformed":          "apiVersion: [\n",
-		"duplicate-key":      base + "data:\n  key: one\n  key: two\n",
-		"alias":              base + "data:\n  first: &value secret\n  second: *value\n",
-		"namespace":          base + "  namespace: prod\n",
-		"duplicate-resource": base + "---\n" + base,
-		"cluster-scope":      "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: prod\n",
-		"application":        "apiVersion: argoproj.io/v1alpha1\nkind: Application\nmetadata:\n  name: child\n",
-		"hook":               base + "  annotations:\n    helm.sh/hook: pre-install\n",
-		"force":              base + "  annotations:\n    argocd.argoproj.io/sync-options: Force=true\n",
-		"server-metadata":    base + "  resourceVersion: '1'\n",
-		"too-many":           many.String(),
+		"empty":                  "",
+		"comment-only":           "# no rendered resources\n",
+		"malformed":              "apiVersion: [\n",
+		"duplicate-key":          base + "data:\n  key: one\n  key: two\n",
+		"alias":                  base + "data:\n  first: &value secret\n  second: *value\n",
+		"namespace":              base + "  namespace: prod\n",
+		"duplicate-resource":     base + "---\n" + base,
+		"cluster-scope":          "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: prod\n",
+		"cluster-issuer":         "apiVersion: cert-manager.io/v1\nkind: ClusterIssuer\nmetadata:\n  name: letsencrypt\n",
+		"cluster-external":       "apiVersion: external-secrets.io/v1\nkind: ClusterExternalSecret\nmetadata:\n  name: shared\n",
+		"job":                    "apiVersion: batch/v1\nkind: Job\nmetadata:\n  name: migrate\n",
+		"role":                   "apiVersion: rbac.authorization.k8s.io/v1\nkind: Role\nmetadata:\n  name: reader\n",
+		"middleware":             "apiVersion: traefik.io/v1alpha1\nkind: Middleware\nmetadata:\n  name: headers\n",
+		"old-ingress-version":    "apiVersion: extensions/v1beta1\nkind: Ingress\nmetadata:\n  name: web\n",
+		"old-cert-version":       "apiVersion: cert-manager.io/v1beta1\nkind: Certificate\nmetadata:\n  name: tls\n",
+		"old-traefik-group":      "apiVersion: traefik.containo.us/v1alpha1\nkind: IngressRoute\nmetadata:\n  name: web\n",
+		"old-ext-secret-version": "apiVersion: external-secrets.io/v1beta1\nkind: ExternalSecret\nmetadata:\n  name: creds\n",
+		"application":            "apiVersion: argoproj.io/v1alpha1\nkind: Application\nmetadata:\n  name: child\n",
+		"hook":                   base + "  annotations:\n    helm.sh/hook: pre-install\n",
+		"force":                  base + "  annotations:\n    argocd.argoproj.io/sync-options: Force=true\n",
+		"crd-force":              "apiVersion: cert-manager.io/v1\nkind: Certificate\nmetadata:\n  name: tls\n  annotations:\n    argocd.argoproj.io/sync-options: Force=true\n",
+		"crd-hook":               "apiVersion: traefik.io/v1alpha1\nkind: IngressRoute\nmetadata:\n  name: web\n  annotations:\n    helm.sh/hook: post-install\n",
+		"server-metadata":        base + "  resourceVersion: '1'\n",
+		"too-many":               many.String(),
 		"oversize": base + "data:\n  value: " + strings.Repeat(
 			"x",
 			MaxManifestBytes,
@@ -174,6 +185,69 @@ func TestWorkloadBundleRejectsUnsafeDocuments(t *testing.T) {
 		if _, err := ManifestDirectory(directory); err == nil {
 			t.Fatal("accepted invalid manifest directory")
 		}
+	}
+}
+
+func TestWorkloadBundleAllowsExtraNamespacedKinds(t *testing.T) {
+	filename := manifestZIP(t, map[string]string{
+		"manifests/app.yaml": strings.Join([]string{
+			"apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: app\n",
+			"apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: db\n",
+			"apiVersion: apps/v1\nkind: DaemonSet\nmetadata:\n  name: agent\n",
+			"apiVersion: v1\nkind: Service\nmetadata:\n  name: web\n",
+			"apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: cfg\n",
+			"apiVersion: v1\nkind: Secret\nmetadata:\n  name: creds\n",
+			"apiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: data\n",
+			"apiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata:\n  name: web\n",
+			"apiVersion: cert-manager.io/v1\nkind: Certificate\nmetadata:\n  name: tls\n",
+			"apiVersion: traefik.io/v1alpha1\nkind: IngressRoute\nmetadata:\n  name: route\n",
+			"apiVersion: external-secrets.io/v1\nkind: ExternalSecret\nmetadata:\n  name: ext\n",
+		}, "---\n"),
+	})
+	bundle, err := ReadManifestZIP(t.Context(), filename, "manifests", "nexus")
+	if err != nil {
+		t.Fatalf("expected all 11 allowlisted kinds to pass: %v", err)
+	}
+	want := []Resource{
+		{Group: "apps", Kind: "Deployment", Namespace: "nexus", Name: "app"},
+		{Group: "apps", Kind: "StatefulSet", Namespace: "nexus", Name: "db"},
+		{Group: "apps", Kind: "DaemonSet", Namespace: "nexus", Name: "agent"},
+		{Group: "", Kind: "Service", Namespace: "nexus", Name: "web"},
+		{Group: "", Kind: "ConfigMap", Namespace: "nexus", Name: "cfg"},
+		{Group: "", Kind: "Secret", Namespace: "nexus", Name: "creds"},
+		{
+			Group:     "",
+			Kind:      "PersistentVolumeClaim",
+			Namespace: "nexus",
+			Name:      "data",
+		},
+		{
+			Group:     "networking.k8s.io",
+			Kind:      "Ingress",
+			Namespace: "nexus",
+			Name:      "web",
+		},
+		{
+			Group:     "cert-manager.io",
+			Kind:      "Certificate",
+			Namespace: "nexus",
+			Name:      "tls",
+		},
+		{
+			Group:     "traefik.io",
+			Kind:      "IngressRoute",
+			Namespace: "nexus",
+			Name:      "route",
+		},
+		{
+			Group:     "external-secrets.io",
+			Kind:      "ExternalSecret",
+			Namespace: "nexus",
+			Name:      "ext",
+		},
+	}
+	if !slices.Equal(bundle.Inventory, want) {
+		t.Fatalf("inventory = %+v, want %+v", bundle.Inventory, want)
 	}
 }
 

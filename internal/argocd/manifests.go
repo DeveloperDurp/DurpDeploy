@@ -644,18 +644,37 @@ func boundedYAMLNode(
 	return true
 }
 
+func supportedManifestKind(version, kind string) bool {
+	switch version {
+	case "v1":
+		return kind == "Service" || kind == "ConfigMap" ||
+			kind == "Secret" || kind == "PersistentVolumeClaim"
+	case "apps/v1":
+		return kind == "Deployment" || kind == "StatefulSet" ||
+			kind == "DaemonSet"
+	case "networking.k8s.io/v1":
+		return kind == "Ingress"
+	case "cert-manager.io/v1":
+		return kind == "Certificate"
+	case "traefik.io/v1alpha1":
+		return kind == "IngressRoute"
+	case "external-secrets.io/v1":
+		return kind == "ExternalSecret"
+	default:
+		return false
+	}
+}
+
 func manifestResource(
 	object map[string]any,
 	namespace string,
 ) (Resource, error) {
 	version, _ := object["apiVersion"].(string)
 	kind, _ := object["kind"].(string)
-	supported := (version == "v1" && (kind == "Service" || kind == "ConfigMap" || kind == "Secret")) ||
-		(version == "apps/v1" && (kind == "Deployment" || kind == "StatefulSet" || kind == "DaemonSet"))
 	metadata, ok := object["metadata"].(map[string]any)
-	if !supported {
+	if !supportedManifestKind(version, kind) {
 		return Resource{}, invalidManifest(
-			"only Deployments, StatefulSets, DaemonSets, Services, ConfigMaps, and Secrets are supported",
+			"only Deployments, StatefulSets, DaemonSets, Services, ConfigMaps, Secrets, PersistentVolumeClaims, Ingresses, Certificates, IngressRoutes, and ExternalSecrets are supported",
 		)
 	}
 	if !ok || object["status"] != nil {

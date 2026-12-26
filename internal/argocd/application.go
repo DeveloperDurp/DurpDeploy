@@ -133,12 +133,13 @@ func (a Application) HasCurrentComparison() bool {
 // swagger:model ArgoApplicationSnapshot
 type Snapshot struct {
 	Identity
-	Fingerprint          string   `json:"fingerprint"`
-	Revisions            []string `json:"revisions"`
-	AppProjectToCreate   string   `json:"app_project_to_create,omitempty"`
-	AppProjectToUpdate   string   `json:"app_project_to_update,omitempty"`
-	AppProjectSource     string   `json:"app_project_source,omitempty"`
-	CreatedAppProjectUID string   `json:"created_app_project_uid,omitempty"`
+	Fingerprint             string   `json:"fingerprint"`
+	Revisions               []string `json:"revisions"`
+	AppProjectToCreate      string   `json:"app_project_to_create,omitempty"`
+	AppProjectToUpdate      string   `json:"app_project_to_update,omitempty"`
+	AppProjectSource        string   `json:"app_project_source,omitempty"`
+	AppProjectResourceKinds []string `json:"app_project_resource_kinds,omitempty"`
+	CreatedAppProjectUID    string   `json:"created_app_project_uid,omitempty"`
 }
 
 func (a Application) Snapshot() (Snapshot, error) {

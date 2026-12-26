@@ -123,13 +123,22 @@ Include rendered `.yaml` or `.yml` files below the selected directory, or select
 Use `.` to select the ZIP root.
 Multi-document YAML is supported.
 The limit is 2 MiB and 500 resources.
-Supported kinds are Deployment, StatefulSet, DaemonSet, Service, ConfigMap, and Secret.
-Use `apps/v1` for workloads and `v1` for the other supported kinds.
+Supported kinds use an explicit allowlist:
+- `v1`: Service, ConfigMap, Secret, and PersistentVolumeClaim.
+- `apps/v1`: Deployment, StatefulSet, and DaemonSet.
+- `networking.k8s.io/v1`: Ingress.
+- `cert-manager.io/v1`: Certificate.
+- `traefik.io/v1alpha1`: IngressRoute.
+- `external-secrets.io/v1`: ExternalSecret.
+
+Namespaced CRDs can reference cluster-scoped or cross-namespace resources, such as a `ClusterIssuer` or middleware in another namespace.
+Grant these kinds only when you trust package authors with those cluster references.
 
 Omit `metadata.namespace`, or set it to the configured destination namespace.
 Remove server-generated metadata and status.
-Aliases, duplicate keys, duplicate resource identities, hooks, and ArgoCD synchronization annotations are rejected.
-Nested Applications, RBAC, cluster resources, Jobs, custom resources, and Kustomize input are unsupported.
+Aliases, duplicate keys, duplicate resource identities, hooks, and `argocd.argoproj.io/*` or `helm.sh/*` annotations are rejected.
+Pruning remains disabled on managed Applications.
+Nested Applications, RBAC, cluster resources, Jobs, other custom resources, and Kustomize input are unsupported.
 Package scripts do not run.
 The inventory hides Secret bodies and configuration values.
 
@@ -215,7 +224,7 @@ If the cluster registration disables cluster resource management, use a pre-crea
 Choose a workload namespace outside the ArgoCD installation namespace.
 Use one shared AppProject for environments on the same ArgoCD instance.
 Add each environment's exact destination server, workload namespace, and private chart source to the shared policy.
-DurpDeploy can add destinations and sources to an AppProject it created for this project.
+DurpDeploy can add destinations, sources, and missing allowlist entries to an AppProject it created for this project.
 Cluster capability upgrades keep the current Namespace creation policy for existing destinations.
 Give the token `projects, update` on the AppProject.
 Give the token `repositories, update` on the raw chart source URL.

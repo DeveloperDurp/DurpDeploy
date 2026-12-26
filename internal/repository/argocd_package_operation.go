@@ -258,7 +258,11 @@ func prepareArgoPackageSnapshotTx(
 		AppProjectToUpdate: definition.AppProjectUpdateName(),
 	}
 	if definition.AppProjectUpdate != nil {
-		snapshot.AppProjectSource = definition.RepositoryURL
+		snapshot.AppProjectResourceKinds = definition.AppProjectUpdateResourceKinds()
+		if len(snapshot.AppProjectResourceKinds) == 0 ||
+			definition.AppProjectUpdateAddsTarget() {
+			snapshot.AppProjectSource = definition.RepositoryURL
+		}
 	}
 	return snapshot, nil
 }

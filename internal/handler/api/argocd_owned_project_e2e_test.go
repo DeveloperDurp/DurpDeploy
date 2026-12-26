@@ -3,9 +3,14 @@
 package api_test
 
 import (
+	"archive/zip"
 	"bytes"
 	"fmt"
+	"io"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -397,4 +402,189 @@ func TestArgoPackageOwnedAppProjectUpdateRejectsForeignProjectAPIE2E(
 		t.Fatal("another DurpDeploy project's AppProject was not rejected")
 	}
 	fixture.requireNoExtensionWrites(t)
+}
+
+func argoExtraKindsZIP(t *testing.T) string {
+	t.Helper()
+	var data bytes.Buffer
+	writer := zip.NewWriter(&data)
+	file, err := writer.Create("manifests/app.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := strings.Join([]string{
+		"apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: nexus\nspec:\n  replicas: 1\n  selector:\n    matchLabels: {app: nexus}\n  template:\n    metadata:\n      labels: {app: nexus}\n    spec:\n      containers:\n        - name: nexus\n          image: example.invalid/nexus:1.0.0\n",
+		"apiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: nexus-data\nspec:\n  accessModes: [ReadWriteOnce]\n",
+		"apiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata:\n  name: nexus\nspec: {}\n",
+		"apiVersion: cert-manager.io/v1\nkind: Certificate\nmetadata:\n  name: nexus-tls\nspec:\n  secretName: nexus-tls\n  issuerRef:\n    name: letsencrypt\n    kind: ClusterIssuer\n",
+		"apiVersion: traefik.io/v1alpha1\nkind: IngressRoute\nmetadata:\n  name: nexus\nspec: {}\n",
+		"apiVersion: external-secrets.io/v1\nkind: ExternalSecret\nmetadata:\n  name: nexus-secrets\nspec: {}\n",
+	}, "---\n")
+	if _, err := io.WriteString(file, body); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	filename := filepath.Join(t.TempDir(), "nexus.zip")
+	if err := os.WriteFile(filename, data.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return filename
+}
+
+func TestArgoPackageOwnedAppProjectUpdateExtendsNamespaceWhitelistAPIE2E(
+	t *testing.T,
+) {
+	fixture := newArgoOwnedProjectFixture(t)
+	f, argo := fixture.f, fixture.argo
+
+	var legacy map[string]any
+	decodeLifecycleTest(t, fixture.before, &legacy)
+	legacySpec := legacy["spec"].(map[string]any)
+	legacySpec["namespaceResourceWhitelist"] = []map[string]string{
+		{"group": "", "kind": "ConfigMap"},
+		{"group": "", "kind": "Secret"},
+		{"group": "", "kind": "Service"},
+		{"group": "apps", "kind": "DaemonSet"},
+		{"group": "apps", "kind": "Deployment"},
+		{"group": "apps", "kind": "StatefulSet"},
+	}
+	argo.SetAppProject(legacy)
+	before := argo.AppProject()
+
+	// Whitelist-only policy updates must not demand repo or cluster updates.
+	argo.DenyPermission(argocd.Permission{
+		Resource: "repositories",
+		Action:   "update",
+		Object:   fixture.first.SourceURL,
+	})
+	argo.DenyPermission(argocd.Permission{
+		Resource: "clusters", Action: "update",
+		Object: "https://kubernetes.default.svc",
+	})
+
+	f.changePackage("file:" + argoExtraKindsZIP(t))
+	release := verificationRelease(t, f, "1.1.0")
+	plan := prepareArgoPromotion(
+		t, f, release.ID, fixture.first.Connection.EnvironmentID,
+	)
+	if plan.AppProjectToUpdate != argo.Config.Project ||
+		plan.AppProjectToCreate != "" || !plan.CreateNamespace ||
+		len(plan.Warnings) != 0 {
+		t.Fatalf(
+			"expected whitelist-only AppProject update plan, got %+v",
+			plan,
+		)
+	}
+	wantAddedKinds := []string{
+		"PersistentVolumeClaim",
+		"cert-manager.io/Certificate",
+		"external-secrets.io/ExternalSecret",
+		"networking.k8s.io/Ingress",
+		"traefik.io/IngressRoute",
+	}
+	if !slices.Equal(plan.AppProjectResourceKinds, wantAddedKinds) {
+		t.Fatalf(
+			"plan resource kinds = %v, want %v",
+			plan.AppProjectResourceKinds,
+			wantAddedKinds,
+		)
+	}
+	if len(plan.Resources) != 6 {
+		t.Fatalf(
+			"expected 6 resources in inventory, got %d",
+			len(plan.Resources),
+		)
+	}
+
+	var deployment db.Deployment
+	decodeLifecycleTest(
+		t,
+		f.api(t, "POST", f.base()+"/argocd/sync", argoPackageInput(plan), 201),
+		&deployment,
+	)
+	if deployment.Status != "pending_approval" ||
+		argo.AppProjectWrites() != 1 ||
+		!bytes.Equal(argo.AppProject(), before) {
+		t.Fatal("whitelist update skipped approval or wrote before approval")
+	}
+	approvalPage := string(
+		f.web(
+			t,
+			"GET",
+			fmt.Sprintf(
+				"/projects/%d/argocd/syncs/%d",
+				f.project.ID,
+				deployment.ID,
+			),
+			nil,
+			200,
+		),
+	)
+	if !strings.Contains(
+		approvalPage,
+		"to allow additional namespaced resource kinds.",
+	) ||
+		strings.Contains(
+			approvalPage,
+			"to allow this destination and its Helm source.",
+		) ||
+		strings.Contains(approvalPage, "Helm source:") ||
+		!strings.Contains(approvalPage, strings.Join(wantAddedKinds, ", ")) {
+		t.Fatalf(
+			"approval page misdescribed whitelist-only update: %q",
+			approvalPage,
+		)
+	}
+
+	f.api(
+		t,
+		"POST",
+		fmt.Sprintf("/api/v1/deployments/%d/approve", deployment.ID),
+		nil,
+		200,
+	)
+	settleArgoPackage(t, f, deployment, "succeeded")
+
+	var after struct {
+		Spec struct {
+			NamespaceResourceWhitelist []argocd.NamespaceResource
+		}
+	}
+	decodeLifecycleTest(t, argo.AppProject(), &after)
+	for _, want := range []argocd.NamespaceResource{
+		{Group: "", Kind: "ConfigMap"},
+		{Group: "", Kind: "PersistentVolumeClaim"},
+		{Group: "", Kind: "Secret"},
+		{Group: "", Kind: "Service"},
+		{Group: "apps", Kind: "DaemonSet"},
+		{Group: "apps", Kind: "Deployment"},
+		{Group: "apps", Kind: "StatefulSet"},
+		{Group: "cert-manager.io", Kind: "Certificate"},
+		{Group: "external-secrets.io", Kind: "ExternalSecret"},
+		{Group: "networking.k8s.io", Kind: "Ingress"},
+		{Group: "traefik.io", Kind: "IngressRoute"},
+	} {
+		if !slices.Contains(after.Spec.NamespaceResourceWhitelist, want) {
+			t.Fatalf(
+				"updated AppProject missing %+v in %+v",
+				want,
+				after.Spec.NamespaceResourceWhitelist,
+			)
+		}
+	}
+	if len(after.Spec.NamespaceResourceWhitelist) != 11 {
+		t.Fatalf(
+			"expected exact 11-entry whitelist, got %+v",
+			after.Spec.NamespaceResourceWhitelist,
+		)
+	}
+
+	followUp := prepareArgoPromotion(
+		t, f, release.ID, fixture.first.Connection.EnvironmentID,
+	)
+	if followUp.AppProjectToUpdate != "" {
+		t.Fatalf("expected no further AppProject update, got %+v", followUp)
+	}
 }

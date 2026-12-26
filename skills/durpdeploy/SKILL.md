@@ -121,7 +121,16 @@ Update `manifest_path` through the package Application API and prepare the same 
 Approval controls AppProject changes, source registration, Application writes, and synchronization.
 Package scripts do not run.
 DurpDeploy renders Helm templates before it freezes a Helm package.
-Supported rendered YAML kinds are Deployment, StatefulSet, DaemonSet, Service, ConfigMap, and Secret.
+Supported rendered YAML kinds use this explicit allowlist:
+- `v1`: Service, ConfigMap, Secret, and PersistentVolumeClaim.
+- `apps/v1`: Deployment, StatefulSet, and DaemonSet.
+- `networking.k8s.io/v1`: Ingress.
+- `cert-manager.io/v1`: Certificate.
+- `traefik.io/v1alpha1`: IngressRoute.
+- `external-secrets.io/v1`: ExternalSecret.
+
+Namespaced CRDs can reference cluster-scoped or cross-namespace resources, such as a `ClusterIssuer` or middleware in another namespace.
+Annotations under `argocd.argoproj.io/*` and `helm.sh/*` remain rejected.
 The bundle limit is 2 MiB and 500 resources.
 Automatic synchronization and pruning remain disabled for managed Applications.
 ArgoCD must reach and trust the stable HTTPS `DURPDEPLOY_URL`.

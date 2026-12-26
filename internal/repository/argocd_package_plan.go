@@ -20,27 +20,28 @@ import (
 
 // swagger:model ArgoPackagePlan
 type ArgoPackagePlan struct {
-	Action              string              `json:"action"`
-	AppProjectToCreate  string              `json:"app_project_to_create,omitempty"`
-	AppProjectToUpdate  string              `json:"app_project_to_update,omitempty"`
-	PreviousDestination *argocd.Destination `json:"previous_destination,omitempty"`
-	ID                  string              `json:"id"`
-	ReleaseID           int64               `json:"release_id"`
-	Fingerprint         string              `json:"fingerprint"`
-	ConnectionRevision  int64               `json:"connection_revision"`
-	EnvironmentID       int64               `json:"environment_id"`
-	EnvironmentName     string              `json:"environment_name"`
-	PackageVersion      string              `json:"package_version"`
-	PackageSHA256       string              `json:"package_sha256"`
-	ManifestSHA256      string              `json:"manifest_sha256"`
-	ChartSHA256         string              `json:"chart_sha256"`
-	SourceVersion       string              `json:"source_version"`
-	GitRepositoryURL    string              `json:"git_repository_url,omitempty"`
-	GitCommitSHA        string              `json:"git_commit_sha,omitempty"`
-	Destination         argocd.Destination  `json:"destination"`
-	CreateNamespace     bool                `json:"create_namespace"`
-	Warnings            []string            `json:"warnings,omitempty"`
-	Resources           []argocd.Resource   `json:"resources"`
+	Action                  string              `json:"action"`
+	AppProjectToCreate      string              `json:"app_project_to_create,omitempty"`
+	AppProjectToUpdate      string              `json:"app_project_to_update,omitempty"`
+	AppProjectResourceKinds []string            `json:"app_project_resource_kinds,omitempty"`
+	PreviousDestination     *argocd.Destination `json:"previous_destination,omitempty"`
+	ID                      string              `json:"id"`
+	ReleaseID               int64               `json:"release_id"`
+	Fingerprint             string              `json:"fingerprint"`
+	ConnectionRevision      int64               `json:"connection_revision"`
+	EnvironmentID           int64               `json:"environment_id"`
+	EnvironmentName         string              `json:"environment_name"`
+	PackageVersion          string              `json:"package_version"`
+	PackageSHA256           string              `json:"package_sha256"`
+	ManifestSHA256          string              `json:"manifest_sha256"`
+	ChartSHA256             string              `json:"chart_sha256"`
+	SourceVersion           string              `json:"source_version"`
+	GitRepositoryURL        string              `json:"git_repository_url,omitempty"`
+	GitCommitSHA            string              `json:"git_commit_sha,omitempty"`
+	Destination             argocd.Destination  `json:"destination"`
+	CreateNamespace         bool                `json:"create_namespace"`
+	Warnings                []string            `json:"warnings,omitempty"`
+	Resources               []argocd.Resource   `json:"resources"`
 }
 
 // FrozenGitManifestPaths stores the per-environment manifest_path selection
@@ -912,6 +913,7 @@ func describeArgoPackagePlan(
 	result.Destination = definition.Destination
 	result.AppProjectToCreate = definition.AppProjectName()
 	result.AppProjectToUpdate = definition.AppProjectUpdateName()
+	result.AppProjectResourceKinds = definition.AppProjectUpdateResourceKinds()
 	result.CreateNamespace = definition.NamespaceServer != ""
 	result.Warnings = definition.Warnings
 	return result, nil

@@ -6,6 +6,7 @@ import (
 	"durpdeploy/views/layouts"
 	"fmt"
 	"strconv"
+	"strings"
 )
 
 templ ArgoPackageForm(project db.Project, settings repository.ArgoPackageSettings, environments []db.Environment, instances []repository.ArgoInstanceGrant, setup ProjectArgoTargetSetup, hasPackage bool, zipSetupHref string, message string, currentPath string) {
@@ -284,6 +285,9 @@ templ ArgoPackageReviewContent(project db.Project, settings repository.ArgoPacka
 			if plan.AppProjectToUpdate != "" {
 				<div class="col-span-2"><dt class="text-sm opacity-70">AppProject to update</dt><dd class="font-semibold break-words">{ plan.AppProjectToUpdate }</dd></div>
 				<div class="col-span-2"><dt class="text-sm opacity-70">Helm source</dt><dd class="wrap-anywhere">{ settings.SourceURL }</dd></div>
+				if len(plan.AppProjectResourceKinds) > 0 {
+					<div class="col-span-2"><dt class="text-sm opacity-70">Added resource kinds</dt><dd class="break-words">{ strings.Join(plan.AppProjectResourceKinds, ", ") }</dd></div>
+				}
 			}
 		</dl>
 		@ArgoPrerequisiteWarnings(plan.Warnings)
