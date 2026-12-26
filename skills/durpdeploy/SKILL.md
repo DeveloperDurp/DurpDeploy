@@ -716,6 +716,20 @@ Send an unrestricted global bearer token and JSON fields `theme` (`mocha` or `li
 All roles can update their own display preferences.
 Project-scoped tokens and tokens with a permission ceiling receive `403`.
 
+Global administrators can manage display preferences and API tokens for other non-admin users (`viewer`, `deployer`, `maintainer`).
+Use an unrestricted global administrator bearer token with no project scope and no permission ceiling.
+Self-target and `admin`-target requests return `403`.
+
+- `GET /api/v1/admin/users/{id}/preferences` reads a non-admin user's `theme` and `ui_density`.
+- `PUT /api/v1/admin/users/{id}/preferences` updates a non-admin user's `theme` and `ui_density`.
+- `GET /api/v1/admin/users/{id}/tokens` lists a non-admin user's API tokens with pagination.
+- `POST /api/v1/admin/users/{id}/tokens` creates an API token bounded by the target user's current permissions.
+- `PATCH /api/v1/admin/users/{id}/tokens/{tokenId}` replaces the scope, role ceiling, expiration, or targets of a token owned by that user.
+- `DELETE /api/v1/admin/users/{id}/tokens/{tokenId}` revokes a token owned by that user.
+
+Updating or revoking a token that does not belong to `{id}` returns `404`.
+Token grants that exceed the target user's permissions return `422`.
+
 Use `POST /api/v1/users/me/password` to change your own local password.
 Send an unrestricted global bearer token and these JSON fields:
 `current_password`, `new_password`, and `password_confirmation`.

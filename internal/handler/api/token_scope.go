@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 
 	"durpdeploy/internal/audit"
 	"durpdeploy/internal/auth"
+	"durpdeploy/internal/db"
 	"durpdeploy/internal/repository"
 	"durpdeploy/internal/roles"
 
@@ -168,11 +170,63 @@ func (h *APITokenHandler) UpdateScope(w http.ResponseWriter, r *http.Request) {
 		RespondError(w, http.StatusUnauthorized, "unauthenticated")
 		return
 	}
-	id := chi.URLParam(r, "id")
-	row, err := h.repo.Queries.GetApiTokenByID(r.Context(), id)
-	if err != nil || row.UserID != user.ID {
-		RespondError(w, http.StatusNotFound, "not found")
+	h.updateScopeForUser(w, r, *user, chi.URLParam(r, "id"), false)
+}
+
+// swagger:route PATCH /admin/users/{id}/tokens/{tokenId} admin-users adminUpdateUserTokenScope
+//
+// Replace scope, role, and targets for a non-admin user's token (admin only).
+//
+//	Consumes:
+//	- application/json
+//
+//	Produces:
+//	- application/json
+//
+//	Security:
+//	  bearer:
+//
+//	Responses:
+//	  200: body:TokenScopeResponse
+//	  400: body:BadRequestError
+//	  401: body:UnauthorizedError
+//	  403: body:ForbiddenError
+//	  404: body:NotFoundError
+//	  422: body:ValidationError
+//	  500: body:ServerError
+func (h *APITokenHandler) UpdateAdminUserTokenScope(
+	w http.ResponseWriter, r *http.Request,
+) {
+	target, ok := loadAdminTargetUser(w, r, h.repo)
+	if !ok {
 		return
+	}
+	h.updateScopeForUser(w, r, target, chi.URLParam(r, "tokenId"), true)
+}
+
+func isTokenScopeErr(err error) bool {
+	return errors.Is(err, repository.ErrTokenScope) ||
+		errors.Is(err, repository.ErrTokenRoleCeiling) ||
+		errors.Is(err, repository.ErrTokenProjectsRequired) ||
+		errors.Is(err, repository.ErrTokenExpiryRequired) ||
+		errors.Is(err, repository.ErrTokenExpiryPast) ||
+		errors.Is(err, repository.ErrTokenExecuteTargetRequired) ||
+		errors.Is(err, repository.ErrTokenRunbookGrantsRequired)
+}
+
+func (h *APITokenHandler) updateScopeForUser(
+	w http.ResponseWriter,
+	r *http.Request,
+	target db.User,
+	id string,
+	adminTarget bool,
+) {
+	if !adminTarget {
+		row, err := h.repo.Queries.GetApiTokenByID(r.Context(), id)
+		if err != nil || row.UserID != target.ID {
+			RespondError(w, http.StatusNotFound, "not found")
+			return
+		}
 	}
 	var raw struct {
 		Scope      string                         `json:"scope"`
@@ -205,7 +259,49 @@ func (h *APITokenHandler) UpdateScope(w http.ResponseWriter, r *http.Request) {
 	} else if request.Scope == repository.TokenScopeExecute {
 		request.PreserveExpiresAt = true
 	}
-	grant, err := h.repo.ValidateTokenScope(r.Context(), *user, request)
+	if adminTarget {
+		actor := auth.UserFromContext(r.Context())
+		if actor == nil {
+			RespondError(w, http.StatusUnauthorized, "unauthenticated")
+			return
+		}
+		if request.Scope == "" {
+			RespondError(
+				w,
+				http.StatusUnprocessableEntity,
+				"provide an explicit valid scope, role, and accessible projects",
+			)
+			return
+		}
+		previous, grant, err := h.repo.ReplaceAdminTokenScope(
+			r.Context(), *actor, target.ID, id, request,
+		)
+		if err != nil {
+			if errors.Is(err, repository.ErrAdminTargetForbidden) ||
+				errors.Is(err, sql.ErrNoRows) {
+				writeAdminTargetAPIError(w, err, "could not update scope")
+				return
+			}
+			if isTokenScopeErr(err) {
+				writeTokenScopeError(w, err)
+				return
+			}
+			RespondError(
+				w,
+				http.StatusInternalServerError,
+				"could not update scope",
+			)
+			return
+		}
+		if grant.PreserveExpiresAt {
+			grant.ExpiresAt = previous.ExpiresAt
+		}
+		audit.SetTargetUser(r, target.ID)
+		audit.SetTokenChange(r, id, grant, &previous)
+		RespondJSON(w, http.StatusOK, grant)
+		return
+	}
+	grant, err := h.repo.ValidateTokenScope(r.Context(), target, request)
 	if err != nil || request.Scope == "" {
 		if request.Scope != "" {
 			writeTokenScopeError(w, err)

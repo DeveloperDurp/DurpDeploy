@@ -61,6 +61,73 @@ func TestSwagger_SearchQueryOnListEndpoints(t *testing.T) {
 	}
 }
 
+func TestSwagger_AdminUserPreferencesAndTokens(t *testing.T) {
+	raw, err := swagger.ReadSpec()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Paths map[string]map[string]struct {
+			Parameters []struct {
+				Name string
+				In   string
+			}
+			Responses map[string]struct {
+				Schema struct {
+					Ref string `json:"$ref"`
+				}
+			}
+		}
+		Definitions map[string]struct {
+			Type       string
+			Properties map[string]json.RawMessage
+		}
+	}
+	if err := json.Unmarshal([]byte(raw), &doc); err != nil {
+		t.Fatal(err)
+	}
+	for path, methods := range map[string][]string{
+		"/admin/users/{id}/preferences":      {"get", "put"},
+		"/admin/users/{id}/tokens":           {"get", "post"},
+		"/admin/users/{id}/tokens/{tokenId}": {"patch", "delete"},
+	} {
+		for _, method := range methods {
+			if _, ok := doc.Paths[path][method]; !ok {
+				t.Errorf("missing swagger operation %s %s", method, path)
+			}
+		}
+	}
+	listOp := doc.Paths["/admin/users/{id}/tokens"]["get"]
+	if got := listOp.Responses["200"].Schema.Ref; got != "#/definitions/TokenPageResponse" {
+		t.Fatalf("list 200 schema = %q, want TokenPageResponse", got)
+	}
+	wantParams := map[string]bool{"limit": false, "offset": false}
+	for _, p := range listOp.Parameters {
+		if p.In == "query" {
+			if _, ok := wantParams[p.Name]; ok {
+				wantParams[p.Name] = true
+			}
+		}
+	}
+	for name, seen := range wantParams {
+		if !seen {
+			t.Errorf(
+				"missing query param %q on GET /admin/users/{id}/tokens",
+				name,
+			)
+		}
+	}
+	pageDef, ok := doc.Definitions["TokenPageResponse"]
+	if !ok || pageDef.Type != "object" {
+		t.Fatalf("TokenPageResponse missing or not object: %+v", pageDef)
+	}
+	for _, prop := range []string{"items", "total", "limit", "offset"} {
+		if _, ok := pageDef.Properties[prop]; !ok {
+			t.Errorf("TokenPageResponse missing property %q", prop)
+		}
+	}
+}
+
 func TestSwagger_UIRenders(t *testing.T) {
 	h := NewSwaggerHandler()
 

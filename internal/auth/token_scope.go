@@ -191,6 +191,17 @@ func TokenScopeMiddleware() func(http.Handler) http.Handler {
 				return
 			}
 			if token != nil &&
+				(token.Scope != repository.TokenScopeGlobal ||
+					token.Role != "") &&
+				isAdminUserSettingsPath(path) {
+				RenderJSONError(
+					w,
+					http.StatusForbidden,
+					"restricted tokens cannot manage user settings or tokens",
+				)
+				return
+			}
+			if token != nil &&
 				token.Role != "" && (tokenPath == "/tokens" ||
 				strings.HasPrefix(tokenPath, "/tokens/")) {
 				RenderJSONError(w, http.StatusForbidden,
@@ -240,4 +251,27 @@ func scopedTokenPathAllowed(method, path string) bool {
 		allowed = false
 	}
 	return allowed
+}
+
+func isAdminUserSettingsPath(path string) bool {
+	rest, ok := strings.CutPrefix(path, "/admin/users/")
+	if !ok {
+		return false
+	}
+	_, sub, ok := strings.Cut(rest, "/")
+	if !ok {
+		return false
+	}
+	sub = strings.TrimSuffix(sub, "/")
+	return sub == "preferences" ||
+		sub == "tokens" ||
+		strings.HasPrefix(sub, "tokens/")
+}
+
+// ValidateAdminTargetUser reports whether actor may manage preferences or API
+// tokens for target. Administrators may target only other non-admin users.
+func ValidateAdminTargetUser(actor, target db.User) bool {
+	return actor.Role == "admin" &&
+		target.ID != actor.ID &&
+		target.Role != "admin"
 }

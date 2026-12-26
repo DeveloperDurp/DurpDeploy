@@ -308,4 +308,12 @@ var actionMap = map[string]string{
 	"POST /settings/security/disable":                                      "mfa_disable",
 	"POST /admin/tokens/{id}/revoke":                                       "revoke_api_token",
 	"POST /admin/users/{id}/mfa-reset":                                     "mfa_admin_reset",
+	"POST /admin/users/{id}/preferences":                                   "update_admin_user_preferences",
+	"POST /admin/users/{id}/tokens":                                        "create_admin_user_token",
+	"POST /admin/users/{id}/tokens/{tokenId}/scope":                        "update_admin_user_token_scope",
+	"POST /admin/users/{id}/tokens/{tokenId}/revoke":                       "revoke_admin_user_token",
+	"PUT /api/v1/admin/users/{id}/preferences":                             "update_admin_user_preferences",
+	"POST /api/v1/admin/users/{id}/tokens":                                 "create_admin_user_token",
+	"PATCH /api/v1/admin/users/{id}/tokens/{tokenId}":                      "update_admin_user_token_scope",
+	"DELETE /api/v1/admin/users/{id}/tokens/{tokenId}":                     "revoke_admin_user_token",
 }

@@ -424,4 +424,7 @@ func addRequestStateDetails(
 	if state.rolloutProjectID > 0 {
 		details["project_id"] = state.rolloutProjectID
 	}
+	if state.targetUserID > 0 {
+		details["target_user_id"] = state.targetUserID
+	}
 }

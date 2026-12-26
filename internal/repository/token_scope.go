@@ -28,6 +28,35 @@ type TokenScope struct {
 var ErrTokenScope = errors.New("invalid token scope")
 var ErrTokenProjectsRequired = errors.New("select at least one project")
 var ErrTokenRoleCeiling = errors.New("token role exceeds owner permissions")
+var ErrAdminTargetForbidden = errors.New("forbidden target user")
+
+// LockAdminTargetUser acquires a row lock on targetID inside a transaction
+// and verifies that actor is an admin targeting a different non-admin user.
+func LockAdminTargetUser(
+	ctx context.Context,
+	q *db.Queries,
+	actor db.User,
+	targetID int64,
+) (db.User, error) {
+	if actor.Role != "admin" || targetID == actor.ID {
+		return db.User{}, ErrAdminTargetForbidden
+	}
+	affected, err := q.LockMFAUser(ctx, targetID)
+	if err != nil {
+		return db.User{}, err
+	}
+	if affected == 0 {
+		return db.User{}, sql.ErrNoRows
+	}
+	target, err := q.GetUserByID(ctx, targetID)
+	if err != nil {
+		return db.User{}, err
+	}
+	if target.Role == "admin" {
+		return db.User{}, ErrAdminTargetForbidden
+	}
+	return target, nil
+}
 
 // ValidateTokenMint checks new ceilings without changing stored-token edits.
 func (r *Repository) ValidateTokenMint(
@@ -35,8 +64,17 @@ func (r *Repository) ValidateTokenMint(
 ) (TokenScope, error) {
 	request.PreserveExpiresAt = false
 	grant, err := r.ValidateTokenScope(ctx, user, request)
-	if err != nil || grant.Role == "" {
+	if err != nil {
 		return grant, err
+	}
+	return r.checkTokenRoleCeiling(ctx, user, grant)
+}
+
+func (r *Repository) checkTokenRoleCeiling(
+	ctx context.Context, user db.User, grant TokenScope,
+) (TokenScope, error) {
+	if grant.Role == "" {
+		return grant, nil
 	}
 	if grant.Scope == TokenScopeGlobal {
 		if !roles.AtLeast(user.Role, grant.Role) {
@@ -69,6 +107,107 @@ func (r *Repository) ValidateTokenMint(
 		}
 	}
 	return grant, nil
+}
+
+// ReplaceAdminTokenScope atomically locks the target non-admin user, checks
+// token ownership, validates scope and role ceilings against current target
+// permissions (preserving execute-token expiry), and updates the token scope.
+func (r *Repository) ReplaceAdminTokenScope(
+	ctx context.Context,
+	actor db.User,
+	targetID int64,
+	tokenID string,
+	request TokenScope,
+) (TokenScope, TokenScope, error) {
+	type result struct {
+		previous TokenScope
+		grant    TokenScope
+	}
+	for attempt := 0; ; attempt++ {
+		res, err := withSQLiteBusyRetryValue(
+			ctx,
+			func() (result, error) {
+				prev, grant, err := r.replaceAdminTokenScope(
+					ctx, actor, targetID, tokenID, request,
+				)
+				return result{previous: prev, grant: grant}, err
+			},
+		)
+		var conflict *pgconn.PgError
+		if attempt >= 2 || !errors.As(err, &conflict) ||
+			conflict.Code != "40001" {
+			return res.previous, res.grant, err
+		}
+		if !waitForRetryBackoff(ctx, attempt) {
+			return TokenScope{}, TokenScope{}, ctx.Err()
+		}
+	}
+}
+
+func (r *Repository) replaceAdminTokenScope(
+	ctx context.Context,
+	actor db.User,
+	targetID int64,
+	tokenID string,
+	request TokenScope,
+) (TokenScope, TokenScope, error) {
+	tx, err := r.DB.BeginTx(ctx, &sql.TxOptions{
+		Isolation: sql.LevelSerializable,
+	})
+	if err != nil {
+		return TokenScope{}, TokenScope{}, err
+	}
+	defer tx.Rollback() //nolint:errcheck // Commit closes successful edits.
+	q := r.Queries.WithTx(tx)
+	target, err := LockAdminTargetUser(ctx, q, actor, targetID)
+	if err != nil {
+		return TokenScope{}, TokenScope{}, err
+	}
+	row, err := q.GetApiTokenByID(ctx, tokenID)
+	if err != nil || row.UserID != target.ID {
+		return TokenScope{}, TokenScope{}, sql.ErrNoRows
+	}
+	txRepo := &Repository{DB: r.DB, Queries: q}
+	grant, err := txRepo.ValidateTokenScope(ctx, target, request)
+	if err != nil {
+		return TokenScope{}, grant, err
+	}
+	grant, err = txRepo.checkTokenRoleCeiling(ctx, target, grant)
+	if err != nil {
+		return TokenScope{}, grant, err
+	}
+	ids, err := q.ListApiTokenProjectIDs(ctx, tokenID)
+	if err != nil {
+		return TokenScope{}, grant, err
+	}
+	previous := TokenScope{
+		Scope:      row.Scope,
+		Role:       row.TokenRole,
+		ProjectIDs: ids,
+	}
+	if row.ExpiresAt.Valid {
+		v := row.ExpiresAt.Int64
+		previous.ExpiresAt = &v
+	}
+	if row.Scope == TokenScopeExecute {
+		prevPolicy, err := LoadTokenExecutePolicy(ctx, q, tokenID)
+		if err == nil {
+			previous.Execute = prevPolicy
+		} else if !errors.Is(err, ErrTokenScope) {
+			return TokenScope{}, grant, err
+		}
+	}
+	if grant.Scope == TokenScopeExecute && grant.PreserveExpiresAt {
+		if !row.ExpiresAt.Valid || row.ExpiresAt.Int64 <= time.Now().Unix() {
+			return previous, grant, errors.Join(
+				ErrTokenScope, ErrTokenExpiryRequired,
+			)
+		}
+	}
+	if err := SaveTokenScope(ctx, q, tokenID, grant); err != nil {
+		return previous, grant, err
+	}
+	return previous, grant, tx.Commit()
 }
 
 // ReplaceTokenScope returns the grants replaced by this committed edit.

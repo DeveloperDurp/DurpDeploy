@@ -3,6 +3,7 @@ package api
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 
@@ -162,6 +163,53 @@ func apiTokenFromAdminUserPaginatedRow(
 //	  422: body:ValidationError
 //	  500: body:ServerError
 func (h *APITokenHandler) CreateToken(w http.ResponseWriter, r *http.Request) {
+	user := auth.UserFromContext(r.Context())
+	if user == nil {
+		RespondError(w, http.StatusUnauthorized, "unauthenticated")
+		return
+	}
+	h.createTokenForUser(w, r, *user, *user, false)
+}
+
+// swagger:route POST /admin/users/{id}/tokens admin-users adminCreateUserToken
+//
+// Create an API token for a non-admin user (admin only).
+//
+//	Consumes:
+//	- application/json
+//
+//	Produces:
+//	- application/json
+//
+//	Security:
+//	  bearer:
+//
+//	Responses:
+//	  413: body:RequestEntityTooLargeError
+//	  201: body:CreateTokenResponse
+//	  400: body:BadRequestError
+//	  401: body:UnauthorizedError
+//	  403: body:ForbiddenError
+//	  404: body:NotFoundError
+//	  422: body:ValidationError
+//	  500: body:ServerError
+func (h *APITokenHandler) CreateAdminUserToken(
+	w http.ResponseWriter, r *http.Request,
+) {
+	target, ok := loadAdminTargetUser(w, r, h.repo)
+	if !ok {
+		return
+	}
+	actor := auth.UserFromContext(r.Context())
+	h.createTokenForUser(w, r, *actor, target, true)
+}
+
+func (h *APITokenHandler) createTokenForUser(
+	w http.ResponseWriter,
+	r *http.Request,
+	actor, target db.User,
+	adminTarget bool,
+) {
 	ctx := r.Context()
 
 	var req createTokenRequest
@@ -175,21 +223,18 @@ func (h *APITokenHandler) CreateToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	user := auth.UserFromContext(ctx)
-	if user == nil {
-		RespondError(w, http.StatusUnauthorized, "unauthenticated")
-		return
-	}
-
 	requested, err := req.tokenScope()
 	if err != nil {
 		RespondError(w, http.StatusUnprocessableEntity, "invalid token scope")
 		return
 	}
-	grant, err := h.repo.ValidateTokenMint(ctx, *user, requested)
-	if err != nil {
-		writeTokenScopeError(w, err)
-		return
+	var grant repository.TokenScope
+	if !adminTarget {
+		grant, err = h.repo.ValidateTokenMint(ctx, target, requested)
+		if err != nil {
+			writeTokenScopeError(w, err)
+			return
+		}
 	}
 	full, prefix, hash, err := auth.MintApiToken()
 	if err != nil {
@@ -204,13 +249,28 @@ func (h *APITokenHandler) CreateToken(w http.ResponseWriter, r *http.Request) {
 	id := uuid.NewString()
 	var row db.ApiToken
 	err = h.repo.WithTx(ctx, func(q *db.Queries) error {
+		owner := target
+		if adminTarget {
+			var lockErr error
+			owner, lockErr = repository.LockAdminTargetUser(
+				ctx, q, actor, target.ID,
+			)
+			if lockErr != nil {
+				return lockErr
+			}
+			txRepo := &repository.Repository{DB: h.repo.DB, Queries: q}
+			grant, lockErr = txRepo.ValidateTokenMint(ctx, owner, requested)
+			if lockErr != nil {
+				return lockErr
+			}
+		}
 		var err error
 		row, err = repository.CreateTokenWithScope(
 			ctx,
 			q,
 			db.CreateApiTokenParams{
 				ID:          id,
-				UserID:      user.ID,
+				UserID:      owner.ID,
 				Name:        name,
 				TokenPrefix: prefix,
 				TokenHash:   hash,
@@ -221,6 +281,15 @@ func (h *APITokenHandler) CreateToken(w http.ResponseWriter, r *http.Request) {
 		return err
 	})
 	if err != nil {
+		if errors.Is(err, repository.ErrAdminTargetForbidden) ||
+			errors.Is(err, sql.ErrNoRows) {
+			writeAdminTargetAPIError(w, err, "could not create token")
+			return
+		}
+		if isTokenScopeErr(err) {
+			writeTokenScopeError(w, err)
+			return
+		}
 		RespondError(
 			w,
 			http.StatusInternalServerError,
@@ -229,6 +298,9 @@ func (h *APITokenHandler) CreateToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if adminTarget {
+		audit.SetTargetUser(r, target.ID)
+	}
 	audit.SetTokenChange(r, id, grant, nil)
 	RespondJSON(w, http.StatusCreated, createTokenResponse{
 		ID:         full,
@@ -323,17 +395,80 @@ func (h *APITokenHandler) ListTokens(w http.ResponseWriter, r *http.Request) {
 //	  404: body:NotFoundError
 //	  500: body:ServerError
 func (h *APITokenHandler) RevokeToken(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-
-	user := auth.UserFromContext(ctx)
+	user := auth.UserFromContext(r.Context())
 	if user == nil {
 		RespondError(w, http.StatusUnauthorized, "unauthenticated")
 		return
 	}
+	h.revokeTokenForUser(w, r, *user, chi.URLParam(r, "id"), false)
+}
 
-	id := chi.URLParam(r, "id")
+// swagger:route DELETE /admin/users/{id}/tokens/{tokenId} admin-users adminRevokeUserToken
+//
+// Revoke an API token owned by a non-admin user (admin only).
+//
+//	Security:
+//	  bearer:
+//
+//	Responses:
+//	  400: body:BadRequestError
+//	  413: body:RequestEntityTooLargeError
+//	  204: body:EmptyResponse
+//	  401: body:UnauthorizedError
+//	  403: body:ForbiddenError
+//	  404: body:NotFoundError
+//	  500: body:ServerError
+func (h *APITokenHandler) RevokeAdminUserToken(
+	w http.ResponseWriter, r *http.Request,
+) {
+	target, ok := loadAdminTargetUser(w, r, h.repo)
+	if !ok {
+		return
+	}
+	h.revokeTokenForUser(w, r, target, chi.URLParam(r, "tokenId"), true)
+}
+
+func (h *APITokenHandler) revokeTokenForUser(
+	w http.ResponseWriter,
+	r *http.Request,
+	target db.User,
+	id string,
+	adminTarget bool,
+) {
+	ctx := r.Context()
+	if adminTarget {
+		actor := auth.UserFromContext(ctx)
+		if actor == nil {
+			RespondError(w, http.StatusUnauthorized, "unauthenticated")
+			return
+		}
+		var row db.GetApiTokenByIDRow
+		err := h.repo.WithTx(ctx, func(q *db.Queries) error {
+			locked, err := repository.LockAdminTargetUser(
+				ctx, q, *actor, target.ID,
+			)
+			if err != nil {
+				return err
+			}
+			row, err = q.GetApiTokenByID(ctx, id)
+			if err != nil || row.UserID != locked.ID {
+				return sql.ErrNoRows
+			}
+			return q.RevokeApiToken(ctx, id)
+		})
+		if err != nil {
+			writeAdminTargetAPIError(w, err, "could not revoke token")
+			return
+		}
+		audit.SetTargetUser(r, target.ID)
+		audit.SetTokenChange(r, id, repository.TokenScope{
+			Scope: row.Scope, Role: row.TokenRole,
+		}, nil)
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	row, err := h.repo.Queries.GetApiTokenByID(ctx, id)
-	if err != nil || row.UserID != user.ID {
+	if err != nil || row.UserID != target.ID {
 		RespondError(w, http.StatusNotFound, "not found")
 		return
 	}
@@ -350,6 +485,73 @@ func (h *APITokenHandler) RevokeToken(w http.ResponseWriter, r *http.Request) {
 	audit.SetTokenChange(r, id, repository.TokenScope{Scope: row.Scope,
 		Role: row.TokenRole}, nil)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// swagger:route GET /admin/users/{id}/tokens admin-users adminListUserTokens
+//
+// List API tokens for a non-admin user (admin only).
+//
+//	Produces:
+//	- application/json
+//
+//	Security:
+//	  bearer:
+//
+//	Responses:
+//	  200: body:TokenPageResponse
+//	  400: body:BadRequestError
+//	  401: body:UnauthorizedError
+//	  403: body:ForbiddenError
+//	  404: body:NotFoundError
+//	  500: body:ServerError
+func (h *APITokenHandler) ListAdminUserTokens(
+	w http.ResponseWriter, r *http.Request,
+) {
+	target, ok := loadAdminTargetUser(w, r, h.repo)
+	if !ok {
+		return
+	}
+	limit, offset, ok := parsePagination(w, r)
+	if !ok {
+		return
+	}
+	ctx := r.Context()
+	rows, err := h.repo.Queries.ListAllApiTokensByUserPaginated(
+		ctx,
+		db.ListAllApiTokensByUserPaginatedParams{
+			UserID: target.ID,
+			Limit:  limit,
+			Offset: offset,
+		},
+	)
+	if err != nil {
+		RespondError(w, http.StatusInternalServerError, tokenListErrorMessage)
+		return
+	}
+	total, err := h.repo.Queries.CountAllApiTokensByUser(ctx, target.ID)
+	if err != nil {
+		RespondError(w, http.StatusInternalServerError, tokenListErrorMessage)
+		return
+	}
+	resp := make([]tokenResponse, 0, len(rows))
+	for _, row := range rows {
+		resp = append(resp, apiTokenFromAdminUserPaginatedRow(row))
+	}
+	items, err := h.tokenItems(ctx, resp)
+	if err != nil {
+		RespondError(
+			w,
+			http.StatusInternalServerError,
+			"could not load token scopes",
+		)
+		return
+	}
+	RespondJSON(w, http.StatusOK, PaginatedResponse{
+		Items:  items,
+		Total:  total,
+		Limit:  limit,
+		Offset: offset,
+	})
 }
 
 // swagger:route GET /admin/tokens admin-tokens listAllTokens

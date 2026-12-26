@@ -92,8 +92,8 @@
   {
     "rule": "G101",
     "file": "internal/audit/routes.go",
-    "line": "6-311",
-    "source_sha256": "238fd0a48ebea329e4e4d6b6d774dc14384e75933ecfc91243e5b46699838bd3",
+    "line": "6-319",
+    "source_sha256": "51f3a8c9f2af41061e29c8bd98d70c7a75ea5478133eb6caf3c5b198933090c7",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "Cookie name or audit action/route metadata, not a credential value. Evidence: passkey binding readers/setters or internal/audit/audit.go consumers."

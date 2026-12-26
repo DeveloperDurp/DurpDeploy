@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"durpdeploy/internal/audit"
 	"durpdeploy/internal/auth"
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/repository"
@@ -413,6 +414,8 @@ func (h *UserHandler) GetCurrentUser(w http.ResponseWriter, r *http.Request) {
 //	  401: body:UnauthorizedError
 //	  403: body:ForbiddenError
 //	  500: body:ServerError
+//
+// GetCurrentUserPreferences returns display preferences for the caller.
 func (h *UserHandler) GetCurrentUserPreferences(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -425,6 +428,37 @@ func (h *UserHandler) GetCurrentUserPreferences(
 	RespondJSON(w, http.StatusOK, repository.UserPreferences{
 		Theme:     repository.NormalizeTheme(user.Theme),
 		UIDensity: repository.NormalizeUIDensity(user.UiDensity),
+	})
+}
+
+// swagger:route GET /admin/users/{id}/preferences admin-users adminGetUserPreferences
+//
+// Get display preferences for a non-admin user (admin only).
+//
+//	Produces:
+//	- application/json
+//
+//	Security:
+//	  bearer:
+//
+//	Responses:
+//	  200: body:UserPreferences
+//	  400: body:BadRequestError
+//	  401: body:UnauthorizedError
+//	  403: body:ForbiddenError
+//	  404: body:NotFoundError
+//	  500: body:ServerError
+func (h *UserHandler) GetAdminUserPreferences(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	target, ok := loadAdminTargetUser(w, r, h.repo)
+	if !ok {
+		return
+	}
+	RespondJSON(w, http.StatusOK, repository.UserPreferences{
+		Theme:     repository.NormalizeTheme(target.Theme),
+		UIDensity: repository.NormalizeUIDensity(target.UiDensity),
 	})
 }
 
@@ -459,6 +493,48 @@ func (h *UserHandler) UpdateCurrentUserPreferences(
 		RespondError(w, http.StatusUnauthorized, "Not authenticated")
 		return
 	}
+	h.updateUserPreferences(w, r, *user, false)
+}
+
+// swagger:route PUT /admin/users/{id}/preferences admin-users adminUpdateUserPreferences
+//
+// Update display preferences for a non-admin user (admin only).
+//
+//	Consumes:
+//	- application/json
+//
+//	Produces:
+//	- application/json
+//
+//	Security:
+//	  bearer:
+//
+//	Responses:
+//	  413: body:RequestEntityTooLargeError
+//	  200: body:UserPreferences
+//	  400: body:BadRequestError
+//	  401: body:UnauthorizedError
+//	  403: body:ForbiddenError
+//	  404: body:NotFoundError
+//	  422: body:ValidationError
+//	  500: body:ServerError
+func (h *UserHandler) UpdateAdminUserPreferences(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	target, ok := loadAdminTargetUser(w, r, h.repo)
+	if !ok {
+		return
+	}
+	h.updateUserPreferences(w, r, target, true)
+}
+
+func (h *UserHandler) updateUserPreferences(
+	w http.ResponseWriter,
+	r *http.Request,
+	target db.User,
+	adminTarget bool,
+) {
 	var req userPreferencesRequest
 	if !readJSONBool(w, r, &req) {
 		return
@@ -488,24 +564,112 @@ func (h *UserHandler) UpdateCurrentUserPreferences(
 		}
 		densityParam = sql.NullString{String: density, Valid: true}
 	}
-	updated, err := h.repo.Queries.UpdateUserPreferences(
-		r.Context(),
-		db.UpdateUserPreferencesParams{
-			Theme:     themeParam,
-			UiDensity: densityParam,
-			ID:        user.ID,
-		},
-	)
-	if err != nil {
-		RespondError(
-			w,
-			http.StatusInternalServerError,
-			"could not save preferences",
+	var updated db.UpdateUserPreferencesRow
+	if adminTarget {
+		actor := auth.UserFromContext(r.Context())
+		if actor == nil {
+			RespondError(w, http.StatusUnauthorized, "Not authenticated")
+			return
+		}
+		err := h.repo.WithTx(r.Context(), func(q *db.Queries) error {
+			locked, err := repository.LockAdminTargetUser(
+				r.Context(), q, *actor, target.ID,
+			)
+			if err != nil {
+				return err
+			}
+			updated, err = q.UpdateUserPreferences(
+				r.Context(),
+				db.UpdateUserPreferencesParams{
+					Theme:     themeParam,
+					UiDensity: densityParam,
+					ID:        locked.ID,
+				},
+			)
+			return err
+		})
+		if err != nil {
+			writeAdminTargetAPIError(w, err, "could not save preferences")
+			return
+		}
+		audit.SetTargetUser(r, target.ID)
+	} else {
+		var err error
+		updated, err = h.repo.Queries.UpdateUserPreferences(
+			r.Context(),
+			db.UpdateUserPreferencesParams{
+				Theme:     themeParam,
+				UiDensity: densityParam,
+				ID:        target.ID,
+			},
 		)
-		return
+		if err != nil {
+			RespondError(
+				w,
+				http.StatusInternalServerError,
+				"could not save preferences",
+			)
+			return
+		}
 	}
 	RespondJSON(w, http.StatusOK, repository.UserPreferences{
 		Theme:     repository.NormalizeTheme(updated.Theme),
 		UIDensity: repository.NormalizeUIDensity(updated.UiDensity),
 	})
+}
+
+func writeAdminTargetAPIError(
+	w http.ResponseWriter, err error, fallback string,
+) {
+	switch {
+	case errors.Is(err, repository.ErrAdminTargetForbidden):
+		RespondError(w, http.StatusForbidden, "forbidden")
+	case errors.Is(err, sql.ErrNoRows):
+		RespondError(w, http.StatusNotFound, "not found")
+	default:
+		RespondError(w, http.StatusInternalServerError, fallback)
+	}
+}
+
+func loadAdminTargetUser(
+	w http.ResponseWriter,
+	r *http.Request,
+	repo *repository.Repository,
+) (db.User, bool) {
+	actor := auth.UserFromContext(r.Context())
+	if actor == nil {
+		RespondError(w, http.StatusUnauthorized, "Not authenticated")
+		return db.User{}, false
+	}
+	token := auth.TokenFromContext(r.Context())
+	if token != nil &&
+		(token.Scope != repository.TokenScopeGlobal || token.Role != "") {
+		RespondError(
+			w,
+			http.StatusForbidden,
+			"restricted tokens cannot manage user settings or tokens",
+		)
+		return db.User{}, false
+	}
+	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if err != nil {
+		RespondError(w, http.StatusBadRequest, invalidUserIDMessage)
+		return db.User{}, false
+	}
+	target, err := repo.Queries.GetUserByID(r.Context(), id)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			RespondError(w, http.StatusNotFound, "User not found")
+			return db.User{}, false
+		}
+		RespondError(
+			w, http.StatusInternalServerError, "could not load user",
+		)
+		return db.User{}, false
+	}
+	if !auth.ValidateAdminTargetUser(*actor, target) {
+		RespondError(w, http.StatusForbidden, "forbidden")
+		return db.User{}, false
+	}
+	return target, true
 }

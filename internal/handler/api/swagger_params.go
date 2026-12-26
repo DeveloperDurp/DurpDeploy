@@ -13,7 +13,7 @@ type deleteVariableResetParam struct {
 }
 
 // ID path parameter. Linked to every operation whose path contains an {id} segment.
-// swagger:parameters addLifecycleStage addMember adminDeleteUser adminGetUser adminUpdateUser approveDeployment cancelDeployment cancelRollout createDeployment createRelease createRollout createSchedule createStep createVariable deleteEnvironment deleteLifecycle deleteLifecycleStage deleteProject deleteRelease deleteSchedule deleteStep deleteTemplate deleteVariable deploymentEvents exportLogs getDeployment getDeploymentStatus getEnvironment getLifecycle getLog getProject getProjectNotifications getRelease getReleaseDeploymentTargets getRollout getSchedule getStep getTemplate getTemplateHistory getVariable listDeploymentLogs listDeployments listMembers listReleases listRollouts listSchedules listSteps listVariables pauseRollout redeployDeployment redeployRollout refreshRelease removeMember reorderLifecycleStages reorderSteps resumeRollout retryDeployment revokeAnyToken revokeToken saveLifecycle streamLogs templatesPicker toggleSchedule updateEnvironment updateLifecycleStage updateMemberRole updateProject updateProjectNotifications updateSchedule updateStep updateTemplate updateVariable listRunbooks createRunbook getRunbook deleteRunbook saveRunbookVersion getRunbookVersion executeRunbook listRunbookExecutions getRunbookExecution listRunbookLogs streamRunbookLogs cancelRunbookExecution approveRunbookExecution retryRunbookExecution listRunbookSchedules createRunbookSchedule disableRunbookSchedule getDeploymentVerification previewRollback rollbackDeployment
+// swagger:parameters addLifecycleStage addMember adminCreateUserToken adminDeleteUser adminGetUser adminGetUserPreferences adminListUserTokens adminRevokeUserToken adminUpdateUser adminUpdateUserPreferences adminUpdateUserTokenScope approveDeployment cancelDeployment cancelRollout createDeployment createRelease createRollout createSchedule createStep createVariable deleteEnvironment deleteLifecycle deleteLifecycleStage deleteProject deleteRelease deleteSchedule deleteStep deleteTemplate deleteVariable deploymentEvents exportLogs getDeployment getDeploymentStatus getEnvironment getLifecycle getLog getProject getProjectNotifications getRelease getReleaseDeploymentTargets getRollout getSchedule getStep getTemplate getTemplateHistory getVariable listDeploymentLogs listDeployments listMembers listReleases listRollouts listSchedules listSteps listVariables pauseRollout redeployDeployment redeployRollout refreshRelease removeMember reorderLifecycleStages reorderSteps resumeRollout retryDeployment revokeAnyToken revokeToken saveLifecycle streamLogs templatesPicker toggleSchedule updateEnvironment updateLifecycleStage updateMemberRole updateProject updateProjectNotifications updateSchedule updateStep updateTemplate updateVariable listRunbooks createRunbook getRunbook deleteRunbook saveRunbookVersion getRunbookVersion executeRunbook listRunbookExecutions getRunbookExecution listRunbookLogs streamRunbookLogs cancelRunbookExecution approveRunbookExecution retryRunbookExecution listRunbookSchedules createRunbookSchedule disableRunbookSchedule getDeploymentVerification previewRollback rollbackDeployment
 //
 //nolint:unused // Used by Swagger specification generation.
 type idPathParam struct {
@@ -427,7 +427,18 @@ type agentLabelBodyParam struct {
 	Body swaggerAgentLabelRequest `json:"body"`
 }
 
-// swagger:parameters createToken
+// swagger:parameters adminRevokeUserToken adminUpdateUserTokenScope
+//
+//nolint:unused // Used by Swagger specification generation.
+type adminUserTokenIDPathParam struct {
+	// The API token UUID.
+	//
+	// in: path
+	// required: true
+	TokenID string `json:"tokenId"`
+}
+
+// swagger:parameters createToken adminCreateUserToken
 //
 //nolint:unused // Used by Swagger specification generation.
 type createTokenBodyParam struct {
@@ -436,7 +447,7 @@ type createTokenBodyParam struct {
 	Body swaggerCreateTokenRequest `json:"body"`
 }
 
-// swagger:parameters updateTokenScope
+// swagger:parameters updateTokenScope adminUpdateUserTokenScope
 //
 //nolint:unused // Used by Swagger specification generation.
 type updateTokenScopeBodyParam struct {
@@ -532,7 +543,7 @@ type listAuditLogsQueryParam struct {
 	EntityType string `json:"entity_type"`
 }
 
-// swagger:parameters listTokens listAllTokens
+// swagger:parameters listTokens listAllTokens adminListUserTokens
 //
 //nolint:unused // Used by Swagger specification generation.
 type listTokensQueryParam struct {

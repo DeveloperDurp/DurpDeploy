@@ -21,6 +21,15 @@ type TokenSettingsView struct {
 	Name            string
 	FormTokenID     string
 	MissingProjects bool
+	BasePath        string
+	TargetUser      *db.User
+}
+
+func (v TokenSettingsView) basePath() string {
+	if v.BasePath != "" {
+		return v.BasePath
+	}
+	return "/settings/tokens"
 }
 
 func (v TokenSettingsView) tokenForm(

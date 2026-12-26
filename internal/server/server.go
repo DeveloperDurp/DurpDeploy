@@ -864,6 +864,14 @@ func newRouter(
 				"/admin/users/{id}/mfa-reset",
 				authHandler.AdminMFAResetPost,
 			)
+			ar.Get(
+				"/admin/users/{id}/preferences",
+				profileH.GetAdminUserPreferences,
+			)
+			ar.Post(
+				"/admin/users/{id}/preferences",
+				profileH.UpdateAdminUserPreferences,
+			)
 
 			agh := handler.NewAccessGroupsHandler(repo)
 			ar.Get("/admin/access-groups", agh.ListGroups)
@@ -902,6 +910,22 @@ func newRouter(
 			webTokensH := handler.NewTokensHandler(repo)
 			ar.Get("/admin/tokens", webTokensH.AdminTokens)
 			ar.Post("/admin/tokens/{id}/revoke", webTokensH.AdminTokensRevoke)
+			ar.Get(
+				"/admin/users/{id}/tokens",
+				webTokensH.AdminUserTokens,
+			)
+			ar.Post(
+				"/admin/users/{id}/tokens",
+				webTokensH.AdminUserTokensPost,
+			)
+			ar.Post(
+				"/admin/users/{id}/tokens/{tokenId}/scope",
+				webTokensH.AdminUserTokensScope,
+			)
+			ar.Post(
+				"/admin/users/{id}/tokens/{tokenId}/revoke",
+				webTokensH.AdminUserTokensRevoke,
+			)
 		})
 	})
 
@@ -1026,6 +1050,30 @@ func newRouter(
 			aar.Get("/admin/users/{id}", usersH.GetUser)
 			aar.Put("/admin/users/{id}", usersH.UpdateUser)
 			aar.Delete("/admin/users/{id}", api.EmptyBody(usersH.DeleteUser))
+			aar.Get(
+				"/admin/users/{id}/preferences",
+				usersH.GetAdminUserPreferences,
+			)
+			aar.Put(
+				"/admin/users/{id}/preferences",
+				usersH.UpdateAdminUserPreferences,
+			)
+			aar.Get(
+				"/admin/users/{id}/tokens",
+				tokensH.ListAdminUserTokens,
+			)
+			aar.Post(
+				"/admin/users/{id}/tokens",
+				tokensH.CreateAdminUserToken,
+			)
+			aar.Patch(
+				"/admin/users/{id}/tokens/{tokenId}",
+				tokensH.UpdateAdminUserTokenScope,
+			)
+			aar.Delete(
+				"/admin/users/{id}/tokens/{tokenId}",
+				api.EmptyBody(tokensH.RevokeAdminUserToken),
+			)
 
 			apiAGH := api.NewAccessGroupHandler(repo)
 			aar.Get("/access-groups", apiAGH.ListGroups)

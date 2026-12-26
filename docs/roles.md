@@ -36,7 +36,8 @@ The public password-change API requires an unrestricted global token and the cur
 It rejects project-scoped tokens and tokens with a permission ceiling.
 These browser actions require the existing CSRF and reauthentication checks.
 Only Maintainers and administrators can manage their own API tokens.
-The server CLI can provision tokens for restricted users.
+Global administrators can manage preferences and API tokens for non-admin users, including Viewers and Deployers.
+The server CLI can also provision tokens for restricted users.
 
 ## Project memberships
 
@@ -225,6 +226,8 @@ An empty project selection never becomes global access.
 Deleting the last selected project makes the token unusable.
 
 Use the owner's authorized browser session or a legacy global token to edit grants.
+Global administrators can also manage preferences and API tokens for other non-admin users under `/admin/users/{id}` and `/api/v1/admin/users/{id}`.
+All tokens created or updated this way stay bounded by the target user's current permissions.
 Use an explicit `global` scope to remove project restrictions.
 
 ### Execute-only API tokens

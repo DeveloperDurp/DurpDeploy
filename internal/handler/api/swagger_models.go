@@ -408,7 +408,7 @@ type swaggerUserPreferences struct {
 	UIDensity string `json:"ui_density"`
 }
 
-// swagger:parameters updateCurrentUserPreferences
+// swagger:parameters updateCurrentUserPreferences adminUpdateUserPreferences
 //
 //nolint:unused // Used by Swagger specification generation.
 type swaggerUpdateCurrentUserPreferencesParams struct {
@@ -1154,6 +1154,17 @@ type swaggerDeploymentScheduleRequest struct {
 //
 //nolint:unused // Used by Swagger specification generation.
 type swaggerTokenListResponse []swaggerTokenResponse
+
+// TokenPageResponse is the paginated envelope for ListAdminUserTokens.
+// swagger:model TokenPageResponse
+//
+//nolint:unused // Used by Swagger specification generation.
+type swaggerTokenPageResponse struct {
+	Items  []swaggerTokenResponse `json:"items"`
+	Total  int64                  `json:"total"`
+	Limit  int64                  `json:"limit"`
+	Offset int64                  `json:"offset"`
+}
 
 // EnvironmentListResponse is a list of environments.
 // swagger:model EnvironmentListResponse

@@ -3,6 +3,7 @@ package handler
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -31,6 +32,14 @@ type TokensHandler struct {
 	repo *repository.Repository
 }
 
+type tokenPageContext struct {
+	target      db.User
+	actor       db.User
+	basePath    string
+	tokenID     string
+	adminTarget bool
+}
+
 // tokenFlashTTL bounds how long a minted plaintext token waits in the
 // flash table for its single display. The redirect is followed
 // immediately by the browser, so this only needs to tolerate a slow
@@ -41,18 +50,66 @@ func NewTokensHandler(repo *repository.Repository) *TokensHandler {
 	return &TokensHandler{repo: repo}
 }
 
+func (h *TokensHandler) selfTokenContext(
+	w http.ResponseWriter, r *http.Request,
+) (tokenPageContext, bool) {
+	user := auth.UserFromContext(r.Context())
+	if user == nil {
+		http.Error(w, "unauthenticated", http.StatusUnauthorized)
+		return tokenPageContext{}, false
+	}
+	return tokenPageContext{
+		target:   *user,
+		actor:    *user,
+		basePath: "/settings/tokens",
+		tokenID:  chi.URLParam(r, "id"),
+	}, true
+}
+
+func (h *TokensHandler) adminTokenContext(
+	w http.ResponseWriter, r *http.Request,
+) (tokenPageContext, bool) {
+	target, ok := loadAdminTargetUser(w, r, h.repo)
+	if !ok {
+		return tokenPageContext{}, false
+	}
+	actor := auth.UserFromContext(r.Context())
+	return tokenPageContext{
+		target:      target,
+		actor:       *actor,
+		basePath:    fmt.Sprintf("/admin/users/%d/tokens", target.ID),
+		tokenID:     chi.URLParam(r, "tokenId"),
+		adminTarget: true,
+	}, true
+}
+
 // MyTokens handles GET /settings/tokens. Renders the user's own
 // tokens plus a one-time banner showing a freshly-created token's
 // plaintext, consumed from the single-use flash record referenced by
 // the ?flash= query param set by MyTokensPost. The plaintext never
 // appears in any URL.
 func (h *TokensHandler) MyTokens(w http.ResponseWriter, r *http.Request) {
-	user := auth.UserFromContext(r.Context())
-	if user == nil {
-		http.Error(w, "unauthenticated", http.StatusUnauthorized)
+	tc, ok := h.selfTokenContext(w, r)
+	if !ok {
 		return
 	}
+	h.getTokens(w, r, tc)
+}
 
+// AdminUserTokens handles GET /admin/users/{id}/tokens.
+func (h *TokensHandler) AdminUserTokens(
+	w http.ResponseWriter, r *http.Request,
+) {
+	tc, ok := h.adminTokenContext(w, r)
+	if !ok {
+		return
+	}
+	h.getTokens(w, r, tc)
+}
+
+func (h *TokensHandler) getTokens(
+	w http.ResponseWriter, r *http.Request, tc tokenPageContext,
+) {
 	// The page can render a plaintext bearer credential: never cache
 	// it, and never leak it via Referrer on outbound navigation.
 	w.Header().Set("Cache-Control", "no-store")
@@ -61,7 +118,7 @@ func (h *TokensHandler) MyTokens(w http.ResponseWriter, r *http.Request) {
 	var err error
 	newToken, newName := "", ""
 	if flashID := r.URL.Query().Get("flash"); flashID != "" {
-		newToken, newName, err = h.consumeTokenFlash(r, flashID, user.ID)
+		newToken, newName, err = h.consumeTokenFlash(r, flashID, tc.actor.ID)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -70,7 +127,9 @@ func (h *TokensHandler) MyTokens(w http.ResponseWriter, r *http.Request) {
 		// renders the plain list — the token was already shown once.
 	}
 
-	h.renderTokenSettings(w, r, newToken, newName, "", http.StatusOK, false)
+	h.renderTokenSettings(
+		w, r, tc, newToken, newName, "", http.StatusOK, false,
+	)
 }
 
 // consumeTokenFlash atomically reads and deletes the flash record for
@@ -110,12 +169,27 @@ func (h *TokensHandler) consumeTokenFlash(
 // id>. The redirect carries no credential; the flash is consumed on
 // first display (see MyTokens) and expires if abandoned.
 func (h *TokensHandler) MyTokensPost(w http.ResponseWriter, r *http.Request) {
-	user := auth.UserFromContext(r.Context())
-	if user == nil {
-		http.Error(w, "unauthenticated", http.StatusUnauthorized)
+	tc, ok := h.selfTokenContext(w, r)
+	if !ok {
 		return
 	}
+	h.createToken(w, r, tc)
+}
 
+// AdminUserTokensPost handles POST /admin/users/{id}/tokens.
+func (h *TokensHandler) AdminUserTokensPost(
+	w http.ResponseWriter, r *http.Request,
+) {
+	tc, ok := h.adminTokenContext(w, r)
+	if !ok {
+		return
+	}
+	h.createToken(w, r, tc)
+}
+
+func (h *TokensHandler) createToken(
+	w http.ResponseWriter, r *http.Request, tc tokenPageContext,
+) {
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -123,19 +197,22 @@ func (h *TokensHandler) MyTokensPost(w http.ResponseWriter, r *http.Request) {
 
 	name := strings.TrimSpace(r.FormValue("name"))
 	if name == "" {
-		h.renderCreateError(w, r, "Name is required")
+		h.renderCreateError(w, r, tc, "Name is required")
 		return
 	}
 
 	request, err := tokenScopeForm(r)
 	if err != nil {
-		h.renderCreateError(w, r, "Select valid projects")
+		h.renderCreateError(w, r, tc, "Select valid projects")
 		return
 	}
-	grant, err := h.repo.ValidateTokenMint(r.Context(), *user, request)
-	if err != nil {
-		h.renderScopeError(w, r, err)
-		return
+	var grant repository.TokenScope
+	if !tc.adminTarget {
+		grant, err = h.repo.ValidateTokenMint(r.Context(), tc.target, request)
+		if err != nil {
+			h.renderScopeError(w, r, tc, err)
+			return
+		}
 	}
 	full, prefix, hash, err := auth.MintApiToken()
 	if err != nil {
@@ -157,12 +234,29 @@ func (h *TokensHandler) MyTokensPost(w http.ResponseWriter, r *http.Request) {
 	}
 	id := uuid.NewString()
 	err = h.repo.WithTx(r.Context(), func(q *db.Queries) error {
+		owner := tc.target
+		if tc.adminTarget {
+			var lockErr error
+			owner, lockErr = repository.LockAdminTargetUser(
+				r.Context(), q, tc.actor, tc.target.ID,
+			)
+			if lockErr != nil {
+				return lockErr
+			}
+			txRepo := &repository.Repository{DB: h.repo.DB, Queries: q}
+			grant, lockErr = txRepo.ValidateTokenMint(
+				r.Context(), owner, request,
+			)
+			if lockErr != nil {
+				return lockErr
+			}
+		}
 		if _, err := repository.CreateTokenWithScope(
 			r.Context(),
 			q,
 			db.CreateApiTokenParams{
 				ID:          id,
-				UserID:      user.ID,
+				UserID:      owner.ID,
 				Name:        name,
 				TokenPrefix: prefix,
 				TokenHash:   hash,
@@ -176,7 +270,7 @@ func (h *TokensHandler) MyTokensPost(w http.ResponseWriter, r *http.Request) {
 			r.Context(),
 			db.CreateTokenFlashSecretParams{
 				ID:         flashID,
-				UserID:     user.ID,
+				UserID:     tc.actor.ID,
 				SessionID:  sess.ID,
 				TokenValue: full,
 				TokenName:  name,
@@ -186,12 +280,24 @@ func (h *TokensHandler) MyTokensPost(w http.ResponseWriter, r *http.Request) {
 		return err
 	})
 	if err != nil {
+		if errors.Is(err, repository.ErrAdminTargetForbidden) ||
+			errors.Is(err, sql.ErrNoRows) {
+			writeAdminTargetError(w, err)
+			return
+		}
+		if isTokenScopeErr(err) {
+			h.renderScopeError(w, r, tc, err)
+			return
+		}
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 
+	if tc.adminTarget {
+		audit.SetTargetUser(r, tc.target.ID)
+	}
 	audit.SetTokenChange(r, id, grant, nil)
-	redirect := "/settings/tokens?flash=" + url.QueryEscape(flashID)
+	redirect := tc.basePath + "?flash=" + url.QueryEscape(flashID)
 	if r.Header.Get(hxRequestHeader) == "true" {
 		w.Header().Set(hxRedirectHeader, redirect)
 		w.WriteHeader(http.StatusOK)
@@ -211,10 +317,11 @@ func (h *TokensHandler) MyTokensPost(w http.ResponseWriter, r *http.Request) {
 func (h *TokensHandler) renderCreateError(
 	w http.ResponseWriter,
 	r *http.Request,
+	tc tokenPageContext,
 	msg string,
 ) {
-	h.renderTokenSettings(w, r, "", "", msg, http.StatusUnprocessableEntity,
-		false)
+	h.renderTokenSettings(w, r, tc, "", "", msg,
+		http.StatusUnprocessableEntity, false)
 }
 
 // MyTokensRevoke handles POST /settings/tokens/{id}/revoke. Revokes
@@ -222,20 +329,64 @@ func (h *TokensHandler) renderCreateError(
 // to the user (or is already revoked) is a 404 — we don't leak
 // existence to other users' token IDs.
 func (h *TokensHandler) MyTokensRevoke(w http.ResponseWriter, r *http.Request) {
-	user := auth.UserFromContext(r.Context())
-	if user == nil {
-		http.Error(w, "unauthenticated", http.StatusUnauthorized)
+	tc, ok := h.selfTokenContext(w, r)
+	if !ok {
 		return
 	}
+	h.revokeUserToken(w, r, tc)
+}
 
-	id := chi.URLParam(r, "id")
-	row, err := h.repo.Queries.GetApiTokenByID(r.Context(), id)
-	if err != nil || row.UserID != user.ID {
+// AdminUserTokensRevoke handles POST /admin/users/{id}/tokens/{tokenId}/revoke.
+func (h *TokensHandler) AdminUserTokensRevoke(
+	w http.ResponseWriter, r *http.Request,
+) {
+	tc, ok := h.adminTokenContext(w, r)
+	if !ok {
+		return
+	}
+	h.revokeUserToken(w, r, tc)
+}
+
+func (h *TokensHandler) revokeUserToken(
+	w http.ResponseWriter, r *http.Request, tc tokenPageContext,
+) {
+	if tc.adminTarget {
+		var row db.GetApiTokenByIDRow
+		err := h.repo.WithTx(r.Context(), func(q *db.Queries) error {
+			locked, err := repository.LockAdminTargetUser(
+				r.Context(), q, tc.actor, tc.target.ID,
+			)
+			if err != nil {
+				return err
+			}
+			row, err = q.GetApiTokenByID(r.Context(), tc.tokenID)
+			if err != nil || row.UserID != locked.ID {
+				return sql.ErrNoRows
+			}
+			return q.RevokeApiToken(r.Context(), tc.tokenID)
+		})
+		if err != nil {
+			writeAdminTargetError(w, err)
+			return
+		}
+		audit.SetTargetUser(r, tc.target.ID)
+		audit.SetTokenChange(r, tc.tokenID, repository.TokenScope{
+			Scope: row.Scope, Role: row.TokenRole,
+		}, nil)
+		if r.Header.Get(hxRequestHeader) == "true" {
+			w.Header().Set(hxRedirectHeader, tc.basePath)
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		http.Redirect(w, r, tc.basePath, http.StatusSeeOther)
+		return
+	}
+	row, err := h.repo.Queries.GetApiTokenByID(r.Context(), tc.tokenID)
+	if err != nil || row.UserID != tc.target.ID {
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
-
-	h.revokeToken(w, r, id, "/settings/tokens", row)
+	h.revokeToken(w, r, tc.tokenID, tc.basePath, row)
 }
 
 // AdminTokens handles GET /admin/tokens. Lists every token across

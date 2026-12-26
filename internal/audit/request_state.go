@@ -41,6 +41,14 @@ type requestState struct {
 	executionDetails     map[string]any
 	rolloutProjectID     int64
 	rolloutID            int64
+	targetUserID         int64
+}
+
+// SetTargetUser records the target user ID for admin-on-behalf-of mutations.
+func SetTargetUser(r *http.Request, targetID int64) {
+	if state, ok := r.Context().Value(requestStateKey{}).(*requestState); ok {
+		state.targetUserID = targetID
+	}
 }
 
 // SetRolloutTarget records the rollout entity ID and project context for

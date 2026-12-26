@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"net/http"
 	"strconv"
@@ -9,13 +10,10 @@ import (
 	"time"
 
 	"durpdeploy/internal/audit"
-	"durpdeploy/internal/auth"
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/repository"
 	"durpdeploy/internal/roles"
 	"durpdeploy/views/pages"
-
-	"github.com/go-chi/chi/v5"
 )
 
 func parseTokenExpiresAt(raw string) (*int64, error) {
@@ -166,14 +164,10 @@ func (h *TokensHandler) tokenSelections(
 }
 
 func (h *TokensHandler) renderTokenSettings(
-	w http.ResponseWriter, r *http.Request,
+	w http.ResponseWriter, r *http.Request, tc tokenPageContext,
 	newToken, newName, message string, status int, missingProjects bool,
 ) {
-	user := auth.UserFromContext(r.Context())
-	if user == nil {
-		http.Error(w, "unauthenticated", http.StatusUnauthorized)
-		return
-	}
+	user := tc.target
 	tokens, err := h.repo.Queries.ListApiTokensByUser(r.Context(), user.ID)
 	if err != nil {
 		http.Error(w, "Could not load tokens", http.StatusInternalServerError)
@@ -241,20 +235,24 @@ func (h *TokensHandler) renderTokenSettings(
 		ExecutePolicies: executePolicies,
 		Form:            form,
 		Name:            r.FormValue("name"),
-		FormTokenID:     chi.URLParam(r, "id"),
+		FormTokenID:     tc.tokenID,
 		MissingProjects: missingProjects,
+		BasePath:        tc.basePath,
+	}
+	if tc.adminTarget {
+		view.TargetUser = &user
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.WriteHeader(status)
 	if err := pages.TokensSettings(tokens, newToken, newName, message,
-		"/settings/tokens", view).Render(r.Context(), w); err != nil {
+		r.URL.Path, view).Render(r.Context(), w); err != nil {
 		http.Error(w, "Could not render tokens", http.StatusInternalServerError)
 	}
 }
 
 func (h *TokensHandler) renderScopeError(
-	w http.ResponseWriter, r *http.Request, err error,
+	w http.ResponseWriter, r *http.Request, tc tokenPageContext, err error,
 ) {
 	missing := errors.Is(err, repository.ErrTokenProjectsRequired)
 	message := "Select a valid role, scope, expiration, and accessible targets"
@@ -272,33 +270,96 @@ func (h *TokensHandler) renderScopeError(
 	case errors.Is(err, repository.ErrTokenRunbookGrantsRequired):
 		message = "Select at least one pinned runbook version grant"
 	}
-	h.renderTokenSettings(w, r, "", "", message,
+	h.renderTokenSettings(w, r, tc, "", "", message,
 		http.StatusUnprocessableEntity, missing)
 }
 
 func (h *TokensHandler) MyTokensScope(w http.ResponseWriter, r *http.Request) {
-	user := auth.UserFromContext(r.Context())
-	if user == nil {
-		http.Error(w, "unauthenticated", http.StatusUnauthorized)
+	tc, ok := h.selfTokenContext(w, r)
+	if !ok {
 		return
 	}
-	id := chi.URLParam(r, "id")
-	row, err := h.repo.Queries.GetApiTokenByID(r.Context(), id)
-	if err != nil || row.UserID != user.ID {
+	h.updateTokenScope(w, r, tc)
+}
+
+// AdminUserTokensScope handles POST /admin/users/{id}/tokens/{tokenId}/scope.
+func (h *TokensHandler) AdminUserTokensScope(
+	w http.ResponseWriter, r *http.Request,
+) {
+	tc, ok := h.adminTokenContext(w, r)
+	if !ok {
+		return
+	}
+	h.updateTokenScope(w, r, tc)
+}
+
+func isTokenScopeErr(err error) bool {
+	return errors.Is(err, repository.ErrTokenScope) ||
+		errors.Is(err, repository.ErrTokenRoleCeiling) ||
+		errors.Is(err, repository.ErrTokenProjectsRequired) ||
+		errors.Is(err, repository.ErrTokenExpiryRequired) ||
+		errors.Is(err, repository.ErrTokenExpiryPast) ||
+		errors.Is(err, repository.ErrTokenExecuteTargetRequired) ||
+		errors.Is(err, repository.ErrTokenRunbookGrantsRequired)
+}
+
+func (h *TokensHandler) updateTokenScope(
+	w http.ResponseWriter, r *http.Request, tc tokenPageContext,
+) {
+	if tc.adminTarget {
+		request, err := tokenScopeForm(r)
+		if err != nil || request.Scope == "" {
+			h.renderCreateError(
+				w, r, tc, "Select a valid scope, role, and targets",
+			)
+			return
+		}
+		previous, grant, err := h.repo.ReplaceAdminTokenScope(
+			r.Context(), tc.actor, tc.target.ID, tc.tokenID, request,
+		)
+		if err != nil {
+			if errors.Is(err, repository.ErrAdminTargetForbidden) ||
+				errors.Is(err, sql.ErrNoRows) {
+				writeAdminTargetError(w, err)
+				return
+			}
+			if isTokenScopeErr(err) {
+				h.renderScopeError(w, r, tc, err)
+				return
+			}
+			http.Error(
+				w,
+				"Could not update token scope",
+				http.StatusInternalServerError,
+			)
+			return
+		}
+		audit.SetTargetUser(r, tc.target.ID)
+		audit.SetTokenChange(r, tc.tokenID, grant, &previous)
+		if r.Header.Get("HX-Request") == "true" {
+			w.Header().Set("HX-Redirect", tc.basePath)
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		http.Redirect(w, r, tc.basePath, http.StatusSeeOther)
+		return
+	}
+	row, err := h.repo.Queries.GetApiTokenByID(r.Context(), tc.tokenID)
+	if err != nil || row.UserID != tc.target.ID {
 		http.NotFound(w, r)
 		return
 	}
 	request, err := tokenScopeForm(r)
 	if err != nil || request.Scope == "" {
-		h.renderCreateError(w, r, "Select a valid scope, role, and targets")
+		h.renderCreateError(w, r, tc, "Select a valid scope, role, and targets")
 		return
 	}
-	grant, err := h.repo.ValidateTokenScope(r.Context(), *user, request)
+	grant, err := h.repo.ValidateTokenScope(r.Context(), tc.target, request)
 	if err != nil {
-		h.renderScopeError(w, r, err)
+		h.renderScopeError(w, r, tc, err)
 		return
 	}
-	previous, err := h.repo.ReplaceTokenScope(r.Context(), id, grant)
+	previous, err := h.repo.ReplaceTokenScope(r.Context(), tc.tokenID, grant)
 	if err != nil {
 		http.Error(
 			w,
@@ -307,11 +368,11 @@ func (h *TokensHandler) MyTokensScope(w http.ResponseWriter, r *http.Request) {
 		)
 		return
 	}
-	audit.SetTokenChange(r, id, grant, &previous)
+	audit.SetTokenChange(r, tc.tokenID, grant, &previous)
 	if r.Header.Get("HX-Request") == "true" {
-		w.Header().Set("HX-Redirect", "/settings/tokens")
+		w.Header().Set("HX-Redirect", tc.basePath)
 		w.WriteHeader(http.StatusOK)
 		return
 	}
-	http.Redirect(w, r, "/settings/tokens", http.StatusSeeOther)
+	http.Redirect(w, r, tc.basePath, http.StatusSeeOther)
 }

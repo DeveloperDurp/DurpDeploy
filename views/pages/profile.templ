@@ -7,12 +7,26 @@ import (
 )
 
 templ ProfilePage(user db.User, errorMsg string, currentPath string) {
-	@layouts.Base("Profile", currentPath) {
-		@ProfileContent(user, errorMsg)
+	@ProfilePageFor(user, errorMsg, currentPath, "/settings/profile", true)
+}
+
+templ ProfilePageFor(user db.User, errorMsg string, currentPath string, action string, isSelf bool) {
+	if isSelf {
+		@layouts.Base("Profile", currentPath) {
+			@ProfileContentFor(user, errorMsg, action, true)
+		}
+	} else {
+		@layouts.Base("User preferences", currentPath) {
+			@ProfileContentFor(user, errorMsg, action, false)
+		}
 	}
 }
 
 templ ProfileContent(user db.User, errorMsg string) {
+	@ProfileContentFor(user, errorMsg, "/settings/profile", true)
+}
+
+templ ProfileContentFor(user db.User, errorMsg string, action string, isSelf bool) {
 	{{
 		theme := repository.NormalizeTheme(user.Theme)
 		density := repository.NormalizeUIDensity(user.UiDensity)
@@ -20,13 +34,25 @@ templ ProfileContent(user db.User, errorMsg string) {
 	<div
 		id="profile-settings"
 		class="space-y-6"
-		data-saved-theme={ theme }
-		data-saved-density={ density }
-		x-data="profilePreferences"
+		if isSelf {
+			data-saved-theme={ theme }
+			data-saved-density={ density }
+			x-data="profilePreferences"
+		}
 	>
-		<div>
-			<h1 class="text-[26px] font-bold leading-tight">Profile</h1>
-			<p class="mt-1.5 text-xs opacity-70">Manage your account details and display preferences.</p>
+		<div class="flex flex-wrap items-start justify-between gap-3">
+			<div>
+				if isSelf {
+					<h1 class="text-[26px] font-bold leading-tight">Profile</h1>
+					<p class="mt-1.5 text-xs opacity-70">Manage your account details and display preferences.</p>
+				} else {
+					<h1 class="text-[26px] font-bold leading-tight">Preferences for { user.Name }</h1>
+					<p class="mt-1.5 text-xs opacity-70">Manage display preferences for <span class="font-mono">{ user.Email }</span>.</p>
+				}
+			</div>
+			if !isSelf {
+				<a href="/admin/users" class="btn btn-ghost btn-sm">Back to users</a>
+			}
 		</div>
 		<div class="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]">
 			<section aria-labelledby="profile-account-title" class="card min-w-0 rounded-[10px] border border-base-300 bg-base-200">
@@ -48,24 +74,32 @@ templ ProfileContent(user db.User, errorMsg string) {
 							<dd class="mt-1"><span class="badge badge-outline badge-sm capitalize">{ user.Role }</span></dd>
 						</div>
 					</dl>
-					<div class="border-t border-base-300 pt-3">
-						<a href="/settings/security" class="btn btn-outline btn-sm h-8 min-h-8 text-xs">Security settings</a>
-					</div>
+					if isSelf {
+						<div class="border-t border-base-300 pt-3">
+							<a href="/settings/security" class="btn btn-outline btn-sm h-8 min-h-8 text-xs">Security settings</a>
+						</div>
+					}
 				</div>
 			</section>
 			<section aria-labelledby="profile-display-title" class="card min-w-0 rounded-[10px] border border-base-300 bg-base-200">
 				<div class="border-b border-base-300 px-[18px] py-4">
 					<h2 id="profile-display-title" class="text-sm font-semibold">Display preferences</h2>
-					<p class="mt-1 text-xs opacity-70">Saved to your account and synced across devices.</p>
+					if isSelf {
+						<p class="mt-1 text-xs opacity-70">Saved to your account and synced across devices.</p>
+					} else {
+						<p class="mt-1 text-xs opacity-70">Saved to this user's account. Changes do not affect your own display settings.</p>
+					}
 				</div>
 				<form
 					method="post"
-					action="/settings/profile"
-					hx-boost="true"
-					hx-target="#page-content"
-					hx-select="#page-content"
-					hx-select-oob="#app-navbar"
-					hx-swap="outerHTML"
+					action={ action }
+					if isSelf {
+						hx-boost="true"
+						hx-target="#page-content"
+						hx-select="#page-content"
+						hx-select-oob="#app-navbar"
+						hx-swap="outerHTML"
+					}
 					data-toast-success="Preferences saved"
 					class="px-[18px] py-5 space-y-6"
 				>
@@ -83,7 +117,9 @@ templ ProfileContent(user db.User, errorMsg string) {
 									value={ repository.ThemeMocha }
 									checked?={ theme == repository.ThemeMocha }
 									class="radio radio-primary radio-sm mt-0.5 shrink-0"
-									@change="previewTheme($event.target.value)"
+									if isSelf {
+										@change="previewTheme($event.target.value)"
+									}
 								/>
 								<span class="min-w-0 flex-1">
 									<span class="flex items-center gap-2 font-semibold text-sm">
@@ -100,7 +136,9 @@ templ ProfileContent(user db.User, errorMsg string) {
 									value={ repository.ThemeLight }
 									checked?={ theme == repository.ThemeLight }
 									class="radio radio-primary radio-sm mt-0.5 shrink-0"
-									@change="previewTheme($event.target.value)"
+									if isSelf {
+										@change="previewTheme($event.target.value)"
+									}
 								/>
 								<span class="min-w-0 flex-1">
 									<span class="flex items-center gap-2 font-semibold text-sm">
