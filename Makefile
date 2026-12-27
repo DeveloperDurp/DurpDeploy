@@ -459,7 +459,12 @@ transport-security-quick:
 	bash scripts/https_security_test.sh quick
 
 transport-security-contract:
-	bash -n scripts/https_security_test.sh scripts/transport_tls_policy.sh scripts/transport_testssl_report.sh scripts/transport_cleanup_test.sh scripts/transport_forwarding.sh scripts/transport_browser.sh
+	bash -n scripts/https_security_test.sh
+	bash -n scripts/transport_tls_policy.sh
+	bash -n scripts/transport_testssl_report.sh
+	bash -n scripts/transport_cleanup_test.sh
+	bash -n scripts/transport_forwarding.sh
+	bash -n scripts/transport_browser.sh
 	bash -n scripts/transport_zap.sh
 	bash scripts/go_test.sh ./scripts/transportcheck
 	bash scripts/transport_tls_policy_test.sh

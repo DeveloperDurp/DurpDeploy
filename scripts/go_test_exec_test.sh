@@ -4,7 +4,7 @@ set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 fixture=$(mktemp -d "$root/.go-test-sessions.XXXXXXXX")
 trap 'rm -rf -- "$fixture"' EXIT
-mkdir -p "$fixture/first" "$fixture/second" "$fixture/results"
+mkdir -p "$fixture/first" "$fixture/second"
 
 # Given: two real package binaries record their cleanup identities.
 cat > "$fixture/first/session_test.go" <<'GO'
@@ -30,9 +30,11 @@ GO
 cp "$fixture/first/session_test.go" "$fixture/second/session_test.go"
 cd "$root"
 for failure in false true; do
+    results="$fixture/results-$failure"
+    mkdir "$results"
     status=0
     # When: Go runs both packages concurrently through the real runner.
-    SESSION_RESULTS="$fixture/results" SESSION_FAILURE="$failure" \
+    SESSION_RESULTS="$results" SESSION_FAILURE="$failure" \
         bash scripts/go_test.sh -count=1 -p=2 \
         "./${fixture##*/}/first" "./${fixture##*/}/second" \
         > "$fixture/output" 2>&1 || status=$?
@@ -42,8 +44,8 @@ for failure in false true; do
         cat "$fixture/output" >&2
         exit 1
     fi
-    first=$(cat "$fixture/results/first")
-    second=$(cat "$fixture/results/second")
+    first=$(cat "$results/first")
+    second=$(cat "$results/second")
     # Then: package reapers cannot share an identity, and cleanup removes both.
     if [[ $first == "$second" ]]; then
         echo 'FAIL: package binaries share a cleanup session' >&2

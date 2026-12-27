@@ -610,7 +610,8 @@ dev-stacks:
   variables:
     DURPDEPLOY_E2E_STAGING_MIB: "1"
   script:
-  - bash -n scripts/dev_stack.sh scripts/dev_stack_thread.sh
+  - bash -n scripts/dev_stack.sh
+  - bash -n scripts/dev_stack_thread.sh
   - shellcheck -S error scripts/dev_stack.sh scripts/dev_stack_thread.sh
   - node --check scripts/dev_stack_test.mjs
   - make -j3 ci-browser-prepare templ-generate swagger-ui-copy ci-coverage-staging ci-coverage-bash

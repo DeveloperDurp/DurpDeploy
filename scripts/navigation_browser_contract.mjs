@@ -108,7 +108,7 @@ export async function navigationLoadingContract(context, url, artifactDir) {
 				assert.equal(box.height, 4);
 				assert.equal((await page.locator("#page-content").boundingBox()).y, contentTop);
 				assert.equal(await indicator.evaluate((element) => getComputedStyle(element, '::before').animationName), 'navigation-progress');
-				await page.screenshot({ path: join(artifactDir, `navigation-loading-${theme}-${width}.png`) });
+				await page.screenshot({ path: join(artifactDir, `navigation-loading-${path.slice(1).replaceAll("/", "-")}-${theme}-${width}.png`) });
 			} finally {
 				release();
 			}

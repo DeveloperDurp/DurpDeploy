@@ -126,7 +126,9 @@ for control in cancellation browser-timeout; do
         fi
     fi
     for kind in container volume network; do
-        names=$(engine "$kind" ls --quiet --filter "label=io.durpdeploy.dev-stack=$stack")
+        flags=()
+        if [[ $kind == container ]]; then flags+=(--all); fi
+        names=$(engine "$kind" ls "${flags[@]}" --quiet --filter "label=io.durpdeploy.dev-stack=$stack")
         [[ -z $names ]] || { echo 'Control leaked owned resources' >&2; exit 1; }
     done
     names=$(engine image ls --quiet --filter "label=io.durpdeploy.transport-run=$transport_run")

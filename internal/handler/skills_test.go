@@ -30,6 +30,15 @@ func newSkillsRouter() http.Handler {
 	return r
 }
 
+func checkSkillDescription(t *testing.T, got string) {
+	t.Helper()
+	front, _, ok := strings.Cut(skills.SkillMD, "\n---\n")
+	if !ok || strings.TrimSpace(got) == "" ||
+		!strings.Contains(front+"\n", "\ndescription: "+got+"\n") {
+		t.Fatalf("description does not match bundled frontmatter: %q", got)
+	}
+}
+
 func TestSkills_IndexV0x1(t *testing.T) {
 	rec := httptest.NewRecorder()
 	newSkillsRouter().ServeHTTP(rec, httptest.NewRequest(
@@ -63,9 +72,7 @@ func TestSkills_IndexV0x1(t *testing.T) {
 	if s.Name != "durpdeploy" {
 		t.Fatalf("expected name durpdeploy, got %q", s.Name)
 	}
-	if s.Description != skills.SkillDescription {
-		t.Fatalf("description mismatch: %q", s.Description)
-	}
+	checkSkillDescription(t, s.Description)
 	if len(s.Files) != 1 || s.Files[0] != "durpdeploy/SKILL.md" {
 		t.Fatalf("expected files [durpdeploy/SKILL.md], got %v", s.Files)
 	}
@@ -104,6 +111,7 @@ func TestSkills_IndexV2(t *testing.T) {
 	if s.Name != "durpdeploy" || s.Type != "skill-md" {
 		t.Fatalf("unexpected skill entry: %q %q", s.Name, s.Type)
 	}
+	checkSkillDescription(t, s.Description)
 	if s.URL != "/.well-known/agent-skills/durpdeploy/SKILL.md" {
 		t.Fatalf("unexpected url: %q", s.URL)
 	}

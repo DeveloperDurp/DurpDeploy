@@ -29,7 +29,11 @@ class DelegationTest(unittest.TestCase):
             stack.enter_context(mock.patch.object(setup.pwd, "getpwnam", return_value=SimpleNamespace(pw_uid=user, pw_gid=user)))
             prepared = stack.enter_context(mock.patch.object(setup, "prepare", return_value=directory / "durpdeploy-rootless"))
             output = stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
-            setup.main()
+            try:
+                setup.main()
+            except RuntimeError:
+                prepared.assert_not_called()
+                raise
             return prepared, output.getvalue()
 
     def test_valid_build_leaf_only_prints_parent(self):
@@ -50,10 +54,9 @@ class DelegationTest(unittest.TestCase):
             "/kubepods/burstable/pod-é/" + "a" * 64,
             "/kubepods/١/pod-test/" + "a" * 64,
         ]:
-            with self.subTest(relative=relative), mock.patch.object(setup, "prepare") as prepared:
+            with self.subTest(relative=relative):
                 with self.assertRaisesRegex(RuntimeError, "build-container leaf"):
                     self.run_main(relative=relative)
-                prepared.assert_not_called()
 
     def test_reject_non_root_and_unsafe_mount_or_owner(self):
         for options in [{"uid": 1001}, {"owner": 1001}, {"mount": "cgroup /"},

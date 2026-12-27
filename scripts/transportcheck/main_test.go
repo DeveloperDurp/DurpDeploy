@@ -73,9 +73,12 @@ func TestCaddyAdministrationMustRemainLoopback(t *testing.T) {
 }
 
 func TestDecodeRejectsOversizedEvidence(t *testing.T) {
-	input := `[]` + strings.Repeat(" ", 1<<20) + `{"unexpected":true}`
+	input := `[]` + strings.Repeat(" ", (1<<20)-2)
 	var tables []listenerTable
-	if err := decode(strings.NewReader(input), &tables); err == nil {
+	if err := decode(strings.NewReader(input), &tables); err != nil {
+		t.Fatalf("rejected evidence at the input limit: %v", err)
+	}
+	if err := decode(strings.NewReader(input+" "), &tables); err == nil {
 		t.Fatal("accepted evidence beyond the input limit")
 	}
 }
