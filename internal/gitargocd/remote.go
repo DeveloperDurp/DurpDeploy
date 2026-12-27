@@ -95,13 +95,6 @@ func ReadSnapshot(
 				ErrWorkloadInvalid,
 			)
 		}
-		if remaining <= 0 {
-			return Snapshot{}, fmt.Errorf(
-				"%w: workload folder exceeds %d bytes",
-				ErrWorkloadInvalid,
-				MaxWorkloadBytes,
-			)
-		}
 		data, err := reader.Blob(entry.OID, remaining)
 		if err != nil {
 			return Snapshot{}, fmt.Errorf(

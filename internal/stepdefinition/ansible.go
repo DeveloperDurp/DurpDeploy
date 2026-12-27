@@ -224,11 +224,8 @@ func DecodeAnsible(raw string) (*Ansible, error) {
 	var result Ansible
 	decoder := json.NewDecoder(strings.NewReader(raw))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&result); err != nil {
-		return nil, errors.New("invalid Ansible configuration")
-	}
-	if decoder.Decode(new(any)) != io.EOF {
-		return nil, errors.New("invalid Ansible configuration")
+	if decoder.Decode(&result) != nil || decoder.Decode(new(any)) != io.EOF {
+		return nil, ErrInvalidAnsible
 	}
 	result.Normalize()
 	return &result, nil

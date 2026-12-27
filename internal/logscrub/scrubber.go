@@ -63,9 +63,7 @@ func NewWithPatterns(secrets, patterns []string) *Scrubber {
 	return newScrubber(secrets, nil, patterns)
 }
 
-func newScrubber(
-	secrets, patterns, streamPatterns []string,
-) *Scrubber {
+func secretLiterals(secrets []string) []string {
 	literals := make([]string, 0, len(secrets))
 	for _, secret := range secrets {
 		if secret == "" {
@@ -76,6 +74,13 @@ func newScrubber(
 			literals = append(literals, string([]rune(secret)))
 		}
 	}
+	return literals
+}
+
+func newScrubber(
+	secrets, patterns, streamPatterns []string,
+) *Scrubber {
+	literals := secretLiterals(secrets)
 	effectivePatterns := append([]string(nil), patterns...)
 	pendingPatterns := make([]pendingPattern, 0, len(streamPatterns))
 	for _, pattern := range streamPatterns {
@@ -85,12 +90,15 @@ func newScrubber(
 		}
 		dropEmptyWidthAssertions(expression)
 		pattern = expression.String()
-		effectivePatterns = append(effectivePatterns, pattern)
 		compiled, err := regexp.Compile(pattern)
 		if err != nil {
 			continue
 		}
 		prefix, complete := compiled.LiteralPrefix()
+		if complete && prefix == "" {
+			continue
+		}
+		effectivePatterns = append(effectivePatterns, pattern)
 		if complete {
 			literals = append(literals, prefix)
 			continue
@@ -166,7 +174,13 @@ func (s *Scrubber) Scrub(text string) string {
 	if s == nil || s.all == nil {
 		return text
 	}
-	return s.all.ReplaceAllString(text, replacement)
+	// Patterns such as foo| can also match real credentials.
+	return s.all.ReplaceAllStringFunc(text, func(match string) string {
+		if match == "" {
+			return ""
+		}
+		return replacement
+	})
 }
 
 // ScrubParts redacts matches across chunk boundaries while preserving
@@ -195,7 +209,7 @@ func scrubPart(joined string, start, end int, matches [][]int) string {
 	var output strings.Builder
 	cursor := start
 	for _, match := range matches {
-		if match[1] <= start || match[0] >= end {
+		if match[0] == match[1] || match[1] <= start || match[0] >= end {
 			continue
 		}
 		left := max(match[0], start)

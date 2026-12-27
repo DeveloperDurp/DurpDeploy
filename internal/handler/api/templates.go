@@ -73,7 +73,7 @@ func (req stepTemplateRequest) definition() stepdefinition.Definition {
 //	  bearer:
 //
 //	Responses:
-//	  200: body:StepTemplateListResponse
+//	  200: body:PaginatedResponse
 //	  401: body:UnauthorizedError
 //	  403: body:ForbiddenError
 //	  500: body:ServerError

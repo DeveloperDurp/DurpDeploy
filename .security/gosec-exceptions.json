@@ -38,8 +38,8 @@
   {
     "rule": "G115",
     "file": "internal/logscrub/scrubber.go",
-    "line": "368",
-    "source_sha256": "f4387866d65079c58a19819a2c87f44b7ddf0ad3f900cc8e4f6e983c7571f199",
+    "line": "382",
+    "source_sha256": "8e1c700e83cdb68d53a7329b84ac3e99ecdb3841bbf77764e8ac001af63925e3",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "Arg is narrowed only for compiler-created InstEmptyWidth, whose standard-library EmptyOp bitmask fits uint8. Evidence: regexp/syntax compiler; scrubber_test.go boundary/streaming coverage."
@@ -47,8 +47,8 @@
   {
     "rule": "G115",
     "file": "internal/logscrub/scrubber.go",
-    "line": "306",
-    "source_sha256": "f4387866d65079c58a19819a2c87f44b7ddf0ad3f900cc8e4f6e983c7571f199",
+    "line": "320",
+    "source_sha256": "8e1c700e83cdb68d53a7329b84ac3e99ecdb3841bbf77764e8ac001af63925e3",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "Instruction index is produced exclusively by successful regexp/syntax.Compile and fits its uint32 program addresses. Evidence: scrubber.go compile path; scrubber_test.go streaming-pattern coverage."

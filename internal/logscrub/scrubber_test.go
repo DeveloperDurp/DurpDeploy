@@ -148,6 +148,22 @@ func TestConfiguredPatternsIgnoreChunkSensitiveBoundaries(t *testing.T) {
 	}
 }
 
+func TestScrubIgnoresEmptyMatches(t *testing.T) {
+	scrubber := NewConfigured([]string{"hidden"}, `^,$,\b,foo|,a*`, "")
+	if got := scrubber.Scrub(""); got != "" {
+		t.Fatalf("empty input became %q", got)
+	}
+	parts := []string{"ok fo", "o! aaa hidden Bearer proof"}
+	want := []string{"ok [REDACTED]", "! [REDACTED] [REDACTED] [REDACTED]"}
+	if got := scrubber.ScrubParts(parts); !reflect.DeepEqual(got, want) {
+		t.Fatalf("ScrubParts() = %q, want %q", got, want)
+	}
+	got := scrubber.Scrub(strings.Join(parts, ""))
+	if got != strings.Join(want, "") {
+		t.Fatalf("Scrub() = %q", got)
+	}
+}
+
 func TestPendingBytesHoldsNormalizedLeadingBoundaryPattern(t *testing.T) {
 	scrubber := NewWithPatterns(nil, []string{`\b-[A-Z]+`})
 	for _, text := range []string{"-", "-T", "-TOKEN"} {
@@ -176,6 +192,8 @@ func TestPendingBytesPreservesWholeStreamRedaction(t *testing.T) {
 		},
 		{`CUSTOM-[0-9]{3}`, "CUSTOM-1234", "[REDACTED]4"},
 		{`CUSTOM-(foo)?`, "CUSTOM-foo done", "[REDACTED] done"},
+		{`foo|`, "ok foo done", "ok [REDACTED] done"},
+		{`a*`, "ok aaa done", "ok [REDACTED] done"},
 		{`(foo|bar)[0-9]+`, "safe bar42 done", "safe [REDACTED] done"},
 		{
 			`CUSTOM-.*SECRET`,

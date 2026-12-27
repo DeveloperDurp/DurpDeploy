@@ -62,7 +62,7 @@ func newStartupProvenanceFixture(t *testing.T) *artifactE2E {
 	settings, err := config.LoadWithLookup(func(key string) (string, bool) {
 		switch key {
 		case "DURPDEPLOY_EXTRA_SCRUB_PATTERNS":
-			return "configured-proof", true
+			return "^,configured-proof|", true
 		case "DURPDEPLOY_EMBEDDED_AGENT_ENABLED":
 			return "false", true
 		default:

@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -340,6 +341,31 @@ stringData:
   token: %s
 `, replicas, secretVal),
 	}
+}
+
+func TestGitArgoCDWorkloadByteLimitAPIE2E(t *testing.T) {
+	remote := gitfixture.Start(t)
+	const manifest = "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: cm\n"
+	padding := strings.Repeat("x", gitargocd.MaxWorkloadBytes-len(manifest))
+	sha := remote.Commit(t, map[string]string{
+		".durpdeploy/argocd.yaml": "version: 1\nworkload_path: workloads\n",
+		"workloads/cm.yaml":       manifest,
+		"workloads/pad":           padding,
+		"workloads/trailing":      "",
+	})
+	f, _ := newGitArgoAPI(t, remote)
+	f.expect(t, "PUT", "/steps/git-source", map[string]string{
+		"repository_url": remote.URL, "branch": "main",
+	}, 204, nil)
+	preview := f.awaitPreview(t, sha).ArgoCD
+	empty := gitargocd.FileChange{Path: "trailing", Action: "added"}
+	if preview == nil || !slices.Contains(preview.FileChanges, empty) {
+		t.Fatal("missing empty file at the workload byte limit")
+	}
+
+	remote.Commit(t, map[string]string{"workloads/trailing": "x"})
+	f.expect(t, "POST", "/steps/git-check", nil, 202, nil)
+	f.awaitError(t, gitargocd.ErrWorkloadInvalid.Error())
 }
 
 func TestGitArgoCDFullLifecycleAndAuthorizationAPIE2E(t *testing.T) {

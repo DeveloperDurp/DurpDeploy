@@ -16835,9 +16835,9 @@
         ],
         "responses": {
           "200": {
-            "description": "StepTemplateListResponse is a list of step templates.",
+            "description": "Paginated list envelope.",
             "schema": {
-              "$ref": "#/definitions/StepTemplateListResponse"
+              "$ref": "#/definitions/PaginatedResponse"
             }
           },
           "401": {

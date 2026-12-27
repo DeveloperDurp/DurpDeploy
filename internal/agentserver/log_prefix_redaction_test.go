@@ -34,6 +34,10 @@ func TestSplitCredentialRedactionAPIWebE2E(t *testing.T) {
 					assertSplitCredentialIngress(t, legacy, credential)
 				})
 		}
+		t.Run(fmt.Sprintf("legacy=%t/nullable", legacy), func(t *testing.T) {
+			t.Setenv("DURPDEPLOY_EXTRA_SCRUB_PATTERNS", "split-proof|")
+			assertSplitCredentialIngress(t, legacy, "split-proof")
+		})
 	}
 }
 
@@ -53,7 +57,7 @@ func assertSplitCredentialIngress(
 		id, claim = claimedRemoteStep(t, f)
 	}
 	// The existing polling fixture contains a literal secret. Remove it so
-	// this regression exercises only default patterns, then encrypt pending logs.
+	// this regression exercises only patterns, then encrypt pending logs.
 	if _, err := f.repo.DB.ExecContext(t.Context(), "DELETE FROM release_variables"); err != nil {
 		t.Fatal(err)
 	}
@@ -238,6 +242,9 @@ func assertPrefixStreams(
 				t.Fatalf("live %s: %v", format, result.err)
 			}
 			assertPrefixResponse(t, "live "+format, result.data, credential)
+			if strings.Count(string(result.data), "[REDACTED]") != 1 {
+				t.Fatalf("live %s must contain one redaction marker", format)
+			}
 		case <-time.After(10 * time.Second):
 			t.Fatalf("live %s did not complete", format)
 		}

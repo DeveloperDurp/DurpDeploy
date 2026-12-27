@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"encoding/pem"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -28,6 +29,21 @@ import (
 
 var buildAnsibleImage sync.Once
 var ansibleImageError error
+
+func TestMalformedStoredAnsibleReleaseAPIWebE2E(t *testing.T) {
+	f, _ := newProvenanceE2E(t, provenanceDSN(t, "SQLite"))
+	_, err := f.h.repo.Queries.CreateStep(t.Context(), db.CreateStepParams{
+		ProjectID: f.project.ID, Name: "Broken", TimeoutSeconds: 60,
+		Kind: stepdefinition.AnsibleKind, AnsibleJson: "{",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := f.base() + "/releases"
+	f.api(t, "POST", path, map[string]string{"version": "v1"}, 422)
+	f.web(t, "POST", strings.TrimPrefix(path, "/api/v1"),
+		url.Values{"version": {"v1"}}, 422)
+}
 
 func ansibleTestImage(t *testing.T) string {
 	t.Helper()

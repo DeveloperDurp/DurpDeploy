@@ -459,7 +459,7 @@ func TestSwagger_RunbookWritesDocumentBodiesAndResponses(t *testing.T) {
 	}
 }
 
-func TestSwagger_ListStepsAndGlobalNotificationsContract(t *testing.T) {
+func TestSwagger_ListAndGlobalNotificationsContracts(t *testing.T) {
 	spec, err := swagger.ReadSpec()
 	if err != nil {
 		t.Fatal(err)
@@ -483,10 +483,15 @@ func TestSwagger_ListStepsAndGlobalNotificationsContract(t *testing.T) {
 	if err := json.Unmarshal(spec, &doc); err != nil {
 		t.Fatal(err)
 	}
-	listResp := doc.Paths["/projects/{id}/steps"]["get"].Responses["200"]
-	if listResp.Schema.Ref != "#/definitions/PaginatedResponse" {
-		t.Fatalf("listSteps 200 schema = %q, want PaginatedResponse",
-			listResp.Schema.Ref)
+	for path, model := range map[string]string{
+		"/projects/{id}/steps":            "PaginatedResponse",
+		"/templates":                      "PaginatedResponse",
+		"/projects/{id}/templates-picker": "StepTemplateListResponse",
+	} {
+		got := doc.Paths[path]["get"].Responses["200"].Schema.Ref
+		if got != "#/definitions/"+model {
+			t.Errorf("GET %s 200 schema = %q, want %s", path, got, model)
+		}
 	}
 	foundBody := false
 	for _, p := range doc.Paths["/admin/notifications/settings"]["put"].

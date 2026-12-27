@@ -3,12 +3,21 @@ package stepdefinition
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
 
 	"golang.org/x/crypto/ssh"
 )
+
+func TestDecodeAnsibleInvalidJSON(t *testing.T) {
+	for _, raw := range []string{`{`, `{"unknown":true}`, `{} {}`, `{} !`} {
+		if _, err := DecodeAnsible(raw); !errors.Is(err, ErrInvalidAnsible) {
+			t.Errorf("DecodeAnsible(%q) = %v, want ErrInvalidAnsible", raw, err)
+		}
+	}
+}
 
 func testAnsible(t *testing.T) Ansible {
 	t.Helper()
