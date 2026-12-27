@@ -197,31 +197,51 @@ func (h *RunbookHandler) DisableSchedule(
 	w http.ResponseWriter,
 	r *http.Request,
 ) {
+	h.changeSchedule(w, r, "disable")
+}
+
+func (h *RunbookHandler) PauseSchedule(w http.ResponseWriter, r *http.Request) {
+	h.changeSchedule(w, r, "pause")
+}
+
+func (h *RunbookHandler) ResumeSchedule(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	h.changeSchedule(w, r, "resume")
+}
+
+func (h *RunbookHandler) changeSchedule(
+	w http.ResponseWriter, r *http.Request, action string,
+) {
 	project, book, ok := h.book(w, r)
 	if !ok {
 		return
 	}
 	id, err := strconv.ParseInt(chi.URLParam(r, "scheduleId"), 10, 64)
-	if err != nil {
+	if err != nil || id <= 0 {
 		http.Error(w, "Invalid schedule", http.StatusBadRequest)
 		return
 	}
-	if _, err := h.repo.Queries.GetRunbookSchedule(r.Context(),
-		db.GetRunbookScheduleParams{ID: id, RunbookID: book.ID}); err != nil {
+	if action == "disable" {
+		err = h.repo.DisableLocalRunbookSchedule(
+			r.Context(), project.ID, book.ID, id,
+		)
+	} else {
+		err = h.repo.SetGitSchedulePause(
+			r.Context(), project.ID, book.ID, id, action == "pause",
+		)
+	}
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
 		http.NotFound(w, r)
 		return
-	}
-	if err := h.repo.Queries.DisableRunbookSchedule(
-		r.Context(),
-		id,
-	); err != nil {
-		http.Error(w, "Cannot disable schedule", http.StatusInternalServerError)
+	case errors.Is(err, repository.ErrGitManaged):
+		http.Error(w, repository.ErrGitManaged.Error(), http.StatusConflict)
+		return
+	case err != nil:
+		http.Error(w, "Cannot update schedule", http.StatusInternalServerError)
 		return
 	}
-	http.Redirect(
-		w,
-		r,
-		fmt.Sprintf("/projects/%d/runbooks/%d", project.ID, book.ID),
-		http.StatusSeeOther,
-	)
+	redirectToRunbook(w, r, book)
 }

@@ -54,15 +54,37 @@ func exportFiles(
 	folder string,
 	steps []stepdefinition.Definition,
 ) (map[string]string, error) {
-	files := gitExportFiles{
+	files := newExportFiles()
+	entries, err := files.addSteps(folder, "", steps)
+	if err != nil {
+		return nil, err
+	}
+	body, err := encodeGitManifest(entries)
+	if err != nil {
+		return nil, err
+	}
+	files.byPath["steps.yaml"] = string(body)
+	if _, err := files.contentFiles(folder).readSteps(); err != nil {
+		return nil, err
+	}
+	return files.byPath, nil
+}
+
+func newExportFiles() gitExportFiles {
+	return gitExportFiles{
 		byPath:    make(map[string]string),
 		byContent: make(map[string]string),
 	}
+}
+
+func (files gitExportFiles) addSteps(
+	folder, dir string, steps []stepdefinition.Definition,
+) ([]exportStep, error) {
 	entries := make([]exportStep, 0, len(steps))
 	for i, step := range steps {
 		entry := exportStep{sourceStep: sourceStep{Definition: step}}
 		entry.Definition.Ansible = nil
-		prefix := fmt.Sprintf("steps/%03d/", i+1)
+		prefix := fmt.Sprintf("%ssteps/%03d/", dir, i+1)
 		if step.StepKind() == stepdefinition.AnsibleKind {
 			if step.Ansible == nil {
 				return nil, fmt.Errorf(
@@ -70,41 +92,7 @@ func exportFiles(
 					i,
 				)
 			}
-			config := sourceAnsible{Ansible: *step.Ansible}
-			if config.HasProjectBundle() {
-				playbookPath := config.EffectivePlaybookPath()
-				relDir := prefix + "project"
-				repoDir := relDir
-				if folder != "." {
-					repoDir = path.Join(folder, relDir)
-				}
-				files.byPath[relDir+"/"+playbookPath] = config.Playbook
-				for _, rel := range slices.Sorted(maps.Keys(config.Ansible.Files)) {
-					files.byPath[relDir+"/"+rel] = config.Ansible.Files[rel]
-				}
-				config.ProjectDir = repoDir
-				config.Playbook = playbookPath
-				config.PlaybookPath = nil
-				config.Files = nil
-				config.Ansible.PlaybookPath = ""
-				config.Ansible.Files = nil
-			} else {
-				config.Playbook = files.add(
-					prefix+"playbook.yml",
-					config.Playbook,
-				)
-			}
-			config.Inventory = files.add(
-				prefix+"inventory.yml",
-				config.Inventory,
-			)
-			if config.KnownHosts != "" {
-				config.KnownHosts = files.add(
-					prefix+"known_hosts",
-					config.KnownHosts,
-				)
-			}
-			entry.Ansible = &config
+			entry.Ansible = files.addAnsible(folder, prefix, *step.Ansible)
 		} else {
 			entry.Script = files.add(
 				prefix+exportScriptName(step.Interpreter),
@@ -113,12 +101,51 @@ func exportFiles(
 		}
 		entries = append(entries, entry)
 	}
-	body, err := encodeGitManifest(entries)
-	if err != nil {
-		return nil, err
+	return entries, nil
+}
+
+func (files gitExportFiles) addAnsible(
+	folder, prefix string, ansible stepdefinition.Ansible,
+) *sourceAnsible {
+	config := sourceAnsible{Ansible: ansible}
+	if config.HasProjectBundle() {
+		playbookPath := config.EffectivePlaybookPath()
+		relDir := prefix + "project"
+		repoDir := relDir
+		if folder != "." {
+			repoDir = path.Join(folder, relDir)
+		}
+		files.byPath[relDir+"/"+playbookPath] = config.Playbook
+		for _, rel := range slices.Sorted(maps.Keys(config.Ansible.Files)) {
+			files.byPath[relDir+"/"+rel] = config.Ansible.Files[rel]
+		}
+		config.ProjectDir = repoDir
+		config.Playbook = playbookPath
+		config.PlaybookPath = nil
+		config.Files = nil
+		config.Ansible.PlaybookPath = ""
+		config.Ansible.Files = nil
+	} else {
+		config.Playbook = files.add(
+			prefix+"playbook.yml",
+			config.Playbook,
+		)
 	}
-	files.byPath["steps.yaml"] = string(body)
-	if _, err := readStepsWithBundle(
+	config.Inventory = files.add(
+		prefix+"inventory.yml",
+		config.Inventory,
+	)
+	if config.KnownHosts != "" {
+		config.KnownHosts = files.add(
+			prefix+"known_hosts",
+			config.KnownHosts,
+		)
+	}
+	return &config
+}
+
+func (files gitExportFiles) contentFiles(folder string) *contentFiles {
+	return newContentFiles(
 		func(name string, limit int) (string, error) {
 			return checkText(name, []byte(files.byPath[name]), limit)
 		},
@@ -135,7 +162,11 @@ func exportFiles(
 			out := make(map[string]string)
 			for p, content := range files.byPath {
 				if rel, ok := strings.CutPrefix(p, prefix); ok {
-					text, err := checkBundleText(p, []byte(content), MaxFileBytes)
+					text, err := checkBundleText(
+						p,
+						[]byte(content),
+						MaxFileBytes,
+					)
 					if err != nil {
 						return nil, err
 					}
@@ -147,10 +178,13 @@ func exportFiles(
 			}
 			return out, nil
 		},
-	); err != nil {
-		return nil, err
-	}
-	return files.byPath, nil
+	)
+}
+
+func omitEmptyFields(step map[string]any) {
+	maps.DeleteFunc(step, func(_ string, value any) bool {
+		return value == nil || value == "" || value == 0
+	})
 }
 
 func encodeGitManifest(entries []exportStep) ([]byte, error) {
@@ -170,9 +204,7 @@ func encodeGitManifest(entries []exportStep) ([]byte, error) {
 		return nil, err
 	}
 	for _, step := range document.Steps {
-		maps.DeleteFunc(step, func(_ string, value any) bool {
-			return value == nil || value == "" || value == 0
-		})
+		omitEmptyFields(step)
 	}
 	body, err := yaml.Marshal(document)
 	if err != nil {

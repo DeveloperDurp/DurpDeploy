@@ -724,6 +724,10 @@ type ProjectGitStep struct {
 	AppliedArgocdRevision   string `json:"applied_argocd_revision"`
 	AppliedArgocdSourceJson string `json:"applied_argocd_source_json"`
 	AppliedArgocdSnapshot   string `json:"applied_argocd_snapshot"`
+	RunbooksCheckedSha      string `json:"runbooks_checked_sha"`
+	PendingRunbooks         string `json:"pending_runbooks"`
+	AppliedRunbooksSha      string `json:"applied_runbooks_sha"`
+	RunbooksError           string `json:"runbooks_error"`
 }
 
 type ProjectGroup struct {
@@ -902,6 +906,7 @@ type Runbook struct {
 	Description string        `json:"description"`
 	CreatedAt   int64         `json:"created_at"`
 	DeletedAt   sql.NullInt64 `json:"deleted_at"`
+	GitManaged  int64         `json:"git_managed"`
 }
 
 type RunbookExecution struct {
@@ -925,14 +930,20 @@ type RunbookSchedule struct {
 	LastFiredAt   sql.NullInt64 `json:"last_fired_at"`
 	CreatedAt     int64         `json:"created_at"`
 	LastError     string        `json:"last_error"`
+	GitName       string        `json:"git_name"`
+	GitEnabled    int64         `json:"git_enabled"`
+	GitPaused     int64         `json:"git_paused"`
+	GitRemoved    int64         `json:"git_removed"`
 }
 
 type RunbookVersion struct {
-	ID        int64 `json:"id"`
-	RunbookID int64 `json:"runbook_id"`
-	Version   int64 `json:"version"`
-	ReleaseID int64 `json:"release_id"`
-	CreatedAt int64 `json:"created_at"`
+	ID            int64  `json:"id"`
+	RunbookID     int64  `json:"runbook_id"`
+	Version       int64  `json:"version"`
+	ReleaseID     int64  `json:"release_id"`
+	CreatedAt     int64  `json:"created_at"`
+	RepositoryUrl string `json:"repository_url"`
+	CommitSha     string `json:"commit_sha"`
 }
 
 type ScheduledDeployment struct {

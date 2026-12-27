@@ -50,7 +50,7 @@ func (q *Queries) CountRunbookExecutions(ctx context.Context, projectID int64) (
 }
 
 const createRunbook = `-- name: CreateRunbook :one
-INSERT INTO runbooks (project_id, name, description) VALUES (?, ?, ?) RETURNING id, project_id, name, description, created_at, deleted_at
+INSERT INTO runbooks (project_id, name, description) VALUES (?, ?, ?) RETURNING id, project_id, name, description, created_at, deleted_at, git_managed
 `
 
 type CreateRunbookParams struct {
@@ -69,6 +69,7 @@ func (q *Queries) CreateRunbook(ctx context.Context, arg CreateRunbookParams) (R
 		&i.Description,
 		&i.CreatedAt,
 		&i.DeletedAt,
+		&i.GitManaged,
 	)
 	return i, err
 }
@@ -109,7 +110,7 @@ func (q *Queries) CreateRunbookExecution(ctx context.Context, arg CreateRunbookE
 const createRunbookSchedule = `-- name: CreateRunbookSchedule :one
 INSERT INTO runbook_schedules
     (runbook_id, version_id, environment_id, cron, next_run_at)
-VALUES (?, ?, ?, ?, ?) RETURNING id, runbook_id, version_id, environment_id, cron, next_run_at, enabled, last_fired_at, created_at, last_error
+VALUES (?, ?, ?, ?, ?) RETURNING id, runbook_id, version_id, environment_id, cron, next_run_at, enabled, last_fired_at, created_at, last_error, git_name, git_enabled, git_paused, git_removed
 `
 
 type CreateRunbookScheduleParams struct {
@@ -140,13 +141,17 @@ func (q *Queries) CreateRunbookSchedule(ctx context.Context, arg CreateRunbookSc
 		&i.LastFiredAt,
 		&i.CreatedAt,
 		&i.LastError,
+		&i.GitName,
+		&i.GitEnabled,
+		&i.GitPaused,
+		&i.GitRemoved,
 	)
 	return i, err
 }
 
 const createRunbookVersion = `-- name: CreateRunbookVersion :one
 INSERT INTO runbook_versions (runbook_id, version, release_id)
-VALUES (?, ?, ?) RETURNING id, runbook_id, version, release_id, created_at
+VALUES (?, ?, ?) RETURNING id, runbook_id, version, release_id, created_at, repository_url, commit_sha
 `
 
 type CreateRunbookVersionParams struct {
@@ -164,6 +169,8 @@ func (q *Queries) CreateRunbookVersion(ctx context.Context, arg CreateRunbookVer
 		&i.Version,
 		&i.ReleaseID,
 		&i.CreatedAt,
+		&i.RepositoryUrl,
+		&i.CommitSha,
 	)
 	return i, err
 }
@@ -347,8 +354,32 @@ func (q *Queries) DisableScheduledRunbookIfEnabled(ctx context.Context, arg Disa
 	return result.RowsAffected()
 }
 
+const findRunbookVersion = `-- name: FindRunbookVersion :one
+SELECT id, runbook_id, version, release_id, created_at, repository_url, commit_sha FROM runbook_versions WHERE runbook_id = ? AND version = ?
+`
+
+type FindRunbookVersionParams struct {
+	RunbookID int64 `json:"runbook_id"`
+	Version   int64 `json:"version"`
+}
+
+func (q *Queries) FindRunbookVersion(ctx context.Context, arg FindRunbookVersionParams) (RunbookVersion, error) {
+	row := q.db.QueryRowContext(ctx, findRunbookVersion, arg.RunbookID, arg.Version)
+	var i RunbookVersion
+	err := row.Scan(
+		&i.ID,
+		&i.RunbookID,
+		&i.Version,
+		&i.ReleaseID,
+		&i.CreatedAt,
+		&i.RepositoryUrl,
+		&i.CommitSha,
+	)
+	return i, err
+}
+
 const getHistoricalRunbook = `-- name: GetHistoricalRunbook :one
-SELECT id, project_id, name, description, created_at, deleted_at FROM runbooks WHERE id = ? AND project_id = ?
+SELECT id, project_id, name, description, created_at, deleted_at, git_managed FROM runbooks WHERE id = ? AND project_id = ?
 `
 
 type GetHistoricalRunbookParams struct {
@@ -366,12 +397,13 @@ func (q *Queries) GetHistoricalRunbook(ctx context.Context, arg GetHistoricalRun
 		&i.Description,
 		&i.CreatedAt,
 		&i.DeletedAt,
+		&i.GitManaged,
 	)
 	return i, err
 }
 
 const getLatestRunbookVersion = `-- name: GetLatestRunbookVersion :one
-SELECT id, runbook_id, version, release_id, created_at FROM runbook_versions WHERE runbook_id = ?
+SELECT id, runbook_id, version, release_id, created_at, repository_url, commit_sha FROM runbook_versions WHERE runbook_id = ?
 ORDER BY version DESC LIMIT 1
 `
 
@@ -384,12 +416,14 @@ func (q *Queries) GetLatestRunbookVersion(ctx context.Context, runbookID int64) 
 		&i.Version,
 		&i.ReleaseID,
 		&i.CreatedAt,
+		&i.RepositoryUrl,
+		&i.CommitSha,
 	)
 	return i, err
 }
 
 const getRunbook = `-- name: GetRunbook :one
-SELECT id, project_id, name, description, created_at, deleted_at FROM runbooks WHERE id = ? AND project_id = ? AND deleted_at IS NULL
+SELECT id, project_id, name, description, created_at, deleted_at, git_managed FROM runbooks WHERE id = ? AND project_id = ? AND deleted_at IS NULL
 `
 
 type GetRunbookParams struct {
@@ -407,12 +441,13 @@ func (q *Queries) GetRunbook(ctx context.Context, arg GetRunbookParams) (Runbook
 		&i.Description,
 		&i.CreatedAt,
 		&i.DeletedAt,
+		&i.GitManaged,
 	)
 	return i, err
 }
 
 const getRunbookByID = `-- name: GetRunbookByID :one
-SELECT id, project_id, name, description, created_at, deleted_at FROM runbooks WHERE id = ? AND deleted_at IS NULL
+SELECT id, project_id, name, description, created_at, deleted_at, git_managed FROM runbooks WHERE id = ? AND deleted_at IS NULL
 `
 
 func (q *Queries) GetRunbookByID(ctx context.Context, id int64) (Runbook, error) {
@@ -425,6 +460,7 @@ func (q *Queries) GetRunbookByID(ctx context.Context, id int64) (Runbook, error)
 		&i.Description,
 		&i.CreatedAt,
 		&i.DeletedAt,
+		&i.GitManaged,
 	)
 	return i, err
 }
@@ -531,7 +567,7 @@ func (q *Queries) GetRunbookExecutionByDeployment(ctx context.Context, deploymen
 }
 
 const getRunbookSchedule = `-- name: GetRunbookSchedule :one
-SELECT id, runbook_id, version_id, environment_id, cron, next_run_at, enabled, last_fired_at, created_at, last_error FROM runbook_schedules WHERE id = ? AND runbook_id = ?
+SELECT id, runbook_id, version_id, environment_id, cron, next_run_at, enabled, last_fired_at, created_at, last_error, git_name, git_enabled, git_paused, git_removed FROM runbook_schedules WHERE id = ? AND runbook_id = ?
 `
 
 type GetRunbookScheduleParams struct {
@@ -553,12 +589,16 @@ func (q *Queries) GetRunbookSchedule(ctx context.Context, arg GetRunbookSchedule
 		&i.LastFiredAt,
 		&i.CreatedAt,
 		&i.LastError,
+		&i.GitName,
+		&i.GitEnabled,
+		&i.GitPaused,
+		&i.GitRemoved,
 	)
 	return i, err
 }
 
 const getRunbookVersion = `-- name: GetRunbookVersion :one
-SELECT id, runbook_id, version, release_id, created_at FROM runbook_versions WHERE id = ? AND runbook_id = ?
+SELECT id, runbook_id, version, release_id, created_at, repository_url, commit_sha FROM runbook_versions WHERE id = ? AND runbook_id = ?
 `
 
 type GetRunbookVersionParams struct {
@@ -575,6 +615,8 @@ func (q *Queries) GetRunbookVersion(ctx context.Context, arg GetRunbookVersionPa
 		&i.Version,
 		&i.ReleaseID,
 		&i.CreatedAt,
+		&i.RepositoryUrl,
+		&i.CommitSha,
 	)
 	return i, err
 }
@@ -628,7 +670,7 @@ func (q *Queries) HasUnconfirmedRunbookRemoteOutcome(ctx context.Context, source
 }
 
 const listDueRunbookSchedules = `-- name: ListDueRunbookSchedules :many
-SELECT id, runbook_id, version_id, environment_id, cron, next_run_at, enabled, last_fired_at, created_at, last_error FROM runbook_schedules WHERE enabled = 1 AND next_run_at <= ?
+SELECT id, runbook_id, version_id, environment_id, cron, next_run_at, enabled, last_fired_at, created_at, last_error, git_name, git_enabled, git_paused, git_removed FROM runbook_schedules WHERE enabled = 1 AND next_run_at <= ?
 AND EXISTS (SELECT 1 FROM runbooks b WHERE b.id = runbook_id AND b.deleted_at IS NULL)
 ORDER BY next_run_at ASC, id ASC
 `
@@ -653,6 +695,10 @@ func (q *Queries) ListDueRunbookSchedules(ctx context.Context, nextRunAt int64) 
 			&i.LastFiredAt,
 			&i.CreatedAt,
 			&i.LastError,
+			&i.GitName,
+			&i.GitEnabled,
+			&i.GitPaused,
+			&i.GitRemoved,
 		); err != nil {
 			return nil, err
 		}
@@ -750,7 +796,7 @@ func (q *Queries) ListRunbookExecutions(ctx context.Context, arg ListRunbookExec
 }
 
 const listRunbookSchedules = `-- name: ListRunbookSchedules :many
-SELECT id, runbook_id, version_id, environment_id, cron, next_run_at, enabled, last_fired_at, created_at, last_error FROM runbook_schedules WHERE runbook_id = ? ORDER BY id DESC
+SELECT id, runbook_id, version_id, environment_id, cron, next_run_at, enabled, last_fired_at, created_at, last_error, git_name, git_enabled, git_paused, git_removed FROM runbook_schedules WHERE runbook_id = ? ORDER BY id DESC
 `
 
 func (q *Queries) ListRunbookSchedules(ctx context.Context, runbookID int64) ([]RunbookSchedule, error) {
@@ -773,6 +819,10 @@ func (q *Queries) ListRunbookSchedules(ctx context.Context, runbookID int64) ([]
 			&i.LastFiredAt,
 			&i.CreatedAt,
 			&i.LastError,
+			&i.GitName,
+			&i.GitEnabled,
+			&i.GitPaused,
+			&i.GitRemoved,
 		); err != nil {
 			return nil, err
 		}
@@ -788,7 +838,7 @@ func (q *Queries) ListRunbookSchedules(ctx context.Context, runbookID int64) ([]
 }
 
 const listRunbookVersions = `-- name: ListRunbookVersions :many
-SELECT id, runbook_id, version, release_id, created_at FROM runbook_versions WHERE runbook_id = ? ORDER BY version DESC
+SELECT id, runbook_id, version, release_id, created_at, repository_url, commit_sha FROM runbook_versions WHERE runbook_id = ? ORDER BY version DESC
 `
 
 func (q *Queries) ListRunbookVersions(ctx context.Context, runbookID int64) ([]RunbookVersion, error) {
@@ -806,6 +856,8 @@ func (q *Queries) ListRunbookVersions(ctx context.Context, runbookID int64) ([]R
 			&i.Version,
 			&i.ReleaseID,
 			&i.CreatedAt,
+			&i.RepositoryUrl,
+			&i.CommitSha,
 		); err != nil {
 			return nil, err
 		}
@@ -821,7 +873,7 @@ func (q *Queries) ListRunbookVersions(ctx context.Context, runbookID int64) ([]R
 }
 
 const listRunbooks = `-- name: ListRunbooks :many
-SELECT id, project_id, name, description, created_at, deleted_at FROM runbooks WHERE project_id = ? AND deleted_at IS NULL ORDER BY name, id
+SELECT id, project_id, name, description, created_at, deleted_at, git_managed FROM runbooks WHERE project_id = ? AND deleted_at IS NULL ORDER BY name, id
 `
 
 func (q *Queries) ListRunbooks(ctx context.Context, projectID int64) ([]Runbook, error) {
@@ -840,6 +892,7 @@ func (q *Queries) ListRunbooks(ctx context.Context, projectID int64) ([]Runbook,
 			&i.Description,
 			&i.CreatedAt,
 			&i.DeletedAt,
+			&i.GitManaged,
 		); err != nil {
 			return nil, err
 		}
@@ -854,6 +907,22 @@ func (q *Queries) ListRunbooks(ctx context.Context, projectID int64) ([]Runbook,
 	return items, nil
 }
 
+const manageGitRunbook = `-- name: ManageGitRunbook :exec
+UPDATE runbooks SET git_managed = 1, description = ?
+WHERE id = ? AND project_id = ? AND deleted_at IS NULL
+`
+
+type ManageGitRunbookParams struct {
+	Description string `json:"description"`
+	ID          int64  `json:"id"`
+	ProjectID   int64  `json:"project_id"`
+}
+
+func (q *Queries) ManageGitRunbook(ctx context.Context, arg ManageGitRunbookParams) error {
+	_, err := q.db.ExecContext(ctx, manageGitRunbook, arg.Description, arg.ID, arg.ProjectID)
+	return err
+}
+
 const markRunbookDeleted = `-- name: MarkRunbookDeleted :exec
 UPDATE runbooks SET deleted_at = unixepoch() WHERE id = ? AND project_id = ?
 `
@@ -865,6 +934,61 @@ type MarkRunbookDeletedParams struct {
 
 func (q *Queries) MarkRunbookDeleted(ctx context.Context, arg MarkRunbookDeletedParams) error {
 	_, err := q.db.ExecContext(ctx, markRunbookDeleted, arg.ID, arg.ProjectID)
+	return err
+}
+
+const runbookNameReserved = `-- name: RunbookNameReserved :one
+SELECT COUNT(*) FROM runbooks WHERE project_id = ? AND name = ?
+`
+
+type RunbookNameReservedParams struct {
+	ProjectID int64  `json:"project_id"`
+	Name      string `json:"name"`
+}
+
+func (q *Queries) RunbookNameReserved(ctx context.Context, arg RunbookNameReservedParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, runbookNameReserved, arg.ProjectID, arg.Name)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const setGitRunbookSchedule = `-- name: SetGitRunbookSchedule :exec
+UPDATE runbook_schedules
+SET git_name = ?, git_enabled = ?, git_paused = ?, git_removed = ?,
+    enabled = ?, environment_id = ?, version_id = ?, cron = ?, next_run_at = ?,
+    last_error = ''
+WHERE id = ? AND runbook_id = ?
+`
+
+type SetGitRunbookScheduleParams struct {
+	GitName       string        `json:"git_name"`
+	GitEnabled    int64         `json:"git_enabled"`
+	GitPaused     int64         `json:"git_paused"`
+	GitRemoved    int64         `json:"git_removed"`
+	Enabled       int64         `json:"enabled"`
+	EnvironmentID int64         `json:"environment_id"`
+	VersionID     sql.NullInt64 `json:"version_id"`
+	Cron          string        `json:"cron"`
+	NextRunAt     int64         `json:"next_run_at"`
+	ID            int64         `json:"id"`
+	RunbookID     int64         `json:"runbook_id"`
+}
+
+func (q *Queries) SetGitRunbookSchedule(ctx context.Context, arg SetGitRunbookScheduleParams) error {
+	_, err := q.db.ExecContext(ctx, setGitRunbookSchedule,
+		arg.GitName,
+		arg.GitEnabled,
+		arg.GitPaused,
+		arg.GitRemoved,
+		arg.Enabled,
+		arg.EnvironmentID,
+		arg.VersionID,
+		arg.Cron,
+		arg.NextRunAt,
+		arg.ID,
+		arg.RunbookID,
+	)
 	return err
 }
 
@@ -883,6 +1007,21 @@ UPDATE releases SET kind = 'runbook' WHERE id = ?
 
 func (q *Queries) SetRunbookReleaseKind(ctx context.Context, id int64) error {
 	_, err := q.db.ExecContext(ctx, setRunbookReleaseKind, id)
+	return err
+}
+
+const setRunbookVersionSource = `-- name: SetRunbookVersionSource :exec
+UPDATE runbook_versions SET repository_url = ?, commit_sha = ? WHERE id = ?
+`
+
+type SetRunbookVersionSourceParams struct {
+	RepositoryUrl string `json:"repository_url"`
+	CommitSha     string `json:"commit_sha"`
+	ID            int64  `json:"id"`
+}
+
+func (q *Queries) SetRunbookVersionSource(ctx context.Context, arg SetRunbookVersionSourceParams) error {
+	_, err := q.db.ExecContext(ctx, setRunbookVersionSource, arg.RepositoryUrl, arg.CommitSha, arg.ID)
 	return err
 }
 

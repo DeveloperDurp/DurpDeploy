@@ -24,11 +24,13 @@ import (
 )
 
 var (
-	ErrPushInvalid       = errors.New("invalid Git push request")
-	ErrBranchExists      = errors.New("target branch already exists")
-	ErrNoExportChanges   = errors.New("remote branch already matches steps")
+	ErrPushInvalid     = errors.New("invalid Git push request")
+	ErrBranchExists    = errors.New("target branch already exists")
+	ErrNoExportChanges = errors.New(
+		"remote branch already matches the export",
+	)
 	ErrBaseBranchMissing = errors.New("configured branch not found on remote")
-	ErrPushFailed        = errors.New("cannot push exported steps to Git")
+	ErrPushFailed        = errors.New("cannot push exported files to Git")
 )
 
 const (
@@ -184,7 +186,7 @@ func PushExport(
 	replaceFolders := ExportReplaceFolders(folder, files)
 	var preservePaths []string
 	if folder != "." {
-		preservePaths = []string{"*/argocd.yaml"}
+		preservePaths = []string{"*/argocd.yaml", path.Join(folder, "runbooks")}
 	}
 	return PushFiles(
 		ctx,
@@ -200,7 +202,7 @@ func PushExport(
 // req.Source.Branch in a temporary bare repository without checking out a
 // working tree or running repository hooks, then pushes via the loopback TLS
 // relay. Tracked entries under replaceFolders are cleared before staging files,
-// except for exact paths listed in preservePaths.
+// except for paths and subtrees listed in preservePaths.
 func PushFiles(
 	ctx context.Context,
 	transport http.RoundTripper,

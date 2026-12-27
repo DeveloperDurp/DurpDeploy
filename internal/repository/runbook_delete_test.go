@@ -130,7 +130,7 @@ func assertRunbookDeletionAdmission(
 		t.Fatal(err)
 	}
 	defer testutil.Rollback(t, tx)
-	if _, err := deleteRunbook(t.Context(), first.Queries.WithTx(tx), arg); err != nil {
+	if _, err := DeleteRunbookTx(t.Context(), first.Queries.WithTx(tx), arg, false); err != nil {
 		t.Fatal(err)
 	}
 	for _, operation := range operations {

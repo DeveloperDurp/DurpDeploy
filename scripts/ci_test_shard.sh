@@ -225,7 +225,7 @@ case ${1:?usage: ci_test_shard.sh SUITE} in
       '^Test(VariableNames|VariableCancel|VariableGroupEdit|ReleaseDuplicateRecovery|ReleaseVariableGuidance|RerunInputs|StepFormActions|AuditIdentities)BrowserE2E$'
     )
     api_checks=(
-      '^Test(Ansible.*|Credential.*|TemplateLibrary.*|GitSteps)BrowserE2E$'
+      '^Test(Ansible.*|Credential.*|TemplateLibrary.*|GitSteps|GitRunbooks)BrowserE2E$'
       '^Test(StepVariables|PromotionGuidance|DeploymentStepSelectionAnsibleCheckModePreservation)BrowserE2E$'
       # Keep race coverage on asynchronous cancellation and concurrent requests.
       '^Test(AnsibleCancellationAPIE2E|ReleaseProvenance(IdempotencyAPIWeb|Execution)E2E)$'

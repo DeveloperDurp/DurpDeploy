@@ -1447,6 +1447,7 @@ type swaggerRunbookSaveRequest struct {
 //
 //nolint:unused // Used by Swagger specification generation.
 type swaggerRunbook struct {
+	GitManaged  int64                 `json:"git_managed"`
 	DeletedAt   swaggerSQLNullInteger `json:"deleted_at"`
 	ID          int64                 `json:"id"`
 	ProjectID   int64                 `json:"project_id"`
@@ -1460,11 +1461,13 @@ type swaggerRunbook struct {
 //
 //nolint:unused // Used by Swagger specification generation.
 type swaggerRunbookVersion struct {
-	ID        int64 `json:"id"`
-	RunbookID int64 `json:"runbook_id"`
-	Version   int64 `json:"version"`
-	ReleaseID int64 `json:"release_id"`
-	CreatedAt int64 `json:"created_at"`
+	RepositoryURL string `json:"repository_url"`
+	CommitSHA     string `json:"commit_sha"`
+	ID            int64  `json:"id"`
+	RunbookID     int64  `json:"runbook_id"`
+	Version       int64  `json:"version"`
+	ReleaseID     int64  `json:"release_id"`
+	CreatedAt     int64  `json:"created_at"`
 }
 
 // swagger:model RunbookSaveResponse
@@ -1517,6 +1520,10 @@ type swaggerRunbookScheduleRequest struct {
 //
 //nolint:unused // Used by Swagger specification generation.
 type swaggerRunbookSchedule struct {
+	GitEnabled    int64                 `json:"git_enabled"`
+	GitName       string                `json:"git_name"`
+	GitPaused     int64                 `json:"git_paused"`
+	GitRemoved    int64                 `json:"git_removed"`
 	ID            int64                 `json:"id"`
 	RunbookID     int64                 `json:"runbook_id"`
 	VersionID     swaggerSQLNullInteger `json:"version_id"`

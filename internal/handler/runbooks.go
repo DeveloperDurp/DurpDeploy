@@ -110,6 +110,10 @@ func (h *RunbookHandler) Form(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)
 			return
 		}
+		if book.GitManaged != 0 {
+			redirectToRunbook(w, r, book)
+			return
+		}
 		version, err := h.repo.Queries.GetLatestRunbookVersion(
 			r.Context(),
 			book.ID,
@@ -216,32 +220,37 @@ func (h *RunbookHandler) Save(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	keepArtifactPin := artifactReleaseID == -1
-	if keepArtifactPin {
-		artifactReleaseID = 0
-	}
 	book, _, err := h.repo.SaveRunbook(r.Context(), repository.RunbookSave{
 		ProjectID: projectID, RunbookID: id, Name: name,
 		Description: r.FormValue("description"), StepsJSON: stepsJSON,
-		ArtifactReleaseID: artifactReleaseID,
-		KeepArtifactPin:   keepArtifactPin,
+		ArtifactReleaseID: max(artifactReleaseID, 0),
+		KeepArtifactPin:   artifactReleaseID == -1,
 	})
-	if errors.Is(err, sql.ErrNoRows) {
+	switch {
+	case errors.Is(err, repository.ErrGitManaged):
+		http.Error(w, repository.ErrGitManaged.Error(), http.StatusConflict)
+	case errors.Is(err, sql.ErrNoRows):
 		http.NotFound(w, r)
-		return
-	}
-	if err != nil {
+	case err != nil:
 		http.Error(
 			w,
 			fmt.Sprintf("Cannot save runbook: %v", err),
 			http.StatusUnprocessableEntity,
 		)
-		return
+	default:
+		redirectToRunbook(w, r, book)
 	}
+}
+
+func redirectToRunbook(
+	w http.ResponseWriter,
+	r *http.Request,
+	book db.Runbook,
+) {
 	http.Redirect(
 		w,
 		r,
-		fmt.Sprintf("/projects/%d/runbooks/%d", projectID, book.ID),
+		fmt.Sprintf("/projects/%d/runbooks/%d", book.ProjectID, book.ID),
 		http.StatusSeeOther,
 	)
 }

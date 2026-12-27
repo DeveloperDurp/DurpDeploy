@@ -718,6 +718,26 @@ func newRouter(
 			ppr.Put("/projects/{id}/schedules/{schedId}", sdh.Update)
 			ppr.Delete("/projects/{id}/schedules/{schedId}", sdh.Delete)
 			ppr.Post("/projects/{id}/schedules/{schedId}/toggle", sdh.Toggle)
+			ppr.Post(
+				"/projects/{id}/runbooks/{runbookId}/schedules/{scheduleId}/resume",
+				runbookH.ResumeSchedule,
+			)
+			ppr.Post(
+				"/projects/{id}/runbooks/{runbookId}/schedules/{scheduleId}/pause",
+				runbookH.PauseSchedule,
+			)
+			ppr.Post(
+				"/projects/{id}/runbooks/git-import",
+				gitStepH.WebImportGitRunbooks,
+			)
+			ppr.Post(
+				"/projects/{id}/runbooks/git-export/push",
+				gitStepH.WebPushGitRunbooks,
+			)
+			ppr.Get(
+				"/projects/{id}/runbooks/git-export",
+				gitStepH.ExportGitRunbooks,
+			)
 			ppr.Get("/projects/{id}/runbooks", runbookH.List)
 			ppr.Get("/projects/{id}/runbooks/new", runbookH.Form)
 			ppr.Post("/projects/{id}/runbooks", runbookH.Save)
@@ -1520,6 +1540,30 @@ func newRouter(
 			par.Post(
 				"/projects/{id}/rollouts/{rolloutId}/cancel",
 				api.EmptyBody(apiRolloutH.CancelRollout),
+			)
+			par.Post(
+				"/projects/{id}/runbooks/{runbookId}/schedules/{scheduleId}/resume",
+				api.EmptyBody(apiRunbookH.ResumeSchedule),
+			)
+			par.Post(
+				"/projects/{id}/runbooks/{runbookId}/schedules/{scheduleId}/pause",
+				api.EmptyBody(apiRunbookH.PauseSchedule),
+			)
+			par.Get(
+				"/projects/{id}/runbooks/git-preview",
+				apiStepH.PreviewGitRunbooks,
+			)
+			par.Post(
+				"/projects/{id}/runbooks/git-import",
+				apiStepH.ImportGitRunbooks,
+			)
+			par.Post(
+				"/projects/{id}/runbooks/git-export/push",
+				apiStepH.PushGitRunbooks,
+			)
+			par.Get(
+				"/projects/{id}/runbooks/git-export",
+				apiStepH.ExportGitRunbooks,
 			)
 			par.Get("/projects/{id}/runbooks", apiRunbookH.List)
 			par.Post("/projects/{id}/runbooks", apiRunbookH.Create)

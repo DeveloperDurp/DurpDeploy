@@ -102,13 +102,22 @@ templ RunbookDetailPage(project db.Project, book db.Runbook, versions []db.Runbo
 			<div class="page-header">
 				<div><h1 class="text-3xl font-bold">{ book.Name }</h1><p class="opacity-70">{ book.Description }</p></div>
 				<div class="flex gap-2">
-					if CanWrite(ctx) {
+					if CanWrite(ctx) && book.GitManaged == 0 {
 						<a class="btn btn-primary btn-sm" href={ fmt.Sprintf("/projects/%d/runbooks/%d/edit", project.ID, book.ID) }>Create new version</a>
 					}
 					<a class="btn btn-ghost btn-sm" href={ fmt.Sprintf("/projects/%d/runbooks", project.ID) } x-data="backNavigation" @click="back">Back</a>
 				</div>
 			</div>
 			@ProjectSubNav(project.ID, "runbooks", "")
+			if book.GitManaged != 0 {
+				<div class="flex flex-wrap items-center gap-2 text-sm">
+					<span class="badge badge-outline">Git managed</span>
+					<span>Change this runbook and its schedules in Git.</span>
+					if CanWrite(ctx) {
+						<a class="link" href={ fmt.Sprintf("/projects/%d/edit?section=git#git-steps", project.ID) }>Review Git changes</a>
+					}
+				</div>
+			}
 			<div class="card bg-base-200 p-4">
 				<h2 class="text-xl font-bold mb-3">Versions</h2>
 				<table class="table table-zebra table-fixed w-full">
@@ -122,6 +131,9 @@ templ RunbookDetailPage(project db.Project, book db.Runbook, versions []db.Runbo
 			</div>
 			<div class="card bg-base-200 p-4">
 				<h2 class="text-xl font-bold mb-3">Version { strconv.FormatInt(selected.Version, 10) } steps</h2>
+				if selected.CommitSha != "" {
+					<p class="mb-3 text-sm break-all">{ selected.RepositoryUrl } · <code>{ selected.CommitSha }</code></p>
+				}
 				<div class="space-y-3">
 					for _, step := range parseRunbookSteps(stepsJSON) {
 						<div class="rounded bg-base-300 p-3 space-y-2">
@@ -147,7 +159,7 @@ templ RunbookDetailPage(project db.Project, book db.Runbook, versions []db.Runbo
 				</div>
 			</div>
 			if CanWrite(ctx) {
-				<div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+				<div class={ "grid grid-cols-1 gap-4", templ.KV("lg:grid-cols-2", book.GitManaged == 0) }>
 					<div class="card bg-base-200 p-4">
 						<h2 class="text-xl font-bold mb-3">Run now</h2>
 						<form method="post" action={ fmt.Sprintf("/projects/%d/runbooks/%d/execute", project.ID, book.ID) } class="space-y-3">
@@ -157,32 +169,42 @@ templ RunbookDetailPage(project db.Project, book db.Runbook, versions []db.Runbo
 							<button class="btn btn-primary" type="submit">Run book</button>
 						</form>
 					</div>
-					<div class="card bg-base-200 p-4">
-						<h2 class="text-xl font-bold mb-3">Schedule</h2>
-						<form method="post" action={ fmt.Sprintf("/projects/%d/runbooks/%d/schedules", project.ID, book.ID) } class="space-y-3">
-							@RunbookEnvironmentSelect(environments)
-							@RunbookVersionSelect(versions, "Always latest")
-							<label class="form-control"><span class="label-text">Cron (five fields)</span><input name="cron" class="input input-bordered" placeholder="0 3 * * *" required/></label>
-							<button class="btn btn-secondary" type="submit">Create schedule</button>
-						</form>
-					</div>
+					if book.GitManaged == 0 {
+						<div class="card bg-base-200 p-4">
+							<h2 class="text-xl font-bold mb-3">Schedule</h2>
+							<form method="post" action={ fmt.Sprintf("/projects/%d/runbooks/%d/schedules", project.ID, book.ID) } class="space-y-3">
+								@RunbookEnvironmentSelect(environments)
+								@RunbookVersionSelect(versions, "Always latest")
+								<label class="form-control"><span class="label-text">Cron (five fields)</span><input name="cron" class="input input-bordered" placeholder="0 3 * * *" required/></label>
+								<button class="btn btn-secondary" type="submit">Create schedule</button>
+							</form>
+						</div>
+					}
 				</div>
 			}
 			<div class="card bg-base-200 p-4">
 				<h2 class="text-xl font-bold mb-3">Schedules</h2>
+				if book.GitManaged != 0 && len(schedules) > 0 {
+					<p class="text-sm mb-3">A local pause stays in effect across Git imports until you resume the schedule.</p>
+				}
 				if len(schedules) == 0 {
 					<p class="text-base-content/70">No schedules yet.</p>
 				} else {
 					<div class="space-y-3 md:hidden">
 						for _, schedule := range schedules {
 							<div class="rounded bg-base-300 p-3 space-y-2">
+								if schedule.GitName != "" {
+									<h3 class="font-semibold break-words">{ schedule.GitName }</h3>
+								}
 								<p><span class="font-semibold">Cron:</span> { schedule.Cron }</p>
 								<p><span class="font-semibold">Environment:</span> { runbookScheduleEnvironment(schedule, scheduleEnvironments) }</p>
 								<p>
 									<span class="font-semibold">Version:</span>
 									{ runbookScheduleVersion(schedule, versions) }
 								</p>
-								<p><span class="font-semibold">Next run:</span> { formatUnixTime(schedule.NextRunAt) }</p>
+								if schedule.Enabled != 0 {
+									<p><span class="font-semibold">Next run:</span> { formatUnixTime(schedule.NextRunAt) }</p>
+								}
 								@RunbookScheduleAction(project.ID, book.ID, schedule)
 								if schedule.Enabled == 0 && schedule.LastError != "" {
 									<div class="alert alert-warning text-sm" role="alert" data-runbook-schedule-last-error={ strconv.FormatInt(schedule.ID, 10) }>
@@ -198,10 +220,21 @@ templ RunbookDetailPage(project db.Project, book db.Runbook, versions []db.Runbo
 							<tbody>
 								for _, schedule := range schedules {
 									<tr>
-										<td class="truncate">{ schedule.Cron }</td>
+										<td class="truncate">
+											if schedule.GitName != "" {
+												<p class="font-semibold truncate" title={ schedule.GitName }>{ schedule.GitName }</p>
+											}
+											{ schedule.Cron }
+										</td>
 										<td class="truncate">{ runbookScheduleEnvironment(schedule, scheduleEnvironments) }</td>
 										<td>{ runbookScheduleVersion(schedule, versions) }</td>
-										<td class="whitespace-nowrap">{ formatUnixTime(schedule.NextRunAt) }</td>
+										<td class="whitespace-nowrap">
+											if schedule.Enabled != 0 {
+												{ formatUnixTime(schedule.NextRunAt) }
+											} else {
+												—
+											}
+										</td>
 										<td>
 											@RunbookScheduleAction(project.ID, book.ID, schedule)
 										</td>
@@ -227,7 +260,7 @@ templ RunbookDetailPage(project db.Project, book db.Runbook, versions []db.Runbo
 }
 
 templ RunbookDeleteAction(project db.Project, book db.Runbook) {
-	if CanWrite(ctx) {
+	if CanWrite(ctx) && book.GitManaged == 0 {
 		<div class="card bg-base-200 p-4">
 			<h2 class="text-xl font-bold mb-3">Delete runbook</h2>
 			<p class="text-sm mb-3">Deletion disables schedules and prevents future execution and retry. Saved versions, package pins, completed executions, and logs remain for history. The runbook name remains reserved.</p>
@@ -239,7 +272,38 @@ templ RunbookDeleteAction(project db.Project, book db.Runbook) {
 }
 
 templ RunbookScheduleAction(projectID int64, bookID int64, schedule db.RunbookSchedule) {
-	if schedule.Enabled == 0 {
+	if schedule.GitRemoved != 0 {
+		Removed from Git
+	} else if schedule.GitName != "" {
+		<div class="space-y-1 text-sm">
+			if schedule.GitEnabled != 0 {
+				<p>Enabled in Git</p>
+			} else {
+				<p>Disabled in Git</p>
+			}
+			if schedule.GitPaused != 0 {
+				<p class="text-warning">Paused locally</p>
+			} else if schedule.Enabled == 0 && schedule.GitEnabled != 0 {
+				<p>Disabled locally</p>
+			}
+			if CanWrite(ctx) && schedule.GitEnabled != 0 && (schedule.Enabled != 0 || schedule.GitPaused != 0) {
+				{{ action := "pause" }}
+				if schedule.GitPaused != 0 {
+					{{ action = "resume" }}
+				}
+				<form method="post" action={ fmt.Sprintf("/projects/%d/runbooks/%d/schedules/%d/%s", projectID, bookID, schedule.ID, action) }>
+					@GroupCSRF()
+					<button type="submit" class="btn btn-secondary btn-xs whitespace-nowrap">
+						if schedule.GitPaused != 0 {
+							Resume
+						} else {
+							Pause
+						}
+					</button>
+				</form>
+			}
+		</div>
+	} else if schedule.Enabled == 0 {
 		Disabled
 	} else if CanWrite(ctx) {
 		<form method="post" action={ fmt.Sprintf("/projects/%d/runbooks/%d/schedules/%d/disable", projectID, bookID, schedule.ID) }><button class="btn btn-error btn-xs" type="submit">Disable</button></form>

@@ -21,6 +21,7 @@ VALUES (?, ?, ?, ?);
 -- name: ReplaceProjectGitSourceCredential :exec
 UPDATE project_git_steps
 SET source_json = ?, generation = ?, next_check_at = ?,
+    applied_runbooks_sha = ?, runbooks_checked_sha = '', pending_runbooks = '', runbooks_error = '',
     checked_at = 0, pending_sha = '', pending_steps = '',
     pending_argocd_snapshot = '', last_error = ''
 WHERE project_id = ?;
@@ -37,7 +38,8 @@ WHERE project_id = sqlc.arg(project_id)
 -- name: SaveProjectGitCheck :exec
 UPDATE project_git_steps
 SET checked_at = ?, pending_sha = ?, pending_steps = ?,
-    pending_argocd_snapshot = ?, last_error = ?
+    pending_argocd_snapshot = ?, last_error = ?,
+    runbooks_checked_sha = ?, pending_runbooks = ?, runbooks_error = ?
 WHERE project_id = ? AND generation = ? AND next_check_at = ?;
 
 -- name: SetAppliedProjectGitSHA :exec
@@ -108,3 +110,7 @@ WHERE project_id = ? AND environment_id = ? AND legacy_manifest_path != '';
 UPDATE releases
 SET repository_url = ?, commit_sha = ?
 WHERE id = ? AND project_id = ?;
+
+-- name: ApplyGitRunbooks :exec
+UPDATE project_git_steps SET applied_runbooks_sha = runbooks_checked_sha,
+    pending_runbooks = '' WHERE project_id = ?;

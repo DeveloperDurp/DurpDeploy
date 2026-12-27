@@ -34,17 +34,22 @@ func assertUsersPhoneLayout(
 ) {
 	t.Helper()
 	for _, user := range f.users {
+		// The closed Impersonate menu adds one visible action.
+		wantActions := 3
+		if user.Role != "admin" {
+			wantActions++
+		}
 		if string(b.evaluate(t, fmt.Sprintf(`(() => {
  const row = document.querySelector('[data-user-id="%d"]');
  const email = row?.querySelector('[data-user-email]');
  const name = row?.querySelector('[data-user-name]');
  const badge = row?.querySelector('.badge');
- const actions = [...(row?.querySelectorAll('a, button') || [])];
+ const actions = [...(row?.querySelectorAll('a:not(details:not([open]) a), button, summary') || [])];
  const mobile = innerWidth < 1024;
  const fits = el => el && el.scrollWidth <= el.clientWidth;
  const overlap = (a,b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
  if (!row || !email?.textContent.includes(%q) || !name?.textContent.includes(%q) ||
- badge?.textContent !== %q || actions.length !== 3 || !fits(row)) return false;
+ badge?.textContent !== %q || actions.length !== %d || !fits(row)) return false;
  if (!mobile) return getComputedStyle(row).display === 'table-row' &&
  getComputedStyle(row.closest('table').tHead).display === 'table-header-group';
  return getComputedStyle(row).display === 'grid' && fits(email) && fits(name) &&
@@ -56,14 +61,14 @@ func assertUsersPhoneLayout(
    !overlap(box,email.getBoundingClientRect()) && !overlap(box,name.getBoundingClientRect()) &&
    actions.slice(i+1).every(other=>!overlap(box,other.getBoundingClientRect()));
  }) && document.documentElement.scrollWidth <= innerWidth;
-})()`, user.ID, user.Email, user.Name, user.Role))) != "true" {
+})()`, user.ID, user.Email, user.Name, user.Role, wantActions))) != "true" {
 			b.screenshot(t, "users-phone-unreadable")
 			t.Fatalf("identity or actions unreadable for %s", user.Role)
 		}
 	}
 	if string(b.evaluate(t, fmt.Sprintf(`(() => {
  const row=document.querySelector('[data-user-id="%d"]');
- return row?.querySelectorAll('a,button').length === 1 && !row.querySelector('[hx-delete], [data-mfa-reset-opener]');
+ return row?.querySelectorAll('a,button,summary').length === 1 && !row.querySelector('[hx-delete], [data-mfa-reset-opener]');
 })()`, f.adminID))) != "true" {
 		t.Fatal("self row exposes unsafe account actions")
 	}

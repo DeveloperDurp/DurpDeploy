@@ -115,7 +115,13 @@ func ReadSteps(
 	if folder == "" {
 		folder = DefaultFolder
 	}
-	return readStepsWithBundle(
+	return reader.contentFiles(folder, denyPaths).readSteps()
+}
+
+func (reader *CommitReader) contentFiles(
+	folder string, denyPaths []string,
+) *contentFiles {
+	return newContentFiles(
 		func(name string, limit int) (string, error) {
 			full := path.Join(folder, name)
 			for _, denied := range denyPaths {

@@ -559,6 +559,14 @@ func prepareGitSteps(
 	ctx context.Context, repo *repository.Repository, projectID int64,
 	steps []stepdefinition.Definition,
 ) error {
+	return prepareGitDefinitions(ctx, repo, projectID, steps, true)
+}
+
+// Deployment steps use names as keys. Runbook steps use their array order.
+func prepareGitDefinitions(
+	ctx context.Context, repo *repository.Repository, projectID int64,
+	steps []stepdefinition.Definition, uniqueNames bool,
+) error {
 	if err := validateGitStepPayload(steps); err != nil {
 		return err
 	}
@@ -569,7 +577,7 @@ func prepareGitSteps(
 	seen := make(map[string]bool, len(steps))
 	for i, step := range steps {
 		prepared, err := prepareGitStep(ctx, repo, projectID, step, labels)
-		if err == nil && seen[prepared.Name] {
+		if err == nil && uniqueNames && seen[prepared.Name] {
 			err = errors.New("name must be unique")
 		}
 		if err == nil && (len(utf16.Encode([]rune(prepared.Name))) > 255 ||

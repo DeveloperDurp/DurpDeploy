@@ -2621,8 +2621,8 @@ Open the printed Git steps, Git release, and Git deployment links.
 Check that the project Bash step contains `git-steps-later-edit`.
 Open **More** in the project sub-navigation bar.
 Under **Settings**, select **Edit Project**.
-Expand **Git Steps**.
-Check that Git Steps opens inside Edit Project.
+Expand **Git**.
+Check that the Git source opens inside **Edit Project**.
 Check the saved repository and branch.
 If the repository requires authentication, expand **HTTPS credentials** and enter a username and password or access token.
 Leave both credential fields blank to keep saved credentials for the same repository URL.
@@ -2631,12 +2631,13 @@ Select **Check Git Now** to schedule an immediate check.
 Select **Refresh Git Status** to read the check result.
 If a preview is pending, check the commit, listed changes, and **View diff** details before approval.
 If project steps were edited after the applied commit, check that the non-blocking drift warning appears.
-As a Project Administrator, open the **Export** dropdown and select **Export ZIP**.
+As a Project Administrator, expand **Export**.
+Select **Export ZIP**.
 For the API check, download the printed Git export URL with a Project Administrator bearer token.
 Extract the ZIP and open `.durpdeploy/steps.yaml`.
 Check that it lists Git Bash before Git Python.
 Check that the Git Bash script contains `git-steps-later-edit`.
-To test direct Git export, open the **Export** dropdown and select **Push to Git repository**.
+To test direct Git export, select **Push to Git repository** under **Export**.
 Leave the branch blank for an auto-generated branch name, or enter a new branch name.
 Keep **Create merge request automatically** checked and optionally expand **One-time HTTPS credentials** for a write-capable token.
 Select **Push branch** and check that DurpDeploy reports the new branch name, commit SHA, and merge request status or link.
@@ -2645,6 +2646,42 @@ Check that the logs show `git-steps-original-bash` before `git-steps-original-py
 To repeat the snapshot check, deploy the same release again.
 To repeat periodic checks, commit a change on the retained Git branch.
 Select **Check Git Now** or wait for the new commit to appear in the source status. Then review the preview.
+
+## Git runbook import
+
+Use a disposable project with an environment named `Staging`.
+Commit the [runbook example](git-steps.md#runbooks-and-schedules) to a private test branch without `steps.yaml`.
+As a Project Administrator, configure the branch in **Edit Project** → **Git**.
+Select **Check Git Now**.
+Select **Refresh Git Status**.
+
+1. Expand **Check disk space** under **Runbooks and schedules**.
+2. Verify the script, disabled schedule, and pending SHA.
+3. Check that the runbook list is empty before approval.
+4. Select **Approve runbook revision**.
+5. Verify the **Git managed** label, version 1, commit SHA, and **Disabled in Git** state.
+6. Verify that the page hides the edit, delete, and schedule creation controls.
+7. Under **Export**, select **Export runbooks ZIP**.
+8. Verify the manifest and referenced script in the archive.
+
+For the pause check, use a future cron time outside the test window.
+Set `enabled: true` in Git.
+Commit the change and review the next preview.
+Approve the revision and select **Pause** on the runbook.
+Change the cron time in Git and approve the new revision.
+Verify **Enabled in Git** and **Paused locally** together.
+Check that version 1 remains the only version.
+Select **Resume** and verify the next run time.
+Set `enabled: false` in Git and approve that revision before leaving the example.
+
+In a mixed repository, change both manifests in one commit.
+Approve only the deployment steps.
+Verify that the runbook preview remains pending.
+If you remove the runbook manifest, verify that the saved runbook remains available.
+Restore the manifest and retain the disabled example.
+
+`TestGitRunbooksParityAPIWebE2E` checks restart, deletion, and transaction rollback on all three databases.
+`TestGitRunbooksBrowserE2E` checks the approval, export, and schedule controls.
 
 ## Populated demo
 

@@ -53,6 +53,7 @@ BEGIN {
   pinned["TestConfiguredStagingApprovalResumeAPIE2E"] = 2
   pinned["TestAdminMetricsParityAcrossBackendsAPIE2E"] = 3
   pinned["TestAdminStatsCountsAPIE2E"] = 3
+  pinned["TestGitRunbooksParityAPIWebE2E"] = 3
   pinned["TestGitStepCheckInFlightCoalescesAPIE2E"] = 3
   pinned["TestLifecycleReorderApprovalAPIWebE2E"] = 3
   pinned["TestNotificationDiagnosticsAPIWebE2E"] = 3

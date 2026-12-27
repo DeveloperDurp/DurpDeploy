@@ -54,7 +54,23 @@ func readStepsWithBundle(
 	read func(string, int) (string, error),
 	readBundle bundleReader,
 ) ([]stepdefinition.Definition, error) {
-	data, err := read("steps.yaml", maxManifest)
+	return newContentFiles(read, readBundle).readSteps()
+}
+
+func newContentFiles(
+	read func(string, int) (string, error),
+	readBundle bundleReader,
+) *contentFiles {
+	return &contentFiles{
+		readFile:    read,
+		readBundle:  readBundle,
+		cache:       make(map[string]string),
+		bundleCache: make(map[string]map[string]string),
+	}
+}
+
+func (files *contentFiles) readSteps() ([]stepdefinition.Definition, error) {
+	data, err := files.readFile("steps.yaml", maxManifest)
 	if err != nil {
 		return nil, err
 	}
@@ -62,16 +78,16 @@ func readStepsWithBundle(
 	if err != nil {
 		return nil, fmt.Errorf("steps.yaml: %w", err)
 	}
-	files := contentFiles{
-		readFile:    read,
-		readBundle:  readBundle,
-		cache:       make(map[string]string),
-		bundleCache: make(map[string]map[string]string),
-	}
-	steps := make([]stepdefinition.Definition, len(input.Steps))
-	for i, step := range input.Steps {
-		if err := step.resolve(&files); err != nil {
-			return nil, fmt.Errorf("steps.yaml: steps[%d]: %w", i, err)
+	return files.resolveSteps(input.Steps, "steps.yaml")
+}
+
+func (files *contentFiles) resolveSteps(
+	input []sourceStep, label string,
+) ([]stepdefinition.Definition, error) {
+	steps := make([]stepdefinition.Definition, len(input))
+	for i, step := range input {
+		if err := step.resolve(files); err != nil {
+			return nil, fmt.Errorf("%s: steps[%d]: %w", label, i, err)
 		}
 		steps[i] = step.Definition
 	}
@@ -80,28 +96,7 @@ func readStepsWithBundle(
 
 func decodeManifest(data string) (manifest, error) {
 	var input manifest
-	decoder := yaml.NewDecoder(strings.NewReader(data))
-	var document yaml.Node
-	if err := decoder.Decode(&document); err != nil {
-		return input, err
-	}
-	if decoder.Decode(new(yaml.Node)) != io.EOF {
-		return input, errors.New("expected one YAML document")
-	}
-	if err := checkYAML(&document, 0); err != nil {
-		return input, err
-	}
-	var plain map[string]any
-	if err := document.Decode(&plain); err != nil {
-		return input, err
-	}
-	body, err := json.Marshal(plain)
-	if err != nil {
-		return input, err
-	}
-	strict := json.NewDecoder(bytes.NewReader(body))
-	strict.DisallowUnknownFields()
-	if err := strict.Decode(&input); err != nil {
+	if err := decodeYAML(data, &input); err != nil {
 		return input, err
 	}
 	if input.Version != 1 || input.Steps == nil || len(input.Steps) > MaxSteps {
@@ -111,6 +106,31 @@ func decodeManifest(data string) (manifest, error) {
 		)
 	}
 	return input, nil
+}
+
+func decodeYAML(data string, input any) error {
+	decoder := yaml.NewDecoder(strings.NewReader(data))
+	var document yaml.Node
+	if err := decoder.Decode(&document); err != nil {
+		return err
+	}
+	if decoder.Decode(new(yaml.Node)) != io.EOF {
+		return errors.New("expected one YAML document")
+	}
+	if err := checkYAML(&document, 0); err != nil {
+		return err
+	}
+	var plain map[string]any
+	if err := document.Decode(&plain); err != nil {
+		return err
+	}
+	body, err := json.Marshal(plain)
+	if err != nil {
+		return err
+	}
+	strict := json.NewDecoder(bytes.NewReader(body))
+	strict.DisallowUnknownFields()
+	return strict.Decode(input)
 }
 
 func checkYAML(node *yaml.Node, depth int) error {
@@ -247,7 +267,7 @@ func (step *sourceStep) resolve(files *contentFiles) error {
 	}
 	if len(step.Ansible.PlaybookPath) > 0 || len(step.Ansible.Files) > 0 {
 		return errors.New(
-			"use ansible.project_dir and ansible.playbook paths in steps.yaml",
+			"use ansible.project_dir and ansible.playbook paths in the manifest",
 		)
 	}
 	resolved := step.Ansible.Ansible

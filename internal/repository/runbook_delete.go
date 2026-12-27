@@ -22,7 +22,7 @@ func (r *Repository) DeleteRunbook(
 	err := withSQLiteBusyRetry(ctx, func() error {
 		return r.WithTx(ctx, func(q *db.Queries) error {
 			var err error
-			book, err = deleteRunbook(ctx, q, arg)
+			book, err = DeleteRunbookTx(ctx, q, arg, false)
 			return err
 		})
 	})
@@ -32,10 +32,10 @@ func (r *Repository) DeleteRunbook(
 	return book, nil
 }
 
-func deleteRunbook(
+func DeleteRunbookTx(
 	ctx context.Context,
 	q *db.Queries,
-	arg db.GetRunbookParams,
+	arg db.GetRunbookParams, fromGit bool,
 ) (db.Runbook, error) {
 	if _, err := q.LockProject(ctx, arg.ProjectID); err != nil {
 		return db.Runbook{}, err
@@ -43,6 +43,9 @@ func deleteRunbook(
 	book, err := q.GetRunbook(ctx, arg)
 	if err != nil {
 		return db.Runbook{}, err
+	}
+	if (book.GitManaged != 0) != fromGit {
+		return db.Runbook{}, ErrGitManaged
 	}
 	versions, err := q.ListRunbookVersions(ctx, book.ID)
 	if err != nil {
@@ -82,10 +85,12 @@ func (r *Repository) CreateRunbookSchedule(
 			if _, err := q.LockProject(ctx, projectID); err != nil {
 				return err
 			}
-			if _, err := q.GetRunbook(ctx, db.GetRunbookParams{
+			if book, err := q.GetRunbook(ctx, db.GetRunbookParams{
 				ID: arg.RunbookID, ProjectID: projectID,
 			}); err != nil {
 				return err
+			} else if book.GitManaged != 0 {
+				return ErrGitManaged
 			}
 			if arg.VersionID.Valid {
 				if _, err := q.GetRunbookVersion(ctx, db.GetRunbookVersionParams{

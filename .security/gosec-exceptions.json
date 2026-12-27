@@ -92,8 +92,8 @@
   {
     "rule": "G101",
     "file": "internal/audit/routes.go",
-    "line": "6-319",
-    "source_sha256": "51f3a8c9f2af41061e29c8bd98d70c7a75ea5478133eb6caf3c5b198933090c7",
+    "line": "6-327",
+    "source_sha256": "6087fc2ab8da4983384b6e7777f208a1c8e787719c23f028c035099c28982d39",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "Cookie name or audit action/route metadata, not a credential value. Evidence: passkey binding readers/setters or internal/audit/audit.go consumers."
@@ -156,7 +156,7 @@
     "rule": "G118",
     "file": "internal/handler/runbook_web_actions.go",
     "line": "189",
-    "source_sha256": "216a1c0cae6e28fab20871e7fe5ca0471643bc5abeb778e9cf239e717fef19ff",
+    "source_sha256": "9fbdc0d4a0158d6085c76e87e8f4a1b23f10429b71f6747ed957d0c98cc8d4f2",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "Detached persisted deployment must outlive its HTTP/scheduler/startup request. DeploymentRunner.Run owns cancel registration; Cancel and KillAll cancel/drain work. Evidence: runner_control.go, shutdown_test.go, runbook_cancel_test.go."
@@ -353,8 +353,8 @@
   {
     "rule": "G204",
     "file": "internal/gitsteps/remote.go",
-    "line": "486",
-    "source_sha256": "3d70c086ade78c7f542f4ca065a0eeadaa7fd25d38acdec0ae15c31045218f7d",
+    "line": "492",
+    "source_sha256": "eb325911de5dfd860cfea9e1a3f78fffaaa876d51706d20a7c903ba01c745eda",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "Fixed Bash code sets process limits and execs Git with quoted positional arguments. The server resolves both binaries from its operator PATH. Git communicates only through a private TLS loopback relay and uses validated refs, commit IDs, and literal paths. See Fetch, PushExport, remoteGit.file, CommitReader.ListTree, CommitReader.Blob, and TestFetchSelectedGitBranch."
@@ -469,15 +469,6 @@
   },
   {
     "rule": "G710",
-    "file": "internal/handler/runbooks.go",
-    "line": "241",
-    "source_sha256": "32275cc58c9821b7c4e9a51f6ac5ff553ebd8aef4c580a1256194c0d3a247cdc",
-    "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
-    "reason": "Destination has a fixed same-origin path prefix; project/release IDs are parsed integers. Agent routes retain /admin/agents/. Evidence: corresponding handler and internal/server/server.go route; workflow redirect tests."
-  },
-  {
-    "rule": "G710",
     "file": "internal/handler/release_refresh.go",
     "line": "94",
     "source_sha256": "83b6159cbbfd4b8b228d0ed2fc5066a32775e049d3282cad04ed418fc240d43d",
@@ -547,15 +538,6 @@
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "The redirect uses the fixed /projects/ prefix and /steps-page suffix. parseProjectID parses the only variable as int64. Evidence: StepHandler.ListSteps and parseProjectID."
-  },
-  {
-    "rule": "G710",
-    "file": "internal/handler/api/git_web.go",
-    "line": "338",
-    "source_sha256": "1e53c5c97562c504e8b77695d16bf5ca3d6da4568e2243c2c7efba673bc1ba60",
-    "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
-    "reason": "The destination is the fixed same-origin Edit Project page with the Git Steps section open. The only variable is the int64 project ID from the project-access middleware. Evidence: finishGitWeb and TestGitStepsBrowserE2E."
   },
   {
     "rule": "G710",

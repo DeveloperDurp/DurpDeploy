@@ -24,6 +24,7 @@ type gitPanelState struct {
 	source        gitsteps.Source
 	hasCredential bool
 	preview       gitStepsResult
+	runbooks      gitRunbookPreview
 	drifted       bool
 	argoDrifted   bool
 	queued        bool
@@ -64,7 +65,7 @@ func (h *StepHandler) ReleaseGitReviewPanel(
 	submittedToken string,
 	approveChecked, confirmChecked bool,
 ) templ.Component {
-	state := h.gitPanelState(ctx, projectID)
+	state := h.gitPanelState(ctx, projectID, false)
 	if state.row.SourceJson == "" && state.message == "" {
 		return nil
 	}
@@ -91,7 +92,7 @@ func (h *StepHandler) GitStepsPanel(open bool) templ.Component {
 			id,
 			admin,
 			open,
-			h.gitPanelState(ctx, id),
+			h.gitPanelState(ctx, id, true),
 		).Render(ctx, w)
 	})
 }
@@ -99,6 +100,7 @@ func (h *StepHandler) GitStepsPanel(open bool) templ.Component {
 func (h *StepHandler) gitPanelState(
 	ctx context.Context,
 	id int64,
+	includeRunbooks bool,
 ) gitPanelState {
 	var (
 		row         db.ProjectGitStep
@@ -157,6 +159,19 @@ func (h *StepHandler) gitPanelState(
 		redactGitStepPreviewForReader(ctx, &preview)
 		state.preview = preview
 	}
+	if includeRunbooks && auth.CanAuthor(ctx) && row.SourceJson != "" {
+		books, err := h.gitRunbookPreview(ctx, id)
+		switch {
+		case err == nil && books.Source == state.source:
+			state.runbooks = books
+		case errors.Is(err, errGitRunbookConflict):
+			state.runbooks.AppliedSHA = books.AppliedSHA
+			state.runbooks.PendingSHA = books.PendingSHA
+			state.runbooks.LastError = err.Error()
+		default:
+			state.runbooks.LastError = "Cannot read the runbook preview. Refresh Git status."
+		}
+	}
 	return state
 }
 
@@ -201,7 +216,7 @@ func (h *StepHandler) CheckGitStepsWeb(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		releaseView := r.URL.Query().Get("view") == "release"
 		admin := auth.CanManageProject(r.Context(), h.repo, id)
-		state := h.gitPanelState(r.Context(), id)
+		state := h.gitPanelState(r.Context(), id, !releaseView)
 		if err == nil {
 			state.queued = true
 			if releaseView {
@@ -253,6 +268,35 @@ func (h *StepHandler) ApproveGitStepsWeb(
 }
 
 func (h *StepHandler) PushGitStepsWeb(w http.ResponseWriter, r *http.Request) {
+	h.pushGitWeb(w, r, h.pushGitExport)
+}
+
+func (h *StepHandler) WebImportGitRunbooks(
+	w http.ResponseWriter, r *http.Request,
+) {
+	id, ok := requireExistingProject(w, r, h.repo)
+	if !ok {
+		return
+	}
+	_, err := h.importGitRunbooks(r.Context(), id, gitRunbookApproval{
+		PreviewToken:    r.PostFormValue("preview_token"),
+		ConfirmAdoption: r.PostFormValue("confirm_adoption") == "true",
+		ConfirmDeletion: r.PostFormValue("confirm_deletion") == "true",
+	})
+	h.finishGitWeb(w, r, id, err)
+}
+
+func (h *StepHandler) WebPushGitRunbooks(
+	w http.ResponseWriter, r *http.Request,
+) {
+	h.pushGitWeb(w, r, h.pushGitRunbooks)
+}
+
+func (h *StepHandler) pushGitWeb(
+	w http.ResponseWriter,
+	r *http.Request,
+	push func(context.Context, int64, gitExportPushRequest) (gitsteps.PushResult, error),
+) {
 	id, ok := h.requireGitProjectAdmin(w, r)
 	if !ok {
 		return
@@ -268,7 +312,7 @@ func (h *StepHandler) PushGitStepsWeb(w http.ResponseWriter, r *http.Request) {
 			Password: r.PostFormValue("password"),
 		},
 	}
-	result, err := h.pushGitExport(r.Context(), id, input)
+	result, err := push(r.Context(), id, input)
 	if r.Header.Get("HX-Request") == "true" {
 		h.writeGitPushHTMX(w, r, id, result, err)
 		return
@@ -295,7 +339,7 @@ func (h *StepHandler) writeGitPushHTMX(
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	admin := auth.CanManageProject(r.Context(), h.repo, id)
-	state := h.gitPanelState(r.Context(), id)
+	state := h.gitPanelState(r.Context(), id, true)
 	if err == nil {
 		state.pushResult = &result
 		_ = gitStepPanel(id, admin, true, state).Render(r.Context(), w)
@@ -346,6 +390,8 @@ func (h *StepHandler) finishGitWeb(
 		w.WriteHeader(http.StatusConflict)
 		message = "Git source not configured."
 	case errors.Is(err, errNoGitPreview),
+		errors.Is(err, errGitRunbookConflict),
+		errors.Is(err, repository.ErrRunbookHasActiveExecution),
 		errors.Is(err, errStaleStepPreview), errors.Is(err, errConfirmStepImport),
 		errors.Is(err, errAmbiguousStepName), errors.Is(err, errGitCandidateInvalid),
 		errors.Is(err, errGitArgoCandidateInvalid),

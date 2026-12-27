@@ -38,7 +38,7 @@ templ gitStepPanel(id int64, admin bool, open bool, state gitPanelState) {
 							Repository URL
 							<input class="input input-bordered w-full" type="url" name="repository_url" required value={ state.source.RepositoryURL } placeholder="https://git.example.com/team/deploy.git" aria-describedby="git-repository-help"/>
 						</label>
-						<p id="git-repository-help" class="text-sm opacity-70">Use the HTTPS clone URL. Reads <code>steps.yaml</code> and <code>argocd.yaml</code> from the manifest folder.</p>
+						<p id="git-repository-help" class="text-sm opacity-70">Use the HTTPS clone URL. The manifest folder can contain <code>steps.yaml</code>, <code>argocd.yaml</code>, or <code>runbooks/runbooks.yaml</code>.</p>
 						<div class="grid gap-3 sm:grid-cols-2">
 							<label class="flex flex-col gap-1">
 								Branch
@@ -83,46 +83,40 @@ templ gitStepPanel(id int64, admin bool, open bool, state gitPanelState) {
 					</form>
 					<div class="flex flex-wrap items-center gap-2">
 						<button class="btn btn-primary btn-sm" type="submit" form="git-source-form">Save Git Source</button>
-						<div x-data class="inline-flex">
-							<details x-ref="exportMenu" class="dropdown" data-git-export-menu @keydown.escape.prevent.stop="$el.open = false" @click.outside="$el.open = false">
-								<summary class="btn btn-secondary btn-sm">Export <span aria-hidden="true">⌄</span></summary>
-								<ul class="dropdown-content menu bg-base-100 border border-base-300 rounded-box z-20 mt-1 w-64 max-w-[calc(100vw-2rem)] p-2 shadow">
-									<li>
-										<a href={ fmt.Sprintf("/projects/%d/steps/git-export", id) } download hx-boost="false" @click="$refs.exportMenu.open = false">
-											<span>
-												<span class="block">Export ZIP</span>
-												<span class="block text-xs opacity-70">Download archive for manual commit.</span>
-											</span>
-										</a>
-									</li>
-									if state.row.SourceJson != "" {
-										<li>
-											<button type="button" data-git-export-push-trigger @click="$refs.exportMenu.open = false; $refs.exportPushDialog.showModal()">
-												<span>
-													<span class="block">Push to Git repository</span>
-													<span class="block text-xs opacity-70">Create a new branch and optional merge request.</span>
-												</span>
-											</button>
-										</li>
-									} else {
-										<li class="menu-disabled">
-											<span>
-												<span class="block">Push to Git repository</span>
-												<span class="block text-xs opacity-70">Save a Git source first.</span>
-											</span>
-										</li>
-									}
-								</ul>
-							</details>
-							if state.row.SourceJson != "" {
-								@gitExportPushDialog(id, state.source.Branch, state.hasCredential)
-							}
-						</div>
 						if state.row.SourceJson != "" {
 							<form method="post" action={ fmt.Sprintf("/projects/%d/steps/git-source/disconnect", id) } hx-boost="false">
 								@pages.GroupCSRF()
 								<button class="btn btn-ghost btn-sm" type="submit">Disconnect Git</button>
 							</form>
+						}
+					</div>
+					<div x-data>
+						<details class="collapse collapse-arrow border border-base-300 bg-base-100" data-git-export-menu @keydown.escape.prevent.stop="$el.open = false">
+							<summary class="collapse-title font-medium">Export</summary>
+							<div class="collapse-content space-y-3">
+								<p class="text-sm opacity-70">Download a ZIP or push to a new branch. Review scripts for embedded credentials before sharing.</p>
+								<div class="flex flex-wrap items-center gap-2">
+									<a class="btn btn-secondary btn-sm" href={ fmt.Sprintf("/projects/%d/steps/git-export", id) } download hx-boost="false">Export ZIP</a>
+									if state.row.SourceJson != "" {
+										<button type="button" class="btn btn-outline btn-sm" data-git-export-push-trigger @click="$refs.exportPushDialog.showModal()">Push to Git repository</button>
+									}
+									<p class="text-sm opacity-70">Project steps and managed ArgoCD files</p>
+								</div>
+								<div class="flex flex-wrap items-center gap-2">
+									<a class="btn btn-secondary btn-sm" href={ fmt.Sprintf("/projects/%d/runbooks/git-export", id) } download hx-boost="false">Export runbooks ZIP</a>
+									if state.row.SourceJson != "" {
+										<button type="button" class="btn btn-outline btn-sm" data-git-runbooks-push-trigger @click="$refs.runbooksPushDialog.showModal()">Push runbooks to Git</button>
+									}
+									<p class="text-sm opacity-70">Definitions, scripts and schedules</p>
+								</div>
+								if state.row.SourceJson == "" {
+									<p class="text-sm">Save a Git source to push a branch.</p>
+								}
+							</div>
+						</details>
+						if state.row.SourceJson != "" {
+							@gitExportPushDialog(id, state.source.Branch, state.hasCredential, false)
+							@gitExportPushDialog(id, state.source.Branch, state.hasCredential, true)
 						}
 					</div>
 					if state.pushError != "" {
@@ -179,7 +173,7 @@ templ gitStepPanel(id int64, admin bool, open bool, state gitPanelState) {
 						<p role="status">{ state.row.LastError }</p>
 					} else if state.row.CheckedAt == 0 {
 						<p>Waiting for the first Git check.</p>
-					} else if state.preview.CommitSHA == "" {
+					} else if state.preview.CommitSHA == "" && state.runbooks.PendingSHA == "" && state.runbooks.LastError == "" {
 						<p>No Git revision awaiting approval.</p>
 					}
 					if state.row.AppliedSha != "" {
@@ -194,6 +188,9 @@ templ gitStepPanel(id int64, admin bool, open bool, state gitPanelState) {
 				}
 				if state.preview.CommitSHA != "" {
 					<h2 class="font-bold">Pending Git Preview</h2>
+					if state.runbooks.PendingSHA != "" {
+						<p class="text-sm">This approval covers deployment steps and ArgoCD. <a class="link" href="#git-runbooks">Review runbooks separately</a>.</p>
+					}
 					<p class="break-all">{ state.preview.RepositoryURL } · { state.preview.Branch } · <code>{ state.preview.CommitSHA }</code></p>
 					if len(state.preview.Changes) == 0 && state.preview.ArgoCD == nil {
 						<p>No step changes in this revision.</p>
@@ -217,24 +214,37 @@ templ gitStepPanel(id int64, admin bool, open bool, state gitPanelState) {
 						</form>
 					}
 				}
+				if pages.CanWrite(ctx) && auth.CanAuthor(ctx) && (state.runbooks.PendingSHA != "" || state.runbooks.AppliedSHA != "" || state.runbooks.LastError != "") {
+					@gitRunbookReview(id, state.runbooks)
+				}
 			</div>
 		</div>
 	}
 }
 
-templ gitExportPushDialog(id int64, baseBranch string, hasCredential bool) {
-	<dialog id="git-export-push-dialog" x-ref="exportPushDialog" class="modal" aria-labelledby="git-export-push-title">
+templ gitExportPushDialog(id int64, baseBranch string, hasCredential bool, runbooks bool) {
+	{{ prefix, ref, resource, subject := "git-export-push", "exportPushDialog", "steps", "project steps" }}
+	if runbooks {
+		{{ prefix, ref, resource, subject = "git-runbooks-push", "runbooksPushDialog", "runbooks", "runbooks" }}
+	}
+	{{ endpoint := fmt.Sprintf("/projects/%d/%s/git-export/push", id, resource) }}
+	<dialog id={ prefix + "-dialog" } x-ref={ ref } class="modal" aria-labelledby={ prefix + "-title" }>
 		<div class="modal-box space-y-4">
-			<h3 id="git-export-push-title" class="text-lg font-bold">Push configuration to Git</h3>
+			<h3 id={ prefix + "-title" } class="text-lg font-bold">Push { subject } to Git</h3>
 			<p class="text-sm opacity-70">
-				Commits current project steps and any managed ArgoCD configuration and applied workloads to a new branch off <code>{ baseBranch }</code> without modifying existing branches.
+				if runbooks {
+					Commit the current runbooks, scripts and schedules
+				} else {
+					Commit the current project steps and any managed ArgoCD files
+				}
+				to a new branch off <code>{ baseBranch }</code>. Existing branches stay unchanged.
 			</p>
 			<form
-				id="git-export-push-form"
+				id={ prefix + "-form" }
 				method="post"
-				action={ fmt.Sprintf("/projects/%d/steps/git-export/push", id) }
+				action={ endpoint }
 				hx-boost="false"
-				hx-post={ fmt.Sprintf("/projects/%d/steps/git-export/push", id) }
+				hx-post={ endpoint }
 				hx-target="#git-steps"
 				hx-select="#git-steps"
 				hx-swap="outerHTML"
@@ -249,7 +259,7 @@ templ gitExportPushDialog(id int64, baseBranch string, hasCredential bool) {
 				</label>
 				<label class="flex flex-col gap-1">
 					Commit message (optional)
-					<input class="input input-bordered w-full" name="commit_message" maxlength="500" placeholder="Export DurpDeploy project steps"/>
+					<input class="input input-bordered w-full" name="commit_message" maxlength="500" placeholder={ "Export DurpDeploy " + subject }/>
 				</label>
 				<label class="flex items-center gap-2">
 					<input class="checkbox checkbox-sm" type="checkbox" name="create_merge_request" value="true" checked/>
@@ -257,7 +267,7 @@ templ gitExportPushDialog(id int64, baseBranch string, hasCredential bool) {
 				</label>
 				<label class="flex flex-col gap-1">
 					Merge request title (optional)
-					<input class="input input-bordered w-full" name="merge_request_title" maxlength="255" placeholder="Export DurpDeploy project steps"/>
+					<input class="input input-bordered w-full" name="merge_request_title" maxlength="255" placeholder={ "Export DurpDeploy " + subject }/>
 				</label>
 				<details class="collapse collapse-arrow border border-base-300 bg-base-200">
 					<summary class="collapse-title text-sm font-medium">One-time HTTPS credentials (optional)</summary>
@@ -280,7 +290,7 @@ templ gitExportPushDialog(id int64, baseBranch string, hasCredential bool) {
 					</div>
 				</details>
 				<div class="modal-action">
-					<button type="button" class="btn btn-ghost btn-sm" @click="$refs.exportPushDialog.close()">Cancel</button>
+					<button type="button" class="btn btn-ghost btn-sm" @click="$el.closest('dialog').close()">Cancel</button>
 					<button type="submit" class="btn btn-primary btn-sm">Push branch</button>
 				</div>
 			</form>
@@ -309,9 +319,9 @@ templ gitPushSuccessNotice(result gitsteps.PushResult) {
 }
 
 templ gitStepPushWebResult(path string, result gitsteps.PushResult) {
-	@layouts.Base("Git Steps", path) {
+	@layouts.Base("Git export", path) {
 		<div class="max-w-2xl mx-auto space-y-4">
-			<h1 class="text-xl font-bold">Git Steps Exported</h1>
+			<h1 class="text-xl font-bold">Git export complete</h1>
 			@gitPushSuccessNotice(result)
 			<a class="link" href={ path }>Back to Edit Project</a>
 		</div>
@@ -370,13 +380,7 @@ templ gitStepChangesList(changes []gitStepChange) {
 				if change.Diff != "" {
 					<details class="mt-1">
 						<summary class="cursor-pointer text-xs link">View diff</summary>
-						<pre class="mt-1 min-w-0 overflow-x-auto whitespace-pre-wrap wrap-anywhere rounded-box bg-base-100 p-2 font-mono text-xs">
-							<code>
-								for line := range strings.Lines(change.Diff) {
-									<span class={ templ.KV("bg-success text-success-content", strings.HasPrefix(line, "+") && !strings.HasPrefix(line, "+++")), templ.KV("bg-error text-error-content", strings.HasPrefix(line, "-") && !strings.HasPrefix(line, "---")) }>{ line }</span>
-								}
-							</code>
-						</pre>
+						@gitUnifiedDiff(change.Diff, "bg-base-100")
 					</details>
 				}
 				if change.AnsibleBundle != nil {
@@ -397,13 +401,7 @@ templ gitStepChangesList(changes []gitStepChange) {
 										if fc.Diff != "" {
 											<details class="mt-1">
 												<summary class="cursor-pointer text-xs link">View file diff</summary>
-												<pre class="mt-1 min-w-0 overflow-x-auto whitespace-pre-wrap wrap-anywhere rounded-box bg-base-100 p-2 font-mono text-xs">
-													<code>
-														for line := range strings.Lines(fc.Diff) {
-															<span class={ templ.KV("bg-success text-success-content", strings.HasPrefix(line, "+") && !strings.HasPrefix(line, "+++")), templ.KV("bg-error text-error-content", strings.HasPrefix(line, "-") && !strings.HasPrefix(line, "---")) }>{ line }</span>
-														}
-													</code>
-												</pre>
+												@gitUnifiedDiff(fc.Diff, "bg-base-100")
 											</details>
 										}
 									</li>
@@ -558,13 +556,7 @@ templ gitArgoPreviewSection(argo gitArgoPreviewSummary) {
 							if fc.Diff != "" {
 								<details class="mt-1">
 									<summary class="cursor-pointer text-xs link">View diff</summary>
-									<pre class="mt-1 min-w-0 overflow-x-auto whitespace-pre-wrap wrap-anywhere rounded-box bg-base-200 p-2 font-mono text-xs">
-										<code>
-											for line := range strings.Lines(fc.Diff) {
-												<span class={ templ.KV("bg-success text-success-content", strings.HasPrefix(line, "+") && !strings.HasPrefix(line, "+++")), templ.KV("bg-error text-error-content", strings.HasPrefix(line, "-") && !strings.HasPrefix(line, "---")) }>{ line }</span>
-											}
-										</code>
-									</pre>
+									@gitUnifiedDiff(fc.Diff, "bg-base-200")
 								</details>
 							}
 						</li>
@@ -581,4 +573,65 @@ templ gitStepWebError(path string, message string) {
 		<p role="alert">{ message }</p>
 		<a class="link" href={ path }>Back to Edit Project</a>
 	}
+}
+
+templ gitUnifiedDiff(diff string, background string) {
+	<pre class={ "mt-1 min-w-0 overflow-x-auto whitespace-pre-wrap wrap-anywhere rounded-box p-2 font-mono text-xs", background }>
+		<code>
+			for line := range strings.Lines(diff) {
+				<span class={ templ.KV("bg-success text-success-content", strings.HasPrefix(line, "+") && !strings.HasPrefix(line, "+++")), templ.KV("bg-error text-error-content", strings.HasPrefix(line, "-") && !strings.HasPrefix(line, "---")) }>{ line }</span>
+			}
+		</code>
+	</pre>
+}
+
+templ gitRunbookReview(id int64, preview gitRunbookPreview) {
+	<section id="git-runbooks" class="border-t border-base-300 pt-4 space-y-3">
+		<div class="flex flex-wrap items-center justify-between gap-2">
+			<h2 class="font-bold">Runbooks and schedules</h2>
+			<a class="link text-sm" href={ fmt.Sprintf("/projects/%d/runbooks", id) }>View runbooks</a>
+		</div>
+		if preview.LastError != "" {
+			<p class="text-sm text-warning break-words" role="status">{ preview.LastError }</p>
+		}
+		if preview.AppliedSHA != "" {
+			<p class="break-all text-sm">Applied runbook commit <code>{ preview.AppliedSHA }</code></p>
+		}
+		if preview.PendingSHA != "" {
+			<p class="break-all text-sm">Pending runbook commit <code>{ preview.PendingSHA }</code></p>
+		}
+		if preview.PreviewToken != "" {
+			if len(preview.Changes) == 0 {
+				<p>No runbook changes in this revision.</p>
+			}
+			for _, change := range preview.Changes {
+				<details class="rounded-box border border-base-300 p-3 text-sm">
+					<summary class="cursor-pointer break-words"><strong>{ change.Name }</strong> ({ change.Action })</summary>
+					if change.Diff != "" {
+						@gitUnifiedDiff(change.Diff, "bg-base-100")
+					} else {
+						<p class="mt-1 opacity-70">The definition and schedules are unchanged.</p>
+					}
+				</details>
+			}
+			<form method="post" action={ fmt.Sprintf("/projects/%d/runbooks/git-import", id) } hx-boost="false" class="space-y-3">
+				@pages.GroupCSRF()
+				<input type="hidden" name="preview_token" value={ preview.PreviewToken }/>
+				<p class="text-sm">Approve all runbook and schedule changes together. Deployment steps have a separate approval.</p>
+				if preview.RequiresAdoption {
+					<label class="flex items-start gap-2">
+						<input type="checkbox" class="checkbox checkbox-sm" name="confirm_adoption" value="true" required/>
+						<span>Transfer the runbooks marked for adoption to Git. Future edits must go through Git.</span>
+					</label>
+				}
+				if preview.RequiresDeletion {
+					<label class="flex items-start gap-2">
+						<input type="checkbox" class="checkbox checkbox-sm" name="confirm_deletion" value="true" required/>
+						<span>Delete the runbooks marked for removal and disable their schedules. History stays available. Deleted names remain reserved.</span>
+					</label>
+				}
+				<button class="btn btn-primary btn-sm" type="submit">Approve runbook revision</button>
+			</form>
+		}
+	</section>
 }

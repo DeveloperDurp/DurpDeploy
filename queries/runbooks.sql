@@ -192,3 +192,23 @@ DELETE FROM runbook_versions WHERE runbook_id IN (
 
 -- name: DeleteProjectRunbookReleases :exec
 DELETE FROM releases WHERE project_id = ? AND kind = 'runbook';
+
+-- name: ManageGitRunbook :exec
+UPDATE runbooks SET git_managed = 1, description = ?
+WHERE id = ? AND project_id = ? AND deleted_at IS NULL;
+
+-- name: SetRunbookVersionSource :exec
+UPDATE runbook_versions SET repository_url = ?, commit_sha = ? WHERE id = ?;
+
+-- name: SetGitRunbookSchedule :exec
+UPDATE runbook_schedules
+SET git_name = ?, git_enabled = ?, git_paused = ?, git_removed = ?,
+    enabled = ?, environment_id = ?, version_id = ?, cron = ?, next_run_at = ?,
+    last_error = ''
+WHERE id = ? AND runbook_id = ?;
+
+-- name: FindRunbookVersion :one
+SELECT * FROM runbook_versions WHERE runbook_id = ? AND version = ?;
+
+-- name: RunbookNameReserved :one
+SELECT COUNT(*) FROM runbooks WHERE project_id = ? AND name = ?;

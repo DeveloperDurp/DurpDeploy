@@ -1,8 +1,10 @@
-# Import project steps from Git
+# Import project steps and runbooks from Git
 
 Keep the ordered project steps in `.durpdeploy/steps.yaml` at the checkout root.
 Select an HTTPS repository and branch for each DurpDeploy project.
 Set `folder` to use another path inside the repository.
+For [runbooks and schedules](#runbooks-and-schedules), use `runbooks/runbooks.yaml` in that folder.
+A repository can contain either manifest or both.
 The same project Git source also reads `argocd.yaml` in that folder for managed ArgoCD package workloads (see `docs/argocd.md`).
 
 ## Manifest version 1
@@ -90,11 +92,10 @@ The steps revision checks the captured content. It does not verify Git provenanc
 Existing releases and deployments retain their snapshots after an import.
 Release refresh still captures the current project steps and keeps its existing provenance rules.
 
-## Open Git Steps in Edit Project
+## Set up Git in Edit Project
 
-Open **Project menu** in your project.
-Under **Settings**, select **Edit Project**.
-Expand **Git Steps**.
+Open **Edit Project** in the project navigation bar.
+Expand **Git**.
 If you are a Project Administrator, enter the repository URL, branch, and optional manifest folder.
 For a private repository, expand **HTTPS credentials**.
 Enter a Git username and a password or read-only access token.
@@ -132,7 +133,9 @@ Push the initial commit to the branch that DurpDeploy will poll.
 
 If a Git source is configured, a Project Administrator can push current steps to a new branch without downloading a ZIP.
 DurpDeploy commits the manifest and script files under the configured manifest folder off the configured base branch.
-When the manifest folder is not `.`, DurpDeploy replaces all tracked files inside that folder on the new branch and leaves files outside that folder untouched.
+For a manifest folder other than `.`, the step export replaces tracked files inside that folder on the new branch.
+It preserves the `runbooks/` directory and files outside the folder.
+A step export without ArgoCD also preserves `argocd.yaml`.
 It never overwrites or force-pushes an existing branch.
 
 ```bash
@@ -209,12 +212,120 @@ The approval uses the staged commit and checks the current project steps.
 It does not fetch the remote branch during approval.
 The approval response includes `steps_revision`, `repository_url`, and `commit_sha`.
 Pass those fields to release creation with the new release version.
-DurpDeploy keeps one applied commit and one pending commit per project.
+DurpDeploy tracks approved and pending commits separately for project steps and runbooks.
 A new commit with identical steps can be approved without creating duplicate steps.
 
 Use `DELETE /projects/{id}/steps/git-source` to disconnect the branch.
 DurpDeploy keeps the project steps, releases, and deployments.
 To recover a prior revision, select a branch that points to it and approve the preview.
+
+## Runbooks and schedules
+
+Use the [project Git source](#set-up-git-in-edit-project) for runbooks.
+A project with only runbooks does not need `steps.yaml`.
+Keep secrets and variable values in DurpDeploy.
+Review scripts and Ansible files for embedded credentials before you export or commit them.
+
+Save this manifest as `.durpdeploy/runbooks/runbooks.yaml`.
+
+```yaml
+version: 1
+runbooks:
+  - name: Check disk space
+    description: Show free space in the execution container
+    steps:
+      - name: Report usage
+        interpreter: bash
+        script: disk/check.sh
+        container_image: harbor.durp.info/dockerhub/library/bash:5.2
+    schedules:
+      - name: Nightly
+        environment: Staging
+        cron: "0 2 * * *"
+        enabled: false
+        version: latest
+```
+
+Save this script as `.durpdeploy/runbooks/disk/check.sh`.
+
+```bash
+df -h /
+```
+
+Use the [step fields and file limits](#manifest-version-1) above.
+Resolve scripts and individual Ansible files relative to `runbooks.yaml`.
+Keep `ansible.project_dir` relative to the repository root.
+The 64-step limit applies across the runbook manifest.
+Each runbook needs at least one step.
+Runbooks cannot create artifact approval gates.
+
+If the project requires a package, set `artifact_release_id` to a deployment release ID from the same project.
+To reuse an existing runbook pin, set `keep_artifact_pin: true` instead.
+
+Use a unique runbook name in the project.
+Use a stable schedule name within each runbook.
+Select an existing environment by name from the project’s available environments.
+Use five cron fields in server local time.
+Set `enabled: true` to enable the schedule after approval.
+An omitted `enabled` defaults to `false`.
+
+Use `latest` to follow the latest saved version.
+To pin a schedule, use an existing runbook version number, such as `version: 2`.
+The manifest uses the version number shown in the UI.
+The local schedule API uses the database version ID.
+
+### Move existing runbooks to Git
+
+1. As a Project Administrator, open **Edit Project** → **Git** → **Export**.
+2. Select **Export runbooks ZIP**.
+3. Extract the archive at the checkout root.
+4. Review the definitions, files, and schedules.
+5. Keep the generated schedule names to preserve existing schedule identities.
+6. Omit runbooks that should stay local from the initial manifest.
+7. Commit the files to a branch for review.
+8. Merge the reviewed files into the branch that DurpDeploy checks.
+
+For direct export, select **Push runbooks to Git** instead of downloading the ZIP.
+Use a new branch and the [step export credential options](#push-steps-directly-to-a-new-git-branch).
+The push preserves unrelated files and replaces the contents of generated Ansible project directories.
+The export contains current definitions and schedule settings.
+Execution history, prior versions, local pauses, and package files stay in DurpDeploy.
+
+### Approve and recover runbooks
+
+As a Project Maintainer or Administrator, select **Check Git Now**.
+Select **Refresh Git Status**.
+Under **Runbooks and schedules**, review the commit SHA and expand each change.
+Confirm each requested ownership transfer or deletion after review.
+Select **Approve runbook revision**.
+
+One approval applies all staged runbooks and schedules together.
+Deployment steps and ArgoCD have a separate approval.
+Approval does not start an execution.
+A script or step change creates a version with the repository URL and commit SHA.
+A schedule change alone preserves the current version.
+
+Adoption preserves the matching local runbook ID, versions, and history.
+After adoption, edit the definition and schedules in Git.
+Other local runbooks remain editable.
+Disconnecting the Git source stops polling and leaves managed definitions read-only.
+
+To stop future runs, open the runbook and select **Pause**.
+The local pause survives restarts and imports for that schedule name.
+A paused Git schedule blocks deletion of its environment, even after removal from the manifest.
+Before deleting the environment, retarget the schedule in Git and approve the change.
+If necessary, restore the schedule with the same name and a different environment.
+Renaming a schedule creates a separate schedule.
+To recover, revert the change in Git and approve the corrected revision.
+If Git enables the schedule, select **Resume** to clear the local pause.
+
+Omitting a managed runbook from a valid manifest proposes deletion.
+A rename proposes a deletion and an addition.
+An explicit `runbooks: []` proposes deletion of all managed runbooks.
+A missing or unreadable manifest cannot authorize deletion.
+Unfinished executions or unconfirmed cleanup block deletion and the entire import.
+Confirmed deletion disables schedules and retains history.
+Deleted names remain reserved, even after a Git revert.
 
 ## Create a release from GitLab CI
 

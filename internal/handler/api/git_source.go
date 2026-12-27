@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"path"
 	"sync"
 	"time"
 
@@ -267,11 +268,17 @@ func (h *StepHandler) saveGitSource(
 			if old.SourceJson == string(data) {
 				return scheduleGitCheckInTx(ctx, q, h.repo.DB, projectID, old)
 			}
-			if (previousValid && previous.Source == source) ||
-				old.AppliedArgocdSnapshot != "" {
+			sameSource := previousValid && previous.Source == source
+			if sameSource || old.AppliedArgocdSnapshot != "" {
+				// A different folder can have different runbooks at the same SHA.
+				var applied string
+				if sameSource {
+					applied = old.AppliedRunbooksSha
+				}
 				return q.ReplaceProjectGitSourceCredential(
 					ctx, db.ReplaceProjectGitSourceCredentialParams{
-						ProjectID: projectID, Generation: generation,
+						AppliedRunbooksSha: applied,
+						ProjectID:          projectID, Generation: generation,
 						SourceJson: string(data), NextCheckAt: due,
 					},
 				)
@@ -586,6 +593,9 @@ func (h *StepHandler) checkGitSource(
 					result.PendingArgocdSnapshot = ""
 				}
 			}
+			if result.RunbooksCheckedSha == current.AppliedRunbooksSha {
+				result.PendingRunbooks = ""
+			}
 			return q.SaveProjectGitCheck(ctx, result)
 		},
 	)
@@ -601,9 +611,10 @@ func (h *StepHandler) fetchGitCandidate(
 	if err := json.Unmarshal([]byte(row.SourceJson), &source); err != nil {
 		return errors.New("saved Git source is invalid")
 	}
-	known := row.PendingSha
-	if known == "" && appliedSourceMatches(row) {
-		known = row.AppliedSha
+	// Only skip fetching after this source has been checked for runbooks.
+	known := row.RunbooksCheckedSha
+	if row.LastError != "" {
+		known = ""
 	}
 	credential, err := h.repo.DecryptGitCredential(source.EncryptedCredential)
 	if err != nil {
@@ -657,9 +668,16 @@ func (h *StepHandler) fetchGitCandidate(
 			if readErr != nil {
 				return readErr
 			}
-			if !hasStepsFile && !hasArgoFile {
+			hasBooks, readErr := reader.HasFile(
+				folder,
+				gitsteps.RunbooksManifest,
+			)
+			if readErr != nil {
+				return readErr
+			}
+			if !hasStepsFile && !hasArgoFile && !hasBooks {
 				return fmt.Errorf(
-					"cannot find steps.yaml or %s in %q",
+					"cannot find steps.yaml or %s in %q or a runbook manifest",
 					gitargocd.ManifestFile,
 					folder,
 				)
@@ -673,6 +691,30 @@ func (h *StepHandler) fetchGitCandidate(
 				fetchedArgo = &snap
 				denyPaths = append(denyPaths, snap.Manifest.WorkloadPath)
 			}
+			if hasBooks {
+				books, bookErr := gitsteps.ReadRunbooks(
+					reader,
+					folder,
+					denyPaths...)
+				if fetchedArgo != nil &&
+					fetchedArgo.Manifest.ValidateWorkloadLayout(
+						folder,
+						path.Join(folder, "runbooks"),
+					) != nil {
+					return gitargocd.ErrWorkloadLayout
+				}
+				if bookErr != nil {
+					result.RunbooksError = "Cannot read runbooks/runbooks.yaml. Check the manifest, file paths and limits."
+				} else {
+					data, encodeErr := json.Marshal(books)
+					if encodeErr != nil {
+						return encodeErr
+					}
+					result.PendingRunbooks = string(data)
+				}
+			} else if row.AppliedRunbooksSha != "" {
+				result.RunbooksError = "The runbook manifest is missing. The approved runbooks are unchanged."
+			}
 			if hasStepsFile {
 				fetchedSteps, readErr = gitsteps.ReadSteps(
 					reader, folder, denyPaths...,
@@ -685,6 +727,7 @@ func (h *StepHandler) fetchGitCandidate(
 		},
 	)
 	if err != nil {
+		result.PendingRunbooks = ""
 		if sha == "" || ctx.Err() != nil ||
 			errors.Is(err, context.DeadlineExceeded) ||
 			errors.Is(err, context.Canceled) {
@@ -695,6 +738,10 @@ func (h *StepHandler) fetchGitCandidate(
 	}
 	if !fetched {
 		preservePendingGitCheck(row, result)
+		return nil
+	}
+	result.RunbooksCheckedSha = sha
+	if !hasStepsFile && fetchedArgo == nil {
 		return nil
 	}
 	var pendingSteps string
@@ -733,6 +780,9 @@ func preservePendingGitCheck(
 	row db.ProjectGitStep,
 	result *db.SaveProjectGitCheckParams,
 ) {
+	result.PendingRunbooks = row.PendingRunbooks
+	result.RunbooksCheckedSha = row.RunbooksCheckedSha
+	result.RunbooksError = row.RunbooksError
 	result.PendingSha = row.PendingSha
 	result.PendingSteps = row.PendingSteps
 	result.PendingArgocdSnapshot = row.PendingArgocdSnapshot

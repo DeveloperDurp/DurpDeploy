@@ -172,7 +172,7 @@ Read `docs/argocd.md` for the complete contract and recovery steps.
 
 ### Manage ArgoCD package projects from Git
 
-Git-backed ArgoCD management uses the same project Git source as Git Steps under `/api/v1/projects/{id}/steps`.
+ArgoCD workloads, deployment steps, and runbooks share the project Git source under `/api/v1/projects/{id}/steps`.
 It applies only to DurpDeploy-managed package Applications.
 Existing external Applications reject commits containing `.durpdeploy/argocd.yaml`.
 
@@ -1220,6 +1220,7 @@ or refresh; recreate their steps and create a new release (`409` on launch).
 Extract the ZIP at the checkout root. Review `.durpdeploy/` before committing it.
 To push directly to a new branch off the configured Git source, send `POST /api/v1/projects/$PID/steps/git-export/push` with optional `branch`, `commit_message`, `create_merge_request` (default `true`, uses GitLab `push-options` when advertised), `merge_request_title`, and optional one-time `username`/`password` (reuses saved credentials when omitted, never persists one-time credentials).
 The export includes variable references. Their values stay in DurpDeploy.
+A step push preserves the `runbooks/` directory in the manifest folder.
 
 **Import reviewed Git steps.** Set the HTTPS repository and branch with `PUT /api/v1/projects/$PID/steps/git-source`.
 For a private repository, send `username` and `password` with the source.
@@ -1531,6 +1532,8 @@ Runbooks save immutable versions of ordered steps. Create one with
 `max_retries`, `execution_target`, `agent_selectors`, `container_image`, and
 `variable_names`). Local runbook steps require an image. Save the next
 version with `PUT /api/v1/projects/$PID/runbooks/$BID` and `steps`.
+If `git_managed` is `1`, use the Git workflow below for definition changes, schedule changes, and deletion.
+Direct writes to these settings return `409`.
 
 `POST /api/v1/projects/$PID/runbooks/$BID/executions` takes
 `environment_id` and optional `version_id`; omit the version or pass `0`
@@ -1539,7 +1542,7 @@ underlying `deployment_id`. Read the execution at
 `/api/v1/projects/$PID/runbook-executions/$XID`, logs at `/logs`, and live
 logs at `/logs/stream` (SSE by default, `?format=ndjson` for NDJSON).
 
-Delete a runbook with `DELETE /api/v1/projects/$PID/runbooks/$BID`.
+Delete a locally managed runbook with `DELETE /api/v1/projects/$PID/runbooks/$BID`.
 Send an empty body.
 Successful deletion returns `204` without a response body.
 Missing, deleted, or inaccessible runbooks return `404`.
@@ -1743,6 +1746,46 @@ the project. An unconfirmed remote outcome needs operator inspection.
 Deleting an environment with any active or unconfirmed remote deployment
 also returns `409`.
 Once deployments are terminal, environment deletion removes their history.
+
+### Git-managed runbooks
+
+Use `/api/v1/projects/$PID` as the base for these routes.
+Configure the shared source with `PUT /steps/git-source` as a Project Administrator.
+Store the version 1 manifest at `runbooks/runbooks.yaml` under the configured folder.
+Resolve script paths relative to the manifest.
+A runbook-only repository needs no `steps.yaml`.
+See `docs/git-steps.md` for an example and migration steps.
+
+As a Project Administrator, download `GET /runbooks/git-export` for the current definitions, files, and schedules.
+To push a new branch, send `POST /runbooks/git-export/push` with the Git step push options except `include_argocd`.
+Review scripts for embedded credentials first.
+Keep secret and variable values in DurpDeploy.
+
+As a Project Maintainer or Administrator, follow these steps.
+
+1. Request a check with `POST /steps/git-check` or wait for polling.
+2. Read `GET /runbooks/git-preview`.
+3. Check `last_error`, `applied_sha`, `pending_sha`, and each diff in `changes`.
+4. If `requires_adoption` is true, obtain confirmation before setting `confirm_adoption: true`.
+5. If `requires_deletion` is true, obtain confirmation before setting `confirm_deletion: true`.
+6. Send the reviewed `preview_token` and applicable confirmations to `POST /runbooks/git-import`.
+7. On `409`, resolve the conflict and review a fresh preview.
+
+One approval applies all runbook changes and schedules atomically.
+Deployment steps require a separate approval.
+Approval does not start an execution.
+Adoption keeps existing IDs and history.
+Removing a managed runbook from the manifest proposes soft deletion.
+Deletion disables schedules and reserves the name.
+An absent or invalid manifest does not delete runbooks.
+
+Read `GET /runbooks/$BID/schedules` for the schedule name (`git_name`), configured state (`git_enabled`), local pause (`git_paused`), and effective state (`enabled`).
+The manifest accepts `version: latest` or a saved version number.
+Keep schedule names stable across edits.
+As a Project Maintainer or Administrator, send an empty `POST /runbooks/$BID/schedules/$SID/pause` to stop future runs.
+The pause survives imports and restarts.
+If Git enables the schedule, send an empty `POST /runbooks/$BID/schedules/$SID/resume` to resume.
+Both actions return `204` on success.
 
 ## Inspect variables while authoring steps
 

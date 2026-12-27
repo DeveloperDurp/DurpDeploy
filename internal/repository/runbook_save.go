@@ -36,100 +36,14 @@ func (r *Repository) SaveRunbook(
 			if locked == 0 {
 				return sql.ErrNoRows
 			}
-			if err := r.validateRunbookArtifact(ctx, q, arg); err != nil {
-				return err
-			}
-			var txErr error
-			if arg.RunbookID == 0 {
-				runbook, txErr = q.CreateRunbook(
-					ctx,
-					db.CreateRunbookParams{
-						ProjectID:   arg.ProjectID,
-						Name:        arg.Name,
-						Description: arg.Description,
-					},
-				)
-			} else {
-				runbook, txErr = q.GetRunbook(
-					ctx,
-					db.GetRunbookParams{
-						ID:        arg.RunbookID,
-						ProjectID: arg.ProjectID,
-					},
-				)
-			}
-			if txErr != nil {
-				return txErr
-			}
-			number := int64(1)
-			var latest db.RunbookVersion
-			if arg.RunbookID != 0 {
-				latest, txErr = q.GetLatestRunbookVersion(ctx, runbook.ID)
-				if txErr != nil {
-					return txErr
-				}
-				number = latest.Version + 1
-			}
-			var token [16]byte
-			if _, err := rand.Read(token[:]); err != nil {
-				return err
-			}
-			release, err := q.CreateRelease(
-				ctx,
-				db.CreateReleaseParams{
-					ProjectID: arg.ProjectID,
-					Version: fmt.Sprintf(
-						"runbook:%d:%d:%x",
-						runbook.ID,
-						number,
-						token,
-					),
-					StepsJson: arg.StepsJSON,
-				},
-			)
-			if err != nil {
-				return err
-			}
-			if err := q.SetRunbookReleaseKind(ctx, release.ID); err != nil {
-				return err
-			}
-			if err := copyRunbookPin(
+			runbook, version, err = r.SaveRunbookVersionTx(
 				ctx,
 				q,
-				runbookPinCopy{
-					releaseID:       release.ID,
-					sourceReleaseID: arg.ArtifactReleaseID,
-					latestReleaseID: latest.ReleaseID,
-					keep:            arg.KeepArtifactPin,
-				},
-			); err != nil {
-				return err
-			}
-			if err := InsertPreparedReleaseVariables(
-				ctx,
-				q,
-				release.ID,
+				arg,
 				variables,
-			); err != nil {
-				return err
-			}
-			if err := r.SyncRotatedReleaseCredentials(
-				ctx,
-				q,
-				arg.ProjectID,
-				release.ID,
-			); err != nil {
-				return err
-			}
-			version, txErr = q.CreateRunbookVersion(
-				ctx,
-				db.CreateRunbookVersionParams{
-					RunbookID: runbook.ID,
-					Version:   number,
-					ReleaseID: release.ID,
-				},
+				false,
 			)
-			return txErr
+			return err
 		})
 	})
 	if err != nil {
@@ -139,6 +53,116 @@ func (r *Repository) SaveRunbook(
 		)
 	}
 	return runbook, version, nil
+}
+
+// SaveRunbookVersionTx requires the project lock. Only an approved Git
+// import can update a managed definition.
+func (r *Repository) SaveRunbookVersionTx(
+	ctx context.Context,
+	q *db.Queries,
+	arg RunbookSave,
+	variables []db.CreateReleaseVariableParams,
+	fromGit bool,
+) (db.Runbook, db.RunbookVersion, error) {
+	var runbook db.Runbook
+	var version db.RunbookVersion
+	var txErr error
+	if arg.RunbookID == 0 {
+		runbook, txErr = q.CreateRunbook(
+			ctx,
+			db.CreateRunbookParams{
+				ProjectID:   arg.ProjectID,
+				Name:        arg.Name,
+				Description: arg.Description,
+			},
+		)
+	} else {
+		runbook, txErr = q.GetRunbook(
+			ctx,
+			db.GetRunbookParams{
+				ID:        arg.RunbookID,
+				ProjectID: arg.ProjectID,
+			},
+		)
+	}
+	if txErr != nil {
+		return runbook, version, txErr
+	}
+	if runbook.GitManaged != 0 && !fromGit {
+		return runbook, version, ErrGitManaged
+	}
+	if err := r.ValidateRunbookArtifact(ctx, q, arg); err != nil {
+		return runbook, version, err
+	}
+	number := int64(1)
+	var latest db.RunbookVersion
+	if arg.RunbookID != 0 {
+		latest, txErr = q.GetLatestRunbookVersion(ctx, runbook.ID)
+		if txErr != nil {
+			return runbook, version, txErr
+		}
+		number = latest.Version + 1
+	}
+	var token [16]byte
+	if _, err := rand.Read(token[:]); err != nil {
+		return runbook, version, err
+	}
+	release, err := q.CreateRelease(
+		ctx,
+		db.CreateReleaseParams{
+			ProjectID: arg.ProjectID,
+			Version: fmt.Sprintf(
+				"runbook:%d:%d:%x",
+				runbook.ID,
+				number,
+				token,
+			),
+			StepsJson: arg.StepsJSON,
+		},
+	)
+	if err != nil {
+		return runbook, version, err
+	}
+	if err := q.SetRunbookReleaseKind(ctx, release.ID); err != nil {
+		return runbook, version, err
+	}
+	if err := copyRunbookPin(
+		ctx,
+		q,
+		runbookPinCopy{
+			releaseID:       release.ID,
+			sourceReleaseID: arg.ArtifactReleaseID,
+			latestReleaseID: latest.ReleaseID,
+			keep:            arg.KeepArtifactPin,
+		},
+	); err != nil {
+		return runbook, version, err
+	}
+	if err := InsertPreparedReleaseVariables(
+		ctx,
+		q,
+		release.ID,
+		variables,
+	); err != nil {
+		return runbook, version, err
+	}
+	if err := r.SyncRotatedReleaseCredentials(
+		ctx,
+		q,
+		arg.ProjectID,
+		release.ID,
+	); err != nil {
+		return runbook, version, err
+	}
+	version, txErr = q.CreateRunbookVersion(
+		ctx,
+		db.CreateRunbookVersionParams{
+			RunbookID: runbook.ID,
+			Version:   number,
+			ReleaseID: release.ID,
+		},
+	)
+	return runbook, version, txErr
 }
 
 type runbookPinCopy struct {

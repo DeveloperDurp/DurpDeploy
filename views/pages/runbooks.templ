@@ -23,6 +23,7 @@ templ RunbooksPage(project db.Project, books []db.Runbook, executions []db.ListR
 				<h1 class="text-3xl font-bold">{ project.Name }</h1>
 				if CanWrite(ctx) {
 					<div class="flex flex-wrap items-center gap-2">
+						<a class="btn btn-outline btn-sm" href={ fmt.Sprintf("/projects/%d/edit?section=git#git-steps", project.ID) }>Runbooks in Git</a>
 						<a class="btn btn-primary btn-sm" href={ fmt.Sprintf("/projects/%d/runbooks/new", project.ID) }>New runbook</a>
 					</div>
 				}
@@ -32,6 +33,9 @@ templ RunbooksPage(project db.Project, books []db.Runbook, executions []db.ListR
 				<h2 class="text-xl font-bold mb-3">Saved procedures</h2>
 				for _, book := range books {
 					@ResourceCard(book.Name, fmt.Sprintf("/projects/%d/runbooks/%d", project.ID, book.ID)) {
+						if book.GitManaged != 0 {
+							<span class="badge badge-outline badge-sm">Git managed</span>
+						}
 						if book.Description != "" {
 							<p class="opacity-70">{ book.Description }</p>
 						}

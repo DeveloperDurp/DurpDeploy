@@ -239,6 +239,7 @@ func TestFullAPICoverageMovesOnlyTheLongCases(t *testing.T) {
 		"TestConfiguredStagingApprovalResumeAPIE2E":            2,
 		"TestAdminMetricsParityAcrossBackendsAPIE2E":           3,
 		"TestAdminStatsCountsAPIE2E":                           3,
+		"TestGitRunbooksParityAPIWebE2E":                       3,
 		"TestGitStepCheckInFlightCoalescesAPIE2E":              3,
 		"TestLifecycleReorderApprovalAPIWebE2E":                3,
 		"TestNotificationDiagnosticsAPIWebE2E":                 3,

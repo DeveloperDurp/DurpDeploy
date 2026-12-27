@@ -13,7 +13,7 @@ type deleteVariableResetParam struct {
 }
 
 // ID path parameter. Linked to every operation whose path contains an {id} segment.
-// swagger:parameters addLifecycleStage addMember adminCreateUserToken adminDeleteUser adminGetUser adminGetUserPreferences adminListUserTokens adminRevokeUserToken adminUpdateUser adminUpdateUserPreferences adminUpdateUserTokenScope approveDeployment cancelDeployment cancelRollout createDeployment createRelease createRollout createSchedule createStep createVariable deleteEnvironment deleteLifecycle deleteLifecycleStage deleteProject deleteRelease deleteSchedule deleteStep deleteTemplate deleteVariable deploymentEvents exportLogs getDeployment getDeploymentStatus getEnvironment getLifecycle getLog getProject getProjectNotifications getRelease getReleaseDeploymentTargets getRollout getSchedule getStep getTemplate getTemplateHistory getVariable listDeploymentLogs listDeployments listMembers listReleases listRollouts listSchedules listSteps listVariables pauseRollout redeployDeployment redeployRollout refreshRelease removeMember reorderLifecycleStages reorderSteps resumeRollout retryDeployment revokeAnyToken revokeToken saveLifecycle streamLogs templatesPicker toggleSchedule updateEnvironment updateLifecycleStage updateMemberRole updateProject updateProjectNotifications updateSchedule updateStep updateTemplate updateVariable listRunbooks createRunbook getRunbook deleteRunbook saveRunbookVersion getRunbookVersion executeRunbook listRunbookExecutions getRunbookExecution listRunbookLogs streamRunbookLogs cancelRunbookExecution approveRunbookExecution retryRunbookExecution listRunbookSchedules createRunbookSchedule disableRunbookSchedule getDeploymentVerification previewRollback rollbackDeployment
+// swagger:parameters addLifecycleStage addMember adminCreateUserToken adminDeleteUser adminGetUser adminGetUserPreferences adminListUserTokens adminRevokeUserToken adminUpdateUser adminUpdateUserPreferences adminUpdateUserTokenScope approveDeployment cancelDeployment cancelRollout createDeployment createRelease createRollout createSchedule createStep createVariable deleteEnvironment deleteLifecycle deleteLifecycleStage deleteProject deleteRelease deleteSchedule deleteStep deleteTemplate deleteVariable deploymentEvents exportLogs getDeployment getDeploymentStatus getEnvironment getLifecycle getLog getProject getProjectNotifications getRelease getReleaseDeploymentTargets getRollout getSchedule getStep getTemplate getTemplateHistory getVariable listDeploymentLogs listDeployments listMembers listReleases listRollouts listSchedules listSteps listVariables pauseRollout redeployDeployment redeployRollout refreshRelease removeMember reorderLifecycleStages reorderSteps resumeRollout retryDeployment revokeAnyToken revokeToken saveLifecycle streamLogs templatesPicker toggleSchedule updateEnvironment updateLifecycleStage updateMemberRole updateProject updateProjectNotifications updateSchedule updateStep updateTemplate updateVariable listRunbooks previewGitRunbooks importGitRunbooks exportGitRunbooks pushGitRunbooksExport createRunbook getRunbook deleteRunbook saveRunbookVersion getRunbookVersion executeRunbook listRunbookExecutions getRunbookExecution listRunbookLogs streamRunbookLogs cancelRunbookExecution approveRunbookExecution retryRunbookExecution listRunbookSchedules createRunbookSchedule disableRunbookSchedule pauseRunbookSchedule resumeRunbookSchedule getDeploymentVerification previewRollback rollbackDeployment
 //
 //nolint:unused // Used by Swagger specification generation.
 type idPathParam struct {
@@ -24,7 +24,7 @@ type idPathParam struct {
 	ID int64 `json:"id"`
 }
 
-// swagger:parameters getRunbook deleteRunbook saveRunbookVersion getRunbookVersion executeRunbook listRunbookSchedules createRunbookSchedule disableRunbookSchedule
+// swagger:parameters getRunbook deleteRunbook saveRunbookVersion getRunbookVersion executeRunbook listRunbookSchedules createRunbookSchedule disableRunbookSchedule pauseRunbookSchedule resumeRunbookSchedule
 //
 //nolint:unused // Used by Swagger specification generation.
 type runbookIDPathParam struct {
@@ -97,7 +97,7 @@ type createRolloutBodyParam struct {
 	Body rolloutCreateRequest
 }
 
-// swagger:parameters disableRunbookSchedule
+// swagger:parameters disableRunbookSchedule pauseRunbookSchedule resumeRunbookSchedule
 //
 //nolint:unused // Used by Swagger specification generation.
 type runbookScheduleIDPathParam struct {
@@ -715,4 +715,22 @@ type runbookScheduleBodyParam struct {
 	// in: body
 	// required: true
 	Body swaggerRunbookScheduleRequest `json:"body"`
+}
+
+// swagger:parameters importGitRunbooks
+//
+//nolint:unused // Used by Swagger specification generation.
+type gitRunbookApprovalBody struct {
+	// in: body
+	// required: true
+	Body gitRunbookApproval `json:"body"`
+}
+
+// swagger:parameters pushGitRunbooksExport
+//
+//nolint:unused // Used by Swagger specification generation.
+type gitRunbookPushBody struct {
+	// in: body
+	// required: true
+	Body gitExportPushRequest `json:"body"`
 }

@@ -50,6 +50,28 @@ func (h *StepHandler) ExportGitSteps(w http.ResponseWriter, r *http.Request) {
 	payload, err := h.loadGitExport(
 		r.Context(), projectID, false, includeArgoFlag,
 	)
+	var data []byte
+	if err == nil {
+		data, err = payload.zip()
+	}
+	writeGitZIP(w, r, "durpdeploy-steps.zip", data, err)
+}
+
+func (payload gitExportPayload) zip() ([]byte, error) {
+	files, _, _, err := payload.buildFiles()
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", errGitExportInvalid, err)
+	}
+	return gitargocd.ZipFiles(files)
+}
+
+func writeGitZIP(
+	w http.ResponseWriter,
+	r *http.Request,
+	filename string,
+	data []byte,
+	err error,
+) {
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		RespondError(w, http.StatusNotFound, "Project not found")
@@ -67,27 +89,11 @@ func (h *StepHandler) ExportGitSteps(w http.ResponseWriter, r *http.Request) {
 		)
 		return
 	}
-	files, _, _, err := payload.buildFiles()
-	if err != nil {
-		RespondError(w, http.StatusConflict, err.Error())
-		return
-	}
-	data, err := gitargocd.ZipFiles(files)
-	if err != nil {
-		RespondError(w, http.StatusConflict, err.Error())
-		return
-	}
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().
-		Set("Content-Disposition", `attachment; filename="durpdeploy-steps.zip"`)
+		Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
 	w.Header().Set("Cache-Control", "no-store")
-	http.ServeContent(
-		w,
-		r,
-		"durpdeploy-steps.zip",
-		time.Time{},
-		bytes.NewReader(data),
-	)
+	http.ServeContent(w, r, filename, time.Time{}, bytes.NewReader(data))
 }
 
 // swagger:model GitExportPushRequest
@@ -120,6 +126,14 @@ type gitExportPushRequest struct {
 //	409: body:ConflictError
 //	502: body:ServerError
 func (h *StepHandler) PushGitSteps(w http.ResponseWriter, r *http.Request) {
+	h.pushGitAPI(w, r, h.pushGitExport)
+}
+
+func (h *StepHandler) pushGitAPI(
+	w http.ResponseWriter,
+	r *http.Request,
+	push func(context.Context, int64, gitExportPushRequest) (gitsteps.PushResult, error),
+) {
 	projectID, ok := h.requireGitProjectAdmin(w, r)
 	if !ok {
 		return
@@ -128,7 +142,7 @@ func (h *StepHandler) PushGitSteps(w http.ResponseWriter, r *http.Request) {
 	if !readJSONBool(w, r, &input) {
 		return
 	}
-	result, err := h.pushGitExport(r.Context(), projectID, input)
+	result, err := push(r.Context(), projectID, input)
 	switch {
 	case err == nil:
 		RespondJSON(w, http.StatusCreated, result)
@@ -170,6 +184,12 @@ func (h *StepHandler) pushGitExport(
 	if err != nil {
 		return gitsteps.PushResult{}, err
 	}
+	return h.pushGitPayload(ctx, input, payload)
+}
+
+func (h *StepHandler) pushGitPayload(
+	ctx context.Context, input gitExportPushRequest, payload gitExportPayload,
+) (gitsteps.PushResult, error) {
 	files, replaceFolders, preservePaths, err := payload.buildFiles()
 	if err != nil {
 		return gitsteps.PushResult{}, fmt.Errorf(
@@ -198,53 +218,9 @@ func (h *StepHandler) pushGitExport(
 		authorEmail = user.Email
 	}
 	var validateBase func(reader *gitsteps.CommitReader) error
-	if !payload.includeArgo && payload.includeSteps {
-		targetFolder := payload.folder
-		if targetFolder == "" {
-			targetFolder = gitsteps.DefaultFolder
-		}
-		reserved := []string{targetFolder}
-		if targetFolder == "." {
-			reserved = []string{"steps", "steps.yaml"}
-		}
-		validateBase = func(reader *gitsteps.CommitReader) error {
-			seen := make(map[string]bool, 3)
-			for _, candidate := range []string{
-				targetFolder, gitsteps.DefaultFolder, ".",
-			} {
-				if seen[candidate] {
-					continue
-				}
-				seen[candidate] = true
-				hasArgo, err := reader.HasFile(
-					candidate, gitargocd.ManifestFile,
-				)
-				if err != nil {
-					return err
-				}
-				if !hasArgo {
-					continue
-				}
-				raw, err := reader.File(
-					candidate,
-					gitargocd.ManifestFile,
-					gitargocd.MaxManifestBytes,
-				)
-				if err != nil {
-					return fmt.Errorf("%w: %w", errGitExportInvalid, err)
-				}
-				manifest, err := gitargocd.DecodeManifest(raw)
-				if err != nil {
-					return fmt.Errorf("%w: %w", errGitExportInvalid, err)
-				}
-				if err := manifest.ValidateWorkloadLayout(
-					candidate, reserved...,
-				); err != nil {
-					return fmt.Errorf("%w: %w", errGitExportInvalid, err)
-				}
-			}
-			return nil
-		}
+	if !payload.includeArgo &&
+		(payload.includeSteps || payload.includeRunbooks) {
+		validateBase = payload.validateBase
 	}
 	return gitsteps.PushFiles(
 		ctx,
@@ -267,13 +243,65 @@ func (h *StepHandler) pushGitExport(
 }
 
 type gitExportPayload struct {
-	stored       repository.StoredGitStepSource
-	folder       string
-	steps        []stepdefinition.Definition
-	includeSteps bool
-	includeArgo  bool
-	argoManifest gitargocd.Manifest
-	argoFiles    map[string][]byte
+	stored          repository.StoredGitStepSource
+	folder          string
+	steps           []stepdefinition.Definition
+	runbooks        []gitsteps.Runbook
+	includeSteps    bool
+	includeRunbooks bool
+	includeArgo     bool
+	argoManifest    gitargocd.Manifest
+	argoFiles       map[string][]byte
+}
+
+func (p gitExportPayload) validateBase(reader *gitsteps.CommitReader) error {
+	targetFolder := p.folder
+	if targetFolder == "" {
+		targetFolder = gitsteps.DefaultFolder
+	}
+	reserved := []string{targetFolder}
+	if p.includeRunbooks {
+		reserved = []string{path.Join(targetFolder, "runbooks")}
+	} else if targetFolder == "." {
+		reserved = []string{"steps", "steps.yaml"}
+	}
+
+	seen := make(map[string]bool, 3)
+	for _, candidate := range []string{
+		targetFolder, gitsteps.DefaultFolder, ".",
+	} {
+		if seen[candidate] {
+			continue
+		}
+		seen[candidate] = true
+		hasArgo, err := reader.HasFile(
+			candidate, gitargocd.ManifestFile,
+		)
+		if err != nil {
+			return err
+		}
+		if !hasArgo {
+			continue
+		}
+		raw, err := reader.File(
+			candidate,
+			gitargocd.ManifestFile,
+			gitargocd.MaxManifestBytes,
+		)
+		if err != nil {
+			return fmt.Errorf("%w: %w", errGitExportInvalid, err)
+		}
+		manifest, err := gitargocd.DecodeManifest(raw)
+		if err != nil {
+			return fmt.Errorf("%w: %w", errGitExportInvalid, err)
+		}
+		if err := manifest.ValidateWorkloadLayout(
+			candidate, reserved...,
+		); err != nil {
+			return fmt.Errorf("%w: %w", errGitExportInvalid, err)
+		}
+	}
+	return nil
 }
 
 func (p gitExportPayload) buildFiles() (
@@ -285,6 +313,10 @@ func (p gitExportPayload) buildFiles() (
 	folder := p.folder
 	if folder == "" {
 		folder = gitsteps.DefaultFolder
+	}
+	if p.includeRunbooks {
+		files, err = gitsteps.ExportRunbooks(folder, p.runbooks)
+		return files, gitsteps.RunbookReplaceFolders(folder, files), nil, err
 	}
 	files = make(map[string][]byte)
 	if p.includeSteps {
@@ -303,6 +335,9 @@ func (p gitExportPayload) buildFiles() (
 			replaceFolders,
 			gitsteps.ExportReplaceFolders(folder, stepFiles)...,
 		)
+		if folder != "." {
+			preservePaths = append(preservePaths, path.Join(folder, "runbooks"))
+		}
 		if folder != "." && !p.includeArgo {
 			preservePaths = append(
 				preservePaths,
@@ -412,7 +447,7 @@ func (h *StepHandler) loadGitExportArgo(
 	result.includeSteps = len(result.steps) > 0 || !includeArgo ||
 		(hasGitRow && row.AppliedStepsRevision != "")
 	if hasGitRow && row.PendingArgocdSnapshot != "" {
-		if err := h.validatePendingArgoLayout(
+		if err := h.validateExportArgoLayout(
 			row.PendingArgocdSnapshot, result.folder,
 		); err != nil {
 			return err
@@ -487,14 +522,14 @@ func loadGitExportSourceRow(
 	return row, true, nil
 }
 
-func (h *StepHandler) validatePendingArgoLayout(
-	ciphertext, folder string,
+func (h *StepHandler) validateExportArgoLayout(
+	ciphertext, folder string, reserved ...string,
 ) error {
-	pendingSnap, decErr := h.repo.DecryptGitArgoSnapshot(ciphertext)
+	snapshot, decErr := h.repo.DecryptGitArgoSnapshot(ciphertext)
 	if decErr != nil {
 		return fmt.Errorf("%w: %w", errGitExportInvalid, decErr)
 	}
-	if err := pendingSnap.Manifest.ValidateWorkloadLayout(folder); err != nil {
+	if err := snapshot.Manifest.ValidateWorkloadLayout(folder, reserved...); err != nil {
 		return fmt.Errorf("%w: %w", errGitExportInvalid, err)
 	}
 	return nil

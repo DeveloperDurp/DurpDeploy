@@ -725,14 +725,21 @@ func setupGitStepsAPI(
 	)
 	f.projectID = created.ID
 	f.path = fmt.Sprintf("%s/%d", f.path, created.ID)
+	startGitPoller(t, h)
+	return f, h
+}
+
+func startGitPoller(t *testing.T, h *harness) func() {
+	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		api.NewStepHandler(h.repo).RunGitStepChecks(ctx)
 	}()
-	t.Cleanup(func() { cancel(); <-done })
-	return f, h
+	stop := func() { cancel(); <-done }
+	t.Cleanup(stop)
+	return stop
 }
 
 func (f gitStepsFixture) awaitPreview(t *testing.T, sha string) gitStepsOutput {

@@ -9,7 +9,7 @@ import (
 	"durpdeploy/internal/db"
 )
 
-func (r *Repository) validateRunbookArtifact(
+func (r *Repository) ValidateRunbookArtifact(
 	ctx context.Context,
 	q *db.Queries,
 	arg RunbookSave,

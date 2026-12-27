@@ -5,7 +5,6 @@ import (
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/repository"
 	"errors"
-	"fmt"
 	"net/http"
 	"strconv"
 	"time"
@@ -73,6 +72,10 @@ func (h *RunbookHandler) Schedule(w http.ResponseWriter, r *http.Request) {
 			EnvironmentID: environmentID, Cron: r.FormValue("cron"),
 			NextRunAt: parsed.Next(time.Now()).Unix(),
 		}); err != nil {
+		if errors.Is(err, repository.ErrGitManaged) {
+			http.Error(w, repository.ErrGitManaged.Error(), http.StatusConflict)
+			return
+		}
 		if errors.Is(err, sql.ErrNoRows) {
 			http.NotFound(w, r)
 			return
@@ -80,10 +83,5 @@ func (h *RunbookHandler) Schedule(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Cannot create schedule", http.StatusInternalServerError)
 		return
 	}
-	http.Redirect(
-		w,
-		r,
-		fmt.Sprintf("/projects/%d/runbooks/%d", project.ID, book.ID),
-		http.StatusSeeOther,
-	)
+	redirectToRunbook(w, r, book)
 }

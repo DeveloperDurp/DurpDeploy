@@ -203,32 +203,29 @@ func (h *RunbookHandler) Save(w http.ResponseWriter, r *http.Request) {
 			KeepArtifactPin:   req.KeepArtifactPin,
 		},
 	)
-	if errors.Is(err, sql.ErrNoRows) {
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
 		RespondError(w, http.StatusNotFound, runbookNotFoundMessage)
-		return
-	}
-	if isUniqueViolation(err) {
+	case errors.Is(err, repository.ErrGitManaged):
+		RespondError(w, http.StatusConflict, repository.ErrGitManaged.Error())
+	case isUniqueViolation(err):
 		RespondError(
 			w,
 			http.StatusConflict,
 			"Runbook name or version already exists",
 		)
-		return
-	}
-	if err != nil {
-		if errors.Is(err, artifact.ErrInvalid) ||
-			errors.Is(err, containerenv.ErrReserved) ||
-			errors.Is(err, repository.ErrArtifactPathReserved) {
-			artifactError(w, err)
-			return
-		}
+	case errors.Is(err, artifact.ErrInvalid),
+		errors.Is(err, containerenv.ErrReserved),
+		errors.Is(err, repository.ErrArtifactPathReserved):
+		artifactError(w, err)
+	case err != nil:
 		RespondError(w, http.StatusInternalServerError, "Cannot save runbook")
-		return
+	default:
+		RespondJSON(w, http.StatusCreated, struct {
+			Runbook db.Runbook        `json:"runbook"`
+			Version db.RunbookVersion `json:"version"`
+		}{book, version})
 	}
-	RespondJSON(w, http.StatusCreated, struct {
-		Runbook db.Runbook        `json:"runbook"`
-		Version db.RunbookVersion `json:"version"`
-	}{book, version})
 }
 
 func (h *RunbookHandler) validateRunbookStep(

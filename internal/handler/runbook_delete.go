@@ -22,6 +22,8 @@ func (h *RunbookHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		http.NotFound(w, r)
+	case errors.Is(err, repository.ErrGitManaged):
+		http.Error(w, repository.ErrGitManaged.Error(), http.StatusConflict)
 	case errors.Is(err, repository.ErrRunbookHasActiveExecution):
 		message := repository.ErrRunbookHasActiveExecution.Error()
 		if r.Header.Get("HX-Request") == "true" {

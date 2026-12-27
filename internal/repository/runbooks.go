@@ -80,6 +80,20 @@ func (r *Repository) DeleteEnvironment(ctx context.Context, id int64) error {
 				ErrEnvironmentReferenced,
 			)
 		}
+		// An environment cascade must never discard an emergency pause,
+		// even while a named schedule is absent from the Git manifest.
+		var paused int64
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM runbook_schedules s
+JOIN runbooks b ON b.id = s.runbook_id
+WHERE s.environment_id = ? AND s.git_paused = 1 AND b.deleted_at IS NULL`, id).Scan(&paused); err != nil {
+			return err
+		}
+		if paused != 0 {
+			return fmt.Errorf(
+				"%w by locally paused Git schedules; retarget them first",
+				ErrEnvironmentReferenced,
+			)
+		}
 		var argoHistory int64
 		if err := tx.QueryRowContext(
 			ctx,

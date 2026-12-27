@@ -9,6 +9,16 @@ import (
 	"context"
 )
 
+const applyGitRunbooks = `-- name: ApplyGitRunbooks :exec
+UPDATE project_git_steps SET applied_runbooks_sha = runbooks_checked_sha,
+    pending_runbooks = '' WHERE project_id = ?
+`
+
+func (q *Queries) ApplyGitRunbooks(ctx context.Context, projectID int64) error {
+	_, err := q.db.ExecContext(ctx, applyGitRunbooks, projectID)
+	return err
+}
+
 const backfillProjectGitAppliedSource = `-- name: BackfillProjectGitAppliedSource :exec
 UPDATE project_git_steps
 SET applied_source_json = ?
@@ -164,7 +174,7 @@ func (q *Queries) DeleteReleaseArgoGitSnapshot(ctx context.Context, releaseID in
 }
 
 const getProjectGitSteps = `-- name: GetProjectGitSteps :one
-SELECT project_id, generation, source_json, next_check_at, checked_at, pending_sha, pending_steps, applied_sha, last_error, applied_steps_revision, pending_argocd_snapshot, applied_source_json, applied_argocd_revision, applied_argocd_source_json, applied_argocd_snapshot FROM project_git_steps WHERE project_id = ?
+SELECT project_id, generation, source_json, next_check_at, checked_at, pending_sha, pending_steps, applied_sha, last_error, applied_steps_revision, pending_argocd_snapshot, applied_source_json, applied_argocd_revision, applied_argocd_source_json, applied_argocd_snapshot, runbooks_checked_sha, pending_runbooks, applied_runbooks_sha, runbooks_error FROM project_git_steps WHERE project_id = ?
 `
 
 func (q *Queries) GetProjectGitSteps(ctx context.Context, projectID int64) (ProjectGitStep, error) {
@@ -186,6 +196,10 @@ func (q *Queries) GetProjectGitSteps(ctx context.Context, projectID int64) (Proj
 		&i.AppliedArgocdRevision,
 		&i.AppliedArgocdSourceJson,
 		&i.AppliedArgocdSnapshot,
+		&i.RunbooksCheckedSha,
+		&i.PendingRunbooks,
+		&i.AppliedRunbooksSha,
+		&i.RunbooksError,
 	)
 	return i, err
 }
@@ -267,7 +281,7 @@ func (q *Queries) ListArgoPackageConfigsByProject(ctx context.Context, projectID
 }
 
 const listDueProjectGitSteps = `-- name: ListDueProjectGitSteps :many
-SELECT project_id, generation, source_json, next_check_at, checked_at, pending_sha, pending_steps, applied_sha, last_error, applied_steps_revision, pending_argocd_snapshot, applied_source_json, applied_argocd_revision, applied_argocd_source_json, applied_argocd_snapshot FROM project_git_steps WHERE next_check_at <= ?
+SELECT project_id, generation, source_json, next_check_at, checked_at, pending_sha, pending_steps, applied_sha, last_error, applied_steps_revision, pending_argocd_snapshot, applied_source_json, applied_argocd_revision, applied_argocd_source_json, applied_argocd_snapshot, runbooks_checked_sha, pending_runbooks, applied_runbooks_sha, runbooks_error FROM project_git_steps WHERE next_check_at <= ?
 ORDER BY next_check_at, project_id LIMIT 8
 `
 
@@ -296,6 +310,10 @@ func (q *Queries) ListDueProjectGitSteps(ctx context.Context, nextCheckAt int64)
 			&i.AppliedArgocdRevision,
 			&i.AppliedArgocdSourceJson,
 			&i.AppliedArgocdSnapshot,
+			&i.RunbooksCheckedSha,
+			&i.PendingRunbooks,
+			&i.AppliedRunbooksSha,
+			&i.RunbooksError,
 		); err != nil {
 			return nil, err
 		}
@@ -380,16 +398,18 @@ func (q *Queries) ListReleaseArgoGitSnapshotRotationKeys(ctx context.Context) ([
 const replaceProjectGitSourceCredential = `-- name: ReplaceProjectGitSourceCredential :exec
 UPDATE project_git_steps
 SET source_json = ?, generation = ?, next_check_at = ?,
+    applied_runbooks_sha = ?, runbooks_checked_sha = '', pending_runbooks = '', runbooks_error = '',
     checked_at = 0, pending_sha = '', pending_steps = '',
     pending_argocd_snapshot = '', last_error = ''
 WHERE project_id = ?
 `
 
 type ReplaceProjectGitSourceCredentialParams struct {
-	SourceJson  string `json:"-"`
-	Generation  string `json:"generation"`
-	NextCheckAt int64  `json:"next_check_at"`
-	ProjectID   int64  `json:"project_id"`
+	SourceJson         string `json:"-"`
+	Generation         string `json:"generation"`
+	NextCheckAt        int64  `json:"next_check_at"`
+	AppliedRunbooksSha string `json:"applied_runbooks_sha"`
+	ProjectID          int64  `json:"project_id"`
 }
 
 func (q *Queries) ReplaceProjectGitSourceCredential(ctx context.Context, arg ReplaceProjectGitSourceCredentialParams) error {
@@ -397,6 +417,7 @@ func (q *Queries) ReplaceProjectGitSourceCredential(ctx context.Context, arg Rep
 		arg.SourceJson,
 		arg.Generation,
 		arg.NextCheckAt,
+		arg.AppliedRunbooksSha,
 		arg.ProjectID,
 	)
 	return err
@@ -422,7 +443,8 @@ func (q *Queries) RestoreArgoPackageLegacyManifestPath(ctx context.Context, arg 
 const saveProjectGitCheck = `-- name: SaveProjectGitCheck :exec
 UPDATE project_git_steps
 SET checked_at = ?, pending_sha = ?, pending_steps = ?,
-    pending_argocd_snapshot = ?, last_error = ?
+    pending_argocd_snapshot = ?, last_error = ?,
+    runbooks_checked_sha = ?, pending_runbooks = ?, runbooks_error = ?
 WHERE project_id = ? AND generation = ? AND next_check_at = ?
 `
 
@@ -432,6 +454,9 @@ type SaveProjectGitCheckParams struct {
 	PendingSteps          string `json:"pending_steps"`
 	PendingArgocdSnapshot string `json:"pending_argocd_snapshot"`
 	LastError             string `json:"last_error"`
+	RunbooksCheckedSha    string `json:"runbooks_checked_sha"`
+	PendingRunbooks       string `json:"pending_runbooks"`
+	RunbooksError         string `json:"runbooks_error"`
 	ProjectID             int64  `json:"project_id"`
 	Generation            string `json:"generation"`
 	NextCheckAt           int64  `json:"next_check_at"`
@@ -444,6 +469,9 @@ func (q *Queries) SaveProjectGitCheck(ctx context.Context, arg SaveProjectGitChe
 		arg.PendingSteps,
 		arg.PendingArgocdSnapshot,
 		arg.LastError,
+		arg.RunbooksCheckedSha,
+		arg.PendingRunbooks,
+		arg.RunbooksError,
 		arg.ProjectID,
 		arg.Generation,
 		arg.NextCheckAt,

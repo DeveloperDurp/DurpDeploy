@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"slices"
 	"time"
 
 	"durpdeploy/internal/db"
@@ -42,6 +43,10 @@ func (h *RunbookHandler) ListSchedules(w http.ResponseWriter, r *http.Request) {
 		RespondError(w, http.StatusInternalServerError, "Cannot list schedules")
 		return
 	}
+	items = slices.DeleteFunc(
+		items,
+		func(row db.RunbookSchedule) bool { return row.GitRemoved != 0 },
+	)
 	RespondJSON(w, http.StatusOK, items)
 }
 
@@ -138,6 +143,10 @@ func (h *RunbookHandler) CreateSchedule(
 			EnvironmentID: req.EnvironmentID,
 			Cron:          req.Cron, NextRunAt: parsed.Next(time.Now()).Unix(),
 		})
+	if errors.Is(err, repository.ErrGitManaged) {
+		RespondError(w, http.StatusConflict, repository.ErrGitManaged.Error())
+		return
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		RespondError(w, http.StatusNotFound, "Runbook or version not found")
 		return
@@ -164,6 +173,39 @@ func (h *RunbookHandler) DisableSchedule(
 	w http.ResponseWriter,
 	r *http.Request,
 ) {
+	h.updateSchedule(w, r, "disable")
+}
+
+// swagger:route POST /projects/{id}/runbooks/{runbookId}/schedules/{scheduleId}/pause runbooks pauseRunbookSchedule
+// Pause a Git-managed schedule until an explicit resume.
+//
+// Responses:
+// 204: body:EmptyResponse
+// 404: body:NotFoundError
+// 409: body:ConflictError
+func (h *RunbookHandler) PauseSchedule(w http.ResponseWriter, r *http.Request) {
+	h.updateSchedule(w, r, "pause")
+}
+
+// swagger:route POST /projects/{id}/runbooks/{runbookId}/schedules/{scheduleId}/resume runbooks resumeRunbookSchedule
+// Resume a paused schedule enabled in Git.
+//
+// Responses:
+// 204: body:EmptyResponse
+// 404: body:NotFoundError
+// 409: body:ConflictError
+func (h *RunbookHandler) ResumeSchedule(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	h.updateSchedule(w, r, "resume")
+}
+
+func (h *RunbookHandler) updateSchedule(
+	w http.ResponseWriter,
+	r *http.Request,
+	action string,
+) {
 	projectID, ok := requireProjectFromContext(w, r)
 	if !ok {
 		return
@@ -176,35 +218,31 @@ func (h *RunbookHandler) DisableSchedule(
 	if !ok {
 		return
 	}
-	if _, err := h.repo.Queries.GetRunbook(r.Context(), db.GetRunbookParams{
-		ID: id, ProjectID: projectID,
-	}); err != nil {
-		RespondError(w, http.StatusNotFound, runbookNotFoundMessage)
-		return
+	var err error
+	if action == "disable" {
+		err = h.repo.DisableLocalRunbookSchedule(
+			r.Context(),
+			projectID,
+			id,
+			scheduleID,
+		)
+	} else {
+		err = h.repo.SetGitSchedulePause(r.Context(), projectID, id, scheduleID, action == "pause")
 	}
-	if _, err := h.repo.Queries.GetRunbookSchedule(
-		r.Context(),
-		db.GetRunbookScheduleParams{
-			ID:        scheduleID,
-			RunbookID: id,
-		},
-	); errors.Is(err, sql.ErrNoRows) {
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
 		RespondError(w, http.StatusNotFound, "Schedule not found")
-		return
-	} else if err != nil {
-		RespondError(w, http.StatusInternalServerError, "Cannot read schedule")
-		return
-	}
-	if err := h.repo.Queries.DisableRunbookSchedule(
-		r.Context(),
-		scheduleID,
-	); err != nil {
+	case errors.Is(err, repository.ErrGitManaged):
+		RespondError(w, http.StatusConflict, repository.ErrGitManaged.Error())
+	case err != nil:
 		RespondError(
 			w,
 			http.StatusInternalServerError,
-			"Cannot disable schedule",
+			"Cannot update schedule",
 		)
-		return
+	case action == "disable":
+		RespondJSON(w, http.StatusOK, map[string]bool{"enabled": false})
+	default:
+		w.WriteHeader(http.StatusNoContent)
 	}
-	RespondJSON(w, http.StatusOK, map[string]bool{"enabled": false})
 }

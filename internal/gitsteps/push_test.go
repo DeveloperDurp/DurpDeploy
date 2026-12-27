@@ -24,9 +24,10 @@ func TestPushExportCreatesNewBranchWithMergeRequestPushOptions(t *testing.T) {
 	wantMR := "https://" + baseURL.Host + "/team/deploy/-/merge_requests/42"
 	optionsFile := remote.EnableMergeRequestPushOptions(t, wantMR)
 	remote.Commit(t, map[string]string{
-		"README.md":                  "keep me\n",
-		".durpdeploy/steps.yaml":     "version: 1\nsteps: []\n",
-		".durpdeploy/stale-file.txt": "remove me\n",
+		"README.md":                           "keep me\n",
+		".durpdeploy/steps.yaml":              "version: 1\nsteps: []\n",
+		".durpdeploy/stale-file.txt":          "remove me\n",
+		".durpdeploy/runbooks/backup/task.sh": "echo keep\n",
 	})
 
 	steps := []stepdefinition.Definition{
@@ -75,6 +76,11 @@ func TestPushExportCreatesNewBranchWithMergeRequestPushOptions(t *testing.T) {
 		t, result.Branch, ".durpdeploy/steps/001/script.sh",
 	); got != "echo deploy" {
 		t.Fatalf("exported script = %q", got)
+	}
+	if remote.ReadBranchFile(
+		t, result.Branch, ".durpdeploy/runbooks/backup/task.sh",
+	) != "echo keep" {
+		t.Fatal("step export removed a runbook script")
 	}
 	manifest := remote.ReadBranchFile(
 		t,

@@ -42,7 +42,8 @@ func (h *RunbookHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		RespondError(w, http.StatusNotFound, "Runbook not found")
-	case errors.Is(err, repository.ErrRunbookHasActiveExecution):
+	case errors.Is(err, repository.ErrGitManaged),
+		errors.Is(err, repository.ErrRunbookHasActiveExecution):
 		RespondError(
 			w,
 			http.StatusConflict,
