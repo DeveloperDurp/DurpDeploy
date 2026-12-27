@@ -248,8 +248,6 @@ func newRouter(
 
 	// Protected routes: every request must carry a valid session cookie
 	// and state-changing requests must carry the CSRF token.
-	// ponytail: single group covers all protected routes; P1 may add
-	// per-route RequireRole middleware for finer-grained authorization.
 	r.Group(func(pr chi.Router) {
 		pr.Use(auth.AuthMiddleware(repo))
 		pr.Use(webRequestBodyLimit)

@@ -30,13 +30,8 @@ type Entry struct {
 	Details    string // raw JSON string; empty means NULL
 }
 
-// Record inserts an audit_log row. It NEVER returns an error that the
-// caller should act on — audit is observability, not a gate. On insert
-// failure it logs a warning and returns nil so the request proceeds.
-//
-// ponytail: swallow-and-log instead of error-return. The plan is
-// explicit: "do NOT block the request if the audit insert fails". If
-// audit volume ever needs backpressure, add a buffered queue here.
+// Record inserts an audit_log row. If the insert fails, Record logs a
+// warning and lets the request continue.
 func Record(ctx context.Context, repo *repository.Repository, e Entry) {
 	if token := auth.TokenFromContext(ctx); token != nil {
 		details := map[string]any{}

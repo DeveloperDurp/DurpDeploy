@@ -229,9 +229,8 @@ func (h *StepTemplateHandler) UpdateTemplate(
 		return
 	}
 
-	// Look up the existing template first so the container-config
-	// rules match its actual execution target. Agent templates
-	// dispatch to a remote agent and must not carry a container image.
+	// If the form omits the target, validate against the saved target.
+	// Agent container mode requires an image. Agent host mode forbids one.
 	existing, err := h.repo.Queries.GetStepTemplate(r.Context(), id)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {

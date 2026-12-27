@@ -124,9 +124,7 @@ func TestRelease_SecretMaskAcrossRoles(t *testing.T) {
 		user, userRole, memberRole string
 	}{
 		{"rel-dep@example.com", "deployer", "deployer"},
-		// project_members.role only admits admin/deployer; the
-		// viewer's read gate is membership, the user role is what
-		// the CSRF layer checks on writes.
+		// A global viewer has an admin membership in this project.
 		{"rel-view@example.com", "viewer", "admin"},
 	} {
 		u := seedAPIUser(t, h.repo, m.user, m.userRole)

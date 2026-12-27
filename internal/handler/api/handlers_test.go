@@ -604,10 +604,8 @@ func (h *testHarness) assertJSONField(
 	}
 }
 
-// decodeList decodes a paginated list response and returns the items
-// slice. The list endpoints now return
-// {"items":[...], "total":N, "limit":L, "offset":O}; callers that
-// need a concrete type should json.Unmarshal items[i] themselves.
+// decodeList returns the items from the paginated response envelope
+// {"items":[...], "total":N, "limit":L, "offset":O}.
 func decodeList(t *testing.T, rec *httptest.ResponseRecorder) []map[string]any {
 	t.Helper()
 	var env struct {
@@ -622,9 +620,6 @@ func decodeList(t *testing.T, rec *httptest.ResponseRecorder) []map[string]any {
 	return env.Items
 }
 
-// decodeListBody decodes a paginated list response from a raw
-// io.ReadCloser (used by tests that already consumed the body via
-// json.NewDecoder).
 func decodeListBody(t *testing.T, body []byte) []map[string]any {
 	t.Helper()
 	var env struct {

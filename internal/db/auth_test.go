@@ -10,9 +10,8 @@ import (
 	"durpdeploy/internal/testutil/sqlitefixture"
 )
 
-// ponytail: returns (*db.Queries, *sql.DB) so most callers can drop the raw
-// conn with `_`; the cascade test needs ExecContext to drive a user delete
-// (we don't expose DeleteUser yet — that lands with the admin CLI in P0-6).
+// The cascade test uses the raw connection to delete the user without
+// running the application's session cleanup.
 func newAuthTestDB(t *testing.T) (*db.Queries, *sql.DB) {
 	t.Helper()
 	conn := sqlitefixture.Memory(t)

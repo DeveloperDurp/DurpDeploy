@@ -751,8 +751,8 @@ BEGIN SELECT RAISE(ABORT, 'retry lock rejected'); END`); err != nil {
 			"succeeded",
 		)
 
-		// 9. Standalone 1-step local retry populates Selection on GET lineage
-		// AND mixed Ansible check-mode deployment allows retrying a failed script step.
+		// 9. Retry creation returns the selection for a single local step.
+		// A failed script can also be retried in a mixed check-mode deployment.
 		testStandaloneSelectionAndMixedCheckMode(
 			t,
 			repo,
@@ -919,7 +919,6 @@ func testStandaloneSelectionAndMixedCheckMode(
 ) {
 	t.Helper()
 	ctx := t.Context()
-	// 1-step standalone local retry must populate Selection on lineage read.
 	oneStepJSON, err := json.Marshal([]stepdefinition.Definition{{
 		Kind:            "script",
 		Name:            "Only step",

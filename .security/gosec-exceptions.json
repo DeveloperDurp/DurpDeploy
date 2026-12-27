@@ -209,8 +209,8 @@
   {
     "rule": "G118",
     "file": "cmd/server/main.go",
-    "line": "523",
-    "source_sha256": "0a24e3c15f04cafadca9aa6ccbd13a53ad5c5f45bba0ceaa097857c3b753029b",
+    "line": "520",
+    "source_sha256": "900f4a2fe217329d760d1945ef582839d4d449b134c65644c3244f24ee9e9f6f",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "Detached persisted deployment must outlive its HTTP/scheduler/startup request. DeploymentRunner.Run owns cancel registration; Cancel and KillAll cancel/drain work. Evidence: runner_control.go, shutdown_test.go, runbooks_test.go."
@@ -407,8 +407,8 @@
   {
     "rule": "G710",
     "file": "internal/handler/variable.go",
-    "line": "400",
-    "source_sha256": "0e122acc58114d23f595a92ed8cf6fa85d0886361e42edb9d8b419cef6da0be5",
+    "line": "395",
+    "source_sha256": "c83ca964f8ad1b07a11153eec8e5d5c7f70515742befa45573493a6f8abaff41",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "The redirect uses a fixed /projects/ path prefix and an ID parsed as int64 by parseProjectID. The destination remains on the same origin. Evidence: VariableHandler.UpdateVariable and parseProjectID."
@@ -425,8 +425,8 @@
   {
     "rule": "G710",
     "file": "internal/handler/variable.go",
-    "line": "195",
-    "source_sha256": "0e122acc58114d23f595a92ed8cf6fa85d0886361e42edb9d8b419cef6da0be5",
+    "line": "190",
+    "source_sha256": "c83ca964f8ad1b07a11153eec8e5d5c7f70515742befa45573493a6f8abaff41",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "The redirect uses a fixed /projects/ path prefix and an ID parsed as int64 by parseProjectID. The destination remains on the same origin. Evidence: VariableHandler.CreateVariable and parseProjectID."

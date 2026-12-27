@@ -19,11 +19,6 @@ const (
 	variableScopeConflict = "A variable with this name and scope already exists"
 )
 
-// Variable resolution rule (documented for future use):
-// At deploy time, query release_variables WHERE release_id = deployment's release.
-// For each variable: if environment_id matches deployment environment, use that value;
-// else if unscoped (NULL), use that value; else use empty string.
-
 // normalizeFormNewlines converts HTML textarea CRLF form serialization
 // back to LF without altering leading/trailing whitespace or content.
 func normalizeFormNewlines(value string) string {

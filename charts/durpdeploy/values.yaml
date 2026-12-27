@@ -99,8 +99,8 @@ nodeSelector: {}
 tolerations: []
 affinity: {}
 
-# -- Liveness/readiness probes hit /login, which returns 303 when the server
-# is up. Matches the Dockerfile HEALTHCHECK.
+# -- The default liveness and readiness probes use GET /login, as does the
+# Dockerfile health check. The login page normally returns HTTP 200.
 probes:
   liveness:
     httpGet:

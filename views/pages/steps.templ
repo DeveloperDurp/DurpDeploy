@@ -7,10 +7,10 @@ import (
 	"fmt"
 )
 
-// StepsPage is the dedicated full page for a project's step list. The
-// underlying StepList component is unchanged; this just wraps it in a
-// layout with breadcrumbs and the "Add Step" / "Insert from Template"
-// buttons that used to live on the project overview.
+// StepsPage renders the full page for a project's deployment steps.
+//
+// HTMX updates to #step-list use components.StepList. The step editor
+// and template picker stay outside that swap target.
 templ StepsPage(project db.Project, steps []db.Step, currentPath string) {
 	@layouts.Base("Steps — "+project.Name, currentPath) {
 		@StepsContent(project, steps)

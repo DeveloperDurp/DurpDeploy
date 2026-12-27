@@ -25,9 +25,6 @@ func RoleFromContext(ctx context.Context) string {
 
 // RequireRole returns middleware that admits only the listed roles.
 // A missing user yields 401; a role not in the allow-list yields 403.
-//
-// ponytail: P0 simple global role gate. P1 adds per-project authorization
-// (project_members table) which replaces this coarse check.
 func RequireRole(roles ...string) func(http.Handler) http.Handler {
 	allowed := make(map[string]struct{}, len(roles))
 	for _, r := range roles {

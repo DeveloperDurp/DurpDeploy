@@ -434,8 +434,8 @@ templ VariablesPreviewTable(project db.Project, label string, vars []db.Variable
 	}
 }
 
-// VariablesPreviewRows is split out so the cap logic lives in Go, not in
-// the templ body (templ doesn't allow `limit := ...; if ...; vars[:limit]`).
+// VariablesPreviewRows limits each table independently so scoped variables
+// cannot crowd out unscoped variables.
 templ VariablesPreviewRows(vars []db.Variable, envs []db.Environment) {
 	if len(vars) > variablesPreviewCap {
 		for _, v := range vars[:variablesPreviewCap] {

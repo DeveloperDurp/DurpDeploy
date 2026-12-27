@@ -83,7 +83,6 @@ func verifyArtifactGateTerminalVerificationAndRerun(
 	if strings.Contains(panel, "every 3s") {
 		t.Fatal("terminal review still polls")
 	}
-	// The visible web rerun starts a fresh generation, as does the API.
 	f.web(t, "POST", webPath+"/redeploy", url.Values{}, 303)
 	var nextID int64
 	if err := f.h.repo.DB.QueryRow("SELECT MAX(id) FROM deployments").

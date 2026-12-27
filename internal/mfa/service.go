@@ -8,7 +8,6 @@ import (
 )
 
 // Service owns the validated MFA configuration and encryption dependency.
-// Protocol-specific behavior is added only when its handlers are implemented.
 type Service struct {
 	config Config
 	box    *secret.Box

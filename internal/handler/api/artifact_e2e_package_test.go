@@ -45,7 +45,7 @@ func (f *artifactE2E) verifyPackageVersionCheck(t *testing.T) {
 		t.Fatal("web package test failed or exposed credentials")
 	}
 	f.verifyPackageDirectoryEntries(t)
-	// Then: testing does not create a release or alter the configuration.
+	// Testing a package version must leave the release list unchanged.
 	if after := f.api(
 		t,
 		"GET",

@@ -429,12 +429,8 @@ func TestUsers_UpdateBlankPasswordKeepsCurrent(t *testing.T) {
 	}
 }
 
-// TestUsers_RoleChangeInvalidatesSession: when an admin changes a
-// user's role via PUT /admin/users/{id}, the user's existing session
-// is deleted so their next request must re-login and re-read their
-// role from the DB. Without the delete, the cached role on the
-// session row would persist (P0 reads role from the session row,
-// not the users row on every request).
+// A role change through PUT /admin/users/{id} must invalidate the existing
+// session and require the user to log in again.
 func TestUsers_RoleChangeInvalidatesSession(t *testing.T) {
 	h := newProjectHarness(t)
 

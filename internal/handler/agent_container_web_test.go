@@ -87,7 +87,7 @@ func TestAgentContainerWebForms(t *testing.T) {
 		snapshot[0].ContainerImage != "harbor.durp.info/dockerhub/library/alpine:3.20" {
 		t.Fatalf("snapshot=%+v", snapshot)
 	}
-	// Applying a template must preserve mode in both mutable and versioned records.
+	// Template creation must also save the agent mode in the first version.
 	history, err := h.repo.Queries.ListStepTemplateVersions(
 		t.Context(),
 		template.ID,

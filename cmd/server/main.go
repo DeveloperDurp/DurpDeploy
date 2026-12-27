@@ -110,9 +110,6 @@ func newOIDCServices(config oidcServicesConfig) (oidcServices, error) {
 }
 
 func main() {
-	// ponytail: subcommand dispatcher in main() instead of a CLI framework
-	// (cobra/urfave). Three subcommands do not justify a dependency; if the
-	// surface grows past ~6 subcommands, pull in cobra + huh.
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "admin":

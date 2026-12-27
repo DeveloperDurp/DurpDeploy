@@ -135,9 +135,6 @@ type PaginatedResponse struct {
 	Offset int64 `json:"offset"`
 }
 
-// paginationParams holds the parsed limit/offset pair. Limit defaults
-// to 100 and is capped at 1000. Offset defaults to 0 and must be ≥ 0.
-//
 // ponytail: a single global 1000-row cap is fine for a small-team
 // deployment tool. If a future caller needs more, raise the cap — the
 // per-query cost scales linearly with the page size.

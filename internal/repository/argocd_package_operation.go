@@ -352,7 +352,6 @@ func (r *Repository) ArgoPackageClient(
 	return argocd.NewClient(config)
 }
 
-// claimArgoPackage locks the same environment and project as existing admission.
 func (r *Repository) withArgoPackageLock(
 	ctx context.Context,
 	id int64,

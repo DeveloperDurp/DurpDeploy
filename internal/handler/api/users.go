@@ -340,11 +340,6 @@ func (h *UserHandler) DeleteUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Defense-in-depth: even though this route is admin-gated by
-	// RequireRole("admin") on the aar sub-group, refuse to delete
-	// the bearer token's own user. An admin who deletes themselves
-	// from a CLI token still has a live session, but a 5-line check
-	// is cheaper than a 3am "I just locked everyone out" page.
 	if caller := auth.UserFromContext(
 		r.Context(),
 	); caller != nil &&

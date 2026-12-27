@@ -119,7 +119,7 @@ ENV DURPDEPLOY_EXECUTION_BOUNDARY=service \
 	TMPDIR=/data/tmp
 USER 10001:10001
 
-# The application listens on port 8080 (hardcoded in cmd/server/main.go).
+# The HTTP and agent listeners default to ports 8080 and 23187.
 EXPOSE 8080 23187
 
 # Use ENTRYPOINT so the binary is the fixed executable for subcommands such as
@@ -127,7 +127,7 @@ EXPOSE 8080 23187
 # HTTP server.
 ENTRYPOINT ["/usr/local/bin/container-entrypoint"]
 
-# Probe the /login endpoint. It returns a 303 redirect when the server is alive,
-# which is enough for an orchestrator to consider the container healthy.
+# GET /login normally returns 200. If you change the HTTP listener,
+# update the health check URL to match.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
   CMD ["wget", "-q", "-O", "/dev/null", "http://localhost:8080/login"]

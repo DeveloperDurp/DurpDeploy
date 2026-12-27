@@ -640,8 +640,6 @@ func TestAdmin_AuditLogFilters(t *testing.T) {
 	)
 	h.assertStatus(t, rec, http.StatusCreated)
 
-	// Action names follow the pattern "<verb>_<entity>" (see
-	// internal/audit/audit.go actionMap). Filter for project creates.
 	rec = h.request(
 		t,
 		http.MethodGet,
