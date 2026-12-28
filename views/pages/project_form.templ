@@ -59,6 +59,7 @@ templ ProjectForm(project db.Project, isEdit bool, errorMsg string, lifecycles [
 			<div class="space-y-3">
 				@ProjectSettingsSection("project-details", "Project Details", true) {
 					@projectFields(project, isEdit, errorMsg, lifecycles, groups, canManage, autoDeploy)
+					<a class="link link-primary inline-block mt-3" href={ templ.SafeURL(fmt.Sprintf("/projects/%d/deployment-windows", project.ID)) }>Deployment windows</a>
 				}
 				if gitSteps != nil {
 					@gitSteps

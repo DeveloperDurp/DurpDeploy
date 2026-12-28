@@ -152,6 +152,10 @@ type swaggerRelease struct {
 //
 //nolint:unused // Used by Swagger specification generation.
 type swaggerDeployment struct {
+	// Unix seconds of the next opening while queued for a deployment window.
+	WindowOpensAt int64 `json:"window_opens_at,omitempty"`
+	// 1 after an administrator bypasses a window. Otherwise 0 or absent.
+	WindowOverride int64 `json:"window_override,omitempty"`
 	// Distinguishes script execution from an approved ArgoCD sync request.
 	// enum: script,argocd_sync
 	Operation string `json:"operation"`
@@ -282,6 +286,10 @@ type swaggerDeploymentStepRetryResponse struct {
 //
 //nolint:unused // Used by Swagger specification generation.
 type swaggerDeploymentListItem struct {
+	// Unix seconds of the next opening while queued for a deployment window.
+	WindowOpensAt int64 `json:"window_opens_at,omitempty"`
+	// 1 after an administrator bypasses a window. Otherwise 0 or absent.
+	WindowOverride   int64                 `json:"window_override,omitempty"`
 	AnsibleCheckMode swaggerSQLNullInteger `json:"ansible_check_mode"`
 	ID               int64                 `json:"id"`
 	ReleaseID        int64                 `json:"release_id"`
@@ -313,6 +321,10 @@ type swaggerDeploymentListResponse struct {
 //
 //nolint:unused // Used by Swagger specification generation.
 type swaggerDeploymentStatusResponse struct {
+	// Unix seconds of the next opening while queued for a deployment window.
+	WindowOpensAt int64 `json:"window_opens_at,omitempty"`
+	// 1 after an administrator bypasses a window. Otherwise 0 or absent.
+	WindowOverride     int64  `json:"window_override,omitempty"`
 	Status             string `json:"status"`
 	WaitingForAgents   bool   `json:"waiting_for_agents"`
 	QueuePosition      int64  `json:"queue_position"`

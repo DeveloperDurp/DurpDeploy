@@ -34,10 +34,15 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 143' INT TERM
 
-# Warm the application build cache before the bounded startup checks.
+# Keep cold Go builds outside the start gate and the neighbor's lifetime.
+constructor_packages=(
+	./cmd/server ./internal/handler ./internal/handler/api ./internal/mfa
+	./internal/runner ./internal/scheduler ./internal/server ./internal/agentserver
+)
 (
 	cd "$root"
 	bash scripts/e2e_build_server.sh "$tmp/durpdeploy"
+	go test -c -o /dev/null "${constructor_packages[@]}"
 )
 
 # Given: a neighboring container owned by this regression, never a live app.
@@ -171,8 +176,7 @@ DURPDEPLOY_CONTAINER_RUNTIME="$runtime" \
 	DURPDEPLOY_CONTAINER_NAMESPACE="$scope" \
 	go test -count=1 \
 	-run '^TestWebAuthn_BaselineRepositoryAndRouterCompatibility$' \
-	./cmd/server ./internal/handler ./internal/handler/api ./internal/mfa \
-	./internal/runner ./internal/scheduler ./internal/server ./internal/agentserver >"$tmp/go.log" 2>&1 || {
+	"${constructor_packages[@]}" >"$tmp/go.log" 2>&1 || {
 	cat "$tmp/go.log" >&2
 	exit 1
 }

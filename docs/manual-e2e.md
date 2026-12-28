@@ -4847,6 +4847,42 @@ Keep existing external ArgoCD Applications outside this workflow.
 23. Sign in as a Viewer and confirm that **Git** hides all write controls and redacts workload diffs.
 24. As a Project Administrator, select **Disconnect Git** and confirm existing targets, releases, and history remain intact.
 
+## Deployment windows
+
+Use an isolated test environment and a project with a working script release.
+Use server local time for all checks.
+
+1. As a global administrator, open `/environments/{id}/deployment-windows`.
+2. Select **Custom windows**.
+3. Select only tomorrow's weekday.
+4. Enter `09:00` to `17:00`.
+5. Select **Save windows**.
+6. As a Deployer, deploy the release to this environment.
+7. Check the deployment list and detail page for **Waiting for deployment window** and the next opening.
+8. Check that `GET /api/v1/deployments/{id}/status` returns `queued` and a future `window_opens_at`.
+9. Confirm that Viewers and Deployers cannot edit windows or use **Run now**.
+10. As a Deployer, select **Actions** > **Cancel deployment** in the deployment list.
+11. Confirm the cancellation and check that the status changes to `cancelled`.
+12. Request another deployment.
+13. As a Maintainer, select **More** > **Deployment windows** in the project.
+14. Select **Edit** for the test environment.
+15. Save **Unrestricted**.
+16. Confirm that the queued deployment starts automatically.
+17. Save **Inherit environment default** for that environment.
+18. Request another deployment.
+19. As a global administrator, select **Actions** > **Run now** on the held deployment.
+20. Confirm that the deployment starts once.
+21. Check `/admin/audit` for `deployment_window_run_now`.
+
+Repeat the request with a stage that requires approval.
+Confirm that the status stays `pending_approval` until approval.
+Approve the deployment while the window is closed.
+Confirm that the deployment waits for the next opening.
+Set a one-minute environment window that starts two minutes from now.
+Confirm that the deployment starts automatically during the window.
+If the deployment is still running when the window closes, confirm that it continues.
+Restore the test environment to **Unrestricted**.
+
 ## Stage 1 auto-deployment
 
 Use a lifecycle with at least two stages and two assigned scripted projects.

@@ -831,8 +831,8 @@ html:has(#home-deployments)::view-transition-group(*) {
 }
 
   .deployment-fields dd { min-width: 0; overflow-wrap: anywhere; }
-  [x-data="deploymentList"] > .page-header { margin-bottom: .5rem; }
-  [x-data="deploymentList"] > .page-header:has(+ [data-project-subnav]) { margin-bottom: .75rem; }
+  [data-deployment-list] .page-header { margin-bottom: .5rem; }
+  [data-deployment-list] .page-header:has(+ [data-project-subnav]) { margin-bottom: .75rem; }
   .deployment-fields .badge { overflow-wrap: normal; word-break: normal; }
   @media (max-width: 47.999rem) {
     .home-deployment-link::after { border-radius: var(--radius-box); }
@@ -851,9 +851,8 @@ html:has(#home-deployments)::view-transition-group(*) {
   }
   .deployments-compact #deployments-tbody > div + div { margin-block-start: .25rem; margin-block-end: 0; }
   .deployments-compact [data-resource-card] { padding: .75rem 1rem; border-radius: .25rem; }
-  .deployments-compact [data-resource-card] > div:first-child { margin-bottom: .35rem; }
   .deployments-compact [data-resource-card] h2 { font-size: .875rem; }
-  @media (min-width: 48rem) {
-    .deployments-compact [data-resource-card] { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 4fr); gap: 1rem; align-items: center; }
-    .deployments-compact .deployment-fields { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  @media (min-width: 64rem) {
+    .deployments-compact .deployment-card { grid-template-columns: minmax(0, 1fr) minmax(0, 3.5fr) 6rem; }
+    .deployments-compact .deployment-fields { grid-column: 2; grid-row: 1; }
   }

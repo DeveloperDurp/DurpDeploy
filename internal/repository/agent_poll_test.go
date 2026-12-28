@@ -5,8 +5,11 @@ import (
 	"database/sql"
 	"slices"
 	"testing"
+	"time"
 
 	"durpdeploy/internal/db"
+	"durpdeploy/internal/window"
+	"github.com/stretchr/testify/require"
 
 	agentproto "github.com/DeveloperDurp/durpdeploy-agent/protocol"
 )
@@ -123,5 +126,46 @@ WHERE deployment_id = 3 AND step_index = 0;`); err != nil {
 	if len(runs) != 1 || runs[0].State != "failed" ||
 		!runs[0].FinishedAt.Valid {
 		t.Fatalf("runs=%+v want one finished failed run", runs)
+	}
+}
+
+func TestFailedRemoteDeploymentClearsWindowHold(t *testing.T) {
+	for _, cause := range []string{"capability loss", "revocation"} {
+		t.Run(cause, func(t *testing.T) {
+			repo := remoteFixture(t)
+			ctx := t.Context()
+			day := int(time.Now().AddDate(0, 0, 2).Weekday())
+			require.NoError(
+				t,
+				repo.SetDeploymentWindows(ctx, 1, 0, window.Policy{
+					Mode: window.Custom, Windows: []window.Window{
+						{Days: []int{day}, Start: "09:00", End: "10:00"},
+					},
+				}),
+			)
+			require.NoError(t, repo.ReconcileDeploymentQueues(ctx))
+			held, err := repo.Queries.GetDeployment(ctx, 1)
+			require.NoError(t, err)
+			require.Equal(t, "queued", held.Status)
+			require.Positive(t, held.WindowOpensAt)
+
+			if cause == "revocation" {
+				_, err = repo.RevokeAgent(ctx, "a")
+			} else {
+				agent, getErr := repo.Queries.GetAgent(ctx, "a")
+				require.NoError(t, getErr)
+				_, err = repo.RecordAgentPoll(ctx, db.HeartbeatAgentParams{
+					ID: "a", Now: ni(200), CertificateFingerprint: agent.CertificateFingerprint,
+				}, agentproto.PollRequest{
+					ProtocolEnvelope:      agentproto.ProtocolEnvelope{Protocol: agentproto.AgentV2},
+					SupportedInterpreters: []agentproto.Interpreter{agentproto.InterpreterPython3},
+				})
+			}
+			require.NoError(t, err)
+			failed, err := repo.Queries.GetDeployment(ctx, 1)
+			require.NoError(t, err)
+			require.Equal(t, "failed", failed.Status)
+			require.Zero(t, failed.WindowOpensAt)
+		})
 	}
 }

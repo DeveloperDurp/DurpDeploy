@@ -347,6 +347,8 @@ type Deployment struct {
 	CleanupOverriddenAt     sql.NullInt64  `json:"cleanup_overridden_at"`
 	InvokingTokenID         sql.NullString `json:"-"`
 	ActivatedSeq            int64          `json:"-"`
+	WindowOpensAt           int64          `json:"window_opens_at,omitempty"`
+	WindowOverride          int64          `json:"window_override,omitempty"`
 }
 
 type DeploymentApproval struct {
@@ -514,6 +516,12 @@ type DeploymentVerification struct {
 	Status         string        `json:"status"`
 	StartedAt      sql.NullInt64 `json:"started_at"`
 	FinishedAt     sql.NullInt64 `json:"finished_at"`
+}
+
+type DeploymentWindow struct {
+	EnvironmentID int64         `json:"environment_id"`
+	ProjectID     sql.NullInt64 `json:"project_id"`
+	Policy        string        `json:"policy"`
 }
 
 type EffectiveProjectMember struct {

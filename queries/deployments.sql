@@ -297,7 +297,7 @@ FROM (
 SELECT
     d.id, d.release_id, d.environment_id, d.status,
     d.started_at, d.finished_at, d.created_at, d.forced, d.note,
-    d.assigned_agent_id, d.ansible_check_mode, d.operation,
+    d.assigned_agent_id, d.ansible_check_mode, d.operation, d.window_opens_at, d.window_override,
     p.name AS project_name,
     r.version AS release_version,
     e.name AS environment_name

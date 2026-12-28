@@ -51,7 +51,7 @@ WHERE status IN ('running', 'publishing_artifact', 'cleanup_unconfirmed')
   AND NOT EXISTS (
       SELECT 1 FROM container_stage_claims s WHERE s.deployment_id = deployments.id
   )
-RETURNING id, release_id, environment_id, status, started_at, finished_at, created_at, forced, note, assigned_agent_id, kind, container_namespace, cleanup_confirmed_at, environment_name_snapshot, ansible_check_mode, operation, cleanup_overridden_at, invoking_token_id, activated_seq
+RETURNING id, release_id, environment_id, status, started_at, finished_at, created_at, forced, note, assigned_agent_id, kind, container_namespace, cleanup_confirmed_at, environment_name_snapshot, ansible_check_mode, operation, cleanup_overridden_at, invoking_token_id, activated_seq, window_opens_at, window_override
 `
 
 type ConfirmContainerCleanupParams struct {
@@ -88,6 +88,8 @@ func (q *Queries) ConfirmContainerCleanup(ctx context.Context, arg ConfirmContai
 			&i.CleanupOverriddenAt,
 			&i.InvokingTokenID,
 			&i.ActivatedSeq,
+			&i.WindowOpensAt,
+			&i.WindowOverride,
 		); err != nil {
 			return nil, err
 		}
@@ -180,7 +182,7 @@ func (q *Queries) CountDeploymentsWithRefsFiltered(ctx context.Context, arg Coun
 
 const createDeployment = `-- name: CreateDeployment :one
 INSERT INTO deployments (release_id, environment_id, status, started_at, finished_at, forced, note, assigned_agent_id, environment_name_snapshot, ansible_check_mode, activated_seq)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, (SELECT name FROM environments WHERE id = ?2), ?9, ?10) RETURNING id, release_id, environment_id, status, started_at, finished_at, created_at, forced, note, assigned_agent_id, kind, container_namespace, cleanup_confirmed_at, environment_name_snapshot, ansible_check_mode, operation, cleanup_overridden_at, invoking_token_id, activated_seq
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, (SELECT name FROM environments WHERE id = ?2), ?9, ?10) RETURNING id, release_id, environment_id, status, started_at, finished_at, created_at, forced, note, assigned_agent_id, kind, container_namespace, cleanup_confirmed_at, environment_name_snapshot, ansible_check_mode, operation, cleanup_overridden_at, invoking_token_id, activated_seq, window_opens_at, window_override
 `
 
 type CreateDeploymentParams struct {
@@ -230,6 +232,8 @@ func (q *Queries) CreateDeployment(ctx context.Context, arg CreateDeploymentPara
 		&i.CleanupOverriddenAt,
 		&i.InvokingTokenID,
 		&i.ActivatedSeq,
+		&i.WindowOpensAt,
+		&i.WindowOverride,
 	)
 	return i, err
 }
@@ -355,7 +359,7 @@ WHERE status IN ('running', 'publishing_artifact') AND assigned_agent_id IS NULL
       SELECT 1 FROM remote_step_runs r
       WHERE r.deployment_id = deployments.id
         AND r.state = 'cancel_requested'
-  ) RETURNING id, release_id, environment_id, status, started_at, finished_at, created_at, forced, note, assigned_agent_id, kind, container_namespace, cleanup_confirmed_at, environment_name_snapshot, ansible_check_mode, operation, cleanup_overridden_at, invoking_token_id, activated_seq
+  ) RETURNING id, release_id, environment_id, status, started_at, finished_at, created_at, forced, note, assigned_agent_id, kind, container_namespace, cleanup_confirmed_at, environment_name_snapshot, ansible_check_mode, operation, cleanup_overridden_at, invoking_token_id, activated_seq, window_opens_at, window_override
 `
 
 func (q *Queries) FailOrphanedDeployments(ctx context.Context, now sql.NullInt64) ([]Deployment, error) {
@@ -387,6 +391,8 @@ func (q *Queries) FailOrphanedDeployments(ctx context.Context, now sql.NullInt64
 			&i.CleanupOverriddenAt,
 			&i.InvokingTokenID,
 			&i.ActivatedSeq,
+			&i.WindowOpensAt,
+			&i.WindowOverride,
 		); err != nil {
 			return nil, err
 		}
@@ -402,7 +408,7 @@ func (q *Queries) FailOrphanedDeployments(ctx context.Context, now sql.NullInt64
 }
 
 const getDeployment = `-- name: GetDeployment :one
-SELECT id, release_id, environment_id, status, started_at, finished_at, created_at, forced, note, assigned_agent_id, kind, container_namespace, cleanup_confirmed_at, environment_name_snapshot, ansible_check_mode, operation, cleanup_overridden_at, invoking_token_id, activated_seq FROM deployments WHERE id = ?
+SELECT id, release_id, environment_id, status, started_at, finished_at, created_at, forced, note, assigned_agent_id, kind, container_namespace, cleanup_confirmed_at, environment_name_snapshot, ansible_check_mode, operation, cleanup_overridden_at, invoking_token_id, activated_seq, window_opens_at, window_override FROM deployments WHERE id = ?
 `
 
 func (q *Queries) GetDeployment(ctx context.Context, id int64) (Deployment, error) {
@@ -428,12 +434,14 @@ func (q *Queries) GetDeployment(ctx context.Context, id int64) (Deployment, erro
 		&i.CleanupOverriddenAt,
 		&i.InvokingTokenID,
 		&i.ActivatedSeq,
+		&i.WindowOpensAt,
+		&i.WindowOverride,
 	)
 	return i, err
 }
 
 const getLatestDeploymentForReleaseEnv = `-- name: GetLatestDeploymentForReleaseEnv :one
-SELECT id, release_id, environment_id, status, started_at, finished_at, created_at, forced, note, assigned_agent_id, kind, container_namespace, cleanup_confirmed_at, environment_name_snapshot, ansible_check_mode, operation, cleanup_overridden_at, invoking_token_id, activated_seq FROM deployments WHERE release_id = ? AND environment_id = ? AND status != 'waiting_rollout'
+SELECT id, release_id, environment_id, status, started_at, finished_at, created_at, forced, note, assigned_agent_id, kind, container_namespace, cleanup_confirmed_at, environment_name_snapshot, ansible_check_mode, operation, cleanup_overridden_at, invoking_token_id, activated_seq, window_opens_at, window_override FROM deployments WHERE release_id = ? AND environment_id = ? AND status != 'waiting_rollout'
   AND (activated_seq >= 0 OR status IN ('queued', 'pending_approval'))
 ORDER BY (CASE WHEN activated_seq > 0 THEN activated_seq ELSE id END) DESC, id DESC LIMIT 1
 `
@@ -466,12 +474,14 @@ func (q *Queries) GetLatestDeploymentForReleaseEnv(ctx context.Context, arg GetL
 		&i.CleanupOverriddenAt,
 		&i.InvokingTokenID,
 		&i.ActivatedSeq,
+		&i.WindowOpensAt,
+		&i.WindowOverride,
 	)
 	return i, err
 }
 
 const getLatestSuccessfulDeploymentForProjectEnv = `-- name: GetLatestSuccessfulDeploymentForProjectEnv :one
-SELECT d.id, d.release_id, d.environment_id, d.status, d.started_at, d.finished_at, d.created_at, d.forced, d.note, d.assigned_agent_id, d.kind, d.container_namespace, d.cleanup_confirmed_at, d.environment_name_snapshot, d.ansible_check_mode, d.operation, d.cleanup_overridden_at, d.invoking_token_id, d.activated_seq FROM deployments d JOIN releases r ON r.id = d.release_id
+SELECT d.id, d.release_id, d.environment_id, d.status, d.started_at, d.finished_at, d.created_at, d.forced, d.note, d.assigned_agent_id, d.kind, d.container_namespace, d.cleanup_confirmed_at, d.environment_name_snapshot, d.ansible_check_mode, d.operation, d.cleanup_overridden_at, d.invoking_token_id, d.activated_seq, d.window_opens_at, d.window_override FROM deployments d JOIN releases r ON r.id = d.release_id
 WHERE r.project_id = ? AND d.environment_id = ?
   AND d.status = 'succeeded' AND d.kind = 'deployment' AND COALESCE(d.ansible_check_mode, 0) = 0
   AND NOT EXISTS (SELECT 1 FROM deployment_steps s WHERE d.ansible_check_mode IS NULL AND s.deployment_id = d.id AND s.included = 1 AND s.kind = 'ansible' AND s.ansible_json LIKE '%"check":true%')
@@ -507,12 +517,14 @@ func (q *Queries) GetLatestSuccessfulDeploymentForProjectEnv(ctx context.Context
 		&i.CleanupOverriddenAt,
 		&i.InvokingTokenID,
 		&i.ActivatedSeq,
+		&i.WindowOpensAt,
+		&i.WindowOverride,
 	)
 	return i, err
 }
 
 const getLatestSuccessfulDeploymentForReleaseEnv = `-- name: GetLatestSuccessfulDeploymentForReleaseEnv :one
-SELECT d.id, d.release_id, d.environment_id, d.status, d.started_at, d.finished_at, d.created_at, d.forced, d.note, d.assigned_agent_id, d.kind, d.container_namespace, d.cleanup_confirmed_at, d.environment_name_snapshot, d.ansible_check_mode, d.operation, d.cleanup_overridden_at, d.invoking_token_id, d.activated_seq FROM deployments d WHERE release_id = ? AND environment_id = ? AND status = 'succeeded' AND COALESCE(ansible_check_mode, 0) = 0
+SELECT d.id, d.release_id, d.environment_id, d.status, d.started_at, d.finished_at, d.created_at, d.forced, d.note, d.assigned_agent_id, d.kind, d.container_namespace, d.cleanup_confirmed_at, d.environment_name_snapshot, d.ansible_check_mode, d.operation, d.cleanup_overridden_at, d.invoking_token_id, d.activated_seq, d.window_opens_at, d.window_override FROM deployments d WHERE release_id = ? AND environment_id = ? AND status = 'succeeded' AND COALESCE(ansible_check_mode, 0) = 0
   AND NOT EXISTS (SELECT 1 FROM deployment_steps s WHERE d.ansible_check_mode IS NULL AND s.deployment_id = d.id AND s.included = 1 AND s.kind = 'ansible' AND s.ansible_json LIKE '%"check":true%')
   AND NOT EXISTS (SELECT 1 FROM deployment_step_retries sr WHERE sr.child_deployment_id = d.id)
 ORDER BY created_at DESC, id DESC LIMIT 1
@@ -548,6 +560,8 @@ func (q *Queries) GetLatestSuccessfulDeploymentForReleaseEnv(ctx context.Context
 		&i.CleanupOverriddenAt,
 		&i.InvokingTokenID,
 		&i.ActivatedSeq,
+		&i.WindowOpensAt,
+		&i.WindowOverride,
 	)
 	return i, err
 }
@@ -736,7 +750,7 @@ func (q *Queries) ListDeployments(ctx context.Context) ([]ListDeploymentsRow, er
 }
 
 const listDeploymentsByRelease = `-- name: ListDeploymentsByRelease :many
-SELECT id, release_id, environment_id, status, started_at, finished_at, created_at, forced, note, assigned_agent_id, kind, container_namespace, cleanup_confirmed_at, environment_name_snapshot, ansible_check_mode, operation, cleanup_overridden_at, invoking_token_id, activated_seq FROM deployments WHERE release_id = ? AND kind = 'deployment' ORDER BY created_at DESC
+SELECT id, release_id, environment_id, status, started_at, finished_at, created_at, forced, note, assigned_agent_id, kind, container_namespace, cleanup_confirmed_at, environment_name_snapshot, ansible_check_mode, operation, cleanup_overridden_at, invoking_token_id, activated_seq, window_opens_at, window_override FROM deployments WHERE release_id = ? AND kind = 'deployment' ORDER BY created_at DESC
 `
 
 func (q *Queries) ListDeploymentsByRelease(ctx context.Context, releaseID int64) ([]Deployment, error) {
@@ -768,6 +782,8 @@ func (q *Queries) ListDeploymentsByRelease(ctx context.Context, releaseID int64)
 			&i.CleanupOverriddenAt,
 			&i.InvokingTokenID,
 			&i.ActivatedSeq,
+			&i.WindowOpensAt,
+			&i.WindowOverride,
 		); err != nil {
 			return nil, err
 		}
@@ -859,7 +875,7 @@ const listDeploymentsWithRefsFiltered = `-- name: ListDeploymentsWithRefsFiltere
 SELECT
     d.id, d.release_id, d.environment_id, d.status,
     d.started_at, d.finished_at, d.created_at, d.forced, d.note,
-    d.assigned_agent_id, d.ansible_check_mode, d.operation,
+    d.assigned_agent_id, d.ansible_check_mode, d.operation, d.window_opens_at, d.window_override,
     p.name AS project_name,
     r.version AS release_version,
     e.name AS environment_name
@@ -913,6 +929,8 @@ type ListDeploymentsWithRefsFilteredRow struct {
 	AssignedAgentID  sql.NullString `json:"assigned_agent_id"`
 	AnsibleCheckMode sql.NullInt64  `json:"ansible_check_mode"`
 	Operation        string         `json:"operation"`
+	WindowOpensAt    int64          `json:"window_opens_at,omitempty"`
+	WindowOverride   int64          `json:"window_override,omitempty"`
 	ProjectName      string         `json:"project_name"`
 	ReleaseVersion   string         `json:"release_version"`
 	EnvironmentName  string         `json:"environment_name"`
@@ -952,6 +970,8 @@ func (q *Queries) ListDeploymentsWithRefsFiltered(ctx context.Context, arg ListD
 			&i.AssignedAgentID,
 			&i.AnsibleCheckMode,
 			&i.Operation,
+			&i.WindowOpensAt,
+			&i.WindowOverride,
 			&i.ProjectName,
 			&i.ReleaseVersion,
 			&i.EnvironmentName,
@@ -1120,7 +1140,7 @@ func (q *Queries) ListPendingDeployments(ctx context.Context) ([]ListPendingDepl
 }
 
 const listRecentDeployments = `-- name: ListRecentDeployments :many
-SELECT id, release_id, environment_id, status, started_at, finished_at, created_at, forced, note, assigned_agent_id, kind, container_namespace, cleanup_confirmed_at, environment_name_snapshot, ansible_check_mode, operation, cleanup_overridden_at, invoking_token_id, activated_seq FROM deployments WHERE kind = 'deployment' ORDER BY created_at DESC LIMIT ?
+SELECT id, release_id, environment_id, status, started_at, finished_at, created_at, forced, note, assigned_agent_id, kind, container_namespace, cleanup_confirmed_at, environment_name_snapshot, ansible_check_mode, operation, cleanup_overridden_at, invoking_token_id, activated_seq, window_opens_at, window_override FROM deployments WHERE kind = 'deployment' ORDER BY created_at DESC LIMIT ?
 `
 
 func (q *Queries) ListRecentDeployments(ctx context.Context, limit int64) ([]Deployment, error) {
@@ -1152,6 +1172,8 @@ func (q *Queries) ListRecentDeployments(ctx context.Context, limit int64) ([]Dep
 			&i.CleanupOverriddenAt,
 			&i.InvokingTokenID,
 			&i.ActivatedSeq,
+			&i.WindowOpensAt,
+			&i.WindowOverride,
 		); err != nil {
 			return nil, err
 		}
@@ -1167,7 +1189,7 @@ func (q *Queries) ListRecentDeployments(ctx context.Context, limit int64) ([]Dep
 }
 
 const listRecentDeploymentsForProjectEnv = `-- name: ListRecentDeploymentsForProjectEnv :many
-SELECT d.id, d.release_id, d.environment_id, d.status, d.started_at, d.finished_at, d.created_at, d.forced, d.note, d.assigned_agent_id, d.kind, d.container_namespace, d.cleanup_confirmed_at, d.environment_name_snapshot, d.ansible_check_mode, d.operation, d.cleanup_overridden_at, d.invoking_token_id, d.activated_seq FROM deployments d JOIN releases r ON r.id = d.release_id
+SELECT d.id, d.release_id, d.environment_id, d.status, d.started_at, d.finished_at, d.created_at, d.forced, d.note, d.assigned_agent_id, d.kind, d.container_namespace, d.cleanup_confirmed_at, d.environment_name_snapshot, d.ansible_check_mode, d.operation, d.cleanup_overridden_at, d.invoking_token_id, d.activated_seq, d.window_opens_at, d.window_override FROM deployments d JOIN releases r ON r.id = d.release_id
 WHERE r.project_id = ? AND d.environment_id = ? AND d.kind = 'deployment'
   AND d.status != 'waiting_rollout'
 ORDER BY (CASE WHEN d.activated_seq > 0 THEN d.activated_seq ELSE d.id END) DESC, d.id DESC LIMIT ?
@@ -1208,6 +1230,8 @@ func (q *Queries) ListRecentDeploymentsForProjectEnv(ctx context.Context, arg Li
 			&i.CleanupOverriddenAt,
 			&i.InvokingTokenID,
 			&i.ActivatedSeq,
+			&i.WindowOpensAt,
+			&i.WindowOverride,
 		); err != nil {
 			return nil, err
 		}
@@ -1335,7 +1359,7 @@ WHERE status IN ('running', 'publishing_artifact') AND assigned_agent_id IS NULL
   AND NOT EXISTS (SELECT 1 FROM remote_step_runs r
       WHERE r.deployment_id = deployments.id
         AND r.state IN ('claimed', 'started', 'cancel_requested'))
-RETURNING id, release_id, environment_id, status, started_at, finished_at, created_at, forced, note, assigned_agent_id, kind, container_namespace, cleanup_confirmed_at, environment_name_snapshot, ansible_check_mode, operation, cleanup_overridden_at, invoking_token_id, activated_seq
+RETURNING id, release_id, environment_id, status, started_at, finished_at, created_at, forced, note, assigned_agent_id, kind, container_namespace, cleanup_confirmed_at, environment_name_snapshot, ansible_check_mode, operation, cleanup_overridden_at, invoking_token_id, activated_seq, window_opens_at, window_override
 `
 
 func (q *Queries) MarkUnreconciledLocalDeployments(ctx context.Context, now sql.NullInt64) ([]Deployment, error) {
@@ -1367,6 +1391,8 @@ func (q *Queries) MarkUnreconciledLocalDeployments(ctx context.Context, now sql.
 			&i.CleanupOverriddenAt,
 			&i.InvokingTokenID,
 			&i.ActivatedSeq,
+			&i.WindowOpensAt,
+			&i.WindowOverride,
 		); err != nil {
 			return nil, err
 		}
@@ -1401,7 +1427,7 @@ func (q *Queries) RecordContainerNamespace(ctx context.Context, arg RecordContai
 }
 
 const updateDeployment = `-- name: UpdateDeployment :one
-UPDATE deployments SET release_id = ?, environment_id = ?, status = ?, started_at = ?, finished_at = ?, note = ? WHERE id = ? RETURNING id, release_id, environment_id, status, started_at, finished_at, created_at, forced, note, assigned_agent_id, kind, container_namespace, cleanup_confirmed_at, environment_name_snapshot, ansible_check_mode, operation, cleanup_overridden_at, invoking_token_id, activated_seq
+UPDATE deployments SET release_id = ?, environment_id = ?, status = ?, started_at = ?, finished_at = ?, note = ? WHERE id = ? RETURNING id, release_id, environment_id, status, started_at, finished_at, created_at, forced, note, assigned_agent_id, kind, container_namespace, cleanup_confirmed_at, environment_name_snapshot, ansible_check_mode, operation, cleanup_overridden_at, invoking_token_id, activated_seq, window_opens_at, window_override
 `
 
 type UpdateDeploymentParams struct {
@@ -1445,6 +1471,8 @@ func (q *Queries) UpdateDeployment(ctx context.Context, arg UpdateDeploymentPara
 		&i.CleanupOverriddenAt,
 		&i.InvokingTokenID,
 		&i.ActivatedSeq,
+		&i.WindowOpensAt,
+		&i.WindowOverride,
 	)
 	return i, err
 }

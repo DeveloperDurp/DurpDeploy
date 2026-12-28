@@ -121,6 +121,9 @@ templ EnvironmentFormContent(env *db.Environment, isNew bool, errorMsg string, a
 				}
 			</div>
 		</form>
+		if !isNew {
+			<a class="link link-primary inline-block mt-3" hx-boost="false" href={ templ.SafeURL("/environments/" + strconv.FormatInt(env.ID, 10) + "/deployment-windows") }>Deployment windows</a>
+		}
 		if !isNew && CanWrite(ctx) && CanManageLifecycleVariables(ctx) {
 			<div class="mt-6 pt-4 border-t border-base-300 flex flex-wrap items-center justify-between gap-4">
 				<div class="font-medium">Delete this environment</div>

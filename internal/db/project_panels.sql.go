@@ -39,7 +39,7 @@ WITH runs AS (
            ) AS status_rank
     FROM runs
 )
-SELECT d.id, d.release_id, d.environment_id, d.status, d.started_at, d.finished_at, d.created_at, d.forced, d.note, d.assigned_agent_id, d.kind, d.container_namespace, d.cleanup_confirmed_at, d.environment_name_snapshot, d.ansible_check_mode, d.operation, d.cleanup_overridden_at, d.invoking_token_id, d.activated_seq, ranked.project_id, ranked.version, ranked.is_check, ranked.is_step_retry
+SELECT d.id, d.release_id, d.environment_id, d.status, d.started_at, d.finished_at, d.created_at, d.forced, d.note, d.assigned_agent_id, d.kind, d.container_namespace, d.cleanup_confirmed_at, d.environment_name_snapshot, d.ansible_check_mode, d.operation, d.cleanup_overridden_at, d.invoking_token_id, d.activated_seq, d.window_opens_at, d.window_override, ranked.project_id, ranked.version, ranked.is_check, ranked.is_step_retry
 FROM ranked JOIN deployments d ON d.id = ranked.id
 WHERE ranked.recent_rank <= 5
    OR (ranked.status = 'succeeded' AND ranked.is_check = 0 AND ranked.is_step_retry = 0 AND ranked.status_rank = 1)
@@ -106,6 +106,8 @@ func (q *Queries) ListProjectPanelDeployments(ctx context.Context, arg ListProje
 			&i.Deployment.CleanupOverriddenAt,
 			&i.Deployment.InvokingTokenID,
 			&i.Deployment.ActivatedSeq,
+			&i.Deployment.WindowOpensAt,
+			&i.Deployment.WindowOverride,
 			&i.ProjectID,
 			&i.Version,
 			&i.IsCheck,

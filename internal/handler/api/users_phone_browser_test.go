@@ -50,6 +50,7 @@ func assertUsersPhoneLayout(
  const overlap = (a,b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
  if (!row || !email?.textContent.includes(%q) || !name?.textContent.includes(%q) ||
  badge?.textContent !== %q || actions.length !== %d || !fits(row)) return false;
+ if (!!row.querySelector('[data-user-impersonate-menu] > summary') !== (badge.textContent !== 'admin')) return false;
  if (!mobile) return getComputedStyle(row).display === 'table-row' &&
  getComputedStyle(row.closest('table').tHead).display === 'table-header-group';
  return getComputedStyle(row).display === 'grid' && fits(email) && fits(name) &&

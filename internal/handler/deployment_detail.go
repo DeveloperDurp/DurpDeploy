@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"durpdeploy/internal/auth"
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/repository"
 	"durpdeploy/views/pages"
@@ -328,12 +329,7 @@ func (h *DeploymentHandler) deploymentQueueState(
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return nil, 0, false
 	}
-	queueCtx, err := pages.DeploymentQueueContext(
-		r.Context(),
-		h.repo,
-		deployment.ID,
-		&deployment.Status,
-	)
+	info, err := auth.ReadDeploymentQueue(r.Context(), h.repo, deployment.ID)
 	if err != nil {
 		http.Error(
 			w,
@@ -342,5 +338,7 @@ func (h *DeploymentHandler) deploymentQueueState(
 		)
 		return nil, 0, false
 	}
-	return queueCtx, waiting, true
+	deployment.Status = info.Status
+	deployment.WindowOpensAt = info.WindowOpensAt
+	return pages.WithDeploymentQueue(r.Context(), info), waiting, true
 }

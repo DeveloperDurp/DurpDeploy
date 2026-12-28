@@ -404,7 +404,7 @@ func (q *Queries) GetReleaseRolloutForProject(ctx context.Context, arg GetReleas
 }
 
 const getRolloutCancellationTarget = `-- name: GetRolloutCancellationTarget :one
-SELECT d.id, d.release_id, d.environment_id, d.status, d.started_at, d.finished_at, d.created_at, d.forced, d.note, d.assigned_agent_id, d.kind, d.container_namespace, d.cleanup_confirmed_at, d.environment_name_snapshot, d.ansible_check_mode, d.operation, d.cleanup_overridden_at, d.invoking_token_id, d.activated_seq FROM release_rollouts r
+SELECT d.id, d.release_id, d.environment_id, d.status, d.started_at, d.finished_at, d.created_at, d.forced, d.note, d.assigned_agent_id, d.kind, d.container_namespace, d.cleanup_confirmed_at, d.environment_name_snapshot, d.ansible_check_mode, d.operation, d.cleanup_overridden_at, d.invoking_token_id, d.activated_seq, d.window_opens_at, d.window_override FROM release_rollouts r
 JOIN release_rollout_stages s ON s.rollout_id = r.id
 JOIN deployments d ON d.id = s.deployment_id
 WHERE r.id = ? AND r.cancel_requested = 1
@@ -435,6 +435,8 @@ func (q *Queries) GetRolloutCancellationTarget(ctx context.Context, id int64) (D
 		&i.CleanupOverriddenAt,
 		&i.InvokingTokenID,
 		&i.ActivatedSeq,
+		&i.WindowOpensAt,
+		&i.WindowOverride,
 	)
 	return i, err
 }

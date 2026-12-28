@@ -1,0 +1,225 @@
+package pages
+
+import (
+	"fmt"
+	"slices"
+	"strconv"
+	"time"
+
+	"durpdeploy/internal/auth"
+	"durpdeploy/internal/db"
+	"durpdeploy/internal/window"
+	"durpdeploy/views/components"
+	"durpdeploy/views/layouts"
+)
+
+templ ProjectWindows(project db.Project, envs []db.Environment, overrides map[int64]window.Policy, path string) {
+	@layouts.Base("Deployment windows — "+project.Name, path) {
+		<div class="page-header">
+			<h1 class="text-3xl font-bold">{ project.Name }</h1>
+		</div>
+		@ProjectSubNav(project.ID, "deployment-windows", "")
+		if len(envs) == 0 {
+			<div class="card bg-base-200 p-8 text-center text-base-content/75">No environments are available.</div>
+		} else {
+			<div class="flex flex-wrap justify-between gap-2 mb-4 text-sm text-base-content/75">
+				<p>Deployments outside the allowed times wait for the next window.</p>
+				@windowServerTime()
+			</div>
+			{{ action := "View" }}
+			if CanWrite(ctx) {
+				{{ action = "Edit" }}
+			}
+			<table class="hidden! md:table! table table-zebra table-fixed w-full text-base-content" aria-label="Deployment windows">
+				<thead class="text-base-content">
+					<tr>
+						<th class="w-1/4">Environment</th>
+						<th class="w-auto">Allowed starts</th>
+						<th class="w-24">Actions</th>
+					</tr>
+				</thead>
+				<tbody>
+					for _, env := range envs {
+						<tr>
+							<td class="truncate font-medium" title={ env.Name }>{ env.Name }</td>
+							<td>@windowSummary(overrides[env.ID])</td>
+							<td>
+								<a class="btn btn-ghost btn-xs whitespace-nowrap text-primary" href={ windowURL(project.ID, env.ID) } aria-label={ action + " deployment windows for " + env.Name }>{ action }</a>
+							</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+			<div class="space-y-3 md:hidden">
+				for _, env := range envs {
+					@ResourceCard(env.Name, windowURL(project.ID, env.ID)) {
+						@windowSummary(overrides[env.ID])
+					}
+				}
+			</div>
+		}
+	}
+}
+
+func windowURL(projectID, envID int64) string {
+	return fmt.Sprintf("/projects/%d/environments/%d/deployment-windows", projectID, envID)
+}
+
+templ windowServerTime() {
+	<span class="whitespace-nowrap tabular-nums">Server time { time.Now().Format("15:04 MST") }</span>
+}
+
+var windowDays = []string{"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"}
+
+templ windowSummary(policy window.Policy) {
+	switch policy.Mode {
+		case window.Custom:
+			for _, item := range policy.Windows {
+				<p class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm break-normal">
+					<span class="font-medium">
+						for day, label := range windowDays {
+							if slices.Contains(item.Days, day) {
+								{ label + " " }
+							}
+						}
+					</span>
+					<span class="tabular-nums whitespace-nowrap">{ item.Start } – { item.End }</span>
+					if item.End < item.Start {
+						<span class="badge badge-ghost badge-sm">Next day</span>
+					}
+				</p>
+			}
+		case window.Unrestricted:
+			<span class="badge badge-ghost">Unrestricted</span>
+		default:
+			<span class="badge badge-ghost">Environment default</span>
+	}
+}
+
+templ DeploymentWindows(project db.Project, env db.Environment, defaults, policy window.Policy, path, message string, saved bool) {
+	{{ back := "/environments" }}
+	{{ scope := "Environment default" }}
+	{{ editable := CanWrite(ctx) && (project.ID != 0 || auth.RoleFromContext(ctx) == "admin") }}
+	if project.ID != 0 {
+		{{ back = fmt.Sprintf("/projects/%d/deployment-windows", project.ID) }}
+		{{ scope = "Project setting" }}
+	}
+	@layouts.Base("Deployment windows", path) {
+		if project.ID != 0 {
+			@components.Breadcrumbs([]components.Crumb{
+				{Label: project.Name, Href: fmt.Sprintf("/projects/%d", project.ID)},
+				{Label: "Deployment windows", Href: back},
+				{Label: env.Name},
+			})
+		} else {
+			@components.Breadcrumbs([]components.Crumb{
+				{Label: "Environments", Href: back}, {Label: env.Name},
+			})
+		}
+		<div class="space-y-4">
+			<div class="page-header">
+				<h1 class="text-3xl font-bold">Deployment windows</h1>
+				<div class="flex gap-2">
+					if editable {
+						<button type="submit" form="deployment-windows" class="btn btn-primary md:btn-sm">Save windows</button>
+					}
+					<a class="btn btn-ghost md:btn-sm" href={ templ.SafeURL(back) }>Back</a>
+				</div>
+			</div>
+			if saved {
+				<p class="alert alert-success" role="status">Deployment windows saved.</p>
+			}
+			<div class="flex flex-wrap items-center justify-between gap-2">
+				<h2 class="text-xl font-semibold wrap-anywhere">{ env.Name } · { scope }</h2>
+				<div class="text-sm text-base-content/75">@windowServerTime()</div>
+			</div>
+			if project.ID != 0 {
+				<div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm rounded-box bg-base-200 p-4">
+					<span class="font-semibold">Environment default</span>
+					<div class="space-y-1">@windowSummary(defaults)</div>
+				</div>
+			}
+			if editable {
+				@windowEditor(policy, project.ID != 0, path, message)
+			} else {
+				if policy.Mode == window.Inherit {
+					<p>This project uses the environment default.</p>
+				} else {
+					@windowSummary(policy)
+				}
+				<p class="text-sm text-base-content/75">You have read-only access to these windows.</p>
+			}
+		</div>
+	}
+}
+
+templ windowEditor(policy window.Policy, project bool, path, message string) {
+	<form id="deployment-windows" method="post" action={ templ.SafeURL(path) } hx-boost="false" class="space-y-4" x-data="{ mode: '' }" x-init="mode = $refs.mode.value">
+		@csrfInput()
+		if message != "" {
+			<p class="alert alert-error" role="alert">{ message }</p>
+		}
+		<label class="flex flex-col gap-2 text-sm">
+			<span class="font-medium">Allowed starts</span>
+			<select name="mode" class="select select-bordered w-full sm:max-w-sm" x-ref="mode" @change="mode = $event.target.value">
+				if project {
+					<option value="inherit" selected?={ policy.Mode == window.Inherit }>Inherit environment default</option>
+				}
+				<option value="unrestricted" selected?={ policy.Mode == window.Unrestricted }>Unrestricted</option>
+				<option value="custom" selected?={ policy.Mode == window.Custom }>Custom windows</option>
+			</select>
+		</label>
+		if project {
+			<p class="text-sm text-base-content/75" x-show="mode === 'unrestricted'" x-cloak>Deployments can start at any time, regardless of the environment default.</p>
+		}
+		<fieldset x-show="mode === 'custom'" x-cloak class="space-y-3 min-w-0">
+			<legend class="sr-only">Custom windows</legend>
+			<p class="text-sm text-base-content/75">
+				if project {
+					Custom windows replace the environment default.
+				}
+				If the end time is earlier, the window closes the next day.
+			</p>
+			if len(policy.Windows) == 0 {
+				@windowRow(0, window.Window{}, false)
+			}
+			for i, row := range policy.Windows {
+				@windowRow(i, row, len(policy.Windows) > 1)
+			}
+			if len(policy.Windows) < window.MaxWindows {
+				<button class="btn md:btn-sm btn-outline" type="submit" name="add" value="1" formnovalidate>Add window</button>
+			}
+		</fieldset>
+	</form>
+}
+
+templ windowRow(i int, item window.Window, removable bool) {
+	{{ index := strconv.Itoa(i) }}
+	<fieldset class="rounded-box bg-base-200 border border-base-300 p-3 sm:p-4 min-w-0">
+		<legend class="sr-only">Window { strconv.Itoa(i+1) }</legend>
+		<div class="flex flex-wrap items-end gap-4">
+			<fieldset class="min-w-0 w-full lg:w-auto">
+				<legend class="text-sm font-medium mb-2">Start days</legend>
+				<div class="grid grid-cols-7 gap-1 sm:gap-2 sm:max-w-md">
+					for day, label := range windowDays {
+						<label class="cursor-pointer">
+							<input type="checkbox" name={ "days_" + index } value={ strconv.Itoa(day) } checked?={ slices.Contains(item.Days, day) } class="peer sr-only" aria-label={ time.Weekday(day).String() }/>
+							<span class="flex items-center justify-center h-12 sm:w-14 rounded-field border border-base-300 bg-base-100 text-xs sm:text-sm hover:border-primary peer-checked:bg-primary peer-checked:text-primary-content peer-checked:font-bold peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary">{ label }</span>
+						</label>
+					}
+				</div>
+			</fieldset>
+			<div class="grid grid-cols-2 gap-3 w-full sm:w-auto">
+				<label class="flex flex-col gap-2 text-sm font-medium min-w-0">Start
+					<input type="time" class="input input-bordered w-full min-w-0 sm:w-40" name={ "start_" + index } value={ item.Start }/>
+				</label>
+				<label class="flex flex-col gap-2 text-sm font-medium min-w-0">End
+					<input type="time" class="input input-bordered w-full min-w-0 sm:w-40" name={ "end_" + index } value={ item.End }/>
+				</label>
+			</div>
+			if removable {
+				<button type="submit" name="remove" value={ index } class="btn btn-ghost text-error" aria-label={ "Remove window " + strconv.Itoa(i+1) } formnovalidate>Remove</button>
+			}
+		</div>
+	</fieldset>
+}

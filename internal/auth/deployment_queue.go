@@ -9,6 +9,8 @@ import (
 )
 
 type DeploymentQueueInfo struct {
+	WindowOpensAt      int64  `json:"-"`
+	WindowOverride     int64  `json:"-"`
 	Status             string `json:"-"`
 	QueuePosition      int64  `json:"queue_position"`
 	ActiveDeploymentID int64  `json:"active_deployment_id,omitempty"`
@@ -35,6 +37,7 @@ func ReadDeploymentQueue(
 		return DeploymentQueueInfo{}, err
 	}
 	info := DeploymentQueueInfo{Status: state.Status,
+		WindowOpensAt: state.WindowOpensAt, WindowOverride: state.WindowOverride,
 		QueuePosition: state.QueuePosition}
 	if !state.ActiveDeploymentID.Valid {
 		return info, nil

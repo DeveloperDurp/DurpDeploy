@@ -33,6 +33,23 @@ type Entry struct {
 // Record inserts an audit_log row. If the insert fails, Record logs a
 // warning and lets the request continue.
 func Record(ctx context.Context, repo *repository.Repository, e Entry) {
+	if _, err := repo.Queries.CreateAuditLog(ctx, logParams(ctx, e)); err != nil {
+		slog.Warn("audit insert failed", "action", e.Action, "err", err)
+	}
+}
+
+func WindowOverride(r *http.Request, status int) db.CreateAuditLogParams {
+	user := auth.UserFromContext(r.Context())
+	return logParams(r.Context(), Entry{
+		UserID: sql.NullInt64{Int64: user.ID, Valid: true},
+		Details: buildDetails(
+			r,
+			requestOutcome{action: "deployment_window_run_now", status: status},
+		),
+	})
+}
+
+func logParams(ctx context.Context, e Entry) db.CreateAuditLogParams {
 	if token := auth.TokenFromContext(ctx); token != nil {
 		details := map[string]any{}
 		if e.Details != "" {
@@ -54,14 +71,12 @@ func Record(ctx context.Context, repo *repository.Repository, e Entry) {
 	if e.Details != "" {
 		details = sql.NullString{String: e.Details, Valid: true}
 	}
-	if _, err := repo.Queries.CreateAuditLog(ctx, db.CreateAuditLogParams{
+	return db.CreateAuditLogParams{
 		UserID:     e.UserID,
 		Action:     e.Action,
 		EntityType: e.EntityType,
 		EntityID:   e.EntityID,
 		Details:    details,
-	}); err != nil {
-		slog.Warn("audit insert failed", "action", e.Action, "err", err)
 	}
 }
 
@@ -124,6 +139,15 @@ func recordSuccessfulWrite(
 	action, entityType := deriveAction(r)
 	if action == "" {
 		return
+	}
+	switch action {
+	case "deployment_window_run_now":
+		return // The override and its audit record commit together.
+	case "set_environment_windows",
+		"set_project_windows", "delete_environment_windows", "delete_project_windows":
+		if !state.windowChanged {
+			return
+		}
 	}
 	if isArgoConfigSave(r) && !state.argoConfigSaved {
 		return

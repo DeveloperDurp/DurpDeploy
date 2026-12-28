@@ -1041,9 +1041,10 @@ Verified STARTTLS delivery returns `ok`.
 
 Deployments and runbook executions share a durable FIFO queue per project and
 environment pair. Only one item owns that pair, including while it waits for agents or
-verification. Later eligible items have status `queued`; approval waits do not
-own a slot. Approval makes work eligible in original creation order without
-preempting active work. Different projects in the same environment and the
+verification. Later eligible items have status `queued`.
+Approval and window holds do not own a slot.
+When all holds end, work becomes eligible in original creation order without preempting active work.
+Different projects in the same environment and the
 same project in different environments can execute independently.
 
 Deployment GET/status responses and runbook execution GET responses include
@@ -1527,6 +1528,52 @@ Concurrent schedule edits take priority over an older scheduler observation.
 Skipped, parked, and disabled occurrences preserve the edited schedule and its next execution time.
 Transient storage failures leave the occurrence due for a later scheduler tick.
 Intentional lifecycle gate skips advance to the next cron occurrence without changing `last_fired_at`.
+
+### Deployment windows
+
+Use these paths to inspect or replace weekly deployment windows.
+
+- Environment default — `/api/v1/environments/$EID/deployment-windows`
+- Project override — `/api/v1/projects/$PID/environments/$EID/deployment-windows`
+
+Use `GET` to read the policy.
+Use `PUT` to replace the entire policy.
+Both return the policy with `200`.
+Use `DELETE` to restore unrestricted environment starts or project inheritance (`204`).
+Environment changes require a global administrator with a global token that permits administration.
+Project changes require effective Maintainer permission.
+
+For example, this policy permits weekday starts from `09:00` through `16:59` in server local time.
+
+```json
+{"mode":"custom","windows":[{"days":[1,2,3,4,5],"start":"09:00","end":"17:00"}]}
+```
+
+Use distinct start days from Sunday (`0`) through Saturday (`6`) in each window.
+Use different start and end times in `HH:MM` format.
+An earlier end time means the window continues into the next day.
+Each policy can have up to 128 windows.
+Any matching window permits a start.
+Invalid window settings return `422`.
+
+Project overrides replace the environment default.
+Send `{"mode":"unrestricted"}` to permit starts at any time.
+For a project, send `{"mode":"inherit"}` to use the environment default.
+Omit `windows` in both cases.
+
+Required approval precedes the window check.
+After approval, poll `GET /api/v1/deployments/$DID/status`.
+Status `queued` with a positive `window_opens_at` indicates a window hold.
+The value gives the expected opening in Unix seconds.
+The queue checks the current policy each tick and starts eligible work when a slot is available.
+Running deployments continue when a window closes.
+Runbooks and ArgoCD syncs are exempt.
+
+With deployment permission, use `POST /api/v1/deployments/$DID/cancel` to cancel a held deployment.
+Only a global administrator can bypass the window with `POST /api/v1/deployments/$DID/run-now`.
+This operation records `deployment_window_run_now` and preserves normal queue limits.
+Success returns `204`.
+If the deployment has no window hold, the operation returns `409`.
 
 ## Request bodies
 

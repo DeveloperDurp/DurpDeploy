@@ -151,7 +151,7 @@ WHERE deployment_id = sqlc.arg(deployment_id)
 
 -- name: TerminateRevokedRemoteDeployment :execrows
 UPDATE deployments SET
-    status = 'failed',
+    status = 'failed', window_opens_at = 0,
     finished_at = sqlc.arg(now)
 WHERE id = sqlc.arg(deployment_id)
   AND assigned_agent_id = sqlc.arg(agent_id)

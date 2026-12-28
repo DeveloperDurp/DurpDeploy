@@ -695,7 +695,7 @@ func (q *Queries) SetAgentStatus(ctx context.Context, arg SetAgentStatusParams) 
 
 const terminateRevokedRemoteDeployment = `-- name: TerminateRevokedRemoteDeployment :execrows
 UPDATE deployments SET
-    status = 'failed',
+    status = 'failed', window_opens_at = 0,
     finished_at = ?1
 WHERE id = ?2
   AND assigned_agent_id = ?3

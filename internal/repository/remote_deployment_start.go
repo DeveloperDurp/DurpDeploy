@@ -27,7 +27,7 @@ func (r *Repository) StartRemoteDeploymentWithLogs(
 		startedKind string
 		startedOp   string
 	)
-	err := r.WithDeploymentTx(
+	err := r.withWindowDecisionTx(
 		ctx,
 		identity.DeploymentID,
 		func(ctx context.Context, q *db.Queries) error {

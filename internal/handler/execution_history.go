@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"net/url"
@@ -87,6 +88,18 @@ func (h *DeploymentHandler) projectExecutionHistory(
 	)
 	view.Items = make([]pages.DeploymentListItem, len(rows))
 	for i, row := range rows {
+		var windowOpensAt int64
+		// ponytail: per-row lookup for queued deployments; select window_opens_at
+		// in ListProjectExecutionHistory with sqlc when regenerating queries.
+		if row.Kind == "deployment" && row.Status == "queued" {
+			dep, err := h.repo.Queries.GetDeployment(ctx, row.DeploymentID)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			if err == nil && dep.Status == "queued" {
+				windowOpensAt = dep.WindowOpensAt
+			}
+		}
 		view.Items[i] = pages.DeploymentListItem{
 			ProjectID: params.ProjectID, ProjectName: row.Name,
 			ReleaseVersion: row.Version, EnvironmentName: row.EnvironmentName,
@@ -94,6 +107,7 @@ func (h *DeploymentHandler) projectExecutionHistory(
 				ID: row.ID, Kind: row.Kind, CreatedAt: row.CreatedAt,
 				Status: row.Status, Note: row.Note, Operation: row.Operation,
 				AnsibleCheckMode: row.AnsibleCheckMode,
+				WindowOpensAt:    windowOpensAt,
 			},
 		}
 	}

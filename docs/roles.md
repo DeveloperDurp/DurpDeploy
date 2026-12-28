@@ -121,6 +121,16 @@ Force cannot bypass lifecycle environment eligibility.
 Scheduled executions recheck these gates when they run.
 Schedule authoring still requires effective Maintainer permission.
 
+Only global administrators can set or remove default [deployment windows](deploy.md#deployment-windows) for an environment.
+Effective Maintainers can replace those windows for their project, including allowing starts at any time.
+The global role, project membership, and API token ceiling must permit the change.
+Viewers and Deployers can inspect windows but cannot edit them.
+
+Effective Deployers can cancel deployments that wait for a window.
+Only global administrators can use **Run now** to bypass the window for one held deployment.
+Project administrator membership alone does not grant this permission.
+The override creates an audit record and preserves approval and queue requirements.
+
 The selected environment determines matching remote agents and environment-specific variable values.
 Variable capture uses the source release and its project's assigned lifecycle.
 Selecting an environment does not import another project's variables or grant access to that project.

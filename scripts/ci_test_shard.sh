@@ -131,6 +131,7 @@ case ${1:?usage: ci_test_shard.sh SUITE} in
       'TestConfiguredStaging(CaptureAPIWeb|CapacityAPI|RemoteAPI|ApprovalResumeAPI)E2E'
       'TestConfigured(LogsAPIWeb|PendingLogsAPI)E2E'
       'TestEnvironmentQueue.*E2E'
+      'TestDeploymentWindows.*E2E'
       'TestDeploymentStepRetryAPIWebE2E'
       'TestProjectExecutionHistoryAPIWebE2E'
     )
@@ -260,6 +261,7 @@ case ${1:?usage: ci_test_shard.sh SUITE} in
     api_checks=(
       '^TestVerification(Rollback|Polling|CleanupRetry)BrowserE2E$'
       '^TestEnvironmentQueueBrowserE2E$'
+      '^TestDeploymentWindowsBrowserE2E$'
     )
     ;;
   build-browser-agents|browser-agents)

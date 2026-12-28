@@ -15,6 +15,7 @@ import (
 
 type DeploymentListItem struct {
 	Deployment      db.Deployment
+	CanCancel       bool
 	ProjectID       int64
 	ProjectName     string
 	ReleaseVersion  string
@@ -79,48 +80,51 @@ func deploymentsHeading(view DeploymentsView) string {
 
 templ DeploymentsContent(view DeploymentsView) {
 	<div class="space-y-4 deployments-compact" data-deployment-list x-data="deploymentList" :class="{ 'deployments-compact': compact }">
-		<div class="page-header">
-			<h1 class="text-3xl font-bold">{ deploymentsHeading(view) }</h1>
-			<button type="button" class="btn btn-ghost md:btn-sm" @click="toggleDensity" x-bind:title="densityTitle" x-text="compact ? 'Show expanded' : 'Show compact'">Show expanded</button>
+		<div x-data="{ open: false }">
+			<div class="page-header">
+				<h1 class="text-3xl font-bold">{ deploymentsHeading(view) }</h1>
+				<div class="flex flex-wrap items-center gap-2">
+					<button type="button" class="btn btn-ghost md:btn-sm" @click="toggleDensity" x-bind:title="densityTitle" x-text="compact ? 'Show expanded' : 'Show compact'">Show expanded</button>
+					<button type="button" class="btn btn-ghost md:hidden" @click="open = !open" aria-expanded="false" :aria-expanded="open" aria-controls="deployment-filters">
+						<span x-text="open ? 'Hide filters' : 'Filters'">Filters</span>
+						<span class="badge badge-primary" x-show="filtersActive" x-cloak>Active</span>
+					</button>
+				</div>
+			</div>
+			if view.ProjectID > 0 {
+				@ProjectSubNav(view.ProjectID, "deployments", "")
+			}
+			@DeploymentsFilterBar(view)
 		</div>
-		if view.ProjectID > 0 {
-			@ProjectSubNav(view.ProjectID, "deployments", "")
-		}
-		@DeploymentsFilterBar(view)
 		@DeploymentsList(view, false)
 	</div>
 }
 
 templ DeploymentsFilterBar(view DeploymentsView) {
 	{{ basePath := deploymentsBasePath(view) }}
-	<div x-data="{ open: false }" class="space-y-2">
-		<button type="button" class="btn btn-ghost md:hidden" @click="open = !open" aria-expanded="false" :aria-expanded="open" aria-controls="deployment-filters">
-			<span x-text="open ? 'Hide filters' : 'Filters'">Filters</span>
-			<span class="badge badge-primary" x-show="filtersActive" x-cloak>Active</span>
-		</button>
 	<form id="deployment-filters" method="get" action={ templ.SafeURL(basePath) } data-toast-error="Could not refresh deployments. Showing previous results." @input="updateFilters" @submit="validateDates" @htmx:before-request.camel="validateDates" hx-get={ basePath } hx-target="#deployments-content" hx-select="#deployments-content" hx-swap="outerHTML" hx-trigger="submit, input delay:300ms" hx-sync="closest [data-deployment-list]:replace" hx-indicator="#deployment-filter-loading" hx-push-url="true" class="hidden grid grid-cols-2 md:!flex md:flex-wrap gap-2 items-end" :class="{ hidden: !open }">
-		<label class={ "form-control min-w-0 col-span-2 md:col-span-1", templ.KV("md:w-60", view.ProjectID > 0) }>
+		<label class={ "form-control min-w-0 col-span-2 md:col-span-1", templ.KV("md:flex-[2_1_12rem]", view.ProjectID == 0), templ.KV("md:w-60", view.ProjectID > 0) }>
 			if view.ProjectID > 0 {
 				<span class="label-text">Search history</span>
-				<input type="search" name="q" maxlength="1000" value={ view.Query } placeholder="Release, runbook, note, or #ID" class="input input-bordered md:input-sm w-full"/>
+				<input type="search" name="q" maxlength="1000" value={ view.Query } placeholder="Release, runbook, note, or #ID" class="input input-bordered md:h-10 w-full"/>
 			} else {
 				<span class="label-text">Search deployments</span>
-				<input type="search" name="q" maxlength="1000" value={ view.Query } placeholder="Project, release, note, or #ID" class="input input-bordered md:input-sm w-full"/>
+				<input type="search" name="q" maxlength="1000" value={ view.Query } placeholder="Project, release, note, or #ID" class="input input-bordered md:h-10 w-full"/>
 			}
 		</label>
 		if view.ProjectID > 0 {
 			<label class="form-control min-w-0 col-span-2 md:w-36">
 				<span class="label-text">Type</span>
-				<select name="type" class="select select-bordered md:select-sm w-full">
+				<select name="type" class="select select-bordered md:h-10 w-full">
 					<option value="">All</option>
 					<option value="deployment" selected?={ view.FilterType == "deployment" }>Deployments</option>
 					<option value="runbook" selected?={ view.FilterType == "runbook" }>Runbooks</option>
 				</select>
 			</label>
 		} else {
-			<label class="form-control min-w-0 col-span-2 md:col-span-1">
+			<label class="form-control min-w-0 col-span-2 md:col-span-1 md:flex-[1_1_9rem]">
 				<span class="label-text">Project</span>
-				<select name="project_id" class="select select-bordered md:select-sm w-full">
+				<select name="project_id" class="select select-bordered md:h-10 w-full">
 					<option value="">All</option>
 					for _, p := range view.Projects {
 						<option
@@ -133,9 +137,9 @@ templ DeploymentsFilterBar(view DeploymentsView) {
 				</select>
 			</label>
 		}
-		<label class={ "form-control min-w-0 md:col-span-1", templ.KV("col-span-2", view.ProjectID == 0), templ.KV("md:w-44", view.ProjectID > 0) }>
+		<label class={ "form-control min-w-0 md:col-span-1", templ.KV("col-span-2 md:flex-[2_1_12rem]", view.ProjectID == 0), templ.KV("md:w-44", view.ProjectID > 0) }>
 			<span class="label-text">Environment</span>
-			<select name="env_id" class="select select-bordered md:select-sm w-full">
+			<select name="env_id" class="select select-bordered md:h-10 w-full">
 				<option value="">All</option>
 				for _, e := range view.Envs {
 					<option
@@ -147,9 +151,9 @@ templ DeploymentsFilterBar(view DeploymentsView) {
 				}
 			</select>
 		</label>
-		<label class={ "form-control min-w-0 md:col-span-1", templ.KV("col-span-2", view.ProjectID == 0), templ.KV("md:w-44", view.ProjectID > 0) }>
+		<label class={ "form-control min-w-0 md:col-span-1", templ.KV("col-span-2 md:flex-[2_1_12rem]", view.ProjectID == 0), templ.KV("md:w-44", view.ProjectID > 0) }>
 			<span class="label-text">Status</span>
-			<select name="status" class="select select-bordered md:select-sm w-full">
+			<select name="status" class="select select-bordered md:h-10 w-full">
 				<option value="">All</option>
 				<option value="queued" selected?={ view.FilterStatus.String == "queued" }>queued</option>
 				<option value="pending" if view.FilterStatus.String == "pending" { selected }>pending</option>
@@ -165,23 +169,22 @@ templ DeploymentsFilterBar(view DeploymentsView) {
 				<option value="cleanup_unconfirmed" selected?={ view.FilterStatus.String == "cleanup_unconfirmed" }>Cleanup unconfirmed</option>
 			</select>
 		</label>
-		<label class="form-control min-w-0">
+		<label class="form-control min-w-0 md:w-32">
 			<span class="label-text">From</span>
-			<input type="text" name="from" value={ filterFromDate(view.FilterFrom) } placeholder="YYYY-MM-DD" pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}" title="Use YYYY-MM-DD (server time)" aria-label="From date (YYYY-MM-DD, server time)" aria-describedby="deployment-date-error" x-bind:aria-invalid="invalidDateField === 'from'" class="input input-bordered md:input-sm w-full min-w-0"/>
+			<input type="text" name="from" value={ filterFromDate(view.FilterFrom) } placeholder="YYYY-MM-DD" pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}" title="Use YYYY-MM-DD (server time)" aria-label="From date (YYYY-MM-DD, server time)" aria-describedby="deployment-date-error" x-bind:aria-invalid="invalidDateField === 'from'" class="input input-bordered md:h-10 w-full min-w-0"/>
 		</label>
-		<label class="form-control min-w-0">
+		<label class="form-control min-w-0 md:w-32">
 			<span class="label-text">To</span>
-			<input type="text" name="to" value={ filterToDate(view.FilterTo) } placeholder="YYYY-MM-DD" pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}" title="Use YYYY-MM-DD (server time)" aria-label="To date (YYYY-MM-DD, server time)" aria-describedby="deployment-date-error" x-bind:aria-invalid="invalidDateField === 'to'" class="input input-bordered md:input-sm w-full min-w-0"/>
+			<input type="text" name="to" value={ filterToDate(view.FilterTo) } placeholder="YYYY-MM-DD" pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}" title="Use YYYY-MM-DD (server time)" aria-label="To date (YYYY-MM-DD, server time)" aria-describedby="deployment-date-error" x-bind:aria-invalid="invalidDateField === 'to'" class="input input-bordered md:h-10 w-full min-w-0"/>
 		</label>
-		<button type="submit" class="btn md:btn-sm btn-primary">Filter</button>
-		<a href={ templ.SafeURL(basePath) } class="btn md:btn-sm btn-ghost">Clear</a>
+		<button type="submit" class="btn md:h-10 btn-primary">Filter</button>
+		<a href={ templ.SafeURL(basePath) } class="btn md:h-10 btn-ghost">Clear</a>
 	</form>
-	<p id="deployment-filter-loading" class="htmx-indicator text-sm text-base-content/75" role="status" aria-live="polite">Refreshing deployments…</p>
+	<p id="deployment-filter-loading" class="htmx-indicator not-[.htmx-request]:hidden text-sm text-base-content/75" role="status" aria-live="polite">Refreshing deployments…</p>
 	<p id="deployment-filter-error" class="text-sm text-error" role="alert" hidden></p>
 	<p id="deployment-date-error" class="text-sm text-error" x-show="dateError" x-cloak role="alert">
 		<span x-text="dateError"></span> Showing results from the last valid filter.
 	</p>
-	</div>
 }
 
 func historyLabel(view DeploymentsView) string {
@@ -240,40 +243,86 @@ templ DeploymentListCards(view DeploymentsView) {
 }
 
 templ DeploymentListRow(item DeploymentListItem, showType bool) {
-	{{ runbook := item.Deployment.Kind == "runbook"
-	   href := deploymentDetailURL(item.ProjectID, item.Deployment.ID)
+	{{ d := item.Deployment
+	   runbook := d.Kind == "runbook"
+	   name := fmt.Sprintf("#%d · %s", d.ID, item.ProjectName)
+	   href := deploymentDetailURL(item.ProjectID, d.ID)
 	   if runbook {
-		   href = fmt.Sprintf("/projects/%d/runbooks/executions/%d", item.ProjectID, item.Deployment.ID)
-	   } }}
-	<div if runbook { data-runbook-execution-id={ strconv.FormatInt(item.Deployment.ID, 10) } } else { data-deployment-id={ strconv.FormatInt(item.Deployment.ID, 10) } }>
-		@ResourceCard(fmt.Sprintf("#%d · %s", item.Deployment.ID, item.ProjectName), href) {
-			if runbook {
-				<span class="badge badge-secondary mb-2">Runbook</span>
-			} else {
-				if showType {
-					<span class="badge badge-primary mb-2">Deployment</span>
-				}
-				if item.Deployment.Operation == "argocd_sync" {
-					<span class="badge badge-info mb-2">ArgoCD sync</span>
-				} else {
-					<span class="badge badge-ghost mb-2">Release scripts</span>
-				}
-			}
-			@components.AnsibleCheckBadge(item.Deployment.AnsibleCheckMode)
-			<dl class="deployment-fields grid grid-cols-2 lg:grid-cols-4 gap-x-3 gap-y-2">
-				<div class="min-w-0"><dt class="text-xs opacity-70 mb-1">Version</dt><dd>{ item.ReleaseVersion }</dd></div>
-				<div class="min-w-0"><dt class="text-xs opacity-70 mb-1">Environment</dt><dd>{ item.EnvironmentName }</dd></div>
-				<div class="min-w-0"><dt class="text-xs opacity-70 mb-1">Status</dt><dd>@StatusBadge(item.Deployment)</dd></div>
-				<div class="min-w-0"><dt class="text-xs opacity-70 mb-1">Date</dt><dd>{ formatUnixTime(item.Deployment.CreatedAt) }</dd></div>
-			</dl>
-			if item.Deployment.Note.Valid && item.Deployment.Note.String != "" {
-				<dl class="mt-3">
+		   href = fmt.Sprintf("/projects/%d/runbooks/executions/%d", item.ProjectID, d.ID)
+	   }
+	   held := !runbook && d.Status == "queued" && d.WindowOpensAt > 0 }}
+	<div if runbook { data-runbook-execution-id={ strconv.FormatInt(d.ID, 10) } } else { data-deployment-id={ strconv.FormatInt(d.ID, 10) } }>
+		@resourceCardFrame(name, href, false) {
+			<div class="deployment-card grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 text-sm">
+				<div class="min-w-0 space-y-1">
+					<h2 class="text-lg font-semibold wrap-anywhere">{ name }</h2>
+					<div class="flex flex-wrap items-center gap-1.5">
+						if runbook {
+							<span class="badge badge-secondary">Runbook</span>
+						} else {
+							if showType {
+								<span class="badge badge-primary">Deployment</span>
+							}
+							if d.Operation == "argocd_sync" {
+								<span class="badge badge-info">ArgoCD sync</span>
+							} else {
+								<span class="text-xs text-base-content/75">Release scripts</span>
+							}
+						}
+						@components.AnsibleCheckBadge(d.AnsibleCheckMode)
+					</div>
+				</div>
+				<div class="flex justify-self-end">
+					if held && item.CanCancel && CanDeploy(ctx) {
+						@deploymentListActions(d.ID)
+					} else {
+						@resourceCardChevron()
+					}
+				</div>
+				<dl class="deployment-fields col-span-full grid grid-cols-2 lg:grid-cols-[1fr_1fr_1.8fr_1.25fr] gap-x-3 gap-y-2">
+					<div class="min-w-0"><dt class="text-xs opacity-70 mb-1">Version</dt><dd>{ item.ReleaseVersion }</dd></div>
+					<div class="min-w-0"><dt class="text-xs opacity-70 mb-1">Environment</dt><dd>{ item.EnvironmentName }</dd></div>
+					<div class="min-w-0 max-sm:col-span-2">
+						<dt class="text-xs opacity-70 mb-1">Status</dt>
+						<dd>
+							@StatusBadge(d)
+							if held {
+								<div class="mt-1 text-xs text-base-content/75">@WindowOpening(d.WindowOpensAt)</div>
+							}
+						</dd>
+					</div>
+					<div class="min-w-0 max-sm:col-span-2"><dt class="text-xs opacity-70 mb-1">Date</dt><dd>{ formatUnixTime(d.CreatedAt) }</dd></div>
+				</dl>
+			</div>
+			if d.Note.Valid && d.Note.String != "" {
+				<dl class="mt-3 text-sm">
 					<dt class="text-xs opacity-70 mb-1">Note</dt>
-					<dd class="line-clamp-2 whitespace-pre-wrap break-all" data-deployment-note>{ item.Deployment.Note.String }</dd>
+					<dd class="line-clamp-2 whitespace-pre-wrap break-all" data-deployment-note>{ d.Note.String }</dd>
 				</dl>
 			}
 		}
 	</div>
+}
+
+templ deploymentListActions(id int64) {
+	<details class="dropdown dropdown-end z-10 open:z-20" x-data
+		@click.outside="$el.open = false"
+		@focusin.window="if (!$el.contains($event.target)) $el.open = false"
+		@keydown.escape.prevent.stop="$el.open = false; $refs.trigger.focus()">
+		<summary class="btn btn-ghost min-h-11 md:btn-sm md:min-h-0 list-none" x-ref="trigger" aria-label={ fmt.Sprintf("Actions for deployment #%d", id) }>
+			Actions
+			<svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
+		</summary>
+		<ul class="dropdown-content menu bg-base-100 rounded-box border border-base-300 mt-1 w-48 p-1 shadow-lg" @click.capture="$refs.trigger.focus()">
+			if CanWrite(ctx) && CanManageAgents(ctx) {
+				<li>@RunNowButton(id, "min-h-11 md:min-h-0")</li>
+			}
+			<li>
+				<button type="button" class="text-error min-h-11 md:min-h-0" hx-post={ fmt.Sprintf("/deployments/%d/cancel?stay=1", id) }
+					data-confirm-action="Cancel deployment" hx-confirm={ fmt.Sprintf("Cancel deployment #%d?", id) } hx-disable-elt>Cancel deployment</button>
+			</li>
+		</ul>
+	</details>
 }
 
 templ LoadMoreButton(url string) {
@@ -392,6 +441,7 @@ func isTerminalStatus(status string) bool {
 
 templ StatusBadge(deployment db.Deployment, prefix ...string) {
 	{{ label := strings.ReplaceAll(deployment.Status, "_", " ")
+	   if deployment.Status == "queued" && deployment.WindowOpensAt > 0 { label = "Waiting for deployment window" }
 	   if len(prefix) > 0 { label = prefix[0] + label } }}
 	<span class={ "badge max-w-full h-auto whitespace-normal break-words", statusBadgeClass(deployment.Status), templ.KV("badge-sm", len(prefix) > 0) }>
 		{ label }
@@ -427,7 +477,11 @@ templ StatusBadgeContainer(deployment db.Deployment, waitingForAgents bool, proj
 		} else {
 			@StatusBadge(deployment)
 		}
-		@DeploymentQueueStatus()
+		if deployment.WindowOpensAt > 0 && deployment.Status == "queued" {
+			<span class="text-sm">@WindowOpening(deployment.WindowOpensAt)</span>
+		} else {
+			@DeploymentQueueStatus()
+		}
 	</div>
 }
 
@@ -454,12 +508,15 @@ templ DeploymentActions(deployment db.Deployment, outOfBand bool, rollbackID int
 					Re-run
 				</button>
 			}
+			if deployment.Status == "queued" && deployment.WindowOpensAt > 0 && CanWrite(ctx) && CanManageAgents(ctx) {
+				@RunNowButton(deployment.ID, "btn btn-warning btn-sm")
+			}
 			if deployment.Status == "pending_approval" && CanManageAgents(ctx) {
 				<button
 					class="btn btn-success sm:btn-sm"
 					hx-post={ fmt.Sprintf("/deployments/%d/approve", deployment.ID) }
 					data-confirm-action="Approve deployment"
-					hx-confirm={ fmt.Sprintf("Approve deployment #%d and start it now?", deployment.ID) }
+					hx-confirm={ fmt.Sprintf("Approve deployment #%d for the queue?", deployment.ID) }
 					hx-disable-elt
 					data-toast-success="Deployment approved"
 					data-toast-error="Failed to approve"
@@ -905,4 +962,15 @@ templ DeploymentStepSelectionSummary(release db.Release) {
 			}
 		</section>
 	}
+}
+
+templ WindowOpening(opens int64) {
+	<span>Next opening <time datetime={ time.Unix(opens, 0).Format(time.RFC3339) }>{ time.Unix(opens, 0).Format("Mon, Jan 2, 2006 at 15:04 MST") }</time></span>
+}
+
+templ RunNowButton(id int64, class string) {
+	<button type="button" class={ class } hx-post={ fmt.Sprintf("/deployments/%d/run-now", id) }
+		data-confirm-action="Run now" hx-confirm={ fmt.Sprintf("Run deployment #%d outside its window? It must still wait for active work.", id) } hx-disable-elt>
+		Run now
+	</button>
 }

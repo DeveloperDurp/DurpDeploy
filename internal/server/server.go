@@ -276,6 +276,10 @@ func newRouter(
 
 		envHandler := handler.NewEnvironmentHandler(repo)
 		pr.Get("/environments", envHandler.ListEnvironments)
+		pr.Get("/environments/{id}/deployment-windows", envHandler.Windows)
+		pr.With(auth.RequireRole("admin")).Post(
+			"/environments/{id}/deployment-windows", envHandler.Windows,
+		)
 		pr.Get("/environments/new", envHandler.NewEnvironment)
 		pr.Post("/environments", envHandler.CreateEnvironment)
 		pr.Get("/environments/{id}/edit", envHandler.EditEnvironment)
@@ -495,6 +499,8 @@ func newRouter(
 			)
 			dpr.Post("/deployments/{id}/cancel", dh.CancelDeployment)
 			dpr.Post("/deployments/{id}/approve", dh.ApproveDeployment)
+			dpr.With(auth.RequireRole("admin")).
+				Post("/deployments/{id}/run-now", dh.RunNow)
 			dpr.Post("/deployments/{id}/redeploy", dh.RedeployDeployment)
 			dpr.Get("/deployments/{id}/rollback", dh.RollbackConfirmation)
 			dpr.Post("/deployments/{id}/rollback", dh.RollbackDeployment)
@@ -518,6 +524,18 @@ func newRouter(
 		// templates, deployments, logs) stay on pr above.
 		pr.Group(func(ppr chi.Router) {
 			ppr.Use(auth.RequireProjectAccess(repo))
+			ppr.Get(
+				"/projects/{id}/deployment-windows",
+				envHandler.ProjectWindows,
+			)
+			ppr.Get(
+				"/projects/{id}/environments/{envId}/deployment-windows",
+				envHandler.Windows,
+			)
+			ppr.Post(
+				"/projects/{id}/environments/{envId}/deployment-windows",
+				envHandler.Windows,
+			)
 			ppr.Get("/projects/{id}/template-library", libraryH.List)
 			ppr.Get("/projects/{id}/template-library/{slug}", libraryH.Preview)
 			ppr.Post(
@@ -1150,6 +1168,13 @@ func newRouter(
 
 		apiEnvH := api.NewEnvironmentHandler(repo)
 		ar.Get("/environments", apiEnvH.ListEnvironments)
+		ar.Get("/environments/{id}/deployment-windows", apiEnvH.Windows)
+		ar.With(auth.RequireRole("admin")).Put(
+			"/environments/{id}/deployment-windows", apiEnvH.Windows,
+		)
+		ar.With(auth.RequireRole("admin")).Delete(
+			"/environments/{id}/deployment-windows", api.EmptyBody(apiEnvH.Windows),
+		)
 		ar.Post("/environments", apiEnvH.CreateEnvironment)
 		ar.Get("/environments/{id}", apiEnvH.GetEnvironment)
 		ar.Put("/environments/{id}", apiEnvH.UpdateEnvironment)
@@ -1273,6 +1298,10 @@ func newRouter(
 					"/deployments/{id}/approve",
 					api.EmptyBody(apiDepH.ApproveDeployment),
 				)
+				aar.Post(
+					"/deployments/{id}/run-now",
+					api.EmptyBody(apiDepH.RunNow),
+				)
 			})
 		})
 
@@ -1287,6 +1316,18 @@ func newRouter(
 		// Project-scoped sub-group.
 		ar.Group(func(par chi.Router) {
 			par.Use(auth.RequireProjectAccess(repo))
+			par.Get(
+				"/projects/{id}/environments/{envId}/deployment-windows",
+				apiEnvH.Windows,
+			)
+			par.Put(
+				"/projects/{id}/environments/{envId}/deployment-windows",
+				apiEnvH.Windows,
+			)
+			par.Delete(
+				"/projects/{id}/environments/{envId}/deployment-windows",
+				api.EmptyBody(apiEnvH.Windows),
+			)
 			par.Get(
 				"/execute-grants/projects/{id}/releases",
 				tokensH.ListExecuteProjectReleases,

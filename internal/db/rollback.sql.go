@@ -51,7 +51,7 @@ func (q *Queries) GetDeploymentRollback(ctx context.Context, deploymentID int64)
 }
 
 const getLatestProjectEnvironmentDeployment = `-- name: GetLatestProjectEnvironmentDeployment :one
-SELECT d.id, d.release_id, d.environment_id, d.status, d.started_at, d.finished_at, d.created_at, d.forced, d.note, d.assigned_agent_id, d.kind, d.container_namespace, d.cleanup_confirmed_at, d.environment_name_snapshot, d.ansible_check_mode, d.operation, d.cleanup_overridden_at, d.invoking_token_id, d.activated_seq FROM deployments d JOIN releases r ON r.id = d.release_id
+SELECT d.id, d.release_id, d.environment_id, d.status, d.started_at, d.finished_at, d.created_at, d.forced, d.note, d.assigned_agent_id, d.kind, d.container_namespace, d.cleanup_confirmed_at, d.environment_name_snapshot, d.ansible_check_mode, d.operation, d.cleanup_overridden_at, d.invoking_token_id, d.activated_seq, d.window_opens_at, d.window_override FROM deployments d JOIN releases r ON r.id = d.release_id
 WHERE r.project_id = ? AND d.environment_id = ? AND d.kind = 'deployment'
   AND d.status != 'waiting_rollout' AND d.activated_seq >= 0
   AND COALESCE(d.ansible_check_mode, 0) = 0
@@ -88,12 +88,14 @@ func (q *Queries) GetLatestProjectEnvironmentDeployment(ctx context.Context, arg
 		&i.CleanupOverriddenAt,
 		&i.InvokingTokenID,
 		&i.ActivatedSeq,
+		&i.WindowOpensAt,
+		&i.WindowOverride,
 	)
 	return i, err
 }
 
 const getRollbackTarget = `-- name: GetRollbackTarget :one
-SELECT d.id, d.release_id, d.environment_id, d.status, d.started_at, d.finished_at, d.created_at, d.forced, d.note, d.assigned_agent_id, d.kind, d.container_namespace, d.cleanup_confirmed_at, d.environment_name_snapshot, d.ansible_check_mode, d.operation, d.cleanup_overridden_at, d.invoking_token_id, d.activated_seq FROM deployments d JOIN releases r ON r.id = d.release_id
+SELECT d.id, d.release_id, d.environment_id, d.status, d.started_at, d.finished_at, d.created_at, d.forced, d.note, d.assigned_agent_id, d.kind, d.container_namespace, d.cleanup_confirmed_at, d.environment_name_snapshot, d.ansible_check_mode, d.operation, d.cleanup_overridden_at, d.invoking_token_id, d.activated_seq, d.window_opens_at, d.window_override FROM deployments d JOIN releases r ON r.id = d.release_id
 JOIN deployments source ON source.id = ?1
 JOIN releases source_release ON source_release.id = source.release_id
 WHERE r.project_id = source_release.project_id
@@ -142,6 +144,8 @@ func (q *Queries) GetRollbackTarget(ctx context.Context, sourceDeploymentID int6
 		&i.CleanupOverriddenAt,
 		&i.InvokingTokenID,
 		&i.ActivatedSeq,
+		&i.WindowOpensAt,
+		&i.WindowOverride,
 	)
 	return i, err
 }

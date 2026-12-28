@@ -35,6 +35,7 @@ type requestState struct {
 	argoEnvironmentID    int64
 	argoConfigSaved      bool
 	metricsSettingsSaved bool
+	windowChanged        bool
 	tokenID              string
 	tokenScope           repository.TokenScope
 	previousTokenScope   *repository.TokenScope
@@ -293,6 +294,13 @@ func SetArgoConfigSaved(r *http.Request) {
 func SetMetricsSettingsSaved(r *http.Request) {
 	if state, ok := r.Context().Value(requestStateKey{}).(*requestState); ok {
 		state.metricsSettingsSaved = true
+	}
+}
+
+// SetWindowChanged distinguishes a committed change from an HTMX permission toast.
+func SetWindowChanged(r *http.Request) {
+	if state, ok := r.Context().Value(requestStateKey{}).(*requestState); ok {
+		state.windowChanged = true
 	}
 }
 

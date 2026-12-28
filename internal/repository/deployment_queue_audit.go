@@ -21,7 +21,10 @@ func (r *Repository) withQueueTx(
 		if err := fn(ctx, q); err != nil {
 			return err
 		}
-		return q.PurgeTerminalStaging(ctx)
+		if err := q.PurgeTerminalStaging(ctx); err != nil {
+			return err
+		}
+		return checkWindowMinute(ctx)
 	}); err != nil {
 		return err
 	}

@@ -92,8 +92,8 @@
   {
     "rule": "G101",
     "file": "internal/audit/routes.go",
-    "line": "6-327",
-    "source_sha256": "6087fc2ab8da4983384b6e7777f208a1c8e787719c23f028c035099c28982d39",
+    "line": "6-336",
+    "source_sha256": "03a25c826ccb54a7de436d4fb9dc182480fe599ad1be939365bda79037c7dbf7",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "Cookie name or audit action/route metadata, not a credential value. Evidence: passkey binding readers/setters or internal/audit/audit.go consumers."
@@ -489,7 +489,7 @@
     "rule": "G710",
     "file": "internal/handler/deployment.go",
     "line": "100",
-    "source_sha256": "d71412b2780af7dd7aa3726891c6d6ee5ab834d0b90821549355f2dd5bba6387",
+    "source_sha256": "3058fb03694375ab81229ac7105c2f97a262145e05a66ae689a40df9199108cf",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "The redirect uses the fixed project Deploy path with numeric project, release, and environment IDs. It query-escapes the optional plan ID. The only other query value is a fixed review flag. TestArgoOnboardingDeploymentAPIWebE2E checks the shared flow."

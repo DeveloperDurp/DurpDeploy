@@ -30,7 +30,7 @@ func (r *Repository) BeginArtifactGateRun(
 	if err != nil {
 		return run, true, err
 	}
-	err = r.WithDeploymentTx(
+	err = r.withWindowDecisionTx(
 		ctx,
 		deploymentID,
 		func(ctx context.Context, q *db.Queries) error {

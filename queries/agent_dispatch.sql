@@ -68,7 +68,7 @@ WHERE remote_deployment_claims.agent_id = sqlc.arg(agent_id)
               AND capability.execution_mode = s.agent_execution_mode));
 
 -- name: FailUnsupportedRemoteDeploymentStatus :many
-UPDATE deployments SET status = 'failed', finished_at = sqlc.arg(now)
+UPDATE deployments SET status = 'failed', window_opens_at = 0, finished_at = sqlc.arg(now)
 WHERE status IN ('queued', 'pending', 'pending_approval')
   AND EXISTS (SELECT 1 FROM remote_deployment_claims c
       WHERE c.deployment_id = deployments.id AND c.agent_id = sqlc.arg(agent_id)

@@ -4977,7 +4977,7 @@
         "tags": [
           "deployments"
         ],
-        "summary": "Cancel a running deployment.",
+        "summary": "Cancel a queued, held, or running deployment.",
         "operationId": "cancelDeployment",
         "parameters": [
           {
@@ -5739,6 +5739,81 @@
         ]
       }
     },
+    "/deployments/{id}/run-now": {
+      "post": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "deployments"
+        ],
+        "summary": "Bypass the window for one held deployment as a global administrator.",
+        "operationId": "runDeploymentNow",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "ID",
+            "description": "The resource ID.",
+            "name": "id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "EmptyResponse",
+            "schema": {
+              "$ref": "#/definitions/EmptyResponse"
+            }
+          },
+          "400": {
+            "description": "BadRequestError",
+            "schema": {
+              "$ref": "#/definitions/BadRequestError"
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "schema": {
+              "$ref": "#/definitions/ForbiddenError"
+            }
+          },
+          "404": {
+            "description": "NotFoundError",
+            "schema": {
+              "$ref": "#/definitions/NotFoundError"
+            }
+          },
+          "409": {
+            "description": "ConflictError",
+            "schema": {
+              "$ref": "#/definitions/ConflictError"
+            }
+          },
+          "413": {
+            "description": "RequestEntityTooLargeError",
+            "schema": {
+              "$ref": "#/definitions/RequestEntityTooLargeError"
+            }
+          },
+          "500": {
+            "description": "ServerError",
+            "schema": {
+              "$ref": "#/definitions/ServerError"
+            }
+          }
+        }
+      }
+    },
     "/deployments/{id}/staging": {
       "get": {
         "tags": [
@@ -6395,6 +6470,224 @@
             "bearer": []
           }
         ]
+      }
+    },
+    "/environments/{id}/deployment-windows": {
+      "get": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "deployments"
+        ],
+        "summary": "Get default deployment windows.",
+        "operationId": "getEnvironmentWindows",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "ID",
+            "description": "The resource ID.",
+            "name": "id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "DeploymentWindowPolicy",
+            "schema": {
+              "$ref": "#/definitions/DeploymentWindowPolicy"
+            }
+          },
+          "400": {
+            "description": "BadRequestError",
+            "schema": {
+              "$ref": "#/definitions/BadRequestError"
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "schema": {
+              "$ref": "#/definitions/ForbiddenError"
+            }
+          },
+          "404": {
+            "description": "NotFoundError",
+            "schema": {
+              "$ref": "#/definitions/NotFoundError"
+            }
+          },
+          "500": {
+            "description": "ServerError",
+            "schema": {
+              "$ref": "#/definitions/ServerError"
+            }
+          }
+        }
+      },
+      "put": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "deployments"
+        ],
+        "summary": "Replace default deployment windows as a global administrator.",
+        "operationId": "setEnvironmentWindows",
+        "parameters": [
+          {
+            "x-go-name": "Body",
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/DeploymentWindowPolicy"
+            }
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "ID",
+            "description": "The resource ID.",
+            "name": "id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "DeploymentWindowPolicy",
+            "schema": {
+              "$ref": "#/definitions/DeploymentWindowPolicy"
+            }
+          },
+          "400": {
+            "description": "BadRequestError",
+            "schema": {
+              "$ref": "#/definitions/BadRequestError"
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "schema": {
+              "$ref": "#/definitions/ForbiddenError"
+            }
+          },
+          "404": {
+            "description": "NotFoundError",
+            "schema": {
+              "$ref": "#/definitions/NotFoundError"
+            }
+          },
+          "413": {
+            "description": "RequestEntityTooLargeError",
+            "schema": {
+              "$ref": "#/definitions/RequestEntityTooLargeError"
+            }
+          },
+          "415": {
+            "description": "ErrorResponse",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          },
+          "422": {
+            "description": "ValidationError",
+            "schema": {
+              "$ref": "#/definitions/ValidationError"
+            }
+          },
+          "500": {
+            "description": "ServerError",
+            "schema": {
+              "$ref": "#/definitions/ServerError"
+            }
+          }
+        }
+      },
+      "delete": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "deployments"
+        ],
+        "summary": "Remove default windows as a global administrator.",
+        "operationId": "deleteEnvironmentWindows",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "ID",
+            "description": "The resource ID.",
+            "name": "id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "EmptyResponse",
+            "schema": {
+              "$ref": "#/definitions/EmptyResponse"
+            }
+          },
+          "400": {
+            "description": "BadRequestError",
+            "schema": {
+              "$ref": "#/definitions/BadRequestError"
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "schema": {
+              "$ref": "#/definitions/ForbiddenError"
+            }
+          },
+          "404": {
+            "description": "NotFoundError",
+            "schema": {
+              "$ref": "#/definitions/NotFoundError"
+            }
+          },
+          "413": {
+            "description": "RequestEntityTooLargeError",
+            "schema": {
+              "$ref": "#/definitions/RequestEntityTooLargeError"
+            }
+          },
+          "500": {
+            "description": "ServerError",
+            "schema": {
+              "$ref": "#/definitions/ServerError"
+            }
+          }
+        }
       }
     },
     "/healthz": {
@@ -10758,6 +11051,248 @@
             "bearer": []
           }
         ]
+      }
+    },
+    "/projects/{id}/environments/{envId}/deployment-windows": {
+      "get": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "deployments"
+        ],
+        "summary": "Get the project override or inherit mode.",
+        "operationId": "getProjectWindows",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "EnvironmentID",
+            "name": "envId",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "ID",
+            "description": "The resource ID.",
+            "name": "id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "DeploymentWindowPolicy",
+            "schema": {
+              "$ref": "#/definitions/DeploymentWindowPolicy"
+            }
+          },
+          "400": {
+            "description": "BadRequestError",
+            "schema": {
+              "$ref": "#/definitions/BadRequestError"
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "schema": {
+              "$ref": "#/definitions/ForbiddenError"
+            }
+          },
+          "404": {
+            "description": "NotFoundError",
+            "schema": {
+              "$ref": "#/definitions/NotFoundError"
+            }
+          },
+          "500": {
+            "description": "ServerError",
+            "schema": {
+              "$ref": "#/definitions/ServerError"
+            }
+          }
+        }
+      },
+      "put": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "deployments"
+        ],
+        "summary": "Replace the project override with Maintainer permission.",
+        "operationId": "setProjectWindows",
+        "parameters": [
+          {
+            "x-go-name": "Body",
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/DeploymentWindowPolicy"
+            }
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "EnvironmentID",
+            "name": "envId",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "ID",
+            "description": "The resource ID.",
+            "name": "id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "DeploymentWindowPolicy",
+            "schema": {
+              "$ref": "#/definitions/DeploymentWindowPolicy"
+            }
+          },
+          "400": {
+            "description": "BadRequestError",
+            "schema": {
+              "$ref": "#/definitions/BadRequestError"
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "schema": {
+              "$ref": "#/definitions/ForbiddenError"
+            }
+          },
+          "404": {
+            "description": "NotFoundError",
+            "schema": {
+              "$ref": "#/definitions/NotFoundError"
+            }
+          },
+          "413": {
+            "description": "RequestEntityTooLargeError",
+            "schema": {
+              "$ref": "#/definitions/RequestEntityTooLargeError"
+            }
+          },
+          "415": {
+            "description": "ErrorResponse",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          },
+          "422": {
+            "description": "ValidationError",
+            "schema": {
+              "$ref": "#/definitions/ValidationError"
+            }
+          },
+          "500": {
+            "description": "ServerError",
+            "schema": {
+              "$ref": "#/definitions/ServerError"
+            }
+          }
+        }
+      },
+      "delete": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "deployments"
+        ],
+        "summary": "Restore inheritance with Maintainer permission.",
+        "operationId": "deleteProjectWindows",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "EnvironmentID",
+            "name": "envId",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "ID",
+            "description": "The resource ID.",
+            "name": "id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "EmptyResponse",
+            "schema": {
+              "$ref": "#/definitions/EmptyResponse"
+            }
+          },
+          "400": {
+            "description": "BadRequestError",
+            "schema": {
+              "$ref": "#/definitions/BadRequestError"
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "schema": {
+              "$ref": "#/definitions/ForbiddenError"
+            }
+          },
+          "404": {
+            "description": "NotFoundError",
+            "schema": {
+              "$ref": "#/definitions/NotFoundError"
+            }
+          },
+          "413": {
+            "description": "RequestEntityTooLargeError",
+            "schema": {
+              "$ref": "#/definitions/RequestEntityTooLargeError"
+            }
+          },
+          "500": {
+            "description": "ServerError",
+            "schema": {
+              "$ref": "#/definitions/ServerError"
+            }
+          }
+        }
       }
     },
     "/projects/{id}/group": {
@@ -21338,6 +21873,18 @@
       "type": "object",
       "title": "Deployment represents a release executing against an environment.",
       "properties": {
+        "window_opens_at": {
+          "description": "Unix seconds of the next opening while queued for a deployment window.",
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "WindowOpensAt"
+        },
+        "window_override": {
+          "description": "1 after an administrator bypasses a window. Otherwise 0 or absent.",
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "WindowOverride"
+        },
         "active_deployment_id": {
           "type": "integer",
           "format": "int64",
@@ -21506,6 +22053,18 @@
       "type": "object",
       "title": "DeploymentListItem is the enriched row returned by ListDeployments.",
       "properties": {
+        "window_opens_at": {
+          "description": "Unix seconds of the next opening while queued for a deployment window.",
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "WindowOpensAt"
+        },
+        "window_override": {
+          "description": "1 after an administrator bypasses a window. Otherwise 0 or absent.",
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "WindowOverride"
+        },
         "ansible_check_mode": {
           "$ref": "#/definitions/swaggerSQLNullInteger"
         },
@@ -21741,6 +22300,18 @@
       "type": "object",
       "title": "DeploymentStatusResponse is the status payload for GetDeploymentStatus.",
       "properties": {
+        "window_opens_at": {
+          "description": "Unix seconds of the next opening while queued for a deployment window.",
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "WindowOpensAt"
+        },
+        "window_override": {
+          "description": "1 after an administrator bypasses a window. Otherwise 0 or absent.",
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "WindowOverride"
+        },
         "active_deployment_id": {
           "type": "integer",
           "format": "int64",
@@ -22079,6 +22650,70 @@
       },
       "x-go-name": "swaggerDeploymentTargetEnvironmentResponse",
       "x-go-package": "durpdeploy/internal/handler/api"
+    },
+    "DeploymentWindow": {
+      "type": "object",
+      "required": [
+        "days",
+        "start",
+        "end"
+      ],
+      "properties": {
+        "days": {
+          "description": "Select starting weekdays. Sunday is 0 and Saturday is 6.",
+          "type": "array",
+          "maxItems": 7,
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "x-go-name": "Days"
+        },
+        "end": {
+          "description": "Exclusive HH:MM end. Earlier times end the next day.",
+          "type": "string",
+          "x-go-name": "End"
+        },
+        "start": {
+          "description": "Inclusive HH:MM start.",
+          "type": "string",
+          "x-go-name": "Start"
+        }
+      },
+      "x-go-name": "swaggerDeploymentWindow",
+      "x-go-package": "durpdeploy/internal/handler/api"
+    },
+    "DeploymentWindowPolicy": {
+      "type": "object",
+      "title": "Weekly deployment windows use server local time.",
+      "required": [
+        "mode"
+      ],
+      "properties": {
+        "mode": {
+          "description": "Only project overrides can inherit. Custom windows replace the default.",
+          "type": "string",
+          "enum": [
+            "inherit",
+            "unrestricted",
+            "custom"
+          ],
+          "x-go-name": "Mode"
+        },
+        "windows": {
+          "description": "Supply at least one window for custom mode. Otherwise leave this empty.",
+          "type": "array",
+          "maxItems": 128,
+          "items": {
+            "$ref": "#/definitions/DeploymentWindow"
+          },
+          "x-go-name": "Windows"
+        }
+      },
+      "x-go-name": "swaggerDeploymentWindowPolicy",
+      "x-go-package": "durpdeploy/.local/swagger-source"
     },
     "EmptyResponse": {
       "type": "object",

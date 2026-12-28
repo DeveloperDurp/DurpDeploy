@@ -68,7 +68,7 @@ templ EnvironmentRow(environment db.Environment) {
 			@EnvironmentCardDetails(environment)
 		}
 	} else {
-		@ResourceCard(environment.Name, "") {
+		@ResourceCard(environment.Name, "/environments/" + strconv.FormatInt(environment.ID, 10) + "/deployment-windows") {
 			@EnvironmentCardDetails(environment)
 		}
 	}

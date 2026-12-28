@@ -261,6 +261,57 @@ Scheduled deployment cron expressions also use the server's local time zone.
 Deployment activity counts group by UTC calendar days and the statistics page
 labels them accordingly.
 
+## Deployment windows
+
+A schedule requests a deployment at a specified time.
+A deployment window controls when a requested deployment can start.
+Windows repeat each week in the server's local time zone (`TZ`).
+Use the same time zone on all server instances.
+
+1. As a global administrator, open `/environments/{id}/deployment-windows`.
+2. Select **Custom windows**.
+3. Select the days when each window starts.
+4. Enter different start and end times in 24-hour format.
+5. Select **Save windows**.
+
+Each policy can have up to 128 windows.
+Any matching window allows a start.
+The start minute is included and the end minute is excluded.
+For example, Friday `22:00` to `02:00` permits starts through Saturday at `01:59`.
+When clocks move forward, skipped minutes never occur.
+When clocks move back, both occurrences of a repeated minute count.
+
+To change one project, open **More** in the project navigation.
+Select **Deployment windows**.
+Select **Edit** for the environment.
+On a phone, select the environment card.
+
+**Inherit environment default** uses the current environment windows.
+**Custom windows** replaces them for this project.
+**Unrestricted** permits starts at any time, even when the environment has windows.
+Without an environment default or a project override, starts are unrestricted.
+
+Windows apply to manual and API deployments, schedules, rollouts, automatic deployments, retries, re-runs, and rollbacks.
+They exclude runbooks and ArgoCD syncs.
+Required approval comes first.
+Each scheduled occurrence can queue a separate deployment while the window is closed.
+Running deployments continue when the window closes.
+This includes deployments that have started and are waiting for a remote agent to take a step.
+
+The deployment page shows the next opening for a held deployment.
+The queue checks the current windows again on each tick.
+Changing a window can release existing deployments at the next check.
+The deployment still needs a free slot for its project and environment.
+
+In the deployment list, open **Actions** on the held deployment.
+To stop the deployment, select **Cancel deployment**.
+For an urgent start, a global administrator can select **Run now** to bypass the window for that deployment.
+
+Before a downgrade, stop new requests and scheduled deployments.
+Cancel held deployments or wait for them to finish.
+Back up the window configuration before removing the schema.
+Older versions can start queued deployments outside the configured windows.
+
 ## Database: SQLite (default), PostgreSQL, or SQL Server
 
 DurpDeploy uses SQLite by default. SQLite does not require a separate database

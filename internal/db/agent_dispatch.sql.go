@@ -294,7 +294,7 @@ func (q *Queries) FailUnstartedRemoteDeploymentStatus(ctx context.Context, arg F
 }
 
 const failUnsupportedRemoteDeploymentStatus = `-- name: FailUnsupportedRemoteDeploymentStatus :many
-UPDATE deployments SET status = 'failed', finished_at = ?1
+UPDATE deployments SET status = 'failed', window_opens_at = 0, finished_at = ?1
 WHERE status IN ('queued', 'pending', 'pending_approval')
   AND EXISTS (SELECT 1 FROM remote_deployment_claims c
       WHERE c.deployment_id = deployments.id AND c.agent_id = ?2

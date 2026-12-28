@@ -671,6 +671,8 @@ func (h *DeploymentHandler) GetDeployment(
 		return
 	}
 	deployment.Status = queue.Status
+	deployment.WindowOpensAt = queue.WindowOpensAt
+	deployment.WindowOverride = queue.WindowOverride
 	release, err := h.repo.Queries.GetRelease(r.Context(), deployment.ReleaseID)
 	if err != nil {
 		RespondError(
@@ -800,8 +802,16 @@ func (h *DeploymentHandler) GetDeploymentStatus(
 	RespondJSON(w, http.StatusOK, struct {
 		Status           string `json:"status"`
 		WaitingForAgents bool   `json:"waiting_for_agents"`
+		WindowOpensAt    int64  `json:"window_opens_at,omitempty"`
+		WindowOverride   int64  `json:"window_override,omitempty"`
 		auth.DeploymentQueueInfo
-	}{Status: queue.Status, WaitingForAgents: waiting != 0, DeploymentQueueInfo: queue})
+	}{
+		WindowOpensAt:       queue.WindowOpensAt,
+		WindowOverride:      queue.WindowOverride,
+		Status:              queue.Status,
+		WaitingForAgents:    waiting != 0,
+		DeploymentQueueInfo: queue,
+	})
 }
 
 // ApproveDeployment approves a deployment pending approval.
@@ -931,7 +941,7 @@ func (h *DeploymentHandler) RedeployDeployment(
 
 // swagger:route POST /deployments/{id}/cancel deployments cancelDeployment
 //
-// Cancel a running deployment.
+// Cancel a queued, held, or running deployment.
 //
 //	Security:
 //	  bearer:
@@ -1290,4 +1300,17 @@ func (h *DeploymentHandler) DeploymentEvents(
 	}
 
 	httpstream.StreamTextLogs(w, r, h.repo, h.runner.Broker(), depID, false)
+}
+
+func (h *DeploymentHandler) RunNow(w http.ResponseWriter, r *http.Request) {
+	id, err := deploymentIDFromRequest(r)
+	if err != nil {
+		RespondError(w, http.StatusBadRequest, invalidDeploymentIDMessage)
+		return
+	}
+	if err := h.repo.RunDeploymentNow(r.Context(), id, audit.WindowOverride(r, http.StatusNoContent)); err != nil {
+		handler.RunNowError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

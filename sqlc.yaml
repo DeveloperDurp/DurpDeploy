@@ -50,3 +50,7 @@ sql:
             go_struct_tag: 'json:"-"'
           - column: "deployments.activated_seq"
             go_struct_tag: 'json:"-"'
+          - column: "deployments.window_opens_at"
+            go_struct_tag: 'json:"window_opens_at,omitempty"'
+          - column: "deployments.window_override"
+            go_struct_tag: 'json:"window_override,omitempty"'

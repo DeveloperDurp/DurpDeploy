@@ -77,7 +77,7 @@ ORDER BY d.created_at, d.id;
 SELECT d.id FROM deployments d JOIN releases r ON r.id=d.release_id
 JOIN deployments scope ON scope.environment_id=d.environment_id
 JOIN releases scope_release ON scope_release.id=scope.release_id AND scope_release.project_id=r.project_id
-WHERE scope.id = ? AND d.status = 'queued'
+WHERE scope.id = ? AND d.status = 'queued' AND d.window_opens_at = 0
 ORDER BY d.created_at, d.id LIMIT 1;
 
 -- name: MaxEnvironmentActivationSeq :one
@@ -97,16 +97,16 @@ AND EXISTS (SELECT 1 FROM environment_deployment_slots s
     WHERE s.deployment_id = deployments.id AND s.environment_id = deployments.environment_id);
 
 -- name: CancelQueuedDeployment :execrows
-UPDATE deployments SET status = 'cancelled', finished_at = unixepoch()
+UPDATE deployments SET status = 'cancelled', window_opens_at = 0, finished_at = unixepoch()
 WHERE id = ? AND status IN ('queued', 'pending_approval', 'pending')
 AND NOT EXISTS (SELECT 1 FROM remote_deployment_claims c WHERE c.deployment_id = deployments.id
     AND c.state NOT IN ('waiting', 'cancelled'));
 
 -- name: GetDeploymentQueueState :one
-SELECT d.status,
+SELECT d.status, d.window_opens_at, d.window_override,
     (SELECT COUNT(*) FROM deployments ahead
      WHERE d.status = 'queued' AND ahead.environment_id = d.environment_id
-       AND ahead.status = 'queued'
+       AND ahead.status = 'queued' AND (ahead.window_opens_at = 0 OR d.window_opens_at > 0)
        AND EXISTS (SELECT 1 FROM releases ahead_release JOIN releases own_release
            ON own_release.project_id=ahead_release.project_id
            WHERE ahead_release.id=ahead.release_id AND own_release.id=d.release_id)

@@ -10,6 +10,7 @@ import (
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/repository"
 	"durpdeploy/internal/secret"
+	"durpdeploy/internal/window"
 	"github.com/stretchr/testify/require"
 )
 
@@ -1653,4 +1654,33 @@ func TestReleaseRolloutArtifactPinDrift(t *testing.T) {
 	old, err := f.repo.Queries.GetDeploymentArtifact(ctx, first)
 	require.NoError(t, err)
 	require.Equal(t, "original", old.Sha256)
+}
+
+func TestRolloutChecksWindowAtStageActivation(t *testing.T) {
+	f := newRolloutDBFixture(t, "SQLite")
+	ctx := t.Context()
+	detail := f.startRollout(t, repository.TokenInvocation{})
+	staging := detail.Stages[1].Stage.DeploymentID.Int64
+	day := int(time.Now().AddDate(0, 0, 2).Weekday())
+	require.NoError(
+		t,
+		f.repo.SetDeploymentWindows(ctx, f.envs[1].ID, f.project.ID,
+			window.Policy{Mode: window.Custom, Windows: []window.Window{
+				{Days: []int{day}, Start: "09:00", End: "17:00"},
+			}}),
+	)
+	f.status(t, detail.Stages[0].Stage.DeploymentID.Int64, "succeeded")
+	f.advance(t, detail.Rollout.ID)
+	require.Positive(t, f.deployment(t, staging).WindowOpensAt)
+	require.NoError(
+		t,
+		f.repo.SetDeploymentWindows(
+			ctx,
+			f.envs[1].ID,
+			f.project.ID,
+			window.Policy{Mode: window.Inherit},
+		),
+	)
+	require.NoError(t, f.repo.ReconcileDeploymentQueues(ctx))
+	require.Equal(t, "pending", f.deployment(t, staging).Status)
 }

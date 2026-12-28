@@ -4,6 +4,15 @@ package audit
 // registered in server.go. New routes need one map entry; the fallback
 // heuristic catches anything missed with a lossy name.
 var actionMap = map[string]string{
+	"POST /deployments/{id}/run-now":                                       "deployment_window_run_now",
+	"POST /api/v1/deployments/{id}/run-now":                                "deployment_window_run_now",
+	"POST /environments/{id}/deployment-windows":                           "set_environment_windows",
+	"PUT /api/v1/environments/{id}/deployment-windows":                     "set_environment_windows",
+	"DELETE /api/v1/environments/{id}/deployment-windows":                  "delete_environment_windows",
+	"POST /projects/{id}/environments/{envId}/deployment-windows":          "set_project_windows",
+	"PUT /api/v1/projects/{id}/environments/{envId}/deployment-windows":    "set_project_windows",
+	"DELETE /api/v1/projects/{id}/environments/{envId}/deployment-windows": "delete_project_windows",
+
 	"POST /admin/argocd/instances":                                          "create_argocd_instance",
 	"POST /admin/argocd/instances/{id}/name":                                "rename_argocd_instance",
 	"POST /admin/argocd/instances/{id}/delete":                              "delete_argocd_instance",

@@ -673,6 +673,11 @@ func (h *DeploymentHandler) CancelDeployment(
 			errors.Is(err, repository.ErrRemoteLifecycleConflict):
 		http.Error(w, deploymentCannotCancelMessage, http.StatusBadRequest)
 	case err == nil:
+		if r.URL.Query().Get("stay") == "1" && isFragmentRequest(r) {
+			w.Header().Set("HX-Refresh", "true")
+			w.WriteHeader(http.StatusOK)
+			return
+		}
 		h.renderCancellationStatus(w, r, deployment.ID)
 	case result.Kind == runner.CancellationPrestart:
 		http.Error(w, deploymentCannotCancelMessage, http.StatusConflict)
@@ -1072,6 +1077,39 @@ func (h *DeploymentHandler) listDeployments(
 		}
 		assignProjectIDs(view.Items, view.Projects)
 	}
+	permissions := make(map[int64]bool)
+	for i, item := range view.Items {
+		if item.Deployment.Kind == "runbook" ||
+			item.Deployment.WindowOpensAt == 0 || !auth.CanDeploy(ctx) {
+			continue
+		}
+		if user.Role == "admin" || projectID > 0 {
+			view.Items[i].CanCancel = true
+			continue
+		}
+		if allowed, ok := permissions[item.ProjectID]; ok {
+			view.Items[i].CanCancel = allowed
+			continue
+		}
+		member, err := h.repo.Queries.GetEffectiveProjectMember(
+			ctx,
+			db.GetEffectiveProjectMemberParams{
+				ProjectID: item.ProjectID, UserID: user.ID,
+			},
+		)
+		if err != nil {
+			http.Error(
+				w,
+				"Cannot check project permission",
+				http.StatusInternalServerError,
+			)
+			return
+		}
+		view.Items[i].CanCancel = auth.CanDeploy(
+			auth.WithProjectRole(ctx, member.Role),
+		)
+		permissions[item.ProjectID] = view.Items[i].CanCancel
+	}
 	appendOnly := isFragmentRequest(r) &&
 		r.Header.Get("HX-Target") != "deployments-content"
 	if isFragmentRequest(r) {
@@ -1140,6 +1178,7 @@ func (h *DeploymentHandler) deploymentHistoryResults(
 				ReleaseID:        row.ReleaseID,
 				EnvironmentID:    row.EnvironmentID,
 				Status:           row.Status,
+				WindowOpensAt:    row.WindowOpensAt,
 				StartedAt:        row.StartedAt,
 				FinishedAt:       row.FinishedAt,
 				CreatedAt:        row.CreatedAt,
@@ -1394,4 +1433,46 @@ func localDayStart(year int, month time.Month, day int) (time.Time, bool) {
 		start = prev
 	}
 	return start, true
+}
+
+func RunNowError(w http.ResponseWriter, r *http.Request, err error) {
+	switch {
+	case errors.Is(err, repository.ErrDeploymentQueueConflict):
+		auth.RenderRequestError(
+			w,
+			r,
+			http.StatusConflict,
+			"Deployment is not waiting for a window",
+		)
+	case errors.Is(err, sql.ErrNoRows):
+		auth.RenderRequestError(
+			w,
+			r,
+			http.StatusNotFound,
+			"Deployment not found",
+		)
+	default:
+		auth.RenderRequestError(
+			w,
+			r,
+			http.StatusInternalServerError,
+			"Cannot override deployment window",
+		)
+	}
+}
+
+func (h *DeploymentHandler) RunNow(w http.ResponseWriter, r *http.Request) {
+	d, ok := h.deploymentFromRequest(w, r)
+	if !ok {
+		return
+	}
+	status := http.StatusSeeOther
+	if isFragmentRequest(r) {
+		status = http.StatusOK
+	}
+	if err := h.repo.RunDeploymentNow(r.Context(), d.ID, audit.WindowOverride(r, status)); err != nil {
+		RunNowError(w, r, err)
+		return
+	}
+	navigateProjectPage(w, r, fmt.Sprintf("/deployments/%d", d.ID), false)
 }

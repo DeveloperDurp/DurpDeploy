@@ -29,6 +29,8 @@ func promotedMoreTab(base, active string, canWrite bool) (string, string, bool) 
 		return base + "/argocd", "ArgoCD", true
 	case "runbooks":
 		return base + "/runbooks", "Runbooks", true
+	case "deployment-windows":
+		return base + "/deployment-windows", "Deployment windows", true
 	case "schedules":
 		return base + "/schedules", "Schedules", canWrite
 	case "notifications":
@@ -137,6 +139,9 @@ templ ProjectSubNav(projectID int64, active string, releaseQuery string) {
 					}
 					if active != "runbooks" {
 						@projectSubNavMoreItem(base+"/runbooks", "Runbooks", false)
+					}
+					if active != "deployment-windows" {
+						@projectSubNavMoreItem(base+"/deployment-windows", "Deployment windows", false)
 					}
 					if canWrite && active != "schedules" {
 						@projectSubNavMoreItem(base+"/schedules", "Schedules", false)

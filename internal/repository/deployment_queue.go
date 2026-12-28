@@ -91,6 +91,9 @@ func (r *Repository) WithDeploymentTx(
 func advanceEnvironmentQueue(
 	ctx context.Context, q *db.Queries, environmentID int64,
 ) error {
+	if err := refreshWindowHolds(ctx, q, environmentID); err != nil {
+		return err
+	}
 	if err := q.ReleaseCompletedStepRetrySlots(ctx, environmentID); err != nil {
 		return err
 	}
@@ -210,7 +213,7 @@ func (r *Repository) StartLocalDeployment(
 	id int64,
 ) (bool, error) {
 	var started bool
-	err := r.WithDeploymentTx(
+	err := r.withWindowDecisionTx(
 		ctx,
 		id,
 		func(ctx context.Context, q *db.Queries) error {
