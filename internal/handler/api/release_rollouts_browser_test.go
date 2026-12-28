@@ -60,7 +60,7 @@ func TestReleaseRolloutBrowserE2E(t *testing.T) {
 		b.navigateBackTest(t, project)
 		b.wait(t, fmt.Sprintf(
 			`document.querySelector('#project-detail .page-header [data-promote-release-button]')?.innerText === %q`,
-			"Promote to "+env,
+			"Deploy to "+env,
 		))
 		if i == 1 {
 			b.wait(
@@ -295,7 +295,7 @@ func TestReleaseRolloutBrowserE2E(t *testing.T) {
 	b.navigateBackTest(t, project)
 	b.wait(
 		t,
-		`document.querySelector('[data-promotion-release]')?.innerText.includes('2.0.1') && document.querySelector('[data-promote-release-button]')?.innerText === 'Promote to Dev' &&
+		`document.querySelector('[data-promotion-release]')?.innerText.includes('2.0.1') && document.querySelector('[data-promote-release-button]')?.innerText === 'Deploy to Dev' &&
 			document.querySelector('[data-active-rollout]')?.pathname === `+original,
 	)
 	b.screenshot(t, "09-project-releases")
@@ -318,7 +318,7 @@ func TestReleaseRolloutBrowserE2E(t *testing.T) {
 	selectRelease(rel.ID)
 	b.wait(
 		t,
-		`document.querySelector('[data-promotion-release]')?.innerText.includes('2.0.0') && document.querySelector('[data-promote-release-button]')?.innerText === 'Promote to Production'`,
+		`document.querySelector('[data-promotion-release]')?.innerText.includes('2.0.0') && document.querySelector('[data-promote-release-button]')?.innerText === 'Deploy to Production'`,
 	)
 	require.Equal(t, "false", string(b.evaluate(
 		t,

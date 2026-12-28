@@ -1944,7 +1944,7 @@ For a project with a lifecycle, `environments` follows lifecycle stage order.
 The `default_environment_id` field identifies the first eligible stage that has no successful deployment of that release.
 Failed, cancelled, running, single-step retry, and check-mode deployments do not advance `default_environment_id`.
 If the project has no lifecycle or every stage already has this release, `default_environment_id` is `null`.
-The web deployment form and the project **Promote to** button use the same target.
+The web deployment form and the project **Deploy to** button use the same target.
 The project hides the button while that environment has an active deployment.
 The button starts one deployment and leaves existing rollouts unchanged.
 For scripts, send `release_id` and the default target as `environment_id` to `POST /api/v1/projects/{id}/deployments`.

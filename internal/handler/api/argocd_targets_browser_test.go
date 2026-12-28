@@ -67,7 +67,7 @@ func TestArgoEnvironmentPromotionBrowserE2E(t *testing.T) {
 			submit = "[data-promote-release-button]"
 			browser.wait(t, fmt.Sprintf(
 				`document.querySelector(%q)?.innerText === %q`,
-				submit, "Promote to "+stage.environment.Name,
+				submit, "Deploy to "+stage.environment.Name,
 			))
 		}
 		clickArgoDeployBrowser(t, browser, submit)

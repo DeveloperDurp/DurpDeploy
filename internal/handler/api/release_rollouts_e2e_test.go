@@ -434,7 +434,7 @@ func TestReleaseRolloutAPIWebE2E(t *testing.T) {
 			t.Helper()
 			return rf.web(t, "GET", path, nil, 200)
 		}
-		require.Contains(t, page(project), "Promote to Staging")
+		require.Contains(t, page(project), "Deploy to Staging")
 		require.Contains(t, page(web), "data-release-rollout")
 		picker := fmt.Sprintf(
 			"/projects/%d/rollouts?release_id=", rf.project.ID,
@@ -504,7 +504,7 @@ func TestReleaseRolloutAPIWebE2E(t *testing.T) {
 		require.Equal(t, paused.Promotion(), next.Promotion)
 		require.Equal(t, rf.prodEnvID, next.Promotion.EnvironmentID)
 		// A normal deployment does not resume or modify the paused rollout.
-		require.Contains(t, page(project), "Promote to Production")
+		require.Contains(t, page(project), "Deploy to Production")
 		require.Equal(t, rf.prodEnvID, next.DefaultID)
 		single := deployReleaseForProject(
 			t, rf.artifactE2E, rf.project.ID, manual.ID, next.DefaultID,
@@ -512,13 +512,13 @@ func TestReleaseRolloutAPIWebE2E(t *testing.T) {
 		require.Equal(t, "pending_approval", single.Status)
 		require.Len(t, list(), 2)
 		require.Equal(t, paused, rf.getRollout(t, started.Rollout.ID))
-		require.NotContains(t, page(project), "Promote to Production")
+		require.NotContains(t, page(project), "Deploy to Production")
 
 		// Removing the lifecycle leaves the frozen rollout available.
 		set["lifecycle_id"] = 0
 		rf.api(t, "PUT", rf.base(), set, 200)
 		require.Contains(t, page(web), `href="`+project+`"`)
-		require.NotContains(t, page(project), "Promote to Production")
+		require.NotContains(t, page(project), "Deploy to Production")
 		detail := fmt.Sprintf(
 			"/projects/%d/rollouts/%d", rf.project.ID, started.Rollout.ID,
 		)
@@ -1137,7 +1137,7 @@ func TestReleaseRolloutAPIWebE2E(t *testing.T) {
 				),
 				200,
 			),
-			"Promote to "+rf.environment.Name,
+			"Deploy to "+rf.environment.Name,
 		)
 		pin, err := rf.h.repo.Queries.GetReleaseArtifact(
 			t.Context(), relBash.ID,

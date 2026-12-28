@@ -170,7 +170,7 @@ templ LifecyclePanelSection(project db.Project, panel LifecyclePanel) {
 		} else if panel.Lifecycle.ID != 0 {
 			<div class="text-sm text-base-content/80 mb-3 break-words">{ panel.Lifecycle.Name }</div>
 			if panel.Promotion.Environment.ID != 0 {
-				<p class="text-sm mb-4 text-base-content/90 break-words">Promote deploys to { panel.Promotion.Environment.Name } only. Deploy lets you choose an environment. Rollouts track a release across environments.</p>
+				<p class="text-sm mb-4 text-base-content/90 break-words">Deploy to { panel.Promotion.Environment.Name } targets that environment only. Deploy… lets you choose an environment. Rollouts track a release across environments.</p>
 			}
 		}
 		if len(panel.ArgoTargets) > 0 {

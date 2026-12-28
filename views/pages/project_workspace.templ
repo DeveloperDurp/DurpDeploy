@@ -113,12 +113,12 @@ templ ProjectPromotion(project db.Project, panel LifecyclePanel) {
 			<input type="hidden" name="environment_id" value={ strconv.FormatInt(target.Environment.ID, 10) }/>
 			if len(panel.ArgoTargets) > 0 {
 				<input type="hidden" name="operation" value="argocd"/>
-				<button type="submit" class="btn btn-secondary btn-sm" data-promote-release-button>Promote to { target.Environment.Name }</button>
+				<button type="submit" class="btn btn-secondary btn-sm" data-promote-release-button>Deploy to { target.Environment.Name }</button>
 			} else {
-				<button type="button" class="btn btn-secondary btn-sm" x-on:click="$refs.promoteModal.showModal()" data-promote-release-button>Promote to { target.Environment.Name }</button>
+				<button type="button" class="btn btn-secondary btn-sm" x-on:click="$refs.promoteModal.showModal()" data-promote-release-button>Deploy to { target.Environment.Name }</button>
 				<dialog x-ref="promoteModal" class="modal" aria-labelledby="promote-release-title" aria-describedby="promote-release-help">
 					<div class="modal-box bg-base-200 space-y-4">
-						<h2 id="promote-release-title" class="text-lg font-bold break-words">Promote { release.Version } to { target.Environment.Name }</h2>
+						<h2 id="promote-release-title" class="text-lg font-bold break-words">Deploy { release.Version } to { target.Environment.Name }</h2>
 						<p id="promote-release-help" class="text-sm">This deploys to { target.Environment.Name } only. For a tracked sequence, <a class="link link-primary" href={ fmt.Sprintf("/projects/%d/rollouts?release_id=%d", project.ID, release.ID) }>start a rollout</a>.</p>
 						if target.State.RequiresApproval {
 							<p class="text-sm">An administrator must approve this deployment.</p>
@@ -129,7 +129,7 @@ templ ProjectPromotion(project db.Project, panel LifecyclePanel) {
 						</label>
 						<div class="modal-action">
 							<button type="button" class="btn btn-ghost btn-sm" autofocus x-on:click="$refs.promoteModal.close()">Cancel</button>
-							<button type="submit" class="btn btn-primary btn-sm" data-confirm-promote>Promote to { target.Environment.Name }</button>
+							<button type="submit" class="btn btn-primary btn-sm" data-confirm-promote>Deploy to { target.Environment.Name }</button>
 						</div>
 					</div>
 					<button type="button" aria-label="Close" class="modal-backdrop" x-on:click="$refs.promoteModal.close()"></button>
