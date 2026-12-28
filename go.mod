@@ -3,7 +3,7 @@ module durpdeploy
 go 1.26.12
 
 require (
-	github.com/DeveloperDurp/durpdeploy-agent v0.1.2-0.20261218000256-f98b633920dd
+	github.com/DeveloperDurp/durpdeploy-agent v0.1.2-0.20261227235157-3d5485483597
 	github.com/a-h/templ v0.3.1118
 	github.com/containerd/errdefs v1.0.0
 	github.com/coreos/go-oidc/v3 v3.22.0
@@ -25,7 +25,6 @@ require (
 	github.com/testcontainers/testcontainers-go v0.45.0
 	github.com/testcontainers/testcontainers-go/modules/postgres v0.45.0
 	go.yaml.in/yaml/v3 v3.0.6
-	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/crypto v0.62.0
 	golang.org/x/mod v0.44.0
 	golang.org/x/net v0.65.0
