@@ -3,7 +3,7 @@ module durpdeploy
 go 1.26.12
 
 require (
-	github.com/DeveloperDurp/durpdeploy-agent v0.1.2-0.20261228160945-e3b3577abcac
+	github.com/DeveloperDurp/durpdeploy-agent v0.1.2-0.20261228183224-1ef380c12e4f
 	github.com/a-h/templ v0.3.1118
 	github.com/containerd/errdefs v1.0.0
 	github.com/coreos/go-oidc/v3 v3.22.0
