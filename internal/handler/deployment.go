@@ -1028,15 +1028,8 @@ func (h *DeploymentHandler) listDeployments(
 		return
 	}
 
-	items, total, err := h.deploymentHistoryResults(r, user, isAdmin, f, query)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
 	view := pages.DeploymentsView{
 		Query:         query,
-		Items:         items,
-		Total:         total,
 		Limit:         f.Limit,
 		Offset:        f.Offset,
 		ProjectID:     projectID,
@@ -1048,6 +1041,22 @@ func (h *DeploymentHandler) listDeployments(
 		FilterTo:      f.ToUnix,
 	}
 	ctx := r.Context()
+	if projectID > 0 {
+		params, parseErr := ExecutionHistoryParams(q, query, f)
+		if parseErr != nil {
+			http.Error(w, parseErr.Error(), http.StatusBadRequest)
+			return
+		}
+		err = h.projectExecutionHistory(ctx, params, &view)
+	} else {
+		view.Items, view.Total, err = h.deploymentHistoryResults(
+			r, user, isAdmin, f, query,
+		)
+	}
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
 	if projectID == 0 {
 		if isAdmin == 1 {
 			view.Projects, err = h.repo.Queries.ListProjects(ctx)
@@ -1062,10 +1071,6 @@ func (h *DeploymentHandler) listDeployments(
 			return
 		}
 		assignProjectIDs(view.Items, view.Projects)
-	} else {
-		for i := range view.Items {
-			view.Items[i].ProjectID = projectID
-		}
 	}
 	appendOnly := isFragmentRequest(r) &&
 		r.Header.Get("HX-Target") != "deployments-content"
@@ -1078,6 +1083,8 @@ func (h *DeploymentHandler) listDeployments(
 	}
 	if isAdmin == 1 {
 		view.Envs, err = h.repo.Queries.ListEnvironments(ctx)
+	} else if projectID > 0 {
+		view.Envs, err = h.repo.Queries.ListProjectExecutionEnvironments(ctx, projectID)
 	} else {
 		view.Envs, err = h.repo.Queries.ListDeploymentEnvironmentsForUser(
 			ctx,

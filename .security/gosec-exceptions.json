@@ -489,7 +489,7 @@
     "rule": "G710",
     "file": "internal/handler/deployment.go",
     "line": "100",
-    "source_sha256": "2b44bb8d3ba3231deec39509a3d30857c3b2a6a6d99bf1fc9737d8cecd2ce064",
+    "source_sha256": "d71412b2780af7dd7aa3726891c6d6ee5ab834d0b90821549355f2dd5bba6387",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "The redirect uses the fixed project Deploy path with numeric project, release, and environment IDs. It query-escapes the optional plan ID. The only other query value is a fixed review flag. TestArgoOnboardingDeploymentAPIWebE2E checks the shared flow."

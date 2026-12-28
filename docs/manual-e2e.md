@@ -1634,6 +1634,25 @@ Open a run with verification output from a filtered result.
 Select View verification output and confirm that Deployment messages opens.
 Select Back once and confirm that the original filter remains applied.
 
+### Project execution history
+
+Open **Deployments** in a project with a deployment and a runbook execution.
+Confirm that the newest entry appears first.
+Check the type badge, version, environment, status, and date on each card.
+Select **Runbooks** in **Type**.
+Search for a runbook name.
+Open the result.
+Confirm that the execution details and logs match the selected runbook.
+
+Select **Deployments** in **Type** after you return to the list.
+Clear the search field.
+Confirm that only deployments appear.
+Select **Clear**.
+Confirm that **All** shows both types.
+If more results exist, select **Load more**.
+Check for duplicate entries with the same type and ID.
+Repeat the checks at phone width.
+
 ## Swagger request target
 
 Open API documentation from the account menu.

@@ -1518,6 +1518,10 @@ func newRouter(
 
 			par.Post("/projects/{id}/deployments", apiDepH.CreateDeployment)
 			par.Get("/projects/{id}/deployments", apiDepH.ListDeployments)
+			par.Get(
+				"/projects/{id}/execution-history",
+				apiDepH.ExecutionHistory,
+			)
 			apiRolloutH := api.NewRolloutHandler(repo, rnr)
 			par.Post("/projects/{id}/rollouts", apiRolloutH.CreateRollout)
 			par.Get("/projects/{id}/rollouts", apiRolloutH.ListRollouts)

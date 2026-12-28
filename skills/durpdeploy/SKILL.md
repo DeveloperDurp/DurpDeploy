@@ -262,6 +262,24 @@ Limit scripts to 65,536 UTF-8 bytes and encoded bodies to 524,288 bytes.
 A smaller configured JSON ceiling still applies.
 Read at most 100 complete warnings and check the explicit `truncated` flag.
 
+## Project execution history
+
+Use `GET /api/v1/projects/{id}/execution-history` to list deployments and runbook executions together, newest first.
+Set `type` to `all` (default), `deployment`, or `runbook`.
+Combine `q`, `env_id`, `status`, `from`, and `to` to filter results.
+Use inclusive Unix seconds for both dates.
+Use `q=%2342` to find public ID 42 in either type.
+A deployment and a runbook execution can have the same ID.
+
+Read `items`, `total`, `limit`, `offset`, and `snapshot_id`.
+If the response includes `next_cursor`, send it as `cursor` with the same filters and `snapshot_id`.
+Omit `offset` when you use a cursor.
+This excludes newer runs and continues after the last result if execution statuses change.
+Refresh the first page to see new matches above that result.
+For `kind=deployment`, use `id` with `GET /api/v1/deployments/{id}`.
+For `kind=runbook`, use `id` with `GET /api/v1/projects/{project_id}/runbook-executions/{id}`.
+Execute-only tokens cannot read combined history.
+
 ## Execute-only API tokens
 
 Use an execute-only token (`scope: "execute"`) when an agent only needs to run reviewed runbooks or existing project releases.

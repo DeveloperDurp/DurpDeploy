@@ -410,55 +410,15 @@ func (h *DeploymentHandler) ListDeployments(
 		return
 	}
 
-	var fEnvID sql.NullInt64
-	if v := r.URL.Query().Get("env_id"); v != "" {
-		envID, err := strconv.ParseInt(v, 10, 64)
-		if err != nil || envID <= 0 {
-			RespondError(
-				w,
-				http.StatusBadRequest,
-				"env_id must be a positive integer",
-			)
-			return
-		}
-		fEnvID = sql.NullInt64{Int64: envID, Valid: true}
-	}
-
-	var fStatus sql.NullString
-	if v := r.URL.Query().Get("status"); v != "" {
-		fStatus = sql.NullString{String: v, Valid: true}
-	}
-
-	var fFromUnix, fToUnix sql.NullInt64
-	if v := r.URL.Query().Get("from"); v != "" {
-		n, err := strconv.ParseInt(v, 10, 64)
-		if err != nil {
-			RespondError(
-				w,
-				http.StatusBadRequest,
-				"from must be a unix timestamp",
-			)
-			return
-		}
-		fFromUnix = sql.NullInt64{Int64: n, Valid: true}
-	}
-	if v := r.URL.Query().Get("to"); v != "" {
-		n, err := strconv.ParseInt(v, 10, 64)
-		if err != nil {
-			RespondError(
-				w,
-				http.StatusBadRequest,
-				"to must be a unix timestamp",
-			)
-			return
-		}
-		fToUnix = sql.NullInt64{Int64: n, Valid: true}
+	f, ok := parseDeploymentFilters(w, r)
+	if !ok {
+		return
 	}
 
 	if auth.IsExecuteToken(r.Context()) {
 		h.listExecuteTokenDeployments(
 			w, r, user, isAdmin, handler.ListSearchPattern(query),
-			fProjectID, fEnvID, fStatus, fFromUnix, fToUnix, limit, offset,
+			fProjectID, f.EnvID, f.Status, f.FromUnix, f.ToUnix, limit, offset,
 		)
 		return
 	}
@@ -471,10 +431,10 @@ func (h *DeploymentHandler) ListDeployments(
 			UserID:     user.ID,
 			IsAdmin:    isAdmin,
 			FProjectID: fProjectID,
-			FEnvID:     fEnvID,
-			FStatus:    fStatus,
-			FFromUnix:  fFromUnix,
-			FToUnix:    fToUnix,
+			FEnvID:     f.EnvID,
+			FStatus:    f.Status,
+			FFromUnix:  f.FromUnix,
+			FToUnix:    f.ToUnix,
 			PageOffset: offset,
 			PageLimit:  limit,
 		},
@@ -494,6 +454,47 @@ func (h *DeploymentHandler) ListDeployments(
 		Limit:  limit,
 		Offset: offset,
 	})
+}
+
+func parseDeploymentFilters(
+	w http.ResponseWriter,
+	r *http.Request,
+) (handler.DeploymentsFilter, bool) {
+	var f handler.DeploymentsFilter
+	q := r.URL.Query()
+	if v := q.Get("env_id"); v != "" {
+		envID, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || envID <= 0 {
+			RespondError(
+				w,
+				http.StatusBadRequest,
+				"env_id must be a positive integer",
+			)
+			return f, false
+		}
+		f.EnvID = sql.NullInt64{Int64: envID, Valid: true}
+	}
+	if v := q.Get("status"); v != "" {
+		f.Status = sql.NullString{String: v, Valid: true}
+	}
+	for _, bound := range []struct {
+		name string
+		dest *sql.NullInt64
+	}{{"from", &f.FromUnix}, {"to", &f.ToUnix}} {
+		if v := q.Get(bound.name); v != "" {
+			n, err := strconv.ParseInt(v, 10, 64)
+			if err != nil {
+				RespondError(
+					w,
+					http.StatusBadRequest,
+					bound.name+" must be a unix timestamp",
+				)
+				return f, false
+			}
+			*bound.dest = sql.NullInt64{Int64: n, Valid: true}
+		}
+	}
+	return f, true
 }
 
 func (h *DeploymentHandler) listExecuteTokenDeployments(

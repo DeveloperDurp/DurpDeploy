@@ -10409,6 +10409,146 @@
         ]
       }
     },
+    "/projects/{id}/execution-history": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "deployments"
+        ],
+        "summary": "List project deployments and runbook executions, newest first.",
+        "operationId": "listExecutionHistory",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "ID",
+            "description": "The resource ID.",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "name": "type",
+            "in": "query",
+            "enum": [
+              "all",
+              "deployment",
+              "runbook"
+            ],
+            "default": "all"
+          },
+          {
+            "type": "string",
+            "x-go-name": "Q",
+            "description": "Search project, environment, release, runbook, or note. Use #ID for an exact public ID.",
+            "name": "q",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "EnvID",
+            "name": "env_id",
+            "in": "query"
+          },
+          {
+            "type": "string",
+            "x-go-name": "Status",
+            "name": "status",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "From",
+            "name": "from",
+            "in": "query",
+            "description": "Inclusive bound in Unix seconds."
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "To",
+            "name": "to",
+            "in": "query",
+            "description": "Inclusive bound in Unix seconds."
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "Limit",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "Offset",
+            "name": "offset",
+            "in": "query"
+          },
+          {
+            "type": "string",
+            "name": "cursor",
+            "in": "query",
+            "description": "Continue after the last row with next_cursor and snapshot_id. Omit offset."
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "name": "snapshot_id",
+            "in": "query",
+            "description": "Reuse the first page value to exclude newer runs."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Project execution history. Use kind and id together to identify an execution.",
+            "schema": {
+              "$ref": "#/definitions/ExecutionHistoryPage"
+            }
+          },
+          "400": {
+            "description": "Bad request error response.",
+            "schema": {
+              "$ref": "#/definitions/BadRequestError"
+            }
+          },
+          "401": {
+            "description": "Unauthorized error response.",
+            "schema": {
+              "$ref": "#/definitions/UnauthorizedError"
+            }
+          },
+          "404": {
+            "description": "Not found error response.",
+            "schema": {
+              "$ref": "#/definitions/NotFoundError"
+            }
+          },
+          "500": {
+            "description": "Server error response.",
+            "schema": {
+              "$ref": "#/definitions/ServerError"
+            }
+          },
+          "403": {
+            "description": "Project access denied.",
+            "schema": {
+              "$ref": "#/definitions/ForbiddenError"
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/projects/{id}/deployments": {
       "get": {
         "produces": [
@@ -22132,6 +22272,76 @@
       },
       "x-go-name": "swaggerErrorResponse",
       "x-go-package": "durpdeploy/internal/handler/api"
+    },
+    "ExecutionHistoryItem": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "deployment",
+            "runbook"
+          ]
+        },
+        "id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "environment_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "environment_name": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "created_at": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "note": {
+          "type": "string"
+        }
+      }
+    },
+    "ExecutionHistoryPage": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ExecutionHistoryItem"
+          }
+        },
+        "total": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "limit": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "offset": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "next_cursor": {
+          "type": "string",
+          "description": "Present when more matches follow the last result."
+        },
+        "snapshot_id": {
+          "type": "integer",
+          "format": "int64"
+        }
+      }
     },
     "ExecutionLimits": {
       "description": "For example: DURPDEPLOY_LIMITS_EXECUTION_MAX_RETRIES.",

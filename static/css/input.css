@@ -849,7 +849,7 @@ html:has(#home-deployments)::view-transition-group(*) {
     .deployment-fields > div { display: flex; flex-wrap: wrap; gap: 0 .35rem; align-items: baseline; }
     .deployment-fields dt { margin-bottom: 0; }
   }
-  .deployments-compact #deployments-tbody > [data-deployment-id] + [data-deployment-id] { margin-block-start: .25rem; margin-block-end: 0; }
+  .deployments-compact #deployments-tbody > div + div { margin-block-start: .25rem; margin-block-end: 0; }
   .deployments-compact [data-resource-card] { padding: .75rem 1rem; border-radius: .25rem; }
   .deployments-compact [data-resource-card] > div:first-child { margin-bottom: .35rem; }
   .deployments-compact [data-resource-card] h2 { font-size: .875rem; }

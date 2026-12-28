@@ -132,6 +132,7 @@ case ${1:?usage: ci_test_shard.sh SUITE} in
       'TestConfigured(LogsAPIWeb|PendingLogsAPI)E2E'
       'TestEnvironmentQueue.*E2E'
       'TestDeploymentStepRetryAPIWebE2E'
+      'TestProjectExecutionHistoryAPIWebE2E'
     )
     selected=$(IFS='|'; printf '%s' "${docker_tests[*]}")
     DURPDEPLOY_CONTAINER_RUNTIME=docker \
@@ -182,7 +183,7 @@ case ${1:?usage: ci_test_shard.sh SUITE} in
     api_checks=(
       '^TestSwaggerTokensBrowserE2E$'
       '^TestStaticAssetsBrowserE2E$'
-      '^Test(DeploymentMobile|DeploymentListMobile|ResourceListMobile|ProjectSubNavRoles|HomeMobile|HomeRunningPoll|HomeChartTimer|MainPagePattern)BrowserE2E$'
+      '^Test(DeploymentMobile|DeploymentListMobile|ProjectExecutionHistory|ResourceListMobile|ProjectSubNavRoles|HomeMobile|HomeRunningPoll|HomeChartTimer|MainPagePattern)BrowserE2E$'
     )
     ;;
   browser-settings)
