@@ -87,11 +87,34 @@ Include existing steps that you want to keep.
 A matching name keeps its step ID. A rename appears as a removal and an addition.
 If an existing name matches multiple steps, resolve the duplicate names before importing.
 The preview lists added, modified, removed, and reordered steps.
-Confirm any replacement or removal explicitly when you apply the preview.
+When you import a preview directly, confirm any replacement or removal.
 Web edits remain available. The source status reports drift when project steps differ from the applied Git commit.
 The next preview shows a unified diff of how Git would change each step.
 
-Pass the import's `steps_revision` when you create a release.
+### Create a release from Git
+
+For projects with Git steps and no Git ArgoCD workloads, **Create Release** checks the configured branch immediately.
+The API performs the same check when you send only `version`.
+The server updates project steps and saves the same steps, scripts, and Ansible files in the release.
+If release creation fails, the project keeps its previous steps.
+The release records the repository URL and commit SHA unless you supply different source details.
+
+If the update removes steps or replaces manual edits, review the pending revision on **New Release**.
+If the commit has not changed, release creation still stages a preview of the manual edits.
+If the first import changes the existing step order, approve the preview before creating the release.
+If the Git source changes during release creation, review the new source and retry.
+Select the approval and confirmation boxes as applicable.
+If Git cannot supply valid steps, correct the problem before you retry.
+A release does not approve runbooks or schedules.
+If the last check found only runbooks, release creation uses local deployment steps without contacting Git.
+On upgrade, the server rechecks failed Git previews that could contain unvalidated deployment steps.
+If Git is unavailable, restore access before you retry these releases.
+The upgrade keeps approved runbooks and saved releases.
+For Git ArgoCD workloads, use the [approval procedure](argocd.md#connect-and-approve-a-git-revision).
+
+To select a reviewed preview through the API, pass `git_preview_token` when you create the release.
+If the preview requires confirmation, set `confirm_git_replacement` to `true`.
+To use an earlier import without another branch check, pass its `steps_revision`.
 A competing edit or import that changes the captured steps causes a conflict.
 Use the existing release provenance fields for the Git URL, full SHA, and CI run URL.
 DurpDeploy records caller-supplied provenance.

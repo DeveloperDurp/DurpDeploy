@@ -18,6 +18,7 @@ import (
 )
 
 type ReleaseGitHooks struct {
+	Check       ReleaseGitCheck
 	ReviewPanel func(
 		ctx context.Context,
 		projectID int64,
@@ -25,13 +26,7 @@ type ReleaseGitHooks struct {
 		submittedToken string,
 		approveChecked, confirmChecked bool,
 	) templ.Component
-	ApplyImport func(
-		ctx context.Context,
-		q *db.Queries,
-		projectID int64,
-		previewToken string,
-		confirmReplacement bool,
-	) (string, error)
+	ApplyImport ApplyReleaseGit
 }
 
 type ReleaseHandler struct {

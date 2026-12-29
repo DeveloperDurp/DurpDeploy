@@ -1273,14 +1273,24 @@ Read `docs/git-steps.md` for the versioned manifest and approval workflow.
 
 5. **Release** (snapshot of current steps + variables)
    `POST /api/v1/projects/$PID/releases` `{"version":"1.2.0"}` → `id`.
-   To approve and import a pending Git preview atomically with the release, pass `git_preview_token` using the `preview_token` from `GET /api/v1/projects/$PID/steps/git-preview`.
+   For Git steps without Git ArgoCD workloads, a version-only request checks the configured branch immediately.
+   Creation updates the project steps and saves the same files and Git commit in the release.
+   A failed release leaves project steps unchanged.
+   If Git fails or the update needs confirmation, creation returns `409`.
+   Check `GET /api/v1/projects/$PID/steps/git-source` for errors.
+   Manual edits require review even when the branch commit has not changed.
+   If the first import reorders existing steps, pass the reviewed preview token.
+   Review manual edits and step removals at `GET /api/v1/projects/$PID/steps/git-preview`.
+   To import a reviewed preview with the release, pass its `preview_token` as `git_preview_token`.
+   To use the current project steps without a branch check, pass the imported `steps_revision`.
    Set `confirm_git_replacement: true` when the preview sets `requires_confirmation: true`.
    Do not combine `git_preview_token` with `steps_revision`.
    Optionally supply `repository_url`, `commit_sha`, `artifact_ref`, and `ci_run_url` as top-level JSON fields.
    Set `default_repository_url` in `POST /api/v1/projects` or `PUT /api/v1/projects/$PID`.
    Omit the field on update to preserve the current default.
    Send an empty string to clear the project default.
-   Omit `repository_url` or send an empty string to use the project default for a new release.
+   Git steps supply the repository URL and commit SHA unless you specify different source details.
+   Otherwise, omit `repository_url` or send an empty string to use the project default.
    Supply a repository URL to override the default for one release.
    A default rejected by the current credential rules is hidden on project reads.
    Replace an invalid default or supply a valid repository URL before creating a release.

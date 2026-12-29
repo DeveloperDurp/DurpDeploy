@@ -62,7 +62,7 @@ func TestFetchGitCandidateFailsClosedAndClearsPendingOnBadSnapshot(
 		PendingSteps:          row.PendingSteps,
 		PendingArgocdSnapshot: row.PendingArgocdSnapshot,
 	}
-	if err := h.fetchGitCandidate(t.Context(), row, &result); err == nil {
+	if err := h.fetchGitCandidate(t.Context(), row, &result, false); err == nil {
 		t.Fatal("expected error on unreadable AppliedArgocdSnapshot")
 	}
 	if called {

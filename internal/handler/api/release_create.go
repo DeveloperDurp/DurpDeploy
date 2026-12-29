@@ -14,7 +14,7 @@ import (
 // swagger:route POST /projects/{id}/releases releases createRelease
 //
 // Create a release snapshot for a project.
-// If repository_url is empty or omitted, snapshot the project's default URL.
+// For Git steps without Git ArgoCD workloads, creation checks the branch and updates project steps atomically with the release. A failed check or required confirmation returns 409.
 //
 //	Consumes:
 //	- application/json
@@ -90,13 +90,12 @@ func (h *ReleaseHandler) CreateRelease(w http.ResponseWriter, r *http.Request) {
 	if !ok || replayCreation(w, r, h.repo, request) {
 		return
 	}
-	var gitImport *handler.ReleaseGitImport
-	if body.GitPreviewToken != "" {
-		gitImport = &handler.ReleaseGitImport{
-			PreviewToken:       body.GitPreviewToken,
-			ConfirmReplacement: body.ConfirmGitReplacement,
-			Apply:              NewStepHandler(h.repo).ApplyGitImportInTx,
-		}
+	steps := NewStepHandler(h.repo)
+	gitImport := &handler.ReleaseGitImport{
+		PreviewToken:       body.GitPreviewToken,
+		ConfirmReplacement: body.ConfirmGitReplacement,
+		Check:              steps.CheckReleaseGit,
+		Apply:              steps.ApplyGitImportInTx,
 	}
 	release, err := handler.CreateReleaseWithGitImport(
 		r.Context(), h.repo, projectID, body.Version, body.Source, request,
@@ -136,7 +135,7 @@ func (h *ReleaseHandler) CreateRelease(w http.ResponseWriter, r *http.Request) {
 	}
 
 	audit.SetReleaseProvenance(r, release)
-	if gitImport != nil && gitImport.AppliedSHA != "" {
+	if gitImport.AppliedSHA != "" {
 		audit.SetReleaseGitImport(
 			r,
 			gitImport.AppliedSHA,

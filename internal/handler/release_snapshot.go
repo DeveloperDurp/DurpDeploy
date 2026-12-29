@@ -90,7 +90,7 @@ type releaseSnapshotData struct {
 }
 
 type argoGitRevisionKey struct {
-	hasRow          bool
+	generation      string
 	appliedSHA      string
 	appliedStepsRev string
 	appliedRev      string
@@ -110,7 +110,7 @@ func readArgoGitRevisionKey(
 		return argoGitRevisionKey{}, err
 	}
 	return argoGitRevisionKey{
-		hasRow:          true,
+		generation:      row.Generation,
 		appliedSHA:      row.AppliedSha,
 		appliedStepsRev: row.AppliedStepsRevision,
 		appliedRev:      row.AppliedArgocdRevision,
@@ -412,7 +412,7 @@ func loadArgoGitReleaseSnapshotWithKey(
 		return nil, argoGitRevisionKey{}, err
 	}
 	key := argoGitRevisionKey{
-		hasRow:          true,
+		generation:      row.Generation,
 		appliedSHA:      row.AppliedSha,
 		appliedStepsRev: row.AppliedStepsRevision,
 		appliedRev:      row.AppliedArgocdRevision,

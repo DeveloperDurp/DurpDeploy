@@ -456,6 +456,7 @@ func newRouter(
 
 		rh := handler.NewReleaseHandler(repo, handler.ReleaseGitHooks{
 			ReviewPanel: gitStepH.ReleaseGitReviewPanel,
+			Check:       gitStepH.CheckReleaseGit,
 			ApplyImport: gitStepH.ApplyGitImportInTx,
 		}).SetRunner(rnr)
 

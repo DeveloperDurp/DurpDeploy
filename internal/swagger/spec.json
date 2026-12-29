@@ -12832,7 +12832,7 @@
         ]
       },
       "post": {
-        "description": "If repository_url is empty or omitted, snapshot the project's default URL.",
+        "description": "For Git steps without Git ArgoCD workloads, creation checks the branch and updates project steps atomically with the release. A failed check or required confirmation returns 409.",
         "consumes": [
           "application/json"
         ],
@@ -25510,7 +25510,7 @@
       "x-go-package": "durpdeploy/internal/repository"
     },
     "ReleaseRequest": {
-      "description": "An omitted or empty repository_url uses the project default.\nAn explicit URL overrides it.",
+      "description": "Git steps supply the repository URL and commit SHA by default. Other releases use the project default URL when available.\nAn explicit URL overrides it.",
       "type": "object",
       "title": "ReleaseRequest is the body for create release.",
       "properties": {

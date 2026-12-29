@@ -84,13 +84,14 @@ func (a *argoRestoreFixture) seed(t *testing.T, f *restoreFixture) {
 	a.projectID = api.project.ID
 	api.upstream, api.changePackage = a.packageURL, a.changePackage
 	setupArgoPackage(t, &api, a.upstream)
+	// The offline Git source tests credential recovery after release creation.
+	release := verificationRelease(t, &api, "package-recovery-1")
 	api.api(t, "PUT", api.base()+"/steps/git-source", map[string]any{
 		"repository_url": "https://git.example.invalid/team/argocd.git",
 		"branch":         "main",
 		"username":       "restore-git-user",
 		"password":       "restore-git-token",
 	}, 204)
-	release := verificationRelease(t, &api, "package-recovery-1")
 	plan := prepareArgoPackage(t, &api, release.ID)
 	var deployment db.Deployment
 	decodeStepLogTest(t, api.api(t, "POST", api.base()+"/argocd/sync",

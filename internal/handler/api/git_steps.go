@@ -20,6 +20,7 @@ import (
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/gitsteps"
 	"durpdeploy/internal/handler"
+	"durpdeploy/internal/provenance"
 	"durpdeploy/internal/repository"
 	"durpdeploy/internal/stepdefinition"
 
@@ -213,19 +214,37 @@ func (h *StepHandler) ApplyGitImportInTx(
 	projectID int64,
 	previewToken string,
 	confirmReplacement bool,
-) (string, error) {
-	res, err := h.applyGitStepsInTx(ctx, q, projectID, gitStepsRequest{
-		PreviewToken:       previewToken,
-		ConfirmReplacement: confirmReplacement,
-	})
+	checked handler.ReleaseGitRevision,
+) (provenance.Source, bool, error) {
+	var res gitStepsResult
+	var err error
+	imported := true
+	if checked.SHA != "" {
+		res, imported, err = h.applyReleaseGitSteps(ctx, q, projectID, checked)
+	} else {
+		res, err = h.applyGitStepsInTx(ctx, q, projectID, gitStepsRequest{
+			PreviewToken:       previewToken,
+			ConfirmReplacement: confirmReplacement,
+		})
+	}
 	if err == nil {
-		return res.CommitSHA, nil
+		return provenance.Source{
+			RepositoryURL: res.RepositoryURL,
+			CommitSHA:     res.CommitSHA,
+		}, imported, nil
 	}
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
-		return "", handler.ErrReleaseGitImportNotFound
+		return provenance.Source{}, false, handler.ErrReleaseGitImportNotFound
+	case errors.Is(err, errConfirmStepImport) && checked.SHA != "":
+		return provenance.Source{}, false, releaseGitImportErr{
+			sentinel: handler.ErrReleaseGitImportConflict,
+			err: errors.New(
+				"review the pending Git revision before replacing manual edits, reordering local steps, or removing steps",
+			),
+		}
 	case errors.Is(err, errConfirmStepImport):
-		return "", releaseGitImportErr{
+		return provenance.Source{}, false, releaseGitImportErr{
 			sentinel: handler.ErrReleaseGitImportConflict,
 			err: errors.New(
 				"confirm_git_replacement is required for this preview",
@@ -238,12 +257,12 @@ func (h *StepHandler) ApplyGitImportInTx(
 		errors.Is(err, errGitArgoCandidateInvalid),
 		errors.Is(err, errGitArgoTargetBusy),
 		errors.Is(err, errArgoGitExternalApp):
-		return "", releaseGitImportErr{
+		return provenance.Source{}, false, releaseGitImportErr{
 			sentinel: handler.ErrReleaseGitImportConflict,
 			err:      err,
 		}
 	default:
-		return "", err
+		return provenance.Source{}, false, err
 	}
 }
 
@@ -300,6 +319,14 @@ func (h *StepHandler) applyGitStepsInTx(
 	if result.RequiresConfirmation && !input.ConfirmReplacement {
 		return gitStepsResult{}, errConfirmStepImport
 	}
+	return h.applyGitPlanInTx(ctx, q, row, plan)
+}
+
+func (h *StepHandler) applyGitPlanInTx(
+	ctx context.Context, q *db.Queries, row db.ProjectGitStep, plan gitStepPlan,
+) (gitStepsResult, error) {
+	projectID, result := row.ProjectID, plan.result
+	var err error
 	if plan.hasSteps {
 		if err := plan.apply(ctx, q, projectID); err != nil {
 			return gitStepsResult{}, err

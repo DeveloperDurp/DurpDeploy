@@ -74,18 +74,18 @@ func (h *ReleaseHandler) CreateRelease(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var gitImport *ReleaseGitImport
+	gitImport := &ReleaseGitImport{
+		Check: h.gitHooks.Check,
+		Apply: h.gitHooks.ApplyImport,
+	}
 	if state.ApproveGitRevision {
 		if gitPreviewToken == "" {
 			state.Error = "No pending Git revision is ready to approve. Refresh the Git preview and try again."
 			h.renderReleaseCreateForm(w, r, projectID, state)
 			return
 		}
-		gitImport = &ReleaseGitImport{
-			PreviewToken:       gitPreviewToken,
-			ConfirmReplacement: state.ConfirmGitReplacement,
-			Apply:              h.gitHooks.ApplyImport,
-		}
+		gitImport.PreviewToken = gitPreviewToken
+		gitImport.ConfirmReplacement = state.ConfirmGitReplacement
 	}
 
 	release, err := CreateReleaseWithGitImport(r.Context(), h.repo,
@@ -117,7 +117,7 @@ func (h *ReleaseHandler) CreateRelease(w http.ResponseWriter, r *http.Request) {
 	}
 
 	audit.SetReleaseProvenance(r, release)
-	if gitImport != nil && gitImport.AppliedSHA != "" {
+	if gitImport.AppliedSHA != "" {
 		audit.SetReleaseGitImport(
 			r,
 			gitImport.AppliedSHA,

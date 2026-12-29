@@ -22,17 +22,24 @@ var (
 	ErrReleaseGitImportConflict = errors.New("git import conflict")
 )
 
+type ReleaseGitRevision struct {
+	Generation string
+	SHA        string
+}
+
+type ReleaseGitCheck func(context.Context, int64) (ReleaseGitRevision, error)
+
+type ApplyReleaseGit func(
+	ctx context.Context, q *db.Queries, projectID int64,
+	previewToken string, confirmReplacement bool, checked ReleaseGitRevision,
+) (provenance.Source, bool, error)
+
 type ReleaseGitImport struct {
+	Check              ReleaseGitCheck
+	Apply              ApplyReleaseGit
 	PreviewToken       string
 	ConfirmReplacement bool
 	AppliedSHA         string
-	Apply              func(
-		ctx context.Context,
-		q *db.Queries,
-		projectID int64,
-		previewToken string,
-		confirmReplacement bool,
-	) (string, error)
 }
 
 func CreateReleaseSnapshot(
@@ -74,11 +81,21 @@ func CreateReleaseWithGitImport(
 	if err := source.ValidateWithScrubber(scrubber); err != nil {
 		return db.Release{}, err
 	}
-	importingGit := gitImport != nil && gitImport.PreviewToken != ""
 	var (
 		snapshot releaseSnapshotData
+		checked  ReleaseGitRevision
 		err      error
 	)
+	checkGit := gitImport != nil && gitImport.PreviewToken == "" &&
+		stepsRevision == "" && gitImport.Check != nil
+	if checkGit {
+		checked, err = gitImport.Check(ctx, projectID)
+		if err != nil {
+			return db.Release{}, err
+		}
+	}
+	importingGit := gitImport != nil &&
+		(gitImport.PreviewToken != "" || checked.SHA != "")
 	if !importingGit {
 		snapshot, err = buildReleaseSnapshot(
 			ctx,
@@ -117,18 +134,23 @@ func CreateReleaseWithGitImport(
 			return err
 		}
 		activeSnapshot := snapshot
+		var gitSource provenance.Source
 		if importingGit {
 			if gitImport.Apply == nil {
 				return ErrReleaseGitImportConflict
 			}
-			sha, err := gitImport.Apply(
-				ctx, queries, projectID,
-				gitImport.PreviewToken, gitImport.ConfirmReplacement,
+			var imported bool
+			var err error
+			gitSource, imported, err = gitImport.Apply(
+				ctx, queries, projectID, gitImport.PreviewToken,
+				gitImport.ConfirmReplacement, checked,
 			)
 			if err != nil {
 				return err
 			}
-			appliedSHA = sha
+			if imported {
+				appliedSHA = gitSource.CommitSHA
+			}
 			rebuilt, err := buildReleaseSnapshotInTx(
 				ctx, repo, queries, projectID, "",
 			)
@@ -144,6 +166,10 @@ func CreateReleaseWithGitImport(
 			if err != nil {
 				return err
 			}
+			// A local snapshot is valid only for the source we checked.
+			if checkGit && currentArgoKey.generation != checked.Generation {
+				return ErrReleaseGitImportConflict
+			}
 			if currentArgoKey != snapshot.argoGitVersion {
 				rebuilt, err := buildReleaseSnapshotInTx(
 					ctx, repo, queries, projectID, stepsRevision,
@@ -157,6 +183,15 @@ func CreateReleaseWithGitImport(
 		}
 		repositoryURL := source.RepositoryURL
 		commitSHA := source.CommitSHA
+		if activeSnapshot.argoGit == nil && gitSource.CommitSHA != "" &&
+			(repositoryURL == "" || repositoryURL == gitSource.RepositoryURL) &&
+			(commitSHA == "" || commitSHA == gitSource.CommitSHA) {
+			if err := gitSource.ValidateWithScrubber(scrubber); err != nil {
+				return ErrReleaseRepositoryDefault
+			}
+			repositoryURL = gitSource.RepositoryURL
+			commitSHA = gitSource.CommitSHA
+		}
 		if repositoryURL == "" {
 			project, err := queries.GetProject(ctx, projectID)
 			if err != nil {

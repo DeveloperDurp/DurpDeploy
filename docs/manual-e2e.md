@@ -2666,6 +2666,33 @@ To repeat the snapshot check, deploy the same release again.
 To repeat periodic checks, commit a change on the retained Git branch.
 Select **Check Git Now** or wait for the new commit to appear in the source status. Then review the preview.
 
+### Create a release after a Git update
+
+Use a test project with approved Git steps and no Git ArgoCD workloads.
+Change a script or add a file to an Ansible project directory.
+Push the commit to the configured branch.
+Open **Releases**.
+Select **New Release**.
+Enter a unique version.
+Select **Create Release** without a separate Git import.
+Check the repository URL and commit SHA on the release.
+Check the new content on the release and the project **Steps** page.
+Check that an earlier release still contains its original files.
+
+Repeat with `POST /api/v1/projects/{id}/releases` and a new `version`.
+Check `steps_json`, `repository_url`, and `commit_sha` in the response.
+Remove a step in Git and push the commit.
+Repeat the API request with another version.
+Expect `409` until you review and confirm the removal.
+Check that the project still contains the step.
+
+Use a project with approved Git steps and no pending changes.
+Edit one script on the **Steps** page.
+Submit a new release without changing Git.
+Check that the form shows the manual edit for review.
+Confirm the replacement and create the release.
+Check that the project and release contain the Git version of the script.
+
 ## Git runbook import
 
 Use a disposable project with an environment named `Staging`.

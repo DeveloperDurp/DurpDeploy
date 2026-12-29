@@ -967,7 +967,7 @@ type swaggerVariableResponse struct {
 
 // ReleaseRequest is the body for create release.
 //
-// An omitted or empty repository_url uses the project default.
+// Git steps supply the repository URL and commit SHA by default. Other releases use the project default URL when available.
 // An explicit URL overrides it.
 // swagger:model ReleaseRequest
 //

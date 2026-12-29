@@ -58,3 +58,49 @@ func TestProjectGitStepsAppliedRevisionUpgrade(t *testing.T) {
 		},
 	)
 }
+
+func TestFailedGitPreviewUpgrade(t *testing.T) {
+	forEachRemoteClaimDatabase(
+		t,
+		func(t *testing.T, fixture remoteClaimTestDB) {
+			fixture.baselineVersion = 103
+			if fixture.gooseDialect == "mssql" {
+				fixture.baselineVersion = 88
+			}
+			baseline := fixture.openBaseline(t)
+			ctx := t.Context()
+			_, err := baseline.ExecContext(ctx, `INSERT INTO projects (name)
+			VALUES ('Rejected steps'), ('Valid runbooks')`)
+			require.NoError(t, err)
+			_, err = baseline.ExecContext(ctx, `INSERT INTO project_git_steps
+			(project_id, generation, source_json, next_check_at, last_error,
+			runbooks_checked_sha, pending_runbooks, applied_runbooks_sha)
+			VALUES (1, 'one', '{}', 10, 'invalid steps', 'bad', '[]', 'prior'),
+			       (2, 'two', '{}', 20, '', 'good', '[]', 'prior')`)
+			require.NoError(t, err)
+			_, err = baseline.ExecContext(ctx, `INSERT INTO releases
+			(project_id, version, steps_json) VALUES (1, 'saved', '[]')`)
+			require.NoError(t, err)
+
+			upgraded, err := Run(fixture.dsn)
+			require.NoError(t, err)
+			t.Cleanup(func() { testutil.Close(t, upgraded) })
+			q := db.New(upgraded)
+			rejected, err := q.GetProjectGitSteps(ctx, 1)
+			require.NoError(t, err)
+			require.Empty(t, rejected.RunbooksCheckedSha)
+			require.Empty(t, rejected.PendingRunbooks)
+			require.Zero(t, rejected.NextCheckAt)
+			require.Equal(t, "prior", rejected.AppliedRunbooksSha)
+			valid, err := q.GetProjectGitSteps(ctx, 2)
+			require.NoError(t, err)
+			require.Equal(t, "good", valid.RunbooksCheckedSha)
+			require.Equal(t, "[]", valid.PendingRunbooks)
+			require.EqualValues(t, 20, valid.NextCheckAt)
+			release, err := q.GetRelease(ctx, 1)
+			require.NoError(t, err)
+			require.Equal(t, "saved", release.Version)
+			require.Equal(t, "[]", release.StepsJson)
+		},
+	)
+}

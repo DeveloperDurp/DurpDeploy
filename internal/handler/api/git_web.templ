@@ -452,6 +452,9 @@ templ releaseGitReviewPanel(id int64, state gitPanelState, autoCheck bool, appro
 		if state.row.LastError != "" {
 			<p role="status" class="text-sm text-warning">{ state.row.LastError }</p>
 		}
+		if state.row.AppliedArgocdSnapshot == "" && state.row.PendingArgocdSnapshot == "" && (state.row.AppliedStepsRevision != "" || state.row.PendingSteps != "" || state.row.CheckedAt == 0) {
+			<p class="text-sm">Creating a release checks the branch, updates project steps from Git, and saves the commit with the release. Review manual edits and step removals before you continue.</p>
+		}
 		if state.preview.CommitSHA != "" {
 			<p class="text-sm break-all">Pending commit <code>{ state.preview.CommitSHA }</code></p>
 			if len(state.preview.Changes) > 0 {
@@ -460,7 +463,7 @@ templ releaseGitReviewPanel(id int64, state gitPanelState, autoCheck bool, appro
 			if state.preview.ArgoCD != nil {
 				@gitArgoPreviewSection(*state.preview.ArgoCD)
 			}
-			if canAuthor {
+			if canAuthor && needsReleaseGitApproval(state.row, state.preview, state.drifted) {
 				<input type="hidden" name="git_preview_token" value={ state.preview.PreviewToken }/>
 				<div
 					id={ releaseGitApprovalID(state.preview.PreviewToken) }

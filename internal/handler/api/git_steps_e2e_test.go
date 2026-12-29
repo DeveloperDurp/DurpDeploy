@@ -25,8 +25,11 @@ import (
 	"durpdeploy/internal/secret"
 	"durpdeploy/internal/server"
 	"durpdeploy/internal/testutil/gitfixture"
+	"durpdeploy/migrations"
 
+	"github.com/pressly/goose/v3"
 	"github.com/robfig/cron/v3"
+	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -799,4 +802,441 @@ func (f gitStepsFixture) request(
 	response := httptest.NewRecorder()
 	f.router.ServeHTTP(response, req)
 	return response
+}
+
+func TestReleasePullsLatestGitStepsAPIE2E(t *testing.T) {
+	f, h, remote := gitStepsAPI(t)
+	first := remote.Commit(t, gitStepFiles("Deploy"))
+	f.expect(t, "PUT", "/steps/git-source",
+		gitsteps.Source{RepositoryURL: remote.URL, Branch: "main"}, 204, nil)
+	preview := f.awaitPreview(t, first)
+	f.expect(t, "POST", "/steps/git-import",
+		gitStepsInput{Preview: preview.Preview}, 200, nil)
+
+	create := func(version string, code int) db.Release {
+		t.Helper()
+		var release db.Release
+		body := map[string]string{"version": version}
+		f.expect(t, "POST", "/releases", body, code, &release)
+		return release
+	}
+	old := create("1", 201)
+	require.Equal(t, first, old.CommitSha)
+	require.Equal(t, remote.URL, old.RepositoryUrl)
+	assertGitImportAuditCount(t, h.repo, first, 0)
+
+	// No poll between pushing to the branch and submitting the release.
+	second := remote.Commit(t, map[string]string{
+		".durpdeploy/deploy.sh": "echo second\n",
+	})
+	create("1", 409)
+	var status gitSourceTestStatus
+	f.expect(t, "GET", "/steps/git-source", nil, 200, &status)
+	require.Equal(t, first, status.AppliedSHA)
+	require.Equal(t, second, status.PendingSHA)
+	assertGitImportAuditCount(t, h.repo, second, 0)
+
+	third := remote.Commit(t, map[string]string{
+		".durpdeploy/deploy.sh": "echo third\n",
+	})
+	release := create("2", 201)
+	require.Equal(t, third, release.CommitSha)
+	require.Equal(t, remote.URL, release.RepositoryUrl)
+	require.Contains(t, release.StepsJson, "echo third")
+	assertGitImportAuditCount(t, h.repo, third, 1)
+	stored, err := h.repo.Queries.GetRelease(t.Context(), old.ID)
+	require.NoError(t, err)
+	require.Equal(t, old.StepsJson, stored.StepsJson)
+	require.Equal(t, first, stored.CommitSha)
+
+	remote.Commit(
+		t,
+		map[string]string{".durpdeploy/steps.yaml": "version: 99\n"},
+	)
+	create("3", 409)
+	count, err := h.repo.Queries.CountReleasesByProject(
+		t.Context(),
+		f.projectID,
+	)
+	require.NoError(t, err)
+	require.EqualValues(t, 2, count)
+}
+
+func TestReleaseGitLegacyAppliedSourceAPIE2E(t *testing.T) {
+	f, h, remote := gitStepsAPI(t)
+	sha := remote.Commit(t, gitStepFiles("Deploy"))
+	f.expect(t, "PUT", "/steps/git-source",
+		gitsteps.Source{RepositoryURL: remote.URL, Branch: "main"}, 204, nil)
+	preview := f.awaitPreview(t, sha)
+	f.expect(t, "POST", "/steps/git-import",
+		gitStepsInput{Preview: preview.Preview}, 200, nil)
+
+	// Simulate an import from before source tracking and runbook checks.
+	_, err := h.repo.DB.ExecContext(t.Context(), `UPDATE project_git_steps
+		SET applied_source_json = '', runbooks_checked_sha = ''
+		WHERE project_id = ?`, f.projectID)
+	require.NoError(t, err)
+	var release db.Release
+	f.expect(t, "POST", "/releases",
+		map[string]string{"version": "1"}, 201, &release)
+	require.Equal(t, sha, release.CommitSha)
+	require.Equal(t, remote.URL, release.RepositoryUrl)
+	row, err := h.repo.Queries.GetProjectGitSteps(t.Context(), f.projectID)
+	require.NoError(t, err)
+	require.NotEmpty(t, row.AppliedSourceJson)
+	require.Empty(t, row.PendingSha)
+	assertGitImportAuditCount(t, h.repo, sha, 0)
+}
+
+func TestReleaseGitProtectsManualEditsAndRemovalsAPIE2E(t *testing.T) {
+	f, h, remote := gitStepsAPI(t)
+	first := remote.Commit(t, gitStepFiles("Deploy", "Verify"))
+	f.expect(t, "PUT", "/steps/git-source",
+		gitsteps.Source{RepositoryURL: remote.URL, Branch: "main"}, 204, nil)
+	f.expect(
+		t,
+		"POST",
+		"/releases",
+		map[string]string{"version": "1"},
+		201,
+		nil,
+	)
+	second := remote.Commit(t, gitStepFiles("Deploy"))
+	body := map[string]any{"version": "2"}
+	f.expect(t, "POST", "/releases", body, 409, nil)
+	var status gitSourceTestStatus
+	f.expect(t, "GET", "/steps/git-source", nil, 200, &status)
+	require.Equal(t, first, status.AppliedSHA)
+	require.Equal(t, second, status.PendingSHA)
+	body["git_preview_token"] = f.awaitPreview(t, second).Preview
+	f.expect(t, "POST", "/releases", body, 409, nil)
+	body["confirm_git_replacement"] = true
+	var confirmed db.Release
+	f.expect(t, "POST", "/releases", body, 201, &confirmed)
+	require.Equal(t, second, confirmed.CommitSha)
+	require.NotContains(t, confirmed.StepsJson, "Verify")
+
+	steps, err := h.repo.Queries.ListStepsByProject(t.Context(), f.projectID)
+	require.NoError(t, err)
+	require.Len(t, steps, 1)
+	f.expect(t, "PUT", fmt.Sprintf("/steps/%d", steps[0].ID), map[string]string{
+		"name": "Deploy", "script_body": "echo manual",
+		"container_image": gitStepsImage,
+	}, 200, nil)
+	// The branch has not moved. Require an explicit restore of the Git copy.
+	restore := map[string]any{"version": "restore"}
+	f.expect(t, "POST", "/releases", restore, 409, nil)
+	restore["git_preview_token"] = f.awaitPreview(t, second).Preview
+	f.expect(t, "POST", "/releases", restore, 409, nil)
+	restore["confirm_git_replacement"] = true
+	var restored db.Release
+	f.expect(t, "POST", "/releases", restore, 201, &restored)
+	require.Equal(t, second, restored.CommitSha)
+	require.NotContains(t, restored.StepsJson, "echo manual")
+	f.expect(t, "PUT", fmt.Sprintf("/steps/%d", steps[0].ID), map[string]string{
+		"name": "Deploy", "script_body": "echo manual",
+		"container_image": gitStepsImage,
+	}, 200, nil)
+	remote.Commit(t, map[string]string{".durpdeploy/deploy.sh": "echo next\n"})
+	f.expect(
+		t,
+		"POST",
+		"/releases",
+		map[string]string{"version": "3"},
+		409,
+		nil,
+	)
+	saved, err := h.repo.Queries.GetStep(t.Context(), steps[0].ID)
+	require.NoError(t, err)
+	require.Equal(t, "echo manual", saved.ScriptBody)
+}
+
+func TestReleaseGitRunbookOnlyOfflineAPIE2E(t *testing.T) {
+	f, h, remote := gitStepsAPI(t)
+	transport := &switchableTransport{base: remote.Transport}
+	h.repo.ArtifactClient.HTTP.Transport = transport
+	sha := remote.Commit(t, gitRunbookFiles(seedEnv(t, h.repo).Name))
+	f.expect(t, "POST", "/steps", map[string]string{
+		"name": "Local", "script_body": "echo local",
+		"container_image": gitStepsImage,
+	}, 201, nil)
+	f.expect(t, "PUT", "/steps/git-source",
+		gitsteps.Source{RepositoryURL: remote.URL, Branch: "main"}, 204, nil)
+	f.awaitRunbooks(t, sha)
+	transport.setErr(errors.New("offline"))
+	f.expect(t, "POST", "/steps/git-check", nil, 202, nil)
+	require.Eventually(t, func() bool {
+		var status gitSourceTestStatus
+		f.expect(t, "GET", "/steps/git-source", nil, 200, &status)
+		return status.LastError != ""
+	}, 15*time.Second, 100*time.Millisecond)
+	var release db.Release
+	f.expect(
+		t,
+		"POST",
+		"/releases",
+		map[string]string{"version": "1"},
+		201,
+		&release,
+	)
+	require.Empty(t, release.CommitSha)
+	require.Contains(t, release.StepsJson, "echo local")
+}
+
+type gatedGitTransport struct {
+	base    http.RoundTripper
+	started chan struct{}
+	resume  chan struct{}
+}
+
+func (g *gatedGitTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.Method == http.MethodGet {
+		g.started <- struct{}{}
+		<-g.resume
+	}
+	return g.base.RoundTrip(r)
+}
+
+func TestReleaseGitFetchLimitAPIE2E(t *testing.T) {
+	f, h, remote := gitStepsAPI(t)
+	gate := &gatedGitTransport{
+		remote.Transport,
+		make(chan struct{}, 8),
+		make(chan struct{}),
+	}
+	h.repo.ArtifactClient.HTTP.Transport = gate
+	resume := sync.OnceFunc(func() { close(gate.resume) })
+	defer resume()
+	remote.Commit(t, gitStepFiles("Deploy"))
+	f.expect(t, "PUT", "/steps/git-source",
+		gitsteps.Source{RepositoryURL: remote.URL, Branch: "main"}, 204, nil)
+	// Hold the poller and three release requests in their HTTPS calls.
+	wait := func() {
+		t.Helper()
+		select {
+		case <-gate.started:
+		case <-time.After(10 * time.Second):
+			t.Fatal("Git fetch did not start")
+		}
+	}
+	wait()
+	done := make(chan int, 4)
+	for i := range 4 {
+		go func() {
+			body := fmt.Appendf(nil, `{"version":"%d"}`, i)
+			done <- f.request(t, "POST", "/releases", body).Code
+		}()
+	}
+	for range 3 {
+		wait()
+	}
+	select {
+	case <-gate.started:
+		t.Error("more than four concurrent Git fetches")
+	case <-time.After(500 * time.Millisecond):
+	}
+	resume()
+	for range 4 {
+		require.Contains(t, []int{201, 409}, <-done)
+	}
+}
+
+func TestReleaseGitInvalidStepsWithRunbooksAPIE2E(t *testing.T) {
+	f, h, remote := gitStepsAPI(t)
+	files := gitRunbookFiles(seedEnv(t, h.repo).Name)
+	files[".durpdeploy/steps.yaml"] = `version: 1
+steps:
+  - name: Deploy
+    script: deploy.sh
+    execution_target: agent
+    agent_selectors: [missing]
+`
+	files[".durpdeploy/deploy.sh"] = "echo remote\n"
+	remote.Commit(t, files)
+	f.expect(t, "POST", "/steps", map[string]string{
+		"name": "Local", "script_body": "echo local",
+		"container_image": gitStepsImage,
+	}, 201, nil)
+	f.expect(t, "PUT", "/steps/git-source",
+		gitsteps.Source{RepositoryURL: remote.URL, Branch: "main"}, 204, nil)
+	require.Contains(t, f.awaitGitSourceCheck(t).LastError, "agent label")
+	for range 2 {
+		f.expect(
+			t,
+			"POST",
+			"/releases",
+			map[string]string{"version": "1"},
+			409,
+			nil,
+		)
+	}
+	count, err := h.repo.Queries.CountReleasesByProject(
+		t.Context(),
+		f.projectID,
+	)
+	require.NoError(t, err)
+	require.Zero(t, count)
+}
+
+func TestReleaseGitFailedPreviewUpgradeOfflineAPIE2E(t *testing.T) {
+	f, h, remote := gitStepsAPI(t)
+	transport := &switchableTransport{base: remote.Transport}
+	h.repo.ArtifactClient.HTTP.Transport = transport
+	f.expect(t, "POST", "/steps", map[string]string{
+		"name": "Local", "script_body": "echo local",
+		"container_image": gitStepsImage,
+	}, 201, nil)
+	sha := remote.Commit(t, gitRunbookFiles(seedEnv(t, h.repo).Name))
+	f.expect(t, "PUT", "/steps/git-source",
+		gitsteps.Source{RepositoryURL: remote.URL, Branch: "main"}, 204, nil)
+	f.awaitRunbooks(t, sha)
+	transport.setErr(errors.New("offline"))
+
+	// Reproduce the legacy row with runbooks staged before step rejection.
+	ctx := t.Context()
+	provider, err := goose.NewProvider(
+		goose.DialectSQLite3,
+		h.repo.DB,
+		migrations.FS,
+	)
+	require.NoError(t, err)
+	_, err = provider.ApplyVersion(ctx, 105, false)
+	require.NoError(t, err)
+	_, err = h.repo.DB.ExecContext(ctx, `UPDATE project_git_steps
+		SET last_error = 'steps[0]: Select an available agent label'
+		WHERE project_id = ?`, f.projectID)
+	require.NoError(t, err)
+	_, err = provider.ApplyVersion(ctx, 105, true)
+	require.NoError(t, err)
+	for range 2 {
+		f.expect(
+			t,
+			"POST",
+			"/releases",
+			map[string]string{"version": "1"},
+			409,
+			nil,
+		)
+	}
+	count, err := h.repo.Queries.CountReleasesByProject(ctx, f.projectID)
+	require.NoError(t, err)
+	require.Zero(t, count)
+}
+
+func TestReleaseGitFirstReorderAPIE2E(t *testing.T) {
+	f, h, remote := gitStepsAPI(t)
+	source := gitsteps.Source{RepositoryURL: remote.URL, Branch: "main"}
+	first := remote.Commit(t, gitStepFiles("Backup", "Deploy"))
+	f.expect(t, "PUT", "/steps/git-source", source, 204, nil)
+	f.expect(t, "POST", "/steps/git-import",
+		gitStepsInput{Preview: f.awaitPreview(t, first).Preview}, 200, nil)
+	f.expect(t, "DELETE", "/steps/git-source", nil, 204, nil)
+
+	// The project retains the steps but has no baseline for the new source.
+	second := remote.Commit(t, gitStepFiles("Deploy", "Backup"))
+	f.expect(t, "PUT", "/steps/git-source", source, 204, nil)
+	preview := f.awaitPreview(t, second)
+	require.Len(t, preview.Changes, 2)
+	require.Equal(t, "reorder", preview.Changes[0].Action)
+	admin := seedAPIUser(t, h.repo, "review@example.com", "admin")
+	path := fmt.Sprintf("/projects/%d/releases", f.projectID)
+	req := httptest.NewRequestWithContext(t.Context(), "POST", path,
+		strings.NewReader("version=reorder&csrf_token=member-role-csrf"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(&http.Cookie{
+		Name: "session", Value: memberRoleSession(t, h, admin.ID),
+	})
+	rec := httptest.NewRecorder()
+	f.router.ServeHTTP(rec, req)
+	require.Equal(t, 422, rec.Code)
+	require.Contains(t, rec.Body.String(), "approve_git_revision")
+	require.Contains(t, rec.Body.String(), preview.Preview)
+
+	body := map[string]string{"version": "reorder"}
+	f.expect(t, "POST", "/releases", body, 409, nil)
+	steps, err := h.repo.Queries.ListStepsByProject(t.Context(), f.projectID)
+	require.NoError(t, err)
+	require.Equal(t, "Backup", steps[0].Name)
+
+	body["git_preview_token"] = preview.Preview
+	var release db.Release
+	f.expect(t, "POST", "/releases", body, 201, &release)
+	require.Equal(t, second, release.CommitSha)
+	var frozen []struct{ Name string }
+	require.NoError(t, json.Unmarshal([]byte(release.StepsJson), &frozen))
+	require.Len(t, frozen, 2)
+	require.Equal(t, "Deploy", frozen[0].Name)
+	steps, err = h.repo.Queries.ListStepsByProject(t.Context(), f.projectID)
+	require.NoError(t, err)
+	require.Equal(t, "Deploy", steps[0].Name)
+}
+
+func TestReleaseGitSourceSwitchDuringFetchAPIE2E(t *testing.T) {
+	f, h, remote := gitStepsAPI(t)
+	remote.Commit(t, gitRunbookFiles(seedEnv(t, h.repo).Name))
+	remote.Branch(t, "books")
+	remote.Commit(t, gitStepFiles("Deploy"))
+	f.expect(t, "POST", "/steps", map[string]string{
+		"name": "Local", "script_body": "echo local",
+		"container_image": gitStepsImage,
+	}, 201, nil)
+	gate := &gatedGitTransport{
+		remote.Transport,
+		make(chan struct{}, 16),
+		make(chan struct{}),
+	}
+	h.repo.ArtifactClient.HTTP.Transport = gate
+	resume := sync.OnceFunc(func() { close(gate.resume) })
+	defer resume()
+	f.expect(t, "PUT", "/steps/git-source",
+		gitsteps.Source{RepositoryURL: remote.URL, Branch: "books"}, 204, nil)
+	done := make(chan int, 1)
+	go func() {
+		done <- f.request(t, "POST", "/releases", []byte(`{"version":"1"}`)).Code
+	}()
+	// The initial poll and the release both hold the old source.
+	for range 2 {
+		select {
+		case <-gate.started:
+		case <-time.After(10 * time.Second):
+			t.Fatal("Git fetch did not start")
+		}
+	}
+	f.expect(t, "PUT", "/steps/git-source",
+		gitsteps.Source{RepositoryURL: remote.URL, Branch: "main"}, 204, nil)
+	resume()
+	require.Equal(t, 409, <-done)
+	count, err := h.repo.Queries.CountReleasesByProject(
+		t.Context(),
+		f.projectID,
+	)
+	require.NoError(t, err)
+	require.Zero(t, count)
+}
+
+func TestReleaseGitSourceSwitchUnderLockAPIE2E(t *testing.T) {
+	f, h, remote := gitStepsAPI(t)
+	sha := remote.Commit(t, gitRunbookFiles(seedEnv(t, h.repo).Name))
+	f.expect(t, "POST", "/steps", map[string]string{
+		"name": "Local", "script_body": "echo local",
+		"container_image": gitStepsImage,
+	}, 201, nil)
+	f.expect(t, "PUT", "/steps/git-source",
+		gitsteps.Source{RepositoryURL: remote.URL, Branch: "main"}, 204, nil)
+	f.awaitRunbooks(t, sha)
+	// Change the generation as the release takes the project lock, after
+	// the runbook-only check has selected a local snapshot.
+	_, err := h.repo.DB.ExecContext(t.Context(), `
+		CREATE TRIGGER switch_git_source AFTER UPDATE ON projects
+		BEGIN UPDATE project_git_steps SET generation = 'new'
+		WHERE project_id = NEW.id; END`)
+	require.NoError(t, err)
+	f.expect(
+		t,
+		"POST",
+		"/releases",
+		map[string]string{"version": "1"},
+		409,
+		nil,
+	)
 }

@@ -94,7 +94,7 @@ func TestFetchGitCandidatePreservesPendingPreviewOnReadTimeout(
 	}
 
 	var result db.SaveProjectGitCheckParams
-	err = h.fetchGitCandidate(t.Context(), row, &result)
+	err = h.fetchGitCandidate(t.Context(), row, &result, false)
 	if observedSHA != sha2 {
 		t.Fatalf("FetchCommit resolved sha = %q, want %q", observedSHA, sha2)
 	}

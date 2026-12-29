@@ -24,7 +24,9 @@ import (
 const gitCheckInterval = time.Minute
 const gitCheckCooldown = 5 * time.Second
 const gitPollTick = 2 * time.Second
-const gitCheckConcurrency = 4
+
+// Polling and release requests share the process limit for Git subprocesses.
+var gitFetchSlots = make(chan struct{}, 4)
 
 type gitCheckKey struct {
 	db        *sql.DB
@@ -474,19 +476,16 @@ func (h *StepHandler) pollDueGitSources(ctx context.Context) {
 		slog.Error("cannot list due Git sources", "error", err)
 		return
 	}
-	// ponytail: bounded batch concurrency (4); dedicated worker pool
-	// if multi-project poll volume grows beyond periodic batches.
-	sem := make(chan struct{}, gitCheckConcurrency)
 	var wg sync.WaitGroup
 	for _, row := range due {
 		select {
 		case <-ctx.Done():
 			wg.Wait()
 			return
-		case sem <- struct{}{}:
+		case gitFetchSlots <- struct{}{}:
 		}
 		wg.Go(func() {
-			defer func() { <-sem }()
+			defer func() { <-gitFetchSlots }()
 			if err := h.checkGitSource(ctx, row); err != nil &&
 				ctx.Err() == nil {
 				slog.Error(
@@ -534,63 +533,67 @@ func (h *StepHandler) checkGitSource(
 			}
 		}
 	}()
+	_, saveErr = h.fetchAndSaveGitCheck(ctx, row, next, false)
+	if errors.Is(saveErr, errStaleStepPreview) {
+		// A superseded poll can finish normally and run any queued recheck.
+		saveErr = nil
+	}
+	return saveErr
+}
+
+func (h *StepHandler) fetchAndSaveGitCheck(
+	ctx context.Context, row db.ProjectGitStep, next int64, restore bool,
+) (db.SaveProjectGitCheckParams, error) {
 	result := db.SaveProjectGitCheckParams{
 		ProjectID: row.ProjectID, Generation: row.Generation, NextCheckAt: next,
 	}
-	if err := h.fetchGitCandidate(ctx, row, &result); err != nil {
+	if err := h.fetchGitCandidate(ctx, row, &result, restore); err != nil {
 		result.LastError = sanitizeGitCheckError(err)
+		if result.RunbooksCheckedSha == "" {
+			result.PendingRunbooks = ""
+		}
 	}
 	result.CheckedAt = time.Now().Unix()
-	saveErr = h.repo.WithProjectStepsTx(
+	return result, h.saveGitCheck(ctx, row, result, restore)
+}
+
+func (h *StepHandler) saveGitCheck(
+	ctx context.Context,
+	row db.ProjectGitStep,
+	result db.SaveProjectGitCheckParams,
+	restore bool,
+) error {
+	return h.repo.WithProjectStepsTx(
 		ctx,
 		row.ProjectID,
 		func(q *db.Queries) error {
 			current, err := q.GetProjectGitSteps(ctx, row.ProjectID)
 			if errors.Is(err, sql.ErrNoRows) {
-				return nil
+				return errStaleStepPreview
 			}
-			if err != nil || current.Generation != row.Generation {
+			if err != nil {
 				return err
 			}
-			if current.AppliedArgocdSnapshot != row.AppliedArgocdSnapshot {
-				// An ArgoCD revision was approved while this fetch was in
-				// flight; discard the candidate and recheck against the new
-				// applied workload boundary.
+			if current.Generation != row.Generation ||
+				current.AppliedSha != row.AppliedSha ||
+				current.AppliedArgocdSnapshot != row.AppliedArgocdSnapshot ||
+				(current.PendingSha != row.PendingSha && current.PendingSha != result.PendingSha) {
+				// A concurrent check or import won the race. Do not
+				// restore an older preview or workload boundary.
 				markGitRecheckIfActive(h.repo.DB, row.ProjectID)
-				return nil
+				return errStaleStepPreview
+			}
+			// A release checks immediately without claiming a poll slot.
+			// Preserve a concurrent change to the next scheduled check.
+			if result.NextCheckAt == row.NextCheckAt {
+				result.NextCheckAt = current.NextCheckAt
 			}
 			if result.PendingSha != "" &&
-				result.PendingSha == current.AppliedSha {
-				if appliedSourceMatches(current) {
-					result.PendingSha = ""
-					result.PendingSteps = ""
-					result.PendingArgocdSnapshot = ""
-				} else if current.AppliedSourceJson == "" &&
-					result.PendingArgocdSnapshot == "" {
-					// Upgraded Steps-only source at its already-applied
-					// commit with no argocd.yaml discovered: backfill applied
-					// source so subsequent polls can short-circuit.
-					var stored repository.StoredGitStepSource
-					if json.Unmarshal(
-						[]byte(current.SourceJson), &stored,
-					) == nil {
-						if srcBytes, err := json.Marshal(
-							normalizeGitSource(stored.Source),
-						); err == nil {
-							if err := q.BackfillProjectGitAppliedSource(
-								ctx,
-								db.BackfillProjectGitAppliedSourceParams{
-									AppliedSourceJson: string(srcBytes),
-									ProjectID:         row.ProjectID,
-								},
-							); err != nil {
-								return err
-							}
-						}
-					}
-					result.PendingSha = ""
-					result.PendingSteps = ""
-					result.PendingArgocdSnapshot = ""
+				result.PendingSha == current.AppliedSha &&
+				!restore && current.PendingSha != current.AppliedSha {
+				// Keep a same-commit preview staged for manual edit review.
+				if err := clearAppliedGitPreview(ctx, q, current, &result); err != nil {
+					return err
 				}
 			}
 			if result.RunbooksCheckedSha == current.AppliedRunbooksSha {
@@ -599,13 +602,46 @@ func (h *StepHandler) checkGitSource(
 			return q.SaveProjectGitCheck(ctx, result)
 		},
 	)
-	return saveErr
+}
+
+func clearAppliedGitPreview(
+	ctx context.Context,
+	q *db.Queries,
+	current db.ProjectGitStep,
+	result *db.SaveProjectGitCheckParams,
+) error {
+	if current.AppliedSourceJson == "" && result.PendingArgocdSnapshot == "" {
+		// Backfill the applied source for a legacy steps-only project.
+		var stored repository.StoredGitStepSource
+		if err := json.Unmarshal([]byte(current.SourceJson), &stored); err != nil {
+			return err
+		}
+		source, err := json.Marshal(normalizeGitSource(stored.Source))
+		if err != nil {
+			return err
+		}
+		if err := q.BackfillProjectGitAppliedSource(
+			ctx, db.BackfillProjectGitAppliedSourceParams{
+				AppliedSourceJson: string(source),
+				ProjectID:         current.ProjectID,
+			},
+		); err != nil {
+			return err
+		}
+	} else if !appliedSourceMatches(current) {
+		return nil
+	}
+	result.PendingSha = ""
+	result.PendingSteps = ""
+	result.PendingArgocdSnapshot = ""
+	return nil
 }
 
 func (h *StepHandler) fetchGitCandidate(
 	ctx context.Context,
 	row db.ProjectGitStep,
 	result *db.SaveProjectGitCheckParams,
+	restore bool,
 ) error {
 	var source repository.StoredGitStepSource
 	if err := json.Unmarshal([]byte(row.SourceJson), &source); err != nil {
@@ -613,7 +649,7 @@ func (h *StepHandler) fetchGitCandidate(
 	}
 	// Only skip fetching after this source has been checked for runbooks.
 	known := row.RunbooksCheckedSha
-	if row.LastError != "" {
+	if row.LastError != "" || restore {
 		known = ""
 	}
 	credential, err := h.repo.DecryptGitCredential(source.EncryptedCredential)
@@ -740,10 +776,8 @@ func (h *StepHandler) fetchGitCandidate(
 		preservePendingGitCheck(row, result)
 		return nil
 	}
-	result.RunbooksCheckedSha = sha
-	if !hasStepsFile && fetchedArgo == nil {
-		return nil
-	}
+	// Publish the checked SHA only after the whole candidate validates.
+	// Otherwise a rejected steps manifest looks like a runbook-only source.
 	var pendingSteps string
 	if hasStepsFile {
 		if err := prepareGitSteps(
@@ -769,6 +803,10 @@ func (h *StepHandler) fetchGitCandidate(
 			return err
 		}
 		pendingArgo = ciphertext
+	}
+	result.RunbooksCheckedSha = sha
+	if !hasStepsFile && fetchedArgo == nil {
+		return nil
 	}
 	result.PendingSha = sha
 	result.PendingSteps = pendingSteps

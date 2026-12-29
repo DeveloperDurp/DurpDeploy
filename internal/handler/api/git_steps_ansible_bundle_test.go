@@ -18,6 +18,8 @@ import (
 	"durpdeploy/internal/gitsteps"
 	"durpdeploy/internal/stepdefinition"
 	"durpdeploy/internal/testutil/gitfixture"
+
+	"github.com/stretchr/testify/require"
 )
 
 type gitBundlePreviewOutput struct {
@@ -273,6 +275,60 @@ steps:
 		Name:  "session",
 		Value: memberRoleSession(t, h, adminUser.ID),
 	}
+	// A release includes new supporting files without a separate Git import.
+	commit3 := remote.Commit(t, map[string]string{
+		"ansible/framegen.yml":          "- ansible.builtin.debug: {msg: framegen}\n",
+		"ansible/files/framegen.sha256": "new checksum\n",
+	})
+	f.expect(t, "POST", "/steps/git-check", nil, 202, nil)
+	f.awaitPreview(t, commit3)
+	path := fmt.Sprintf("/projects/%d/releases", f.projectID)
+	newReq := httptest.NewRequestWithContext(
+		t.Context(),
+		"GET",
+		path+"/new",
+		nil,
+	)
+	newReq.AddCookie(adminCookie)
+	newRec := httptest.NewRecorder()
+	f.router.ServeHTTP(newRec, newReq)
+	require.Equal(t, 200, newRec.Code)
+	require.Contains(t, newRec.Body.String(), "framegen.yml")
+	require.Contains(t, newRec.Body.String(), "updates project steps from Git")
+	require.NotContains(t, newRec.Body.String(), "approve_git_revision")
+
+	createReq := httptest.NewRequestWithContext(t.Context(), "POST", path,
+		strings.NewReader("version=v3-bundle&csrf_token=member-role-csrf"))
+	createReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	createReq.AddCookie(adminCookie)
+	createRec := httptest.NewRecorder()
+	f.router.ServeHTTP(createRec, createReq)
+	require.Equal(t, 303, createRec.Code, createRec.Body.String())
+	releases, err := h.repo.Queries.ListReleasesByProject(
+		t.Context(),
+		f.projectID,
+	)
+	require.NoError(t, err)
+	require.Len(t, releases, 2)
+	for _, saved := range releases {
+		if saved.ID == release.ID {
+			require.Equal(t, release.StepsJSON, saved.StepsJson)
+			continue
+		}
+		require.Equal(t, commit3, saved.CommitSha)
+		require.Equal(t, remote.URL, saved.RepositoryUrl)
+		require.Contains(t, saved.StepsJson, "framegen.yml")
+		require.Contains(t, saved.StepsJson, "new checksum")
+	}
+	steps[0], err = h.repo.Queries.GetStep(t.Context(), steps[0].ID)
+	require.NoError(t, err)
+	require.Contains(t, steps[0].AnsibleJson, "framegen.yml")
+	var after gitSourceTestStatus
+	f.expect(t, "GET", "/steps/git-source", nil, 200, &after)
+	require.Equal(t, commit3, after.AppliedSHA)
+	require.Empty(t, after.PendingSHA)
+	require.False(t, after.Drifted)
+
 	editReq := httptest.NewRequestWithContext(
 		t.Context(),
 		"GET",
