@@ -161,7 +161,9 @@ func TestGitRunbookManifestValidation(t *testing.T) {
 		}
 	}
 	files.byPath["x.sh"] = strings.Repeat("x", MaxFileBytes)
-	const extra = "  - name: Another\n    steps: [{script: x.sh}, {script: x.sh}]\n"
+	extra := "  - name: Another\n    steps:\n" + strings.Repeat(
+		"      - {script: x.sh}\n", MaxTotalBytes/MaxFileBytes,
+	)
 	if _, err := read(valid + extra); err == nil {
 		t.Fatal("failed to bound aggregate bytes across runbooks")
 	}

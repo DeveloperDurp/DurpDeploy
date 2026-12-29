@@ -69,9 +69,16 @@ Resolve non-bundle references from the selected folder.
 Use forward slashes and omit absolute paths and `.` or `..` components.
 DurpDeploy reads regular Git blobs and rejects links, submodules, NUL bytes, and invalid UTF-8.
 The manifest rejects unknown fields.
-The limits are 64 steps, 128 distinct single-file references, 256 KiB per file, and 512 KiB of combined non-bundle content.
-Ansible project bundles permit up to 256 supporting UTF-8 files per step, 500 files and directories combined, 256 KiB per file, and 2 MiB of combined bundle content including the playbook.
-The manifest limit is 64 KiB.
+Each manifest permits 64 steps and 128 distinct single-file references.
+The limit for each manifest file is 256 KiB.
+Non-bundle content permits 256 KiB per file and 8 MiB per manifest.
+
+Each Ansible project permits 256 supporting files and 500 files and directories in total.
+Each file permits 256 KiB of UTF-8 text.
+The bundle limit is 2 MiB per step, including the playbook.
+Each manifest permits 16 MiB (16,777,216 bytes) across all bundles.
+Count each reference to a shared project separately.
+These limits apply separately to `steps.yaml` and `runbooks/runbooks.yaml`.
 
 ## Ownership and release snapshots
 

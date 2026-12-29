@@ -495,10 +495,10 @@ func validateGitStepPayload(steps []stepdefinition.Definition) error {
 			gitsteps.MaxTotalBytes,
 		)
 	}
-	if bundleTotal > stepdefinition.MaxAnsibleBundleTotalBytes {
+	if bundleTotal > stepdefinition.MaxAnsibleBundleCombinedBytes {
 		return fmt.Errorf(
 			"combined Ansible bundle content exceeds %d bytes",
-			stepdefinition.MaxAnsibleBundleTotalBytes,
+			stepdefinition.MaxAnsibleBundleCombinedBytes,
 		)
 	}
 	return nil

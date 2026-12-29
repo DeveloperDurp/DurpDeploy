@@ -133,7 +133,10 @@ Relative `import_tasks`, `import_playbook`, `roles/`, `templates/`, `files/`, an
 DurpDeploy keeps `/ansible/ansible.cfg`, `/ansible/inventory.yml`, `/ansible/vars.json`, `/ansible/id_key`, and `/ansible/known_hosts` outside `/ansible/project/`.
 `ANSIBLE_CONFIG=/ansible/ansible.cfg` always takes precedence over any `ansible.cfg` file inside the bundle.
 Each bundled file permits up to 256 KiB of UTF-8 text without NUL bytes.
-Each bundle permits up to 256 supporting files, 500 files and directories combined, and 2 MiB of combined content including the playbook.
+Each bundle permits 256 supporting files and 500 files and directories in total.
+Each step permits 2 MiB of bundle content, including the playbook.
+Each Git manifest permits 16 MiB across all bundles.
+DurpDeploy counts a shared project once for each step that uses it.
 Path traversal, absolute paths, duplicate playbook paths, and file-to-directory path collisions are rejected.
 Web step edits preserve existing bundled files and display a read-only summary of bundled paths.
 
@@ -196,7 +199,8 @@ Each YAML input permits 256 KiB.
 Both inputs share a limit of 1024 YAML nodes.
 Inventory permits at most 1000 hosts within that node limit.
 Configuration permits 128 mappings and 64 tags.
-Multi-file bundles permit 256 supporting UTF-8 files, 500 files and directories combined, 256 KiB per file, and 2 MiB of combined content including the playbook.
+Each multi-file bundle permits 256 supporting UTF-8 files, 500 files and directories in total, and 256 KiB per file.
+The bundle limits are 2 MiB per step, including the playbook, and 16 MiB per Git manifest.
 Private staged inputs share an 8 MiB limit.
 
 ## Variables and credentials

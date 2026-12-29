@@ -19,8 +19,8 @@ const (
 	DefaultFolder = ".durpdeploy"
 	MaxSteps      = 64
 	MaxFileBytes  = 256 << 10
-	MaxTotalBytes = 512 << 10
-	maxManifest   = 64 << 10
+	MaxTotalBytes = 8 << 20
+	maxManifest   = 256 << 10
 	maxFiles      = 128
 )
 
@@ -223,13 +223,7 @@ func (files *contentFiles) readAnsibleProject(
 			MaxFileBytes,
 		)
 	}
-	files.bundleBytes += len(playbook)
-	if files.bundleBytes > stepdefinition.MaxAnsibleBundleTotalBytes {
-		return "", nil, fmt.Errorf(
-			"ansible.project_dir: bundled content exceeds %d bytes",
-			stepdefinition.MaxAnsibleBundleTotalBytes,
-		)
-	}
+	stepTotal := len(playbook)
 	var supporting map[string]string
 	if len(entries) > 1 {
 		supporting = make(map[string]string, len(entries)-1)
@@ -237,8 +231,8 @@ func (files *contentFiles) readAnsibleProject(
 			if relPath == playbookPath {
 				continue
 			}
-			files.bundleBytes += len(content)
-			if files.bundleBytes > stepdefinition.MaxAnsibleBundleTotalBytes {
+			stepTotal += len(content)
+			if stepTotal > stepdefinition.MaxAnsibleBundleTotalBytes {
 				return "", nil, fmt.Errorf(
 					"ansible.project_dir: bundled content exceeds %d bytes",
 					stepdefinition.MaxAnsibleBundleTotalBytes,
@@ -246,6 +240,13 @@ func (files *contentFiles) readAnsibleProject(
 			}
 			supporting[relPath] = content
 		}
+	}
+	files.bundleBytes += stepTotal
+	if files.bundleBytes > stepdefinition.MaxAnsibleBundleCombinedBytes {
+		return "", nil, fmt.Errorf(
+			"ansible.project_dir: combined Ansible bundle content exceeds %d bytes",
+			stepdefinition.MaxAnsibleBundleCombinedBytes,
+		)
 	}
 	return playbook, supporting, nil
 }

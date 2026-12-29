@@ -58,3 +58,29 @@ func TestGitStepPlanRequiresPreviousStagingCanonicalDiff(t *testing.T) {
 		)
 	}
 }
+
+func TestValidateGitStepPayloadCombinedAnsibleBundleLimits(t *testing.T) {
+	const size = stepdefinition.MaxAnsibleBundleFileBytes
+	content := strings.Repeat("a", size)
+	steps := make([]stepdefinition.Definition, 16)
+	for i := range steps {
+		steps[i] = stepdefinition.Definition{
+			Kind: stepdefinition.AnsibleKind,
+			Ansible: &stepdefinition.Ansible{
+				Playbook: content, PlaybookPath: "site.yml",
+				Files: stepdefinition.BundleFiles{
+					"a": content, "b": content, "c": content,
+				},
+			},
+		}
+	}
+	if err := validateGitStepPayload(steps); err != nil {
+		t.Fatalf("exact 16 MiB rejected: %v", err)
+	}
+	steps[0].Ansible.Files["extra"] = "x"
+	err := validateGitStepPayload(steps)
+	if err == nil ||
+		err.Error() != "combined Ansible bundle content exceeds 16777216 bytes" {
+		t.Fatalf("expected combined limit error at 16 MiB + 1, got %v", err)
+	}
+}

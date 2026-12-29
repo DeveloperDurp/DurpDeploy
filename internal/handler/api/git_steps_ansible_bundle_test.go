@@ -1245,3 +1245,62 @@ func mustMarshalJSON(t *testing.T, v any) []byte {
 	}
 	return b
 }
+
+func TestGitStepSharedAnsibleProjectLimitsAPIE2E(t *testing.T) {
+	f, _, remote := gitStepsAPI(t)
+	files := gitStepFiles("One", "Two", "Three")
+	const manifest = ".durpdeploy/steps.yaml"
+	// Exercise manifests over 64 KiB and non-bundle content over 512 KiB.
+	header := files[manifest] + "#" + strings.Repeat("x", 64<<10) + "\n"
+	for _, name := range []string{"one", "two", "three"} {
+		files[".durpdeploy/"+name+".sh"] = strings.Repeat("x", 200<<10)
+	}
+	files[".durpdeploy/inventory.yml"] = "all: {hosts: {localhost: {}}}\n"
+	files["ansible/site.yml"] = "- hosts: localhost\n  tasks: []\n"
+	files["ansible/files/a"] = strings.Repeat("a", gitsteps.MaxFileBytes)
+	files["ansible/files/b"] = strings.Repeat("b", gitsteps.MaxFileBytes)
+	steps := func(n int) string {
+		var body strings.Builder
+		body.WriteString(header)
+		for i := range n {
+			fmt.Fprintf(&body, `  - name: Deploy %d
+    kind: ansible
+    container_image: example/ansible:1
+    network_mode: none
+    ansible:
+      connection: local
+      project_dir: ansible
+      playbook: site.yml
+      inventory: inventory.yml
+`, i)
+		}
+		return body.String()
+	}
+
+	// The supporting files alone reach 16 MiB. The playbooks put it over.
+	files[manifest] = steps(32)
+	remote.Commit(t, files)
+	f.expect(t, "PUT", "/steps/git-source",
+		gitsteps.Source{RepositoryURL: remote.URL, Branch: "main"}, 204, nil)
+	status := f.awaitGitSourceCheck(t)
+	if status.PendingSHA != "" || !strings.Contains(status.LastError,
+		"combined Ansible bundle content exceeds 16777216 bytes") {
+		t.Fatalf("expected rejected Git revision, got %+v", status)
+	}
+	f.expect(t, "GET", "/steps/git-preview", nil, 409, nil)
+
+	sha := remote.Commit(t, map[string]string{manifest: steps(6)})
+	f.expect(t, "POST", "/steps/git-check", nil, 202, nil)
+	preview := f.awaitPreview(t, sha)
+	f.expect(t, "POST", "/steps/git-import",
+		gitStepsInput{Preview: preview.Preview}, 200, nil)
+	var release struct {
+		StepsJSON string `json:"steps_json"`
+	}
+	f.expect(t, "POST", "/releases", map[string]string{
+		"version": "shared", "steps_revision": preview.Revision,
+	}, 201, &release)
+	if strings.Count(release.StepsJSON, files["ansible/files/b"]) != 6 {
+		t.Fatal("release did not retain all six copies of the shared project")
+	}
+}

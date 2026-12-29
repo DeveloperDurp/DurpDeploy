@@ -2,6 +2,7 @@ package gitsteps
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -87,15 +88,9 @@ steps:
 			len(steps), reads)
 	}
 	big := strings.Repeat("a", MaxFileBytes)
-	bigManifest := `version: 1
-steps:
-  - name: First
-    script: big.sh
-  - name: Second
-    script: big.sh
-  - name: Third
-    script: big.sh
-`
+	bigManifest := "version: 1\nsteps:\n" + strings.Repeat(
+		"  - script: big.sh\n", MaxTotalBytes/MaxFileBytes+1,
+	)
 	if _, err := readSteps(func(name string, limit int) (string, error) {
 		if name == "steps.yaml" {
 			return bigManifest, nil
@@ -268,8 +263,8 @@ steps:
 		})
 	}
 
-	// Two 256 KiB bundled playbooks plus inventories must NOT trip the 512 KiB
-	// non-bundle limit (they count only against the 2 MiB bundle budget).
+	// Two 256 KiB bundled playbooks plus inventories must NOT trip the
+	// non-bundle limit (they count only against the bundle budgets).
 	bigPlaybook := "- hosts: localhost\n  tasks: []\n#" +
 		strings.Repeat(
 			"a",
@@ -304,5 +299,31 @@ steps:
 		},
 	); err != nil {
 		t.Fatalf("two 256 KiB bundled playbooks hit non-bundle limit: %v", err)
+	}
+}
+
+func TestAnsibleProjectBundleLimits(t *testing.T) {
+	const playbook = "site.yml"
+	entries := map[string]string{playbook: strings.Repeat("p", MaxFileBytes)}
+	for i := 1; i < 8; i++ {
+		entries[fmt.Sprint(i)] = strings.Repeat("x", MaxFileBytes)
+	}
+	files := newContentFiles(nil, func(string) (map[string]string, error) {
+		return entries, nil
+	})
+	for range 8 {
+		if _, _, err := files.readAnsibleProject("ansible", playbook); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := files.readAnsibleProject("ansible", playbook); err == nil ||
+		!strings.Contains(err.Error(), "exceeds 16777216 bytes") {
+		t.Fatalf("expected combined limit error, got %v", err)
+	}
+	entries["extra"] = "x"
+	files.bundleBytes = 0
+	if _, _, err := files.readAnsibleProject("ansible", playbook); err == nil ||
+		!strings.Contains(err.Error(), "exceeds 2097152 bytes") {
+		t.Fatalf("expected per-step limit error, got %v", err)
 	}
 }

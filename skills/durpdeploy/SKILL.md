@@ -1083,7 +1083,11 @@ Use `network_mode: "bridge"` for local API access or `"none"` for offline work.
 Local mode preserves container isolation and does not execute on the server host.
 Map `ARTIFACT_PATH` and `DURPDEPLOY_STAGE_DIR` to extra variables for packaged playbooks and generated output.
 Import a packaged playbook with `- ansible.builtin.import_playbook: '{{ package_dir }}/playbooks/export.yml'`.
-For multi-file Ansible projects without a package repository, set `ansible.playbook_path` and `ansible.files` (up to 256 supporting UTF-8 files, 500 files and directories combined, 256 KiB/file, 2 MiB total including playbook), or use `ansible.project_dir` in `.durpdeploy/steps.yaml` via Git Sync.
+For multi-file Ansible projects without a package repository, set `ansible.playbook_path` and `ansible.files`.
+For Git Sync, use `ansible.project_dir` in `.durpdeploy/steps.yaml`.
+Each bundle permits 256 supporting UTF-8 files, 500 files and directories in total, and 256 KiB per file.
+The bundle limits are 2 MiB per step, including the playbook, and 16 MiB per Git manifest.
+Count a shared project once for each step that uses it.
 Bundled files stage read-only under `/ansible/project/` with `roles_path = /ansible/project/roles` while `/ansible/ansible.cfg` stays enforced via `ANSIBLE_CONFIG`.
 Write generated kubeconfig files under the mapped staging directory for subsequent steps.
 Use writable `/tmp` paths for tool caches.

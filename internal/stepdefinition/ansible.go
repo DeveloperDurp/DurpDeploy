@@ -27,10 +27,11 @@ const Script = "script"
 const AnsibleKind = "ansible"
 
 const (
-	MaxAnsibleBundleFileBytes  = 256 << 10
-	MaxAnsibleBundleFiles      = 256
-	MaxAnsibleBundleEntries    = 500
-	MaxAnsibleBundleTotalBytes = 2 << 20
+	MaxAnsibleBundleFileBytes     = 256 << 10
+	MaxAnsibleBundleFiles         = 256
+	MaxAnsibleBundleEntries       = 500
+	MaxAnsibleBundleTotalBytes    = 2 << 20
+	MaxAnsibleBundleCombinedBytes = 16 << 20
 )
 
 // BundleFiles decodes UTF-8 string-valued bundle files strictly, rejecting
