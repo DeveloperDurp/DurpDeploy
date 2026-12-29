@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -293,15 +294,29 @@ func TestFindExactAdvertisedRefAndSuffixBranchFetch(t *testing.T) {
 	}
 }
 
+type deadlineTriggerContext struct {
+	context.Context
+	done chan struct{}
+}
+
+func (c *deadlineTriggerContext) Done() <-chan struct{} { return c.done }
+
+func (c *deadlineTriggerContext) Err() error {
+	select {
+	case <-c.done:
+		return context.DeadlineExceeded
+	default:
+		return c.Context.Err()
+	}
+}
+
 func TestFetchCommitWrapsDeadlineExceededOnReadTimeout(t *testing.T) {
 	remote := gitfixture.Start(t)
 	sha := remote.Commit(t, map[string]string{
 		"file.txt": "hello\n",
 	})
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
 	gotSHA, err := FetchCommit(
-		ctx,
+		t.Context(),
 		remote.Transport,
 		Source{RepositoryURL: remote.URL, Branch: "main"},
 		"",
@@ -317,7 +332,6 @@ func TestFetchCommitWrapsDeadlineExceededOnReadTimeout(t *testing.T) {
 			if readErr == nil {
 				t.Fatal("expected ListTree to fail on expired deadline")
 			}
-			// Also expire outer deadline via short timeout context in sub-case.
 			return readErr
 		},
 	)
@@ -326,19 +340,21 @@ func TestFetchCommitWrapsDeadlineExceededOnReadTimeout(t *testing.T) {
 	}
 
 	// Verify FetchCommit itself wraps context.DeadlineExceeded when its ctx
-	// expires during the read callback.
-	shortCtx, shortCancel := context.WithTimeout(
-		t.Context(),
-		1500*time.Millisecond,
-	)
-	defer shortCancel()
+	// expires during the read callback, without racing git subprocess setup.
+	readCtx := &deadlineTriggerContext{
+		Context: context.Background(),
+		done:    make(chan struct{}),
+	}
+	expireRead := sync.OnceFunc(func() { close(readCtx.done) })
+	t.Cleanup(expireRead)
 	gotSHA2, err2 := FetchCommit(
-		shortCtx,
+		readCtx,
 		remote.Transport,
 		Source{RepositoryURL: remote.URL, Branch: "main"},
 		"",
 		HTTPSCredential{},
 		func(_ string, reader *CommitReader) error {
+			expireRead()
 			<-reader.ctx.Done()
 			_, readErr := reader.ListTree(".", 10)
 			return readErr

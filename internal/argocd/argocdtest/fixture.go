@@ -438,10 +438,11 @@ func (f *Fixture) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := f.Config.Application
+	restore := func() {}
 	if path, ok := strings.CutPrefix(r.URL.Path, "/api/v1/applications/"); f.managed &&
 		ok {
 		name, _, _ = strings.Cut(path, "/")
-		restore := f.selectManagedApplication(name)
+		restore = sync.OnceFunc(f.selectManagedApplication(name))
 		defer restore()
 	}
 	if f.managed && f.serveManagedApplicationRequest(w, r) {
@@ -451,17 +452,30 @@ func (f *Fixture) serve(w http.ResponseWriter, r *http.Request) {
 		(f.serveManifestComparison(w, r) || f.serveComponents(w, r)) {
 		return
 	}
-	if f.workload && f.serveWorkload(w, r) {
-		return
+	if f.workload {
+		if handled, wait := f.serveWorkload(w, r); handled {
+			if wait {
+				restore()
+				f.mu.Unlock()
+				<-r.Context().Done()
+				f.mu.Lock()
+			}
+			return
+		}
 	}
 	if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/sync") &&
 		f.serveSync(w, r) {
 		return
 	}
 	if r.URL.Path == "/api/v1/applications" {
-		items := []any{f.app}
+		items := []any{}
+		if f.app != nil {
+			items = append(items, f.app)
+		}
 		for _, app := range f.otherManagedApps {
-			items = append(items, app)
+			if app != nil {
+				items = append(items, app)
+			}
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"items": items})
 		return

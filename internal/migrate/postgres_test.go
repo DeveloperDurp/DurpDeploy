@@ -31,6 +31,9 @@ func TestPostgres_MigrationsRun(t *testing.T) {
 		}
 		t.Log(name)
 	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("rows: %v", err)
+	}
 
 	// Exercise a real query using ? placeholders + unixepoch() default,
 	// mirroring what sqlc-generated code does.

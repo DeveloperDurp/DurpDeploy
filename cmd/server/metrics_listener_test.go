@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -196,6 +197,24 @@ func TestMetricsAuthenticatedAPIToggleAndDedicatedListenerLifecycle(
 	if err != nil {
 		t.Fatalf("startMetricsListener: %v", err)
 	}
+	var shutdownOnce sync.Once
+	shutdownMetrics := func() error {
+		var shutdownErr error
+		shutdownOnce.Do(func() {
+			shutdownCtx, cancel := context.WithTimeout(
+				context.Background(),
+				5*time.Second,
+			)
+			defer cancel()
+			shutdownErr = ml.shutdown(shutdownCtx)
+		})
+		return shutdownErr
+	}
+	t.Cleanup(func() {
+		if err := shutdownMetrics(); err != nil {
+			t.Errorf("metrics listener shutdown: %v", err)
+		}
+	})
 	metricsBase := "http://" + ml.listener.Addr().String()
 
 	// Seed admin user and bearer token.
@@ -334,12 +353,7 @@ func TestMetricsAuthenticatedAPIToggleAndDedicatedListenerLifecycle(
 	}
 
 	// 5. Clean shutdown closes the dedicated listener.
-	shutdownCtx, cancel := context.WithTimeout(
-		context.Background(),
-		5*time.Second,
-	)
-	defer cancel()
-	if err := ml.shutdown(shutdownCtx); err != nil {
+	if err := shutdownMetrics(); err != nil {
 		t.Fatalf("metrics listener shutdown: %v", err)
 	}
 	if resp, err := client.Get(metricsBase + "/metrics"); err == nil {

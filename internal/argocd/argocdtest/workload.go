@@ -46,16 +46,20 @@ func (f *Fixture) WorkloadReads() int {
 	return f.workloadReads
 }
 
-// serveWorkload runs under the fixture lock.
-func (f *Fixture) serveWorkload(w http.ResponseWriter, r *http.Request) bool {
+// serveWorkload runs under the fixture lock. When wait is true, the caller
+// releases the lock and waits for r.Context().Done().
+func (f *Fixture) serveWorkload(
+	w http.ResponseWriter,
+	r *http.Request,
+) (handled, wait bool) {
 	const application = "/api/v1/applications/application"
 	path := r.URL.Path
 	if path != application+"/resource" && path != application+"/resource-tree" {
-		return false
+		return false, false
 	}
 	if r.Method != http.MethodGet {
 		w.WriteHeader(http.StatusMethodNotAllowed)
-		return true
+		return true, false
 	}
 	f.workloadReads++
 	if path == application+"/resource-tree" {
@@ -67,7 +71,7 @@ func (f *Fixture) serveWorkload(w http.ResponseWriter, r *http.Request) bool {
 		case "tree-unavailable":
 			http.Error(w, PrivateValue, http.StatusServiceUnavailable)
 		case "tree-timeout":
-			<-r.Context().Done()
+			return true, true
 		case "tree-no-children":
 			_, _ = w.Write(
 				[]byte(
@@ -87,11 +91,11 @@ func (f *Fixture) serveWorkload(w http.ResponseWriter, r *http.Request) bool {
 		default:
 			_, _ = w.Write([]byte(workloadTree))
 		}
-		return true
+		return true, false
 	}
 	if f.mode == "resource-missing" {
 		http.Error(w, PrivateValue, http.StatusBadRequest)
-		return true
+		return true, false
 	}
 	query := r.URL.Query()
 	if query.Get("resourceName") != "application" ||
@@ -99,7 +103,7 @@ func (f *Fixture) serveWorkload(w http.ResponseWriter, r *http.Request) bool {
 		query.Get("group") != "apps" || query.Get("kind") != "Deployment" ||
 		query.Get("version") != "v1" {
 		w.WriteHeader(http.StatusBadRequest)
-		return true
+		return true, false
 	}
 	manifest := workloadManifest
 	if f.mode == "many-ports" {
@@ -112,7 +116,7 @@ func (f *Fixture) serveWorkload(w http.ResponseWriter, r *http.Request) bool {
 			`[{"containerPort":8080,"protocol":"TCP"}]`, string(encoded), 1)
 	}
 	_ = json.NewEncoder(w).Encode(map[string]string{"manifest": manifest})
-	return true
+	return true, false
 }
 
 const workloadManifest = `{

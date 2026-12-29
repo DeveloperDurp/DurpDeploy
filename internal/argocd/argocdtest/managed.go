@@ -415,7 +415,7 @@ func (f *Fixture) serveManagedApplicationRequest(
 		f.serveManagedApplication(w, r)
 		return true
 	}
-	if f.app == nil {
+	if f.app == nil && r.URL.Path != "/api/v1/applications" {
 		w.WriteHeader(404)
 		return true
 	}
