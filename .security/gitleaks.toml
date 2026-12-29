@@ -93,3 +93,17 @@ commits = ["ca24c62d9ad8b42e5e7424c6bc566e72a844ff0a"]
 paths = ['''^internal/handler/api/release_rollouts_e2e_test\.go$''']
 regexTarget = "line"
 regexes = ['''^\s*"Idempotency-Key":\s*"exec-handoff-idemp-1",$''']
+
+# Match only the published MR revision that contained these synthetic Helm test fixtures.
+[[allowlists]]
+description = "Historical synthetic Helm Secret test fixtures in secrets_and_hpa_test.go"
+condition = "AND"
+targetRules = ["generic-api-key"]
+commits = ["ac9da4514bc6a6f43c206996ed4952cc5b758774"]
+paths = ['''^charts/durpdeploy/secrets_and_hpa_test\.go$''']
+regexTarget = "line"
+regexes = [
+  '''^\s*const rawKey = "dGVzdC1lbmNyeXB0aW9uLWtleS0zMi1ieXRlcy0xMjM="$''',
+  '''^\s*const rawKey = "test-encryption-key-32-bytes-123"$''',
+  '''^\s*const rawKey = "existing-32-byte-key"$''',
+]

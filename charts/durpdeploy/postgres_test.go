@@ -2,6 +2,7 @@ package chart_test
 
 import (
 	"bytes"
+	"encoding/base64"
 	"io"
 	"os"
 	"os/exec"
@@ -29,17 +30,22 @@ type environment struct {
 type chartResource struct {
 	Kind     string `yaml:"kind"`
 	Metadata struct {
-		Name   string            `yaml:"name"`
-		Labels map[string]string `yaml:"labels"`
+		Name        string            `yaml:"name"`
+		Labels      map[string]string `yaml:"labels"`
+		Annotations map[string]string `yaml:"annotations"`
 	} `yaml:"metadata"`
 	Spec struct {
-		Type  string `yaml:"type"`
-		Ports []struct {
+		Replicas *int   `yaml:"replicas"`
+		Type     string `yaml:"type"`
+		Ports    []struct {
 			Name       string `yaml:"name"`
 			Port       int    `yaml:"port"`
 			TargetPort string `yaml:"targetPort"`
 		} `yaml:"ports"`
 		Template struct {
+			Metadata struct {
+				Annotations map[string]string `yaml:"annotations"`
+			} `yaml:"metadata"`
 			Spec struct {
 				Containers []struct {
 					Env   []environment `yaml:"env"`
@@ -51,24 +57,40 @@ type chartResource struct {
 			} `yaml:"spec"`
 		} `yaml:"template"`
 	} `yaml:"spec"`
+	Data       map[string]string `yaml:"data"`
 	StringData map[string]string `yaml:"stringData"`
 }
 
-func renderChart(t *testing.T, values string) []chartResource {
+func renderChartWithArgs(
+	t *testing.T,
+	values string,
+	extraArgs ...string,
+) []chartResource {
 	t.Helper()
 	if _, err := exec.LookPath("helm"); err != nil {
-		t.Skip("Helm is required for chart connection tests")
+		t.Skip("Helm is required for chart tests")
 	}
 	path := filepath.Join(t.TempDir(), "values.yaml")
 	if err := os.WriteFile(path, []byte(values), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("helm", "template", "connection", ".",
-		"--namespace", "default", "-f", path)
-	output, err := cmd.Output()
+	args := append(
+		[]string{
+			"template", "connection", ".",
+			"--namespace", "default", "-f", path,
+		},
+		extraArgs...,
+	)
+	cmd := exec.Command("helm", args...)
+	output, err := cmd.CombinedOutput()
 	if err != nil {
-		t.Fatalf("render chart: %v", err)
+		t.Fatalf("render chart: %v\n%s", err, string(output))
 	}
+	return decodeChartResources(t, output)
+}
+
+func decodeChartResources(t *testing.T, output []byte) []chartResource {
+	t.Helper()
 	decoder := yaml.NewDecoder(bytes.NewReader(output))
 	var resources []chartResource
 	for {
@@ -80,8 +102,15 @@ func renderChart(t *testing.T, values string) []chartResource {
 		if err != nil {
 			t.Fatal(err)
 		}
-		resources = append(resources, resource)
+		if resource.Kind != "" {
+			resources = append(resources, resource)
+		}
 	}
+}
+
+func renderChart(t *testing.T, values string) []chartResource {
+	t.Helper()
+	return renderChartWithArgs(t, values)
 }
 
 func TestPostgresConnectionFields(t *testing.T) {
@@ -139,9 +168,21 @@ func readRenderedPostgresFields(
 	var reference secretReference
 	passwordRendered := false
 	for _, resource := range resources {
-		if resource.Kind == "Secret" && resource.StringData["password"] != "" {
+		if resource.Kind == "Secret" &&
+			resource.Metadata.Name == "connection-durpdeploy-postgres" {
+			if len(resource.StringData) > 0 {
+				t.Fatal("postgres Secret must use data, not stringData")
+			}
+			encoded := resource.Data["password"]
+			if encoded == "" {
+				t.Fatal("rendered postgres Secret has empty password")
+			}
+			decoded, err := base64.StdEncoding.DecodeString(encoded)
+			if err != nil {
+				t.Fatalf("decode postgres password: %v", err)
+			}
 			passwordRendered = true
-			if resource.StringData["password"] != password {
+			if string(decoded) != password {
 				t.Fatal("rendered password changed")
 			}
 		}

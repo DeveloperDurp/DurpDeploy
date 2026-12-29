@@ -6,26 +6,48 @@ Namespace:    {{ .Release.Namespace }}
 ================================================================
 STEP 1 — Encryption key
 ================================================================
-The Deployment requires Secret {{ include "durpdeploy.secretKeyName" . }}
+{{- $secretKeyName := include "durpdeploy.secretKeyName" . -}}
+{{- $secretKeyHelmOwned := eq (include "durpdeploy.isHelmOwnedSecret" (dict "root" . "secretName" $secretKeyName)) "true" -}}
+The Deployment requires Secret {{ $secretKeyName }}
 in namespace {{ .Release.Namespace }} with key `secret-key`.
 The durpdeploy binary refuses to start without a valid 32-byte key.
+{{- if .Values.secretKey.existingSecret }}
 
-If you brought your own Secret (secretKey.existingSecret), skip this step.
+The chart uses existing Secret {{ .Values.secretKey.existingSecret }} for the
+encryption key. Verify that it exists in namespace {{ .Release.Namespace }}
+and contains key `secret-key`.
+{{- else if or .Values.secretKey.create $secretKeyHelmOwned }}
 
-Otherwise, generate one and patch it in:
+The chart manages Secret {{ $secretKeyName }} in
+namespace {{ .Release.Namespace }}.
+{{- if and $secretKeyHelmOwned (not .Values.secretKey.create) }}
+This upgrade preserved the existing Helm-managed Secret and recorded
+`helm.sh/resource-policy: keep` to protect it on future upgrades.
+{{- end }}
+Future `helm upgrade` runs preserve an
+existing live `secret-key` when `secretKey.value` is omitted, and refuse to
+overwrite a differing live value unless `secretKey.replaceOnRevision` matches
+the target release revision. For GitOps or external secret managers, switch
+to `secretKey.existingSecret` using a distinct Secret name (or after this
+upgrade records the keep policy).
+{{- else }}
+
+The chart does not create an encryption key Secret with the default values.
+Create Secret {{ $secretKeyName }} in namespace
+{{ .Release.Namespace }} before starting the pod:
 
   KEY=$(openssl rand -base64 32)
-  kubectl create secret generic \
-    {{ include "durpdeploy.secretKeyName" . }} \
-    -n {{ .Release.Namespace }} --from-literal=secret-key="$KEY" \
-    --dry-run=client -o yaml | kubectl apply -f -
+  kubectl create secret generic {{ $secretKeyName }} \
+    -n {{ .Release.Namespace }} --from-literal=secret-key="$KEY"
   unset KEY
 
-After manually updating a Secret, restart the Deployment explicitly:
+Because Helm does not manage this Secret, `helm upgrade` will not overwrite it.
+After creating or updating the Secret manually, restart the Deployment:
 
   kubectl rollout restart deploy/{{ include "durpdeploy.fullname" . }} -n {{ .Release.Namespace }}
+{{- end }}
 
-The checksum annotation triggers rollout only when Helm renders changed values.
+The checksum annotation triggers rollout only when Helm renders changed Secret data.
 Back up the matching encryption key separately from the database.
 
 ================================================================
@@ -46,20 +68,26 @@ This replaces the connection fields and password Secret reference.
   database: {{ .Values.externalPostgres.database }}
   user:     {{ .Values.externalPostgres.username }}
 
-{{- if and .Values.postgres.enabled (not .Values.postgres.existingSecret) }}
+{{- $postgresSecretName := include "durpdeploy.postgresSecretName" . -}}
+{{- $postgresHelmOwned := eq (include "durpdeploy.isHelmOwnedSecret" (dict "root" . "secretName" $postgresSecretName)) "true" -}}
+{{- if .Values.postgres.existingSecret }}
 
-The chart rendered a Secret named {{ include "durpdeploy.postgresSecretName" . }}
-holding the password. Set the same password in your Postgres server, then
-restart the Deployment:
+The chart uses existing Secret {{ .Values.postgres.existingSecret }} for
+the Postgres password. Verify that it contains a key named `password`.
+{{- else if or .Values.postgres.enabled $postgresHelmOwned }}
 
-  PGPASSWORD=$(kubectl get secret {{ include "durpdeploy.postgresSecretName" . }} \
-    -n {{ .Release.Namespace }} -o jsonpath='{.data.password}' | base64 -d)
-  # ... configure Postgres with that password
-  kubectl rollout restart deploy/{{ include "durpdeploy.fullname" . }} -n {{ .Release.Namespace }}
-{{- else if .Values.postgres.existingSecret }}
-
-The chart is using existing Secret {{ .Values.postgres.existingSecret }} for
-the Postgres password. Make sure it contains a key named `password`.
+The chart manages Secret {{ $postgresSecretName }}
+holding the Postgres password. Configure the same password in your Postgres
+server.
+{{- if and $postgresHelmOwned (not .Values.postgres.enabled) }}
+This upgrade preserved the existing Helm-managed Secret and recorded
+`helm.sh/resource-policy: keep` to protect it on future upgrades.
+{{- end }}
+Future `helm upgrade` runs preserve an existing live `password` when
+`postgres.password` is omitted, and refuse to overwrite a differing live value
+unless `postgres.replaceOnRevision` matches the target release revision.
+For GitOps or external secret managers, prefer `postgres.existingSecret` using
+a distinct Secret name (or after this upgrade records the keep policy).
 {{- else }}
 
 The chart does not create a Postgres password Secret with the default values.
@@ -67,9 +95,14 @@ Create the required Secret in this release's namespace and configure Postgres
 with the same password:
 
   PG_PASSWORD=$(openssl rand -hex 32)
-  kubectl create secret generic {{ include "durpdeploy.postgresSecretName" . }} \
+  kubectl create secret generic {{ $postgresSecretName }} \
     -n {{ .Release.Namespace }} --from-literal=password="$PG_PASSWORD"
   # ... configure Postgres with that password, then unset PG_PASSWORD
+
+Because Helm does not manage this Secret, `helm upgrade` will not overwrite it.
+After creating or updating the Secret manually, restart the Deployment:
+
+  kubectl rollout restart deploy/{{ include "durpdeploy.fullname" . }} -n {{ .Release.Namespace }}
 {{- end }}
 
 The Deployment loads this Secret into PGPASSWORD before its database DSN.

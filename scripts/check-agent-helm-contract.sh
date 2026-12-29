@@ -26,11 +26,14 @@ grep -Fq 'kind: PersistentVolumeClaim' "$pvc"
 grep -Fq 'existingClaim:' "$values"
 grep -Fq 'size: 1Gi' "$values"
 grep -Fq 'port: 23187' "$values"
-grep -Fq 'listenAddress: 0.0.0.0:23187' "$values"
+grep -Fq 'listenAddress: ""' "$values"
 
 if command -v helm >/dev/null 2>&1; then
 	helm lint "$root/charts/durpdeploy" >/dev/null
 	helm template contract "$root/charts/durpdeploy" | grep -Fq 'name: agent-identity'
+	helm template contract "$root/charts/durpdeploy" \
+		| grep -A1 -F 'name: DURPDEPLOY_AGENT_LISTEN_ADDR' \
+		| grep -Fq 'value: "0.0.0.0:23187"'
 	helm template contract "$root/charts/durpdeploy" \
 		| grep -A1 -F 'name: DURPDEPLOY_EMBEDDED_AGENT_ENABLED' \
 		| grep -Fq 'value: "false"'

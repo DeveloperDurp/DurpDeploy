@@ -1,12 +1,6 @@
 package chart_test
 
-import (
-	"os"
-	"os/exec"
-	"path/filepath"
-	"strings"
-	"testing"
-)
+import "testing"
 
 func TestMetricsChartDefaultsDisabled(t *testing.T) {
 	for _, resource := range renderChart(t, "") {
@@ -128,9 +122,6 @@ func TestMetricsChartPortOnlyOverrideAndExternalServiceIsolation(t *testing.T) {
 func TestMetricsChartRejectsPortCollisionsAndMismatchedListenAddress(
 	t *testing.T,
 ) {
-	if _, err := exec.LookPath("helm"); err != nil {
-		t.Skip("Helm is required for chart validation tests")
-	}
 	cases := []struct {
 		name    string
 		values  string
@@ -153,6 +144,7 @@ func TestMetricsChartRejectsPortCollisionsAndMismatchedListenAddress(
 		{
 			name: "overlaps_agent_listen_address_port",
 			values: "agent:\n" +
+				"  port: 9090\n" +
 				"  listenAddress: 0.0.0.0:9090\n" +
 				"metrics:\n" +
 				"  enabled: true\n" +
@@ -176,6 +168,14 @@ func TestMetricsChartRejectsPortCollisionsAndMismatchedListenAddress(
 			wantErr: "must include a numeric port",
 		},
 		{
+			name: "listen_address_leading_zero_octal_trap",
+			values: "metrics:\n" +
+				"  enabled: true\n" +
+				"  port: 4096\n" +
+				"  listenAddress: 0.0.0.0:010000\n",
+			wantErr: "canonical base-10 port without leading zeros",
+		},
+		{
 			name: "port_zero_invalid",
 			values: "metrics:\n" +
 				"  enabled: true\n" +
@@ -185,23 +185,7 @@ func TestMetricsChartRejectsPortCollisionsAndMismatchedListenAddress(
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "values.yaml")
-			if err := os.WriteFile(path, []byte(tc.values), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			cmd := exec.Command("helm", "template", "metrics-check", ".",
-				"--namespace", "default", "-f", path)
-			out, err := cmd.CombinedOutput()
-			if err == nil {
-				t.Fatalf("expected helm template failure for %s", tc.name)
-			}
-			if !strings.Contains(string(out), tc.wantErr) {
-				t.Fatalf(
-					"helm error = %q, want substring %q",
-					string(out),
-					tc.wantErr,
-				)
-			}
+			renderChartExpectError(t, tc.values, tc.wantErr)
 		})
 	}
 }

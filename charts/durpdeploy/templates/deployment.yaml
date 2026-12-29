@@ -5,9 +5,7 @@ metadata:
   labels:
     {{- include "durpdeploy.labels" . | nindent 4 }}
 spec:
-  {{- if not .Values.autoscaling.enabled }}
   replicas: {{ .Values.replicaCount }}
-  {{- end }}
   selector:
     matchLabels:
       {{- include "durpdeploy.selectorLabels" . | nindent 6 }}
@@ -80,7 +78,7 @@ spec:
                   name: {{ include "durpdeploy.secretKeyName" . }}
                   key: secret-key
             - name: DURPDEPLOY_AGENT_LISTEN_ADDR
-              value: {{ .Values.agent.listenAddress | quote }}
+              value: {{ include "durpdeploy.agentListenAddress" . | quote }}
             - name: DURPDEPLOY_AGENT_PUBLIC_URL
               value: {{ default (printf "https://%s.%s.svc:%v" (include "durpdeploy.fullname" .) .Release.Namespace .Values.agent.port) .Values.agent.publicURL | quote }}
             - name: DURPDEPLOY_AGENT_IDENTITY_DIR
@@ -131,8 +129,9 @@ spec:
             {{- toYaml .Values.probes.readiness | nindent 12 }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
-          # /tmp is needed by the runner for tmp files; /data is a
-          # historical SQLite volume retained for compatibility on Postgres.
+          # /tmp holds XDG config and runner temp files; /data is required at
+          # runtime because the image sets TMPDIR=/data/tmp under a read-only
+          # root filesystem (in addition to SQLite data compatibility).
           volumeMounts:
             - name: tmp
               mountPath: /tmp

@@ -50,9 +50,14 @@ key in restricted backup storage with the matching database backup.
 The Deployment loads the password Secret into `PGPASSWORD` before `DURPDEPLOY_DB`.
 The pgx driver reads this password separately from the DSN.
 The chart percent-encodes connection fields and does not interpolate the password into the URL.
-The default `postgres.enabled: false` does not create a password Secret;
-operators must supply one. Manual Secret changes require a Deployment restart;
-the checksum annotation changes only when Helm renders changed values.
+The default `secretKey.create: false` and `postgres.enabled: false` do not
+render Secrets. Operators supply those Secrets outside Helm, so `helm upgrade`
+never overwrites them. If you enable chart-managed Secrets, provide a non-empty
+value or let `helm upgrade` preserve the live cluster Secret. If a live Secret
+differs from a merged value during upgrade, Helm fails unless
+`replaceOnRevision` matches the target release revision. Manual Secret
+changes require a Deployment restart. The checksum annotation changes only when
+Helm renders changed Secret data.
 
 For additional connection options, supply a complete DSN through `externalPostgres.dsnSecret`.
 This Secret replaces the connection fields and the password Secret reference.
@@ -84,9 +89,9 @@ See [database TLS settings](../../docs/deploy.md#database-tls-and-permitted-exce
 | Deployment (single replica, non-root, RO root)  | A Postgres server (bring your own)               |
 | Service (ClusterIP :80 → :8080)                 | Litestream (Postgres replaces SQLite + Litestream) |
 | ServiceAccount (no token automount)             | A Caddy reverse proxy (use an Ingress)           |
-| Secret for the encryption key                   | A baked admin user (you create it post-install)  |
+| Optional Secret for the encryption key          | A baked admin user (you create it post-install)  |
 | Optional Secret for the Postgres password       | Anything TLS / LetsEncrypt (terminate at Ingress) |
-| Ingress, HPA, PDB (opt-in)                      |                                                  |
+| Ingress, PDB (opt-in)                           |                                                  |
 
 The chart assumes you'll handle Postgres through whatever you already
 use — managed (RDS, Cloud SQL, Aurora, Supabase) or self-hosted
@@ -100,8 +105,8 @@ Keep the default `1`. Schedulers, log brokers, and cancellation tracking are
 process-local. Multiple schedulers can trigger the same due schedule, and live
 SSE delivery is not shared between pods. Deployment admission uses database
 transactions and conditional claims, but that does not make the whole server
-safe for multiple replicas. Leave autoscaling disabled until these components
-support coordinated operation.
+safe for multiple replicas. This chart does not include a
+HorizontalPodAutoscaler until these components support coordinated operation.
 
 ## Encryption key rotation
 
@@ -131,8 +136,13 @@ See `values.yaml`. Notable knobs:
 
 - `replicaCount` — keep at 1 unless you've read the comment above.
 - `externalPostgres.*` — connection fields, or `externalPostgres.dsnSecret` for a complete DSN.
-- `secretKey.existingSecret` / `postgres.existingSecret` — bring your
-  own Secrets to integrate with External Secrets / Sealed Secrets / SOPS.
+- `agent.port` / `agent.listenAddress` — `DURPDEPLOY_AGENT_LISTEN_ADDR`
+  defaults to `0.0.0.0:<agent.port>`. If you set `agent.listenAddress`, its
+  port must match `agent.port`.
+- `secretKey.existingSecret` / `postgres.existingSecret` — bring your own
+  Secrets to integrate with External Secrets, Sealed Secrets, or SOPS. Default
+  `secretKey.create: false` and `postgres.enabled: false` also expect
+  operator-managed Secrets.
 - `ingress.enabled` — front with cert-manager + your IngressController
   for TLS.
 - `extraEnv` — pass through `DURPDEPLOY_SMTP_*` or a complete database DSN.
