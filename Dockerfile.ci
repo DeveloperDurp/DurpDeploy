@@ -2,7 +2,7 @@
 # Build the existing browser image first. This image is CI tooling only.
 ARG BROWSER_IMAGE=durpdeploy-ci-browser
 FROM harbor.durp.info/dockerhub/library/docker:29.10.2-dind@sha256:2e5afaf0dca61bfd7da2939d4d446772b9fdcd2f9da0d18a4613d4a454dfb30c AS docker
-FROM harbor.durp.info/dockerhub/hadolint/hadolint:v2.18.0-alpine@sha256:5c874aeac6e98d5b796a2b77e79252f78cad4fbc4ade7a2a1cb4244f2291e6eb AS hadolint
+FROM harbor.durp.info/dockerhub/hadolint/hadolint:v2.19.0-alpine@sha256:6b34edd646702f76fa1d1ba443b158ddd34343d4c7dd155af854d07136cf0fef AS hadolint
 FROM harbor.durp.info/dockerhub/alpine/helm:4.3.3@sha256:7a67b35df96f2ebc295072d4748a82853224c8ea70eed5aaddc107482d0589ba AS helm
 FROM ${BROWSER_IMAGE}
 
