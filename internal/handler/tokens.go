@@ -143,7 +143,7 @@ func (h *TokensHandler) consumeTokenFlash(
 ) (string, string, error) {
 	sess := auth.SessionFromContext(r.Context())
 	if sess == nil {
-		return "", "", sql.ErrNoRows
+		return "", "", nil
 	}
 	row, err := h.repo.Queries.ConsumeTokenFlashSecret(
 		r.Context(),

@@ -2,6 +2,7 @@ package handler
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -54,28 +55,10 @@ func (h *VariableHandler) ListVariables(
 		return
 	}
 
-	project, err := h.repo.Queries.GetProject(r.Context(), projectID)
-	if err != nil {
-		if err == sql.ErrNoRows {
-			http.Error(w, "Project not found", http.StatusNotFound)
-			return
-		}
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-
-	variables, err := h.repo.ListVariablesByProject(
-		r.Context(),
-		projectID,
+	project, variables, environments, ok := h.loadProjectVariables(
+		w, r, projectID,
 	)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-
-	environments, err := h.variableEnvironments(r.Context(), project)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+	if !ok {
 		return
 	}
 
@@ -116,24 +99,7 @@ func (h *VariableHandler) CreateVariable(
 	}
 
 	if name == "" {
-		project, _ := h.repo.Queries.GetProject(r.Context(), projectID)
-		environments, _ := h.variableEnvironments(r.Context(), project)
-		variables, _ := h.repo.ListVariablesByProject(
-			r.Context(),
-			projectID,
-		)
-		WriteFormError(
-			w,
-			r,
-			pages.VariableForm(projectID, environments, variableNameRequired),
-			pages.VariablesPage(
-				project,
-				variables,
-				environments,
-				variableNameRequired,
-				r.URL.Path,
-			),
-		)
+		h.renderVariableFormError(w, r, projectID, nil, variableNameRequired)
 		return
 	}
 
@@ -156,27 +122,8 @@ func (h *VariableHandler) CreateVariable(
 			return
 		}
 		if IsUniqueViolation(err) {
-			project, _ := h.repo.Queries.GetProject(r.Context(), projectID)
-			environments, _ := h.variableEnvironments(r.Context(), project)
-			variables, _ := h.repo.ListVariablesByProject(
-				r.Context(),
-				projectID,
-			)
-			WriteFormError(
-				w,
-				r,
-				pages.VariableForm(
-					projectID,
-					environments,
-					variableScopeConflict,
-				),
-				pages.VariablesPage(
-					project,
-					variables,
-					environments,
-					variableScopeConflict,
-					r.URL.Path,
-				),
+			h.renderVariableFormError(
+				w, r, projectID, nil, variableScopeConflict,
 			)
 			return
 		}
@@ -288,32 +235,12 @@ func (h *VariableHandler) UpdateVariable(
 			Value:     sql.NullString{String: value, Valid: value != ""},
 			Secret:    secret,
 		}
-		project, _ := h.repo.Queries.GetProject(r.Context(), projectID)
-		environments, _ := h.variableEnvironments(r.Context(), project)
 		if envIDStr != "" {
 			id, _ := strconv.ParseInt(envIDStr, 10, 64)
 			variable.EnvironmentID = sql.NullInt64{Int64: id, Valid: true}
 		}
-		variables, _ := h.repo.ListVariablesByProject(
-			r.Context(),
-			projectID,
-		)
-		WriteFormError(
-			w,
-			r,
-			pages.VariableEditRow(
-				projectID,
-				variable,
-				environments,
-				variableNameRequired,
-			),
-			pages.VariablesPage(
-				project,
-				variables,
-				environments,
-				variableNameRequired,
-				r.URL.Path,
-			),
+		h.renderVariableFormError(
+			w, r, projectID, &variable, variableNameRequired,
 		)
 		return
 	}
@@ -360,28 +287,8 @@ func (h *VariableHandler) UpdateVariable(
 				EnvironmentID: envID,
 				Secret:        secret,
 			}
-			project, _ := h.repo.Queries.GetProject(r.Context(), projectID)
-			environments, _ := h.variableEnvironments(r.Context(), project)
-			variables, _ := h.repo.ListVariablesByProject(
-				r.Context(),
-				projectID,
-			)
-			WriteFormError(
-				w,
-				r,
-				pages.VariableEditRow(
-					projectID,
-					variable,
-					environments,
-					variableScopeConflict,
-				),
-				pages.VariablesPage(
-					project,
-					variables,
-					environments,
-					variableScopeConflict,
-					r.URL.Path,
-				),
+			h.renderVariableFormError(
+				w, r, projectID, &variable, variableScopeConflict,
 			)
 			return
 		}
@@ -401,29 +308,74 @@ func (h *VariableHandler) UpdateVariable(
 	}
 }
 
-func (h *VariableHandler) renderVariablesFragment(
+func (h *VariableHandler) loadProjectVariables(
 	w http.ResponseWriter,
 	r *http.Request,
 	projectID int64,
-) {
+) (db.Project, []db.Variable, pages.VariableEnvironments, bool) {
 	project, err := h.repo.Queries.GetProject(r.Context(), projectID)
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "Project not found", http.StatusNotFound)
+			return db.Project{}, nil, pages.VariableEnvironments{}, false
+		}
 		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
+		return db.Project{}, nil, pages.VariableEnvironments{}, false
 	}
 
-	variables, err := h.repo.ListVariablesByProject(
-		r.Context(),
-		projectID,
-	)
+	variables, err := h.repo.ListVariablesByProject(r.Context(), projectID)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
+		return db.Project{}, nil, pages.VariableEnvironments{}, false
 	}
 
 	environments, err := h.variableEnvironments(r.Context(), project)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return db.Project{}, nil, pages.VariableEnvironments{}, false
+	}
+
+	return project, variables, environments, true
+}
+
+func (h *VariableHandler) renderVariableFormError(
+	w http.ResponseWriter,
+	r *http.Request,
+	projectID int64,
+	editVar *db.Variable,
+	errMsg string,
+) {
+	project, variables, environments, ok := h.loadProjectVariables(
+		w, r, projectID,
+	)
+	if !ok {
+		return
+	}
+	fragment := pages.VariableForm(projectID, environments, errMsg)
+	if editVar != nil {
+		fragment = pages.VariableEditRow(
+			projectID, *editVar, environments, errMsg,
+		)
+	}
+	WriteFormError(
+		w,
+		r,
+		fragment,
+		pages.VariablesPage(
+			project, variables, environments, errMsg, r.URL.Path,
+		),
+	)
+}
+
+func (h *VariableHandler) renderVariablesFragment(
+	w http.ResponseWriter,
+	r *http.Request,
+	projectID int64,
+) {
+	project, variables, environments, ok := h.loadProjectVariables(
+		w, r, projectID,
+	)
+	if !ok {
 		return
 	}
 

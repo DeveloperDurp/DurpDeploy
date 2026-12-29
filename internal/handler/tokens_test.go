@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/cookiejar"
+	"net/http/httptest"
 	"net/url"
 	"regexp"
 	"slices"
@@ -16,6 +17,7 @@ import (
 
 	"durpdeploy/internal/auth"
 	"durpdeploy/internal/db"
+	"durpdeploy/internal/handler"
 )
 
 // fullTokenRe matches a complete plaintext API token. The token list
@@ -774,5 +776,32 @@ func TestTokens_ContradictoryWebFormFieldsRejected(t *testing.T) {
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("legacy default status = %d, want 303", resp.StatusCode)
+	}
+}
+
+func TestTokens_NilSessionFlashDoesNotReturn500(t *testing.T) {
+	h := newProjectHarness(t)
+	loc := mintTokenViaForm(t, h, "nil-session-flash")
+
+	req := httptest.NewRequest(http.MethodGet, loc, nil)
+	req = auth.SetUser(req, h.sess.user)
+	rec := httptest.NewRecorder()
+
+	handler.NewTokensHandler(h.repo).MyTokens(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	if fullTokenRe.MatchString(rec.Body.String()) {
+		t.Fatal("nil-session request displayed plaintext token")
+	}
+
+	// Flash must remain unconsumed for the creating session.
+	body, resp := getTokenBody(t, h.authedClient(), h.server.URL, loc)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("owning session status = %d, want 200", resp.StatusCode)
+	}
+	if !fullTokenRe.MatchString(body) {
+		t.Fatal("owning session lost its flash secret")
 	}
 }

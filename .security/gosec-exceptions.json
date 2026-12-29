@@ -407,8 +407,8 @@
   {
     "rule": "G710",
     "file": "internal/handler/variable.go",
-    "line": "395",
-    "source_sha256": "c83ca964f8ad1b07a11153eec8e5d5c7f70515742befa45573493a6f8abaff41",
+    "line": "302",
+    "source_sha256": "facf467dba20c092a43b4c7fce6eb9c2073b63f90fa45a4aa8c874a00b249303",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "The redirect uses a fixed /projects/ path prefix and an ID parsed as int64 by parseProjectID. The destination remains on the same origin. Evidence: VariableHandler.UpdateVariable and parseProjectID."
@@ -425,8 +425,8 @@
   {
     "rule": "G710",
     "file": "internal/handler/variable.go",
-    "line": "190",
-    "source_sha256": "c83ca964f8ad1b07a11153eec8e5d5c7f70515742befa45573493a6f8abaff41",
+    "line": "137",
+    "source_sha256": "facf467dba20c092a43b4c7fce6eb9c2073b63f90fa45a4aa8c874a00b249303",
     "owner": "DeveloperDurp",
     "expires": "2027-01-01",
     "reason": "The redirect uses a fixed /projects/ path prefix and an ID parsed as int64 by parseProjectID. The destination remains on the same origin. Evidence: VariableHandler.CreateVariable and parseProjectID."
