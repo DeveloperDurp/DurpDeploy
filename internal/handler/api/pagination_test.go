@@ -641,31 +641,33 @@ func TestAdmin_AuditLogFilters(t *testing.T) {
 	h.assertStatus(t, rec, http.StatusCreated)
 
 	rec = h.request(
-		t,
-		http.MethodGet,
-		"/api/v1/admin/audit?action=create_project",
-		token,
-		"",
+		t, http.MethodPost, "/api/v1/projects", token, `{"name":"p2"}`,
+	)
+	h.assertStatus(t, rec, http.StatusCreated)
+
+	type auditPage struct {
+		Items []map[string]any `json:"items"`
+		Total int64            `json:"total"`
+		Limit int64            `json:"limit"`
+	}
+	rec = h.request(
+		t, http.MethodGet, "/api/v1/admin/audit?action=create_project&limit=1",
+		token, "",
 	)
 	h.assertStatus(t, rec, http.StatusOK)
-	entries := decodeList(t, rec)
-	if len(entries) == 0 {
-		t.Fatal("expected at least 1 audit entry with action=create_project")
-	}
-	for _, e := range entries {
-		if e["action"] != "create_project" {
-			t.Fatalf(
-				"expected all entries to have action=create_project, got %v",
-				e["action"],
-			)
-		}
+	var filtered auditPage
+	mustDecode(t, rec.Body, &filtered)
+	if len(filtered.Items) != 1 || filtered.Total != 2 || filtered.Limit != 1 ||
+		filtered.Items[0]["action"] != "create_project" {
+		t.Fatalf("filtered limit=1: %+v", filtered)
 	}
 
 	rec = h.request(t, http.MethodGet, "/api/v1/admin/audit?limit=1", token, "")
 	h.assertStatus(t, rec, http.StatusOK)
-	entries = decodeList(t, rec)
-	if len(entries) != 1 {
-		t.Fatalf("expected 1 entry with limit=1, got %d", len(entries))
+	var page auditPage
+	mustDecode(t, rec.Body, &page)
+	if len(page.Items) != 1 || page.Total != 3 || page.Limit != 1 {
+		t.Fatalf("unfiltered limit=1: %+v", page)
 	}
 
 	rec = h.request(

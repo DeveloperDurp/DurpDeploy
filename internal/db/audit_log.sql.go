@@ -10,6 +10,37 @@ import (
 	"database/sql"
 )
 
+const countAuditLogEntries = `-- name: CountAuditLogEntries :one
+SELECT COUNT(*)
+FROM audit_log
+LEFT JOIN users actor ON actor.id = audit_log.user_id
+WHERE (CAST(?1 AS INTEGER) IS NULL OR audit_log.user_id = CAST(?1 AS INTEGER))
+  AND (CAST(?2 AS TEXT) IS NULL
+    OR LOWER(actor.name) = LOWER(CAST(?2 AS TEXT))
+    OR LOWER(actor.email) = LOWER(CAST(?2 AS TEXT)))
+  AND (CAST(?3 AS TEXT) IS NULL OR audit_log.action = CAST(?3 AS TEXT))
+  AND (CAST(?4 AS TEXT) IS NULL OR audit_log.entity_type = CAST(?4 AS TEXT))
+`
+
+type CountAuditLogEntriesParams struct {
+	FUserID     sql.NullInt64  `json:"f_user_id"`
+	FUser       sql.NullString `json:"f_user"`
+	FAction     sql.NullString `json:"f_action"`
+	FEntityType sql.NullString `json:"f_entity_type"`
+}
+
+func (q *Queries) CountAuditLogEntries(ctx context.Context, arg CountAuditLogEntriesParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countAuditLogEntries,
+		arg.FUserID,
+		arg.FUser,
+		arg.FAction,
+		arg.FEntityType,
+	)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countAuditLogs = `-- name: CountAuditLogs :one
 SELECT COUNT(*) FROM audit_log
 `

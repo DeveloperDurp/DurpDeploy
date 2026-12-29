@@ -79,6 +79,27 @@ func TestRewriteSQL(t *testing.T) {
 			query: "/* don't touch ? */ SELECT * FROM projects WHERE id = ?",
 			want:  "/* don't touch ? */ SELECT * FROM projects WHERE id = $1",
 		},
+		{
+			name: "rewrites CountAuditLogEntries casts and numbered placeholders",
+			query: "SELECT COUNT(*)\n" +
+				"FROM audit_log\n" +
+				"LEFT JOIN users actor ON actor.id = audit_log.user_id\n" +
+				"WHERE (CAST(?1 AS INTEGER) IS NULL OR audit_log.user_id = CAST(?1 AS INTEGER))\n" +
+				"  AND (CAST(?2 AS TEXT) IS NULL\n" +
+				"    OR LOWER(actor.name) = LOWER(CAST(?2 AS TEXT))\n" +
+				"    OR LOWER(actor.email) = LOWER(CAST(?2 AS TEXT)))\n" +
+				"  AND (CAST(?3 AS TEXT) IS NULL OR audit_log.action = CAST(?3 AS TEXT))\n" +
+				"  AND (CAST(?4 AS TEXT) IS NULL OR audit_log.entity_type = CAST(?4 AS TEXT))",
+			want: "SELECT COUNT(*)\n" +
+				"FROM audit_log\n" +
+				"LEFT JOIN users actor ON actor.id = audit_log.user_id\n" +
+				"WHERE (CAST($1 AS BIGINT) IS NULL OR audit_log.user_id = CAST($1 AS BIGINT))\n" +
+				"  AND (CAST($2 AS TEXT) IS NULL\n" +
+				"    OR LOWER(actor.name) = LOWER(CAST($2 AS TEXT))\n" +
+				"    OR LOWER(actor.email) = LOWER(CAST($2 AS TEXT)))\n" +
+				"  AND (CAST($3 AS TEXT) IS NULL OR audit_log.action = CAST($3 AS TEXT))\n" +
+				"  AND (CAST($4 AS TEXT) IS NULL OR audit_log.entity_type = CAST($4 AS TEXT))",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

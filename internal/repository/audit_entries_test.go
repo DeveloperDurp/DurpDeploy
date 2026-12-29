@@ -49,6 +49,24 @@ func checkAuditIdentityFilters(t *testing.T, repo *Repository, actor db.User) {
 			rows[0].ActorEmail != actor.Email || rows[0].UserID.Int64 != actor.ID {
 			t.Fatalf("identity, stable ID, or order lost: %+v", rows)
 		}
+		limited, err := repo.ListAuditLogEntries(
+			t.Context(),
+			db.ListAuditLogEntriesParams{
+				FUser: sql.NullString{String: user, Valid: true}, PageLimit: 1,
+			},
+		)
+		if err != nil || len(limited) != 1 {
+			t.Fatalf("limited identity rows=%v error=%v", limited, err)
+		}
+		total, err := repo.Queries.CountAuditLogEntries(
+			t.Context(),
+			db.CountAuditLogEntriesParams{
+				FUser: sql.NullString{String: user, Valid: true},
+			},
+		)
+		if err != nil || total != 2 {
+			t.Fatalf("identity count=%d want 2 error=%v", total, err)
+		}
 	}
 	rows, err := repo.ListAuditLogEntries(
 		t.Context(),
@@ -58,6 +76,15 @@ func checkAuditIdentityFilters(t *testing.T, repo *Repository, actor db.User) {
 	)
 	if err != nil || len(rows) != 0 {
 		t.Fatalf("literal identity filter rows=%v error=%v", rows, err)
+	}
+	total, err := repo.Queries.CountAuditLogEntries(
+		t.Context(),
+		db.CountAuditLogEntriesParams{
+			FUser: sql.NullString{String: "%", Valid: true},
+		},
+	)
+	if err != nil || total != 0 {
+		t.Fatalf("literal identity count=%d want 0 error=%v", total, err)
 	}
 }
 

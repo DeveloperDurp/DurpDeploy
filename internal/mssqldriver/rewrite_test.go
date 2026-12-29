@@ -92,6 +92,27 @@ func TestRewriteSQL(t *testing.T) {
 				"  AND (CAST(@p2 AS NVARCHAR(MAX)) IS NULL OR action = CAST(@p2 AS NVARCHAR(MAX)))\n",
 		},
 		{
+			name: "rewrites CountAuditLogEntries casts and numbered placeholders",
+			query: "SELECT COUNT(*)\n" +
+				"FROM audit_log\n" +
+				"LEFT JOIN users actor ON actor.id = audit_log.user_id\n" +
+				"WHERE (CAST(?1 AS INTEGER) IS NULL OR audit_log.user_id = CAST(?1 AS INTEGER))\n" +
+				"  AND (CAST(?2 AS TEXT) IS NULL\n" +
+				"    OR LOWER(actor.name) = LOWER(CAST(?2 AS TEXT))\n" +
+				"    OR LOWER(actor.email) = LOWER(CAST(?2 AS TEXT)))\n" +
+				"  AND (CAST(?3 AS TEXT) IS NULL OR audit_log.action = CAST(?3 AS TEXT))\n" +
+				"  AND (CAST(?4 AS TEXT) IS NULL OR audit_log.entity_type = CAST(?4 AS TEXT))\n",
+			want: "SELECT COUNT(*)\n" +
+				"FROM audit_log\n" +
+				"LEFT JOIN users actor ON actor.id = audit_log.user_id\n" +
+				"WHERE (CAST(@p1 AS BIGINT) IS NULL OR audit_log.user_id = CAST(@p1 AS BIGINT))\n" +
+				"  AND (CAST(@p2 AS NVARCHAR(MAX)) IS NULL\n" +
+				"    OR LOWER(actor.name) = LOWER(CAST(@p2 AS NVARCHAR(MAX)))\n" +
+				"    OR LOWER(actor.email) = LOWER(CAST(@p2 AS NVARCHAR(MAX))))\n" +
+				"  AND (CAST(@p3 AS NVARCHAR(MAX)) IS NULL OR audit_log.action = CAST(@p3 AS NVARCHAR(MAX)))\n" +
+				"  AND (CAST(@p4 AS NVARCHAR(MAX)) IS NULL OR audit_log.entity_type = CAST(@p4 AS NVARCHAR(MAX)))\n",
+		},
+		{
 			name:  "moves insert returning to output",
 			query: "INSERT INTO projects (name, description) VALUES (?, ?) RETURNING *;",
 			want: "INSERT INTO projects (name, description) OUTPUT INSERTED.* " +

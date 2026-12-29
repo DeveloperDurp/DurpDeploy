@@ -263,3 +263,61 @@ func TestAnsibleBundleValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestDefinitionCloneDeepCopiesReferences(t *testing.T) {
+	reqPrev := false
+	checkMode := true
+	orig := Definition{
+		Kind:                    AnsibleKind,
+		Name:                    "Deploy",
+		AgentSelectors:          []string{"linux"},
+		VariableNames:           []string{"ENV"},
+		RequiresPreviousStaging: &reqPrev,
+		Ansible: &Ansible{
+			Playbook:     "- hosts: all\n  tasks: []\n",
+			PlaybookPath: "site.yml",
+			ExtraVars:    map[string]string{"k": "v"},
+			Tags:         []string{"deploy"},
+			Limit:        []string{"web"},
+			Files:        BundleFiles{"tasks/a.yml": "a"},
+			Check:        &checkMode,
+		},
+	}
+
+	cloned := orig.Clone()
+	cloned.AgentSelectors[0] = "changed"
+	cloned.VariableNames[0] = "CHANGED"
+	*cloned.RequiresPreviousStaging = true
+	cloned.Ansible.PlaybookPath = "other.yml"
+	cloned.Ansible.ExtraVars["k"] = "mutated"
+	cloned.Ansible.Tags[0] = "mutated"
+	cloned.Ansible.Limit[0] = "mutated"
+	cloned.Ansible.Files["tasks/a.yml"] = "mutated"
+	*cloned.Ansible.Check = false
+
+	if orig.AgentSelectors[0] != "linux" ||
+		orig.VariableNames[0] != "ENV" ||
+		*orig.RequiresPreviousStaging ||
+		orig.Ansible.PlaybookPath != "site.yml" ||
+		orig.Ansible.ExtraVars["k"] != "v" ||
+		orig.Ansible.Tags[0] != "deploy" ||
+		orig.Ansible.Limit[0] != "web" ||
+		orig.Ansible.Files["tasks/a.yml"] != "a" ||
+		!*orig.Ansible.Check {
+		t.Fatalf(
+			"mutating clone affected original: %+v / %+v",
+			orig,
+			orig.Ansible,
+		)
+	}
+
+	// Preserve nil vs non-nil empty slices/maps.
+	empty := Definition{
+		AgentSelectors: []string{},
+		Ansible:        &Ansible{Files: BundleFiles{}},
+	}.Clone()
+	if empty.AgentSelectors == nil || empty.VariableNames != nil ||
+		empty.Ansible.Files == nil || empty.Ansible.ExtraVars != nil {
+		t.Fatalf("clone changed nil-ness: %+v / %+v", empty, empty.Ansible)
+	}
+}

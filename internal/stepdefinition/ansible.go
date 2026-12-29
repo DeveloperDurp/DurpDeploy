@@ -157,6 +157,23 @@ type Ansible struct {
 	Check *bool `json:"check,omitempty"`
 }
 
+// Clone returns a deep copy of the Ansible configuration.
+func (a *Ansible) Clone() *Ansible {
+	if a == nil {
+		return nil
+	}
+	clone := *a
+	clone.ExtraVars = maps.Clone(a.ExtraVars)
+	clone.Tags = slices.Clone(a.Tags)
+	clone.Limit = slices.Clone(a.Limit)
+	clone.Files = maps.Clone(a.Files)
+	if a.Check != nil {
+		v := *a.Check
+		clone.Check = &v
+	}
+	return &clone
+}
+
 func (a *Ansible) Normalize() {
 	if a == nil {
 		return

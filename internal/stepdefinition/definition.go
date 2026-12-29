@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"durpdeploy/internal/db"
@@ -31,6 +32,18 @@ type Definition struct {
 	SkipApprovalWhenNoChanges bool     `json:"skip_approval_when_no_changes,omitempty"`
 	RequiresPreviousStaging   *bool    `json:"requires_previous_staging,omitempty"`
 	VariableNames             []string `json:"variable_names"`
+}
+
+// Clone returns a deep copy of the step definition and its nested references.
+func (d Definition) Clone() Definition {
+	d.Ansible = d.Ansible.Clone()
+	d.AgentSelectors = slices.Clone(d.AgentSelectors)
+	d.VariableNames = slices.Clone(d.VariableNames)
+	if d.RequiresPreviousStaging != nil {
+		v := *d.RequiresPreviousStaging
+		d.RequiresPreviousStaging = &v
+	}
+	return d
 }
 
 // RequiresStagingFromPrevious reports whether the step depends on previous

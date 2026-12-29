@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -65,5 +66,54 @@ func TestRunbookDeleteAPI_RetainsDefinition(t *testing.T) {
 	if _, err := h.repo.Queries.GetRunbookVersion(t.Context(),
 		db.GetRunbookVersionParams{ID: version.ID, RunbookID: book.ID}); err != nil {
 		t.Fatalf("retained version: %v", err)
+	}
+}
+
+func TestRunbookDeleteAPI_GitManagedReturnsConflict(t *testing.T) {
+	h := newAPIHarness(t, fakePodman(t))
+	user := seedAPIUser(t, h.repo, "delete-git@example.test", "admin")
+	_, token := seedAPIToken(t, h.repo, user.ID)
+	project := seedProject(t, h.repo)
+	book, _, err := h.repo.SaveRunbook(t.Context(), repository.RunbookSave{
+		ProjectID: project.ID, Name: "git-managed", StepsJSON: "[]",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.repo.Queries.ManageGitRunbook(
+		t.Context(), db.ManageGitRunbookParams{
+			ID: book.ID, ProjectID: project.ID, Description: book.Description,
+		},
+	); err != nil {
+		t.Fatal(err)
+	}
+	router := server.NewRouter(h.repo, h.runner,
+		cron.NewParser(cron.Minute|cron.Hour|cron.Dom|cron.Month|cron.Dow),
+		handler.NewAuthHandler(h.repo))
+	req := httptest.NewRequest(
+		http.MethodDelete,
+		fmt.Sprintf("/api/v1/projects/%d/runbooks/%d", project.ID, book.ID),
+		nil,
+	)
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("status=%d want 409 body=%s", rec.Code, rec.Body.String())
+	}
+	var body struct {
+		Error string `json:"error"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode error: %v", err)
+	}
+	if body.Error != repository.ErrGitManaged.Error() {
+		t.Fatalf("error=%q want %q", body.Error, repository.ErrGitManaged)
+	}
+	if _, err := h.repo.Queries.GetRunbook(t.Context(), db.GetRunbookParams{
+		ID: book.ID, ProjectID: project.ID,
+	}); err != nil {
+		t.Fatalf("git-managed runbook should remain live: %v", err)
 	}
 }

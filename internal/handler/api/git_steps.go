@@ -482,6 +482,7 @@ func validateGitApproval(
 ) error {
 	prepared := slices.Clone(desired)
 	for i := range prepared {
+		prepared[i] = prepared[i].Clone()
 		prepared[i].SortOrder = 0
 	}
 	if err := prepareGitSteps(ctx, repo, projectID, prepared); err != nil {

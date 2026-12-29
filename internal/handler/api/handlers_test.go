@@ -4,23 +4,31 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"encoding/json"
-	"github.com/stretchr/testify/require"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/robfig/cron/v3"
+	"github.com/stretchr/testify/require"
 
 	"durpdeploy/internal/audit"
 	"durpdeploy/internal/auth"
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/handler"
 	"durpdeploy/internal/handler/api"
+	"durpdeploy/internal/migrate"
 	"durpdeploy/internal/repository"
 	"durpdeploy/internal/runner"
+	"durpdeploy/internal/server"
+	"durpdeploy/internal/testutil"
 )
 
 type testHarness struct {
@@ -1714,6 +1722,111 @@ func TestAdmin_DbTables(t *testing.T) {
 	}
 	if len(tables) == 0 {
 		t.Fatal("expected migrated database tables, got none")
+	}
+}
+
+type nonSQLiteTableDriver struct {
+	queries []string
+	tables  []string
+	idx     int
+}
+
+func (d *nonSQLiteTableDriver) Connect(context.Context) (driver.Conn, error) {
+	return d, nil
+}
+func (d *nonSQLiteTableDriver) Driver() driver.Driver { return nil }
+func (d *nonSQLiteTableDriver) Prepare(string) (driver.Stmt, error) {
+	return nil, driver.ErrSkip
+}
+func (d *nonSQLiteTableDriver) Close() error { return nil }
+func (d *nonSQLiteTableDriver) Begin() (driver.Tx, error) {
+	return nil, driver.ErrSkip
+}
+func (d *nonSQLiteTableDriver) ExecContext(
+	_ context.Context, query string, _ []driver.NamedValue,
+) (driver.Result, error) {
+	return nil, errors.New("not sqlite: " + query)
+}
+func (d *nonSQLiteTableDriver) QueryContext(
+	_ context.Context, query string, _ []driver.NamedValue,
+) (driver.Rows, error) {
+	d.queries = append(d.queries, query)
+	return d, nil
+}
+func (d *nonSQLiteTableDriver) Columns() []string { return []string{"name"} }
+func (d *nonSQLiteTableDriver) Next(dest []driver.Value) error {
+	if d.idx >= len(d.tables) {
+		return io.EOF
+	}
+	dest[0] = d.tables[d.idx]
+	d.idx++
+	return nil
+}
+
+func TestAdmin_DbTablesExcludesPgCatalog(t *testing.T) {
+	stub := &nonSQLiteTableDriver{tables: []string{"projects", "users"}}
+	conn := sql.OpenDB(stub)
+	t.Cleanup(func() { _ = conn.Close() })
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/db-tables", nil)
+	api.NewAdminHandler(repository.New(conn)).DbTables(rec, req)
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Len(t, stub.queries, 1)
+	for _, schema := range []string{
+		"'information_schema'", "'pg_catalog'", "'sys'",
+	} {
+		require.Contains(t, stub.queries[0], schema)
+	}
+	var tables []string
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &tables))
+	require.Equal(t, []string{"projects", "users"}, tables)
+}
+
+func TestAdmin_DbTablesPostgres(t *testing.T) {
+	dsn := apiPostgres.MigratedDSN(t, "PostgreSQL", migrate.Run)
+	conn, err := migrate.Run(dsn)
+	require.NoError(t, err)
+	t.Cleanup(func() { testutil.Close(t, conn) })
+
+	repo := repository.New(conn)
+	admin := seedAPIUser(t, repo, "pg-tables@example.test", "admin")
+	_, token := seedAPIToken(t, repo, admin.ID)
+	router := server.NewRouter(
+		repo,
+		runner.New(repo, runner.NewLogBroker()),
+		cron.NewParser(cron.Minute|cron.Hour|cron.Dom|cron.Month|cron.Dow),
+		handler.NewAuthHandler(repo),
+	)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/db-tables", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var tables []string
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &tables))
+	for _, want := range []string{"projects", "users", "audit_log"} {
+		require.True(
+			t, slices.Contains(tables, want),
+			"missing application table %q in %v", want, tables,
+		)
+	}
+	for _, forbidden := range []string{
+		"pg_class", "pg_tables", "pg_attribute", "pg_namespace",
+	} {
+		require.False(
+			t, slices.Contains(tables, forbidden),
+			"unexpected pg_catalog table %q in %v", forbidden, tables,
+		)
+	}
+	for _, name := range tables {
+		require.False(
+			t, strings.HasPrefix(name, "pg_"),
+			"unexpected pg_catalog table %q in %v", name, tables,
+		)
 	}
 }
 

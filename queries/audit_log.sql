@@ -18,6 +18,17 @@ LIMIT sqlc.arg(page_limit);
 -- name: CountAuditLogs :one
 SELECT COUNT(*) FROM audit_log;
 
+-- name: CountAuditLogEntries :one
+SELECT COUNT(*)
+FROM audit_log
+LEFT JOIN users actor ON actor.id = audit_log.user_id
+WHERE (CAST(sqlc.narg(f_user_id) AS INTEGER) IS NULL OR audit_log.user_id = CAST(sqlc.narg(f_user_id) AS INTEGER))
+  AND (CAST(sqlc.narg(f_user) AS TEXT) IS NULL
+    OR LOWER(actor.name) = LOWER(CAST(sqlc.narg(f_user) AS TEXT))
+    OR LOWER(actor.email) = LOWER(CAST(sqlc.narg(f_user) AS TEXT)))
+  AND (CAST(sqlc.narg(f_action) AS TEXT) IS NULL OR audit_log.action = CAST(sqlc.narg(f_action) AS TEXT))
+  AND (CAST(sqlc.narg(f_entity_type) AS TEXT) IS NULL OR audit_log.entity_type = CAST(sqlc.narg(f_entity_type) AS TEXT));
+
 -- name: ListAuditLogEntries :many
 -- Release and deployment kinds are constrained to deployment or runbook.
 SELECT sqlc.embed(audit_log), COALESCE(actor.name, '') AS actor_name,

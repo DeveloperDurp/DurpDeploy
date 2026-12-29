@@ -84,13 +84,26 @@ func (h *AdminHandler) AuditLog(w http.ResponseWriter, r *http.Request) {
 		RespondError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	total, err := h.repo.Queries.CountAuditLogEntries(
+		r.Context(),
+		db.CountAuditLogEntriesParams{
+			FUserID:     params.FUserID,
+			FUser:       params.FUser,
+			FAction:     params.FAction,
+			FEntityType: params.FEntityType,
+		},
+	)
+	if err != nil {
+		RespondError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
 	items := make([]any, len(entries))
 	for i, e := range entries {
 		items[i] = e
 	}
 	RespondJSON(w, http.StatusOK, PaginatedResponse{
 		Items:  items,
-		Total:  int64(len(entries)),
+		Total:  total,
 		Limit:  params.PageLimit,
 		Offset: 0,
 	})
@@ -374,7 +387,7 @@ func (h *AdminHandler) DbTables(w http.ResponseWriter, r *http.Request) {
 			)
 			return
 		}
-		query = "SELECT table_name FROM information_schema.tables WHERE table_type = 'BASE TABLE' AND table_schema NOT IN ('information_schema', 'sys') ORDER BY table_name"
+		query = "SELECT table_name FROM information_schema.tables WHERE table_type = 'BASE TABLE' AND table_schema NOT IN ('information_schema', 'pg_catalog', 'sys') ORDER BY table_name"
 	}
 	rows, err := h.repo.DB.QueryContext(
 		r.Context(),
