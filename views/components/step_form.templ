@@ -364,14 +364,14 @@ templ StepEditRow(step db.Step, projectID int64, labels []string, selectedLabel 
 						<option value="local">Server container</option>
 						<option value="agent" x-bind:disabled="kind === 'ansible'">Agent</option>
 					</select>
-					<label class="label" for={ fmt.Sprintf("step-%d-agent-label", step.ID) }><span class="label-text">Agent label</span></label>
+					<label class="label" for={ fmt.Sprintf("step-%d-agent-label", step.ID) } x-cloak x-show="executionTarget === 'agent'"><span class="label-text">Agent label</span></label>
 					<select id={ fmt.Sprintf("step-%d-agent-label", step.ID) } name="agent_label" x-on:change="agentLabel = $event.target.value" x-cloak x-show="executionTarget === 'agent'" x-bind:disabled="executionTarget !== 'agent'" class="select select-bordered select-sm min-w-0 w-full">
 						<option value="">All environment agents</option>
 						for _, label := range labels {
 							<option value={ label } selected?={ label == selectedLabel }>{ label }</option>
 						}
 					</select>
-					<p x-cloak x-show="agentLabel" x-text="agentLabel" class="mt-1 break-all text-xs text-base-content/70"></p>
+					<p x-cloak x-show="executionTarget === 'agent' && agentLabel" x-text="agentLabel" class="mt-1 break-all text-xs text-base-content/70"></p>
 				</div>
 				@AgentExecutionMode(step.AgentExecutionMode, stepInputID(step, false, "agent-mode"))
 				<div class="form-control min-w-0 xl:col-span-2" x-cloak x-show="usesContainer">

@@ -9,18 +9,20 @@ import (
 )
 
 templ AccessGroupsPage(groups []db.ListAccessGroupsRow, errorMsg string, currentPath string) {
-	@layouts.Base("Access Groups", currentPath) {
-		<div class="w-full space-y-6">
-			<div class="page-header">
-				<div>
-					<h1 class="text-3xl font-bold">Access Groups</h1>
-					<p class="text-sm opacity-70">Assign teams to multiple projects. Catalog Project Groups on the Projects page only organize projects and do not grant access.</p>
+	if !CanWrite(ctx) {
+		@ViewerForbiddenMessage("Access Groups", "manage access groups", "access group", "/projects", currentPath)
+	} else {
+		@layouts.Base("Access Groups", currentPath) {
+			<div class="w-full space-y-6">
+				<div class="page-header">
+					<div>
+						<h1 class="text-3xl font-bold">Access Groups</h1>
+						<p class="text-sm opacity-70">Assign teams to multiple projects. Catalog Project Groups on the Projects page only organize projects and do not grant access.</p>
+					</div>
 				</div>
-			</div>
-			if errorMsg != "" {
-				<div role="alert" class="alert alert-error">{ errorMsg }</div>
-			}
-			if CanWrite(ctx) {
+				if errorMsg != "" {
+					<div role="alert" class="alert alert-error">{ errorMsg }</div>
+				}
 				<section class="card bg-base-200 border border-base-300">
 					<div class="card-body">
 						<h2 class="card-title text-lg">Create Access Group</h2>
@@ -37,53 +39,51 @@ templ AccessGroupsPage(groups []db.ListAccessGroupsRow, errorMsg string, current
 						</form>
 					</div>
 				</section>
-			} else {
-				@ViewerForbiddenMessage("Access Groups", "manage access groups", "access group", "/projects", currentPath)
-			}
-			<div class="overflow-x-auto">
-				<table class="table table-zebra table-fixed w-full">
-					<thead>
-						<tr>
-							<th class="w-1/4">Name</th>
-							<th class="w-auto">Description</th>
-							<th class="w-24">Members</th>
-							<th class="w-24">Projects</th>
-							<th class="w-28">OIDC maps</th>
-							<th class="w-48">Actions</th>
-						</tr>
-					</thead>
-					<tbody>
-						if len(groups) == 0 {
+				<div class="overflow-x-auto">
+					<table class="table table-zebra table-fixed w-full">
+						<thead>
 							<tr>
-								<td colspan="6" class="text-center opacity-70 py-6">No access groups yet.</td>
+								<th class="w-1/4">Name</th>
+								<th class="w-auto">Description</th>
+								<th class="w-24">Members</th>
+								<th class="w-24">Projects</th>
+								<th class="w-28">OIDC maps</th>
+								<th class="w-48">Actions</th>
 							</tr>
-						}
-						for _, g := range groups {
-							<tr>
-								<td class="truncate font-medium"><a href={ fmt.Sprintf("/admin/access-groups/%d", g.ID) } class="link link-hover">{ g.Name }</a></td>
-								<td class="truncate opacity-80">{ g.Description }</td>
-								<td class="whitespace-nowrap">{ fmt.Sprint(g.MemberCount) }</td>
-								<td class="whitespace-nowrap">{ fmt.Sprint(g.ProjectCount) }</td>
-								<td class="whitespace-nowrap">{ fmt.Sprint(g.MappingCount) }</td>
-								<td class="whitespace-nowrap space-x-1">
-									<a href={ fmt.Sprintf("/admin/access-groups/%d", g.ID) } class="btn btn-ghost btn-xs">Manage</a>
-									if CanWrite(ctx) {
-										<form method="post" action={ fmt.Sprintf("/admin/access-groups/%d/delete", g.ID) } class="inline">
-											<button
-												type="button"
-												class="btn btn-error btn-xs"
-												hx-delete={ fmt.Sprintf("/admin/access-groups/%d", g.ID) }
-												hx-confirm={ fmt.Sprintf("Delete access group %s? Assigned project grants will be removed.", g.Name) }
-											>Delete</button>
-										</form>
-									}
-								</td>
-							</tr>
-						}
-					</tbody>
-				</table>
+						</thead>
+						<tbody>
+							if len(groups) == 0 {
+								<tr>
+									<td colspan="6" class="text-center opacity-70 py-6">No access groups yet.</td>
+								</tr>
+							}
+							for _, g := range groups {
+								<tr>
+									<td class="truncate font-medium"><a href={ fmt.Sprintf("/admin/access-groups/%d", g.ID) } class="link link-hover">{ g.Name }</a></td>
+									<td class="truncate opacity-80">{ g.Description }</td>
+									<td class="whitespace-nowrap">{ fmt.Sprint(g.MemberCount) }</td>
+									<td class="whitespace-nowrap">{ fmt.Sprint(g.ProjectCount) }</td>
+									<td class="whitespace-nowrap">{ fmt.Sprint(g.MappingCount) }</td>
+									<td class="whitespace-nowrap space-x-1">
+										<a href={ fmt.Sprintf("/admin/access-groups/%d", g.ID) } class="btn btn-ghost btn-xs">Manage</a>
+										if CanWrite(ctx) {
+											<form method="post" action={ fmt.Sprintf("/admin/access-groups/%d/delete", g.ID) } class="inline">
+												<button
+													type="button"
+													class="btn btn-error btn-xs"
+													hx-delete={ fmt.Sprintf("/admin/access-groups/%d", g.ID) }
+													hx-confirm={ fmt.Sprintf("Delete access group %s? Assigned project grants will be removed.", g.Name) }
+												>Delete</button>
+											</form>
+										}
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
 			</div>
-		</div>
+		}
 	}
 }
 
