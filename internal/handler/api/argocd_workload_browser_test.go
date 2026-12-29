@@ -27,6 +27,21 @@ func TestArgoDeploymentWorkloadBrowserE2E(t *testing.T) {
 		setArgoDeployBrowserWidth(t, browser, width)
 		browser.navigateBackTest(t, f.baseURL+app)
 		browser.wait(t, link)
+		tree := `[...document.querySelectorAll('[data-argo-tree="application"]')]
+			.find(node => node.getClientRects().length)`
+		browser.wait(t, tree+`.innerText.includes("`+argoWorkloadPod+`") &&
+			document.documentElement.scrollWidth <= innerWidth`)
+		browser.screenshot(t, fmt.Sprintf("argocd-overview-tree-%d", width))
+		for _, selector := range []string{"ul details > summary", ":scope > summary"} {
+			toggle := tree + fmt.Sprintf(".querySelector(%q).click()", selector)
+			browser.evaluate(t, toggle)
+			browser.wait(
+				t,
+				"!"+tree+`.innerText.includes("`+argoWorkloadPod+`")`,
+			)
+			browser.evaluate(t, toggle)
+			browser.wait(t, tree+`.innerText.includes("`+argoWorkloadPod+`")`)
+		}
 		browser.evaluate(t, link+`.click()`)
 		browser.waitBackTestURL(t, f.baseURL+deployment)
 		browser.wait(t, `!!document.querySelector('[data-argo-workload]')`)

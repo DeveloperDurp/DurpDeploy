@@ -76,6 +76,27 @@ func componentRef(resource Resource, uid string) workloadRef {
 func (c *Client) readComponentTree(
 	ctx context.Context, root workloadRef,
 ) ([]workloadNode, error) {
+	nodes, err := c.ReadResourceTree(ctx)
+	if err != nil {
+		return nil, err
+	}
+	found := false
+	for _, node := range nodes {
+		if node.Namespace == root.Namespace && node.Group == root.Group &&
+			node.Kind == root.Kind && node.Name == root.Name {
+			if node.UID != root.UID {
+				return nil, ErrChanged
+			}
+			found = true
+		}
+	}
+	if !found {
+		return nil, ErrChanged
+	}
+	return nodes, nil
+}
+
+func (c *Client) ReadResourceTree(ctx context.Context) (resourceTree, error) {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	var tree *struct {
@@ -99,19 +120,6 @@ func (c *Client) readComponentTree(
 	nodes, truncated, err := decodeWorkloadItems[workloadNode](tree.Nodes, 4096)
 	if err != nil || truncated {
 		return nil, ErrUnavailable
-	}
-	found := false
-	for _, node := range nodes {
-		if node.Namespace == root.Namespace && node.Group == root.Group &&
-			node.Kind == root.Kind && node.Name == root.Name {
-			if node.UID != root.UID {
-				return nil, ErrChanged
-			}
-			found = true
-		}
-	}
-	if !found {
-		return nil, ErrChanged
 	}
 	return nodes, nil
 }

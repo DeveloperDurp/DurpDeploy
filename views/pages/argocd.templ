@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"durpdeploy/internal/argocd"
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/repository"
 	"durpdeploy/views/layouts"
@@ -130,6 +131,7 @@ templ ArgoPage(project db.Project, data repository.ArgoDashboard, environmentID 
 											<p class="text-sm break-all">Namespace: { resource.Namespace }</p>
 										}
 									<dl class="grid grid-cols-2 gap-3"><div><dt class="text-sm opacity-70">Sync</dt><dd>@argoStatusBadge(resource.Sync)</dd></div><div><dt class="text-sm opacity-70">Health</dt><dd>@argoStatusBadge(argoComponentHealth(resource.Kind, resource.Health, data.Stale))</dd></div></dl>
+										@argoChildTree(resource, data.Stale)
 									</div>
 								</div>
 							}
@@ -140,10 +142,16 @@ templ ArgoPage(project db.Project, data repository.ArgoDashboard, environmentID 
 								<tbody>
 									for _, resource := range data.Application.Resources {
 										<tr><td class="truncate align-top"><span class="block whitespace-normal break-words">{ resource.Kind }</span></td><td class="truncate align-top" title={ resource.Namespace }><span class="block whitespace-normal break-words">{ resource.Namespace }</span></td><td class="truncate align-top" title={ resource.Name }><span class="block whitespace-normal break-words">@argoComponentName(project.ID, data.Connection.EnvironmentID, resource, false)</span></td><td class="align-top">@argoStatusBadge(resource.Sync)</td><td class="align-top">@argoStatusBadge(argoComponentHealth(resource.Kind, resource.Health, data.Stale))</td></tr>
+										if len(resource.Children) > 0 {
+											<tr><td colspan="5">@argoChildTree(resource, data.Stale)</td></tr>
+										}
 									}
 								</tbody>
 							</table>
 						</div>
+						if data.Application.TreeIncomplete {
+							<p class="mt-2 text-sm" role="status">Some child resources may be unavailable. Refresh status to try again.</p>
+						}
 						if data.Application.Truncated {
 							<p class="mt-2 text-sm">The first 500 namespace resources are shown.</p>
 						}
@@ -419,6 +427,44 @@ func argoDisplayedDeployment(data repository.ArgoDashboard) repository.ArgoSyncH
 		}
 	}
 	return latest
+}
+
+templ argoChildTree(resource argocd.Resource, stale bool) {
+	if len(resource.Children) > 0 {
+		<details open class="text-sm" data-argo-tree={ resource.Name }>
+			<summary class="cursor-pointer font-medium">Child resources<span class="sr-only"> of { resource.Kind } { resource.Name }</span></summary>
+			@argoChildBranches(resource.Children, stale)
+		</details>
+	}
+}
+
+templ argoChildBranches(nodes []argocd.ResourceChild, stale bool) {
+	<ul class="ml-1 border-l-2 border-base-content/20 px-2">
+		for _, node := range nodes {
+			<li class="mt-2 wrap-anywhere">
+				if len(node.Children) > 0 {
+					<details open>
+						<summary class="cursor-pointer">@argoChildLabel(node, stale)</summary>
+						@argoChildBranches(node.Children, stale)
+					</details>
+				} else {
+					@argoChildLabel(node, stale)
+				}
+			</li>
+		}
+	</ul>
+}
+
+templ argoChildLabel(node argocd.ResourceChild, stale bool) {
+	<span class="font-semibold">{ node.Kind }</span>
+	<span class="px-2">{ node.Name }</span>
+	if node.Status != "" {
+		<span class="px-1">{ node.Status }</span>
+	}
+	if node.Ready != "" {
+		<span class="px-1">{ node.Ready } ready</span>
+	}
+	@argoStatusBadge(argoComponentHealth(node.Kind, node.Health, stale))
 }
 
 templ argoStatusBadge(status string) {

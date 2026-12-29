@@ -49,6 +49,12 @@ To use an approved grant, send its ID as `instance_target_id`.
 
 Use `/api/v1/projects/{id}/argocd` to list the project's targets.
 Add `?environment_id={id}` to read a selected Application and destination namespace.
+Read `application.resources` for managed resources.
+Follow each optional `children` array to inspect owned resources in the destination namespace.
+For Pods, read `status` and `ready` when available.
+If `application.tree_incomplete` is true, the response can omit child resources.
+Use only managed resources for detail requests.
+
 Use `GET /deployments/{resourceName}?environment_id={id}` to inspect a Kubernetes Deployment listed in the Application.
 Read rollout counts, container images and ports, conditions, and the Deployment's pods from the response.
 Use `GET /resources?environment_id={id}&group={group}&kind={kind}&name={name}` to inspect other resources listed in the Application.

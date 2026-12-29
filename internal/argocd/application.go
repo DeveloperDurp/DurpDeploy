@@ -92,13 +92,14 @@ func (a Identity) ValidateGrant() error {
 
 // swagger:model ArgoResource
 type Resource struct {
-	Group     string `json:"group"`
-	Kind      string `json:"kind"`
-	Version   string `json:"version,omitempty"`
-	Namespace string `json:"namespace"`
-	Name      string `json:"name"`
-	Sync      string `json:"sync"`
-	Health    string `json:"health"`
+	Children  []ResourceChild `json:"children,omitempty"`
+	Group     string          `json:"group"`
+	Kind      string          `json:"kind"`
+	Version   string          `json:"version,omitempty"`
+	Namespace string          `json:"namespace"`
+	Name      string          `json:"name"`
+	Sync      string          `json:"sync"`
+	Health    string          `json:"health"`
 }
 
 // swagger:model ArgoApplication
@@ -111,6 +112,7 @@ type Application struct {
 	Revisions            []string   `json:"revisions"`
 	Resources            []Resource `json:"resources"`
 	Truncated            bool       `json:"truncated"`
+	TreeIncomplete       bool       `json:"tree_incomplete,omitempty"`
 	Fingerprint          string     `json:"-"`
 	ActiveOperation      string     `json:"-"`
 	Operation            string     `json:"-"`

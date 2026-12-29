@@ -19940,6 +19940,10 @@
           "type": "string",
           "x-go-name": "Sync"
         },
+        "tree_incomplete": {
+          "type": "boolean",
+          "x-go-name": "TreeIncomplete"
+        },
         "truncated": {
           "type": "boolean",
           "x-go-name": "Truncated"
@@ -20779,6 +20783,13 @@
     "ArgoResource": {
       "type": "object",
       "properties": {
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ArgoResourceChild"
+          },
+          "x-go-name": "Children"
+        },
         "group": {
           "type": "string",
           "x-go-name": "Group"
@@ -20809,6 +20820,45 @@
         }
       },
       "x-go-name": "Resource",
+      "x-go-package": "durpdeploy/internal/argocd"
+    },
+    "ArgoResourceChild": {
+      "description": "ResourceChild is an observation, outside the managed resource inventory.",
+      "type": "object",
+      "properties": {
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ArgoResourceChild"
+          },
+          "x-go-name": "Children"
+        },
+        "group": {
+          "type": "string",
+          "x-go-name": "Group"
+        },
+        "health": {
+          "type": "string",
+          "x-go-name": "Health"
+        },
+        "kind": {
+          "type": "string",
+          "x-go-name": "Kind"
+        },
+        "name": {
+          "type": "string",
+          "x-go-name": "Name"
+        },
+        "ready": {
+          "type": "string",
+          "x-go-name": "Ready"
+        },
+        "status": {
+          "type": "string",
+          "x-go-name": "Status"
+        }
+      },
+      "x-go-name": "ResourceChild",
       "x-go-package": "durpdeploy/internal/argocd"
     },
     "ArgoSyncHistory": {

@@ -174,6 +174,16 @@ func projectComponentIdentity(
 	return live.Metadata.UID, nil
 }
 
+func sortResourceNodes(nodes []workloadNode) {
+	slices.SortFunc(nodes, func(a, b workloadNode) int {
+		return cmp.Or(
+			strings.Compare(a.Kind, b.Kind),
+			strings.Compare(a.Group, b.Group),
+			strings.Compare(a.Name, b.Name),
+		)
+	})
+}
+
 func (c *Client) readComponentChildren(
 	ctx context.Context, result *ComponentDetails, uid string,
 ) error {
@@ -186,13 +196,7 @@ func (c *Client) readComponentChildren(
 		result.ChildrenUnavailable = true
 		return nil
 	}
-	slices.SortFunc(nodes, func(a, b workloadNode) int {
-		return cmp.Or(
-			strings.Compare(a.Kind, b.Kind),
-			strings.Compare(a.Group, b.Group),
-			strings.Compare(a.Name, b.Name),
-		)
-	})
+	sortResourceNodes(nodes)
 	seen := map[ComponentKey]bool{}
 	for _, node := range nodes {
 		key := ComponentKey{Group: node.Group, Kind: node.Kind, Name: node.Name}

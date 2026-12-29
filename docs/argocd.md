@@ -372,7 +372,15 @@ The page confirms when the refresh finishes.
 Read the Configuration and Application health badges separately.
 The badges show **Up to date**, **Changes pending**, **Starting**, or another reported state.
 The Application components section shows resources in the linked destination namespace.
-The table shows at most 500 resources.
+The overview shows up to 500 managed resources.
+DurpDeploy shows child resources below their owners when ArgoCD reports the ownership links.
+For example, a Deployment can show ReplicaSets and their Pods.
+Select **Child resources** to collapse or expand a branch.
+Select a ReplicaSet to hide or show its Pods.
+Pod rows show health, status, and container readiness when available.
+
+If the resource tree is unavailable, the overview still shows managed resources.
+Select **Refresh status** to try again.
 **Not reported** means no current health assessment is available.
 The API retains the original ArgoCD status values.
 

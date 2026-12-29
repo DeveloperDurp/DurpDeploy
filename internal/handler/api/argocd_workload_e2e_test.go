@@ -4,8 +4,10 @@ package api_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -62,6 +64,98 @@ func TestArgoDeploymentWorkloadAPIWebE2E(t *testing.T) {
 	f.api(t, "GET", api, nil, http.StatusNotFound)
 	if upstream.Posts() != 0 {
 		t.Fatal("Deployment observations submitted a sync")
+	}
+}
+
+func TestArgoOverviewTreeE2E(t *testing.T) {
+	f := newArtifactE2E(t)
+	upstream := argocdtest.NewWorkload(t)
+	saveArgoFixture(t, f, upstream)
+	app, _ := argoWorkloadPaths(f)
+	read := func() repository.ArgoDashboard {
+		t.Helper()
+		body := f.api(t, "GET", "/api/v1"+app, nil, http.StatusOK)
+		// Connection settings include the configured CA. Check the raw Application.
+		var result struct {
+			Application json.RawMessage `json:"application"`
+		}
+		decodeLifecycleTest(t, body, &result)
+		assertArgoWorkloadRedacted(t, string(result.Application))
+		var dashboard repository.ArgoDashboard
+		decodeLifecycleTest(t, body, &dashboard)
+		if !dashboard.Connected || dashboard.Application == nil {
+			t.Fatal("lost Application status")
+		}
+		return dashboard
+	}
+	reads := upstream.WorkloadReads()
+	assertArgoOverviewResources(t, read())
+	if upstream.WorkloadReads() != reads+1 {
+		t.Fatal("expected one tree read for the entire overview")
+	}
+	page := f.web(t, "GET", app, nil, http.StatusOK)
+	assertArgoWorkloadRedacted(t, page)
+	if !strings.Contains(page, argoWorkloadPod) ||
+		!strings.Contains(page, "1/1 ready") ||
+		strings.Contains(page, "name="+argoWorkloadPod) {
+		t.Fatal("expected a read-only Pod in the overview")
+	}
+	reads = upstream.WorkloadReads()
+	f.web(t, "GET", app+"&summary=1", nil, http.StatusOK)
+	if upstream.WorkloadReads() != reads {
+		t.Fatal("summary requested the resource tree")
+	}
+
+	upstream.Edit(func(app map[string]any) {
+		app["status"].(map[string]any)["reconciledAt"] = time.Now().
+			Add(-time.Hour).UTC().Format(time.RFC3339)
+	})
+	stale := read()
+	pod := stale.Application.Resources[0].Children[0].Children[0]
+	if !stale.Stale || pod.Health != "Unknown" || pod.Ready != "" ||
+		pod.Status != "" {
+		t.Fatal("stale overview reported live Pod state")
+	}
+
+	upstream.SetMode("tree-unavailable")
+	partial := read()
+	if !partial.Application.TreeIncomplete ||
+		len(partial.Application.Resources) != 2 ||
+		len(partial.Application.Resources[0].Children) != 0 {
+		t.Fatal("tree failure obscured managed resources")
+	}
+	page = f.web(t, "GET", app, nil, http.StatusOK)
+	if !strings.Contains(page, "child resources may be unavailable") ||
+		!strings.Contains(page, "data-argo-workload-link") {
+		t.Fatal("expected a partial tree notice and the Deployment link")
+	}
+
+	upstream.SetMode("inventory-changed")
+	if len(read().Application.Resources) != 0 {
+		t.Fatal("displayed a resource removed during the tree read")
+	}
+}
+
+func assertArgoOverviewResources(
+	t *testing.T,
+	dashboard repository.ArgoDashboard,
+) {
+	t.Helper()
+	resources := dashboard.Application.Resources
+	if dashboard.Application.TreeIncomplete || len(resources) != 2 ||
+		resources[0].Kind != "Deployment" || len(resources[0].Children) != 1 ||
+		len(resources[1].Children) != 0 {
+		t.Fatal("expected two managed resources with one Deployment branch")
+	}
+	set := resources[0].Children[0]
+	if set.Kind != "ReplicaSet" || set.Name != "application-5bb77df99" ||
+		len(set.Children) != 1 {
+		t.Fatal("expected the owned ReplicaSet with one Pod")
+	}
+	pod := set.Children[0]
+	if pod.Kind != "Pod" || pod.Name != argoWorkloadPod ||
+		pod.Health != "Healthy" || pod.Status != "Running" || pod.Ready != "1/1" {
+		t.Fatal("missing Pod state in the overview")
 	}
 }
 
@@ -171,7 +265,7 @@ func assertArgoWorkloadAPI(t *testing.T, f *artifactE2E, body []byte) {
 		Name: "application", Group: "apps", Kind: "Deployment",
 		Namespace: "application-dev", Sync: "Synced", Health: "Healthy",
 	}
-	if deployment.Resource != wantResource ||
+	if !reflect.DeepEqual(deployment.Resource, wantResource) ||
 		deployment.Strategy != "RollingUpdate" ||
 		deployment.CreatedAt.Format(time.RFC3339) != "2026-11-29T11:59:00Z" ||
 		deployment.DesiredReplicas != 4 || deployment.Replicas != 5 ||

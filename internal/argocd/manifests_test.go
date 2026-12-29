@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -251,7 +252,7 @@ func TestWorkloadBundleAllowsExtraNamespacedKinds(t *testing.T) {
 			Name:      "ext",
 		},
 	}
-	if !slices.Equal(bundle.Inventory, want) {
+	if !reflect.DeepEqual(bundle.Inventory, want) {
 		t.Fatalf("inventory = %+v, want %+v", bundle.Inventory, want)
 	}
 }

@@ -911,6 +911,20 @@ func (r *Repository) ReadArgoApplication(
 	refresh bool,
 	environmentID ...int64,
 ) (argocd.Application, error) {
+	return r.readArgoApplication(
+		ctx,
+		projectID,
+		refresh,
+		false,
+		environmentID...)
+}
+
+func (r *Repository) readArgoApplication(
+	ctx context.Context,
+	projectID int64,
+	refresh, includeTree bool,
+	environmentID ...int64,
+) (argocd.Application, error) {
 	resolved, row, err := r.resolveArgoConnection(
 		ctx,
 		projectID,
@@ -932,6 +946,26 @@ func (r *Repository) ReadArgoApplication(
 	)
 	if err != nil {
 		return argocd.Application{}, err
+	}
+	if includeTree && len(application.Resources) != 0 {
+		tree, treeErr := client.ReadResourceTree(ctx)
+		if treeErr != nil || len(tree) == 0 {
+			application.TreeIncomplete = true
+		} else {
+			// Verify the binding again and use the latest inventory for the roots.
+			after, err := r.readBoundArgoApplication(
+				ctx, client, row, settings, resolved.Grant, false,
+			)
+			if err != nil {
+				return argocd.Application{}, err
+			}
+			if after.Identity != application.Identity ||
+				after.Fingerprint != application.Fingerprint {
+				return argocd.Application{}, argocd.ErrChanged
+			}
+			application = after
+			tree.Attach(&application)
+		}
 	}
 	if err := r.checkArgoReadTarget(ctx, row, settings, resolved.Grant.ID); err != nil {
 		return argocd.Application{}, err
@@ -1121,7 +1155,7 @@ func (r *Repository) ArgoDashboard(
 		}
 		data.CanSync = unsettled == 0
 	}
-	r.readArgoDashboardApplication(ctx, &data)
+	r.readArgoDashboardApplication(ctx, &data, true)
 	return data, nil
 }
 
@@ -1135,19 +1169,20 @@ func (r *Repository) ArgoTargetStatus(
 		return data
 	}
 	data.Connection = &connection
-	r.readArgoDashboardApplication(ctx, &data)
+	r.readArgoDashboardApplication(ctx, &data, false)
 	return data
 }
 
 func (r *Repository) readArgoDashboardApplication(
-	ctx context.Context, data *ArgoDashboard,
+	ctx context.Context, data *ArgoDashboard, includeTree bool,
 ) {
 	connection := data.Connection
 	packageMode := connection.SourceMode == "package"
-	app, err := r.ReadArgoApplication(
+	app, err := r.readArgoApplication(
 		ctx,
 		connection.ProjectID,
 		false,
+		includeTree,
 		connection.EnvironmentID,
 	)
 	if err != nil {
@@ -1199,12 +1234,21 @@ func updateArgoDashboard(
 		app.Sync, app.Health = "Unknown", "Unknown"
 		for i := range app.Resources {
 			app.Resources[i].Sync, app.Resources[i].Health = "Unknown", "Unknown"
+			clearChildStatus(app.Resources[i].Children)
 		}
 		data.Message = "ArgoCD observations are stale. Synchronization and health are unknown."
 	} else if planErr != nil {
 		data.Message = "Manual sync is unavailable while another operation runs, the source is unresolved, or automation prevents a pinned revision."
 	}
 	data.Application = &app
+}
+
+func clearChildStatus(children []argocd.ResourceChild) {
+	for i := range children {
+		children[i].Health = "Unknown"
+		children[i].Ready, children[i].Status = "", ""
+		clearChildStatus(children[i].Children)
+	}
 }
 
 func argoObservationStale(at time.Time) bool {
