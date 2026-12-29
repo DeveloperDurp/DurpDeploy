@@ -58,33 +58,45 @@ func TestIdentity_GuardedSyncRejectsStaleRoleFromAnotherConnection(
 
 func TestIdentity_GuardedSyncRollsBackOnEmailCollision(t *testing.T) {
 	// Given
-	first, second := newConcurrentIdentityRepositories(t)
+	repo := newIdentityRepository(t)
 	ctx := context.Background()
-	user := seedIdentityUser(t, first, db.CreateUserParams{
+	user := seedIdentityUser(t, repo, db.CreateUserParams{
 		Email: "first@example.com", PasswordHash: "hash",
 		Name: "First", Role: "admin",
 	})
-	seedIdentityUser(t, second, db.CreateUserParams{
+	seedIdentityUser(t, repo, db.CreateUserParams{
 		Email: "second@example.com", PasswordHash: "hash",
 		Name: "Second", Role: "viewer",
 	})
+	identity := testIdentity()
+	identity.Email, identity.Name, identity.Role = "first@example.com", "First", RoleAdmin
+	linkIdentity(t, repo, identityLink{Identity: identity, UserID: user.ID})
+	seedIdentitySession(t, repo, identitySession{
+		UserID: user.ID, ID: "collision-session",
+	})
+	colliding := identity
+	colliding.Email, colliding.Name = "second@example.com", "Changed"
+	colliding.Role, colliding.IssuedAt = RoleViewer, 2000
 
 	// When
-	err := first.WithTx(ctx, func(queries *db.Queries) error {
-		_, updateErr := queries.UpdateOIDCUser(ctx, db.UpdateOIDCUserParams{
-			ID: user.ID, Email: "second@example.com", Name: "Changed",
-			Role: "viewer", ExpectedRole: "admin",
-		})
-		return updateErr
-	})
+	_, err := ResolveIdentity(ctx, repo, colliding)
 
 	// Then
-	if err == nil {
-		t.Fatal("email collision update succeeded")
+	if !errors.Is(err, ErrIdentityConflict) {
+		t.Fatalf("email collision error = %v, want ErrIdentityConflict", err)
 	}
-	unchanged, err := second.Queries.GetUserByID(ctx, user.ID)
+	unchanged, err := repo.Queries.GetUserByID(ctx, user.ID)
 	if err != nil || unchanged.Email != "first@example.com" ||
 		unchanged.Name != "First" || unchanged.Role != "admin" {
 		t.Fatalf("user after collision = %#v, %v", unchanged, err)
+	}
+	if _, err := repo.Queries.GetSession(ctx, db.GetSessionParams{
+		ID: "collision-session", ExpiresAt: 0,
+	}); err != nil {
+		t.Fatalf("session after collision lookup: %v", err)
+	}
+	identity.IssuedAt = 1500
+	if _, err := ResolveIdentity(ctx, repo, identity); err != nil {
+		t.Fatalf("resolve after rolled-back collision: %v", err)
 	}
 }

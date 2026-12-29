@@ -13,7 +13,7 @@ func TestAdminEnvironmentAgentRoutesRemoved(t *testing.T) {
 	// Given
 	h := newOIDCRouterHarness(t)
 	seedAgentRouteUser(t, h, "admin", "labels-only-admin")
-	environmentID := seedAssignableAgent(t, h)
+	seedAssignableAgent(t, h)
 	router := NewRouter(h.repo, h.runner, h.parser, h.authHandler)
 
 	for _, method := range []string{http.MethodPut, http.MethodDelete} {
@@ -57,9 +57,6 @@ func TestAdminEnvironmentAgentRoutesRemoved(t *testing.T) {
 		})
 	}
 
-	if environmentID == 0 {
-		t.Fatal("environment fixture was not created")
-	}
 	list := httptest.NewRequest(http.MethodGet, "/environments", nil)
 	list.AddCookie(&http.Cookie{Name: "session", Value: "labels-only-admin"})
 	listResponse := httptest.NewRecorder()

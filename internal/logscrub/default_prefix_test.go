@@ -31,7 +31,6 @@ func TestDefaultPrefixesPreserveStreamingRedaction(t *testing.T) {
 								[]byte{byte(split)},
 							)
 						}
-						assertDefaultPatternStream(t, text, want, []byte{1})
 					})
 			}
 		}

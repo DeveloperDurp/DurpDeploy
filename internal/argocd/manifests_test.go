@@ -51,7 +51,7 @@ func TestMixedPackageRootOffersAlternateFolders(t *testing.T) {
 	}
 }
 
-func manifestZIP(t *testing.T, files map[string]string) string {
+func manifestZIPBytes(t *testing.T, files map[string]string) []byte {
 	t.Helper()
 	var data bytes.Buffer
 	writer := zip.NewWriter(&data)
@@ -67,8 +67,13 @@ func manifestZIP(t *testing.T, files map[string]string) string {
 	if err := writer.Close(); err != nil {
 		t.Fatal(err)
 	}
+	return data.Bytes()
+}
+
+func manifestZIP(t *testing.T, files map[string]string) string {
+	t.Helper()
 	filename := filepath.Join(t.TempDir(), "package.zip")
-	if err := os.WriteFile(filename, data.Bytes(), 0600); err != nil {
+	if err := os.WriteFile(filename, manifestZIPBytes(t, files), 0600); err != nil {
 		t.Fatal(err)
 	}
 	return filename
@@ -258,16 +263,12 @@ func TestWorkloadBundleAllowsExtraNamespacedKinds(t *testing.T) {
 }
 
 func TestInspectWorkloadZIPBytesAcceptsUmbrellaHelmChart(t *testing.T) {
-	filename := manifestZIP(t, map[string]string{
+	raw := manifestZIPBytes(t, map[string]string{
 		"umbrella/Chart.yaml":                     "apiVersion: v2\nname: umbrella\nversion: 1.2.3\n",
 		"umbrella/values.yaml":                    "child:\n  enabled: true\n",
 		"umbrella/charts/child/Chart.yaml":        "apiVersion: v2\nname: child\nversion: 0.1.0\n",
 		"umbrella/charts/child/templates/cm.yaml": "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: child-cm\n",
 	})
-	raw, err := os.ReadFile(filename)
-	if err != nil {
-		t.Fatal(err)
-	}
 	info, err := InspectWorkloadZIPBytes(t.Context(), raw, "umbrella", "dev")
 	if err != nil {
 		t.Fatalf("umbrella Helm chart rejected: %v", err)
@@ -277,29 +278,21 @@ func TestInspectWorkloadZIPBytesAcceptsUmbrellaHelmChart(t *testing.T) {
 		t.Fatalf("unexpected umbrella inspection: %+v", info)
 	}
 
-	badVersion := manifestZIP(t, map[string]string{
+	badRaw := manifestZIPBytes(t, map[string]string{
 		"chart/Chart.yaml":        "apiVersion: v2\nname: demo\nversion: latest\n",
 		"chart/templates/cm.yaml": "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: cm\n",
 	})
-	badRaw, err := os.ReadFile(badVersion)
-	if err != nil {
-		t.Fatal(err)
-	}
 	if _, err := InspectWorkloadZIPBytes(
 		t.Context(), badRaw, "chart", "dev",
 	); err == nil {
 		t.Fatal("expected non-SemVer Chart.yaml version 'latest' to fail")
 	}
 
-	coerced := manifestZIP(t, map[string]string{
+	coercedRaw := manifestZIPBytes(t, map[string]string{
 		"chart/Chart.yaml":                        "apiVersion: v2\nname: demo\nversion: 1.2\n",
 		"chart/charts/child/Chart.yaml":           "apiVersion: v2\nname: child\nversion: v1.2\n",
 		"chart/charts/child/templates/Chart.yaml": "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: {{ .Release.Name }}\n",
 	})
-	coercedRaw, err := os.ReadFile(coerced)
-	if err != nil {
-		t.Fatal(err)
-	}
 	if got, err := InspectWorkloadZIPBytes(
 		t.Context(), coercedRaw, "chart", "dev",
 	); err != nil || got.ChartVersion != "1.2" {
@@ -310,15 +303,11 @@ func TestInspectWorkloadZIPBytesAcceptsUmbrellaHelmChart(t *testing.T) {
 		)
 	}
 
-	badSub := manifestZIP(t, map[string]string{
+	badSubRaw := manifestZIPBytes(t, map[string]string{
 		"umbrella/Chart.yaml":                     "apiVersion: v2\nname: umbrella\nversion: 1.2.3\n",
 		"umbrella/charts/child/Chart.yaml":        "apiVersion: v2\nname: child\nversion: latest\n",
 		"umbrella/charts/child/templates/cm.yaml": "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: child-cm\n",
 	})
-	badSubRaw, err := os.ReadFile(badSub)
-	if err != nil {
-		t.Fatal(err)
-	}
 	if _, err := InspectWorkloadZIPBytes(
 		t.Context(), badSubRaw, "umbrella", "dev",
 	); err == nil {

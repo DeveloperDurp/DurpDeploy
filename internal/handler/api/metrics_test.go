@@ -77,8 +77,11 @@ func doMetricsAPIRequest(
 	if err != nil {
 		t.Fatalf("%s %s: %v", method, url, err)
 	}
-	data, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
+	defer resp.Body.Close()
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read %s %s response: %v", method, url, err)
+	}
 	return resp, string(data)
 }
 

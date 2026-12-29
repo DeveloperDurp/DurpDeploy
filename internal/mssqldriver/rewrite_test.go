@@ -259,6 +259,32 @@ func TestRewriteSQL(t *testing.T) {
 				"ON CONFLICT (user_id) DO UPDATE SET role = excluded.role;",
 			wantErr: true,
 		},
+		{
+			name:  "aliases homepage latest deployment derived table",
+			query: "SELECT id\nFROM (\n    SELECT id, ROW_NUMBER() OVER (PARTITION BY d.release_id, d.environment_id ORDER BY d.created_at DESC) AS rn\n    FROM deployments d\n) WHERE rn = 1\n",
+			want:  "SELECT id\nFROM (\n    SELECT id, ROW_NUMBER() OVER (PARTITION BY d.release_id, d.environment_id ORDER BY d.created_at DESC) AS rn\n    FROM deployments d\n) AS latest_deployment WHERE rn = 1\n",
+		},
+		{
+			name:  "widens source backed filter integer casts outside literals",
+			query: "SELECT * FROM deployments d WHERE CAST(?1 AS INTEGER) = 2147483648 AND note = 'CAST(?1 AS INTEGER)'\n",
+			want:  "SELECT * FROM deployments d WHERE CAST(@p1 AS BIGINT) = 2147483648 AND note = 'CAST(?1 AS INTEGER)'\n",
+		},
+		{
+			name: "preserves explicit case when exists project membership query",
+			query: "SELECT CASE WHEN EXISTS(SELECT 1 FROM project_members " +
+				"WHERE project_id = ? AND user_id = ?) THEN 1 ELSE 0 END",
+			want: "SELECT CASE WHEN EXISTS(SELECT 1 FROM project_members " +
+				"WHERE project_id = @p1 AND user_id = @p2) THEN 1 ELSE 0 END",
+		},
+		{
+			name: "widens remote attempt integer casts outside literals",
+			query: "SELECT CAST(? AS INTEGER), ' AS INTEGER' " +
+				"FROM deployment_steps s JOIN deployments d " +
+				"ON d.id = s.deployment_id WHERE CAST(? AS INTEGER) > 0",
+			want: "SELECT CAST(@p1 AS BIGINT), ' AS INTEGER' " +
+				"FROM deployment_steps s JOIN deployments d " +
+				"ON d.id = s.deployment_id WHERE CAST(@p2 AS BIGINT) > 0",
+		},
 	}
 
 	for _, tc := range cases {

@@ -1,6 +1,9 @@
 package runner
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // makeFake assembles a fake-secret literal at runtime from parts so this
 // source file does not contain a contiguous scanner-matching substring.
@@ -15,11 +18,7 @@ import "testing"
 // (a too-eager split defeats the test). The parts below were chosen so
 // the joined string matches the scrubber's exact regex.
 func makeFake(parts ...string) string {
-	out := ""
-	for _, p := range parts {
-		out += p
-	}
-	return out
+	return strings.Join(parts, "")
 }
 
 func TestScrubber_LiteralSecret(t *testing.T) {

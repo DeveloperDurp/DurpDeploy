@@ -1517,10 +1517,13 @@ func testArgoPackageApprovalQueue(t *testing.T, removeApplication bool) {
 			upstream.Posts(),
 		)
 	}
-	source, _ := f.h.repo.Queries.GetArgoPackageSource(
+	source, err := f.h.repo.Queries.GetArgoPackageSource(
 		t.Context(),
 		f.project.ID,
 	)
+	if err != nil {
+		t.Fatalf("get Argo package source: %v", err)
+	}
 	chart, err := f.h.repo.ArgoSourceChart(
 		t.Context(),
 		source,

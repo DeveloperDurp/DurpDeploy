@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -148,7 +149,7 @@ func TestAnsibleBundleValidation(t *testing.T) {
 
 	tooMany := make(map[string]string, MaxAnsibleBundleFiles+1)
 	for i := range MaxAnsibleBundleFiles + 1 {
-		tooMany[strings.Repeat("f", 1)+string(rune('a'+(i%26)))+"/"+strings.Repeat("x", 1)+strings.Repeat("0", 0)+string(rune('0'+(i/100)%10))+string(rune('0'+(i/10)%10))+string(rune('0'+i%10))+".yml"] = "x"
+		tooMany[fmt.Sprintf("f%c/x%03d.yml", 'a'+i%26, i)] = "x"
 	}
 	oversizedBundle := make(map[string]string, 9)
 	for i := range 9 {
@@ -186,7 +187,7 @@ func TestAnsibleBundleValidation(t *testing.T) {
 	// Deeply nested 256 files exceeding 500 combined file+directory entries.
 	tooManyEntries := make(BundleFiles, 200)
 	for i := range 200 {
-		tooManyEntries["roles/r"+string(rune('0'+(i/100)%10))+string(rune('0'+(i/10)%10))+string(rune('0'+i%10))+"/tasks/setup/main.yml"] = "x"
+		tooManyEntries[fmt.Sprintf("roles/r%03d/tasks/setup/main.yml", i)] = "x"
 	}
 
 	// Strict JSON decoding rejects null map, null values, raw invalid UTF-8,

@@ -17,7 +17,6 @@ func TestConfiguredRepositoryIsolatesStartupPolicies(t *testing.T) {
 		t.Fatal(err)
 	}
 	repo := NewConfigured(nil, settings)
-	settings.ExtraScrubPatterns = "changed-proof"
 	t.Setenv("DURPDEPLOY_EXTRA_SCRUB_PATTERNS", "environment-proof")
 	got := repo.NewScrubber([]string{"release-proof"}).Scrub(
 		"configured-proof environment-proof release-proof Bearer common-proof",

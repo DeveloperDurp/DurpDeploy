@@ -1,7 +1,6 @@
 package auth_test
 
 import (
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -164,11 +163,8 @@ func assertViewerWriteBlocked(
 			http.StatusForbidden,
 		)
 	}
-	body, _ := io.ReadAll(rec.Body)
-	if !strings.Contains(
-		string(body),
-		"viewers cannot perform write operations",
-	) {
+	body := rec.Body.String()
+	if !strings.Contains(body, "viewers cannot perform write operations") {
 		t.Fatalf("body = %q, want viewer block message", body)
 	}
 }

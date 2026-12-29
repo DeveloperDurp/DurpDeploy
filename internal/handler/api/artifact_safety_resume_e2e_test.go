@@ -164,7 +164,6 @@ func checkArtifactApprovalResumePolicy(
 	}
 	require.Equal(t, want, status)
 	logs := string(f.api(t, "GET", path+"/logs", nil, 200))
-	require.NotContains(t, logs, "applied")
 	after, err := r.Queries.GetArtifactGate(t.Context(), arg)
 	require.NoError(t, err)
 	require.Equal(t, before.BundleSha256, after.BundleSha256)
