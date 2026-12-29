@@ -1,0 +1,15 @@
+# Ownership of the approval gate and the agent execution substrate.
+# internal/gate enforces approval decisions; internal/agentexecution and
+# internal/agentserver run the agents; internal/secret and internal/mfa hold
+# credential and identity plumbing; internal/audit and internal/scheduler
+# cover runbook execution and scheduling. Changes here change who can do
+# what, silently - they require durp's eyes, every time.
+/internal/gate/ @durp
+/internal/agentexecution/ @durp
+/internal/agentserver/ @durp
+/internal/secret/ @durp
+/internal/mfa/ @durp
+/internal/audit/ @durp
+/internal/scheduler/ @durp
+/.gitlab-ci.yml @durp
+/CODEOWNERS @durp
