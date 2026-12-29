@@ -8,7 +8,7 @@ RUN_DIR=$(mktemp -d "${TMPDIR:-/tmp}/durpdeploy-agent-e2e.XXXXXX")
 EVIDENCE_DIR=${AGENT_E2E_EVIDENCE_DIR:-"$ROOT/.omo/evidence/continue-remote-agent-rollout/${RUN_DIR##*/}"}
 AGENT_SOURCE_REV=261682484e744e03afd76adc95b5fd6d68190357
 MODE=happy
-REQUIRE=
+unset REQUIRE
 
 cleanup() {
 	local status=$?
@@ -77,10 +77,13 @@ default_require() {
 }
 
 verify_require() {
-	local value=${REQUIRE:-$(default_require "$@")}
+	local value=${REQUIRE-$(default_require "$@")}
 	local -a provided=()
 	local -a expected=("$@")
-	IFS='|' read -r -a provided <<<"$value"
+	if [[ -n $value ]]; then
+		IFS='|' read -r -d '' -a provided < <(printf '%s\0' "$value")
+		[[ $value != *'|' ]] || provided+=("")
+	fi
 	[[ ${#provided[@]} -eq ${#expected[@]} ]] || {
 		printf 'ERROR: --require has %d events, want %d\n' "${#provided[@]}" "${#expected[@]}" >&2
 		return 1
@@ -173,11 +176,21 @@ run_failure_matrix() {
 	return "$matrix_status"
 }
 
+run_mixed_scenario() {
+	run_scenario mixed-interpreter mixed-interpreter --lifecycle --mixed-interpreter "$@"
+	printf '%s\n' 'agent E2E mixed-interpreter remote deployment: PASS'
+}
+
 run_happy() {
+	if [[ $MODE == smoke ]]; then
+		verify_require lifecycle mixed-interpreter
+	else
+		verify_require lifecycle default-agent-port
+	fi
 	prepare_agent || return 1
 	run_scenario lifecycle browser --lifecycle
 	if [[ $MODE == smoke ]]; then
-		run_mixed --default-agent-port
+		run_mixed_scenario --default-agent-port
 	else
 		run_scenario default-agent-port default-agent-port \
 			--lifecycle --default-agent-port
@@ -188,8 +201,7 @@ run_happy() {
 run_mixed() {
 	verify_require mixed-interpreter
 	prepare_agent || return 1
-	run_scenario mixed-interpreter mixed-interpreter --lifecycle --mixed-interpreter "$@"
-	printf '%s\n' 'agent E2E mixed-interpreter remote deployment: PASS'
+	run_mixed_scenario "$@"
 }
 
 cd "$ROOT"

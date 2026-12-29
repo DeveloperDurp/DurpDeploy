@@ -27,9 +27,6 @@ case ${1:?usage: ci_publish.sh images|chart} in
     done
     ;;
   chart)
-    mkdir "$private/bin"
-    ln -s /usr/local/bin/helm3 "$private/bin/helm"
-    export PATH="$private/bin:$PATH"
     printf '%s' "${CI_REGISTRY_PASSWORD:?}" |
       helm registry login "${CI_REGISTRY:?}" -u "${CI_REGISTRY_USER:?}" --password-stdin
     helm lint charts/durpdeploy

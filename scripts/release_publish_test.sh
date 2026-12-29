@@ -246,7 +246,7 @@ fi
 echo 'PASS: both registries retain identical verified image indexes'
 
 export TEST_HELM
-TEST_HELM=$(command -v helm3)
+TEST_HELM=$(command -v helm)
 unset REGISTRY_OWNER IMAGE_NAME GHCR_TOKEN GHCR_USER
 cat > "$transport/bin/helm" <<'SH'
 #!/usr/bin/env bash

@@ -120,3 +120,10 @@ esac
 		t.Fatalf("missing fixture failure evidence: %v: %s", err, output)
 	}
 }
+
+func TestAgentE2ERequireContract(t *testing.T) {
+	cmd := exec.Command("bash", "../../scripts/agent_e2e_test_test.sh")
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("agent_e2e_test_test.sh failed: %v\n%s", err, output)
+	}
+}

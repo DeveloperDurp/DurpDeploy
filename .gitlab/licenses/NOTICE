@@ -11,9 +11,8 @@ Hadolint 2.14.0 uses GPL-3.0.
 Its corresponding source is https://github.com/hadolint/hadolint/tree/v2.14.0.
 The complete upstream license is included in hadolint-LICENSE.
 
-Helm 4.2.2 and 3.16.2 use Apache-2.0.
-Their sources are https://github.com/helm/helm/tree/v4.2.2
-and https://github.com/helm/helm/tree/v3.16.2.
+Helm 4.3.3 uses Apache-2.0.
+Its source is https://github.com/helm/helm/tree/v4.3.3.
 
 The base image retains Go, Playwright, Node, and locked npm dependency notices.
 Node.js 24.22.3 uses MIT and the bundled open-source dependency licenses.

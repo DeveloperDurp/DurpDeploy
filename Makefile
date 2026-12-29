@@ -30,6 +30,9 @@ build: swagger-ui-copy templ-generate tailwind-build js-build
 # and the air build to retrigger. Add a second air include_dir entry when that hurts.
 MAKEFILE_DIR := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 ENV_FILE ?= $(MAKEFILE_DIR).env
+LOAD_ENV_SECRET_KEY = env_secret_key=$$(unset DURPDEPLOY_SECRET_KEY; \
+	if [ -f "$(ENV_FILE)" ]; then . "$(ENV_FILE)"; fi; \
+	printf '%s' "$${DURPDEPLOY_SECRET_KEY:-}")
 
 dev: check-openssl
 	DURPDEPLOY_HTTPS_PROXY_CONTAINER='$(DEV_HTTPS_PROXY_CONTAINER)' \
@@ -235,9 +238,7 @@ e2e-mssql:
 # Fails with a clear message instead of a cryptic "command not found" if
 # openssl is missing and DURPDEPLOY_SECRET_KEY isn't already set.
 check-openssl:
-	@env_secret_key=$$(unset DURPDEPLOY_SECRET_KEY; \
-		if [ -f "$(ENV_FILE)" ]; then . "$(ENV_FILE)"; fi; \
-		printf '%s' "$${DURPDEPLOY_SECRET_KEY:-}"); \
+	@$(LOAD_ENV_SECRET_KEY); \
 	if [ -n "$$env_secret_key" ]; then DURPDEPLOY_SECRET_KEY="$$env_secret_key"; fi; \
 	if [ -z "$$DURPDEPLOY_SECRET_KEY" ] && ! command -v openssl >/dev/null 2>&1; then \
 		echo "ERROR: openssl not found. Install openssl, or set DURPDEPLOY_SECRET_KEY yourself." >&2; \
@@ -492,9 +493,7 @@ e2e-test: templ-generate swagger-ui-copy
 # Isolated E2E checks for CI or a clean-room local run. Unlike e2e-test, this
 # target builds and starts its own temporary SQLite-backed server.
 e2e-test-isolated: build check-openssl
-	env_secret_key=$$(unset DURPDEPLOY_SECRET_KEY; \
-		if [ -f "$(ENV_FILE)" ]; then . "$(ENV_FILE)"; fi; \
-		printf '%s' "$${DURPDEPLOY_SECRET_KEY:-}"); \
+	$(LOAD_ENV_SECRET_KEY); \
 	if [ -n "$$env_secret_key" ]; then DURPDEPLOY_SECRET_KEY="$$env_secret_key"; fi; \
 	DURPDEPLOY_SECRET_KEY=$${DURPDEPLOY_SECRET_KEY:-$$(openssl rand -base64 32)} \
 	DURPDEPLOY_ENV_FILE="$(ENV_FILE)" ./scripts/e2e_test.sh
