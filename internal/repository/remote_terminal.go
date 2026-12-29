@@ -128,22 +128,13 @@ func (r *Repository) AcknowledgeRemoteCancellation(
 		identity.DeploymentID,
 		func(ctx context.Context, q *db.Queries) error {
 			var err error
-			changed, err = acknowledgeRemoteCancellation(ctx, q, identity)
+			changed, _, err = acknowledgeRemoteCancellationWithOutcome(
+				ctx,
+				q,
+				identity,
+			)
 			return err
 		},
-	)
-	return changed, err
-}
-
-func acknowledgeRemoteCancellation(
-	ctx context.Context,
-	q *db.Queries,
-	identity RemoteLifecycleClaim,
-) (bool, error) {
-	changed, _, err := acknowledgeRemoteCancellationWithOutcome(
-		ctx,
-		q,
-		identity,
 	)
 	return changed, err
 }

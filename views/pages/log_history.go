@@ -2,7 +2,6 @@ package pages
 
 import (
 	"context"
-	"strconv"
 
 	"durpdeploy/internal/db"
 	"durpdeploy/internal/repository"
@@ -45,10 +44,6 @@ func WithLogHistory(
 func logHistoryPage(ctx context.Context) repository.LogPage {
 	history, _ := ctx.Value(logHistoryKey{}).(logHistory)
 	return history.Page
-}
-
-func logHistoryURL(base string, before int64) string {
-	return base + "?before=" + strconv.FormatInt(before, 10)
 }
 
 func deploymentPageLogView(

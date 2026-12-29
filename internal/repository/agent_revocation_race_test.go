@@ -154,7 +154,12 @@ func revocationOperations() []revocationOperation {
 				return changed, err
 			},
 			runTx: func(ctx context.Context, _ *Repository, q *db.Queries, fixture revocationRaceFixture) (bool, error) {
-				return acknowledgeRemoteCancellation(ctx, q, fixture.identity)
+				changed, _, err := acknowledgeRemoteCancellationWithOutcome(
+					ctx,
+					q,
+					fixture.identity,
+				)
+				return changed, err
 			},
 		},
 	}

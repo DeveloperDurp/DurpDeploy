@@ -1,5 +1,4 @@
 -- +goose Up
--- Version 052 is reserved by the open optimization roadmap MR !66.
 ALTER TABLE releases ADD repository_url NVARCHAR(2048) NOT NULL CONSTRAINT DF_releases_repository_url DEFAULT '';
 ALTER TABLE releases ADD commit_sha NVARCHAR(64) NOT NULL CONSTRAINT DF_releases_commit_sha DEFAULT '';
 ALTER TABLE releases ADD artifact_ref NVARCHAR(2048) NOT NULL CONSTRAINT DF_releases_artifact_ref DEFAULT '';

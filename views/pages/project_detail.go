@@ -3,7 +3,6 @@ package pages
 import (
 	"context"
 	"strings"
-	"time"
 
 	"durpdeploy/internal/auth"
 	"durpdeploy/internal/repository"
@@ -51,10 +50,6 @@ func projectStageNeedsStatusText(status string) bool {
 	return status != "succeeded" &&
 		status != "failed" &&
 		status != "not_deployed"
-}
-
-func projectStageTimeRFC3339(ts int64) string {
-	return time.Unix(ts, 0).Format(time.RFC3339)
 }
 
 func projectStageHasFooter(stage LifecyclePanelStage) bool {

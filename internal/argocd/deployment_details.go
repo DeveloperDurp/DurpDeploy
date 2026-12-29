@@ -98,18 +98,14 @@ type deploymentWire struct {
 	} `json:"status"`
 }
 
-func (a Application) DeploymentResource(name string) (Resource, bool) {
-	return a.ComponentResource(
-		ComponentKey{Group: "apps", Kind: "Deployment", Name: name},
-	)
-}
-
 // ReadDeployment projects only operational fields from one tracked workload.
 func (c *Client) ReadDeployment(
 	ctx context.Context, application Application, name string,
 ) (DeploymentDetails, error) {
 	var result DeploymentDetails
-	resource, ok := application.DeploymentResource(name)
+	resource, ok := application.ComponentResource(
+		ComponentKey{Group: "apps", Kind: "Deployment", Name: name},
+	)
 	if !ok {
 		return result, ErrDeploymentMissing
 	}

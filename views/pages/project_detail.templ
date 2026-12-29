@@ -6,6 +6,7 @@ import (
 	"durpdeploy/views/layouts"
 	"fmt"
 	"strconv"
+	"time"
 )
 
 // NotificationSettingsSection renders the Slack/Email/Gotify/Discord cards
@@ -304,7 +305,7 @@ templ ProjectDeploymentTime(ts int64) {
 		<span class="inline-flex items-center gap-1 text-base-content/75 min-w-0">
 			<svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>
 			<time
-				datetime={ projectStageTimeRFC3339(ts) }
+				datetime={ time.Unix(ts, 0).Format(time.RFC3339) }
 				title={ formatUnixTime(ts) }
 				data-project-deployment-time
 				x-data="argoObservationTime"
