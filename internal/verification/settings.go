@@ -2,12 +2,12 @@ package verification
 
 import (
 	"errors"
-	"net"
 	"net/url"
 	"strconv"
 	"strings"
 
 	"durpdeploy/internal/artifact"
+	"durpdeploy/internal/urlhost"
 )
 
 type Kind string
@@ -61,12 +61,11 @@ func Parse(kind, target string, timeout int64) (Settings, error) {
 func validateHTTPURL(target string) error {
 	u, err := url.Parse(target)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") ||
-		u.Hostname() == "" || u.User != nil || u.Fragment != "" ||
-		u.Opaque != "" || strings.Contains(u.Hostname(), "%") {
+		u.User != nil || u.Fragment != "" || u.Opaque != "" {
 		return ErrInvalid
 	}
-	if ip := net.ParseIP(u.Hostname()); ip != nil &&
-		!artifact.AllowedDestinationIP(ip) {
+	if _, ip, err := urlhost.Parse(u.Hostname()); err != nil ||
+		(ip != nil && !artifact.AllowedDestinationIP(ip)) {
 		return ErrInvalid
 	}
 	if port := u.Port(); port != "" {
