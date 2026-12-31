@@ -949,6 +949,47 @@ func TestScheduledList_rendersLastErrorWhenDisabled(t *testing.T) {
 	}
 }
 
+func TestScheduledMobileEditButtonOmitsBrokenRowTarget(t *testing.T) {
+	h := newScheduledHarness(t)
+	project := h.makeProject("sched-mobile-edit")
+	env := h.makeEnv("sched-mobile-edit-env")
+	release := h.makeRelease(project.ID, "1.0.0", "true")
+
+	if code := h.postSchedule(
+		project.ID, release.ID, env.ID, "0 0 * * *", "", false,
+	); code != http.StatusSeeOther {
+		t.Fatalf("create schedule: got %d, want %d", code, http.StatusSeeOther)
+	}
+
+	status, body := h.scheduleRequest(
+		http.MethodGet,
+		fmt.Sprintf("/projects/%d/schedules", project.ID),
+		nil,
+	)
+	if status != http.StatusOK {
+		t.Fatalf("get schedules: got %d, want %d", status, http.StatusOK)
+	}
+	start := strings.Index(body, "data-mobile-schedule-list")
+	if start < 0 {
+		t.Fatalf("missing mobile schedule list in body")
+	}
+	mobile := body[start:]
+	btnStart := strings.Index(mobile, `data-schedule-action="edit"`)
+	if btnStart < 0 {
+		t.Fatalf("missing mobile edit button in body")
+	}
+	btnEnd := strings.Index(mobile[btnStart:], ">")
+	if btnEnd < 0 {
+		t.Fatalf("unterminated mobile edit button")
+	}
+	btnAttrs := mobile[btnStart : btnStart+btnEnd]
+	for _, forbidden := range []string{"hx-get=", "hx-target=", "hx-swap="} {
+		if strings.Contains(btnAttrs, forbidden) {
+			t.Fatalf("mobile edit button still has %s: %s", forbidden, btnAttrs)
+		}
+	}
+}
+
 func TestScheduledDeployment_InvalidOnMissingProjectReturns404(t *testing.T) {
 	h := newScheduledHarness(t)
 	status, _ := h.scheduleRequest(

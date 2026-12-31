@@ -148,7 +148,11 @@ templ ProjectAccessOverview(projectID int64, assigned []db.ListProjectAccessGrou
 					<tbody>
 						if len(assigned) == 0 {
 							<tr>
-								<td colspan="4" class="text-center opacity-70 py-4">No access groups assigned.</td>
+								if canManage && CanWrite(ctx) {
+									<td colspan="4" class="text-center opacity-70 py-4">No access groups assigned.</td>
+								} else {
+									<td colspan="3" class="text-center opacity-70 py-4">No access groups assigned.</td>
+								}
 							</tr>
 						}
 						for _, g := range assigned {

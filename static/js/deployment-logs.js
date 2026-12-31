@@ -377,8 +377,8 @@ export function registerLogComponents(Alpine) {
 			} else if (panel.state === 'pending') {
 				if (entry.line === 'Not run: skipped (outside_retry).') {
 					panel.state = 'outside_retry';
-				} else if (entry.line === 'Not run: skipped (excluded).') {
-					panel.state = 'excluded';
+				} else if (entry.line === 'Not run: skipped (operator_excluded).') {
+					panel.state = 'skipped';
 				} else {
 					panel.state = 'unknown';
 				}

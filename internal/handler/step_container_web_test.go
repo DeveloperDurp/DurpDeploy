@@ -419,6 +419,101 @@ func TestStepWebLegacyLocalStepShowsBadge(t *testing.T) {
 	}
 }
 
+func TestStepEditRowPreservesTimeoutSeconds(t *testing.T) {
+	h := newProjectHarness(t)
+	project := h.makeProject("step-edit-row-timeout")
+	step, err := h.repo.Queries.CreateStep(
+		t.Context(),
+		db.CreateStepParams{
+			ProjectID:      project.ID,
+			Name:           "with-timeout",
+			ScriptBody:     "echo ok",
+			Interpreter:    "bash",
+			ContainerImage: "harbor.durp.info/dockerhub/library/alpine:3.20",
+			TimeoutSeconds: 300,
+			VariableNames:  "[]",
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := http.NewRequestWithContext(
+		t.Context(),
+		http.MethodGet,
+		fmt.Sprintf(
+			"%s/projects/%d/steps/%d/edit",
+			h.server.URL, project.ID, step.ID,
+		),
+		nil,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := h.authedClient().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET edit row status=%d", resp.StatusCode)
+	}
+	body := readBody(t, resp)
+	for _, want := range []string{
+		`name="timeout_seconds"`,
+		`value="300"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("StepEditRow missing %s; body=%s", want, body)
+		}
+	}
+	// Verify submitting the inline edit with timeout_seconds preserves it.
+	form := url.Values{
+		"name":             {"with-timeout-edited"},
+		"script_body":      {"echo ok"},
+		"interpreter":      {"bash"},
+		"execution_target": {"local"},
+		"container_image":  {"harbor.durp.info/dockerhub/library/alpine:3.20"},
+		"timeout_seconds":  {"300"},
+		"max_retries":      {"0"},
+		"sort_order":       {"0"},
+		"csrf_token":       {h.csrfToken()},
+	}
+	putReq, err := http.NewRequestWithContext(
+		t.Context(),
+		http.MethodPut,
+		fmt.Sprintf(
+			"%s/projects/%d/steps/%d",
+			h.server.URL,
+			project.ID,
+			step.ID,
+		),
+		strings.NewReader(form.Encode()),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	putReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	putResp, err := h.authedClient().Do(putReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer putResp.Body.Close()
+	if putResp.StatusCode != http.StatusOK {
+		t.Fatalf(
+			"PUT step status=%d body=%s",
+			putResp.StatusCode,
+			bodySnippet(putResp),
+		)
+	}
+	updated, err := h.repo.Queries.GetStep(t.Context(), step.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.TimeoutSeconds != 300 {
+		t.Fatalf("timeout_seconds = %d, want 300", updated.TimeoutSeconds)
+	}
+}
+
 func TestStepWebLegacyLocalStepEditFormShowsWarning(t *testing.T) {
 	h := newProjectHarness(t)
 	project := h.makeProject("legacy-host-step-edit")

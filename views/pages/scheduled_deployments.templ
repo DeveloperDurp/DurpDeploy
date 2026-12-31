@@ -226,10 +226,7 @@ templ ScheduledDeploymentMobileRecord(projectID int64, item ScheduledDeploymentL
 					type="button"
 					class="btn btn-xs btn-ghost"
 					data-schedule-action="edit"
-					x-on:click.capture="editing = true; $event.stopImmediatePropagation()"
-					hx-get={ fmt.Sprintf("/projects/%d/schedules/%d/edit?offset=%d", projectID, item.Schedule.ID, item.Offset) }
-					hx-target={ fmt.Sprintf("#schedule-row-%d", item.Schedule.ID) }
-					hx-swap="outerHTML"
+					x-on:click="editing = true"
 				>
 					Edit
 				</button>
