@@ -126,11 +126,13 @@ func RefreshReleaseSnapshot(
 	if err := repo.ValidateRefreshableRelease(ctx, release.ID); err != nil {
 		return db.Release{}, err
 	}
-	snapshot, err := buildReleaseSnapshot(ctx, repo, release.ProjectID, "")
-	if err != nil {
+	// Validate current project state before making upstream artifact requests.
+	if _, err := buildReleaseSnapshot(
+		ctx, repo, release.ProjectID, "",
+	); err != nil {
 		return db.Release{}, err
 	}
-	snapshot.artifact, err = repo.ResolveProjectArtifact(
+	artifact, err := repo.ResolveProjectArtifact(
 		ctx,
 		release.ProjectID,
 		release.Version,
@@ -138,130 +140,141 @@ func RefreshReleaseSnapshot(
 	if err != nil {
 		return db.Release{}, err
 	}
-	tx, err := repo.DB.BeginTx(ctx, nil)
-	if err != nil {
-		return db.Release{}, err
-	}
-	defer func() {
-		repository.LogRollbackError(tx.Rollback())
-	}()
-	queries := repo.Queries.WithTx(tx)
-	if err := lockReleaseForRefresh(ctx, queries, release); err != nil {
-		return db.Release{}, err
-	}
-	currentArgoKey, err := readArgoGitRevisionKey(
-		ctx, queries, release.ProjectID,
-	)
-	if err != nil {
-		return db.Release{}, err
-	}
-	if currentArgoKey != snapshot.argoGitVersion {
-		refreshed, err := buildReleaseSnapshotInTx(
-			ctx, repo, queries, release.ProjectID, "",
-		)
-		if err != nil {
-			return db.Release{}, err
-		}
-		refreshed.artifact = snapshot.artifact
-		snapshot = refreshed
-	}
-	argoGit := snapshot.argoGit
-	updated, err := queries.UpdateRelease(ctx, db.UpdateReleaseParams{
-		ID: release.ID, ProjectID: release.ProjectID,
-		Version: release.Version, StepsJson: snapshot.stepsJSON,
-	})
-	if err != nil {
-		return db.Release{}, err
-	}
-	if err := queries.DeleteReleaseVariablesByRelease(
+	var updated db.Release
+	err = repo.WithProjectStepApprovalTx(
 		ctx,
-		release.ID,
-	); err != nil {
-		return db.Release{}, err
-	}
-	if err := repository.InsertPreparedReleaseVariables(
-		ctx,
-		queries,
-		release.ID,
-		snapshot.variables,
-	); err != nil {
-		return db.Release{}, err
-	}
-	if err := repo.SyncRotatedReleaseCredentials(
-		ctx,
-		queries,
 		release.ProjectID,
-		release.ID,
-	); err != nil {
-		return db.Release{}, err
-	}
-	if err := queries.DeleteReleaseArtifact(ctx, release.ID); err != nil {
-		return db.Release{}, err
-	}
-	if err := snapshot.artifact.Insert(ctx, queries, release.ID); err != nil {
-		return db.Release{}, err
-	}
-	if argoGit != nil {
-		prevGitSnap, prevGitErr := queries.GetReleaseArgoGitSnapshot(
-			ctx,
-			release.ID,
-		)
-		if prevGitErr != nil && !errors.Is(prevGitErr, sql.ErrNoRows) {
-			return db.Release{}, prevGitErr
-		}
-		if err := queries.DeleteReleaseArgoGitSnapshot(
-			ctx,
-			release.ID,
-		); err != nil {
-			return db.Release{}, err
-		}
-		const inferredPair = argoGitInferredRepo | argoGitInferredCommit
-		var inferred int64
-		if prevGitErr == nil {
-			if prevGitSnap.InferredProvenance&inferredPair == inferredPair {
-				inferred = inferredPair
+		func(queries *db.Queries) error {
+			if err := lockReleaseForRefresh(ctx, queries, release); err != nil {
+				return err
 			}
-		} else if updated.RepositoryUrl == "" && updated.CommitSha == "" {
-			inferred = inferredPair
-		}
-		argoGit.InferredProvenance = inferred
-		if err := argoGit.insert(
-			ctx, repo, queries, release.ProjectID, release.ID,
-		); err != nil {
-			return db.Release{}, err
-		}
-		if argoGit.InferredProvenance == inferredPair {
-			newRepo := argoGit.RepositoryURL
-			newSHA := argoGit.CommitSHA
-			if newRepo != updated.RepositoryUrl ||
-				newSHA != updated.CommitSha {
-				if err := queries.UpdateReleaseProvenance(
+			if artifact == nil {
+				if err := repository.EnsureNoProjectArtifactRepository(
 					ctx,
-					db.UpdateReleaseProvenanceParams{
-						RepositoryUrl: newRepo,
-						CommitSha:     newSHA,
-						ID:            release.ID,
-						ProjectID:     release.ProjectID,
+					queries,
+					release.ProjectID,
+				); err != nil {
+					return err
+				}
+			}
+			// Always rebuild under the project/release locks so concurrent
+			// step, selector, variable, or Git source edits are not lost.
+			snapshot, err := buildReleaseSnapshotInTx(
+				ctx, repo, queries, release.ProjectID, "",
+			)
+			if err != nil {
+				return err
+			}
+			snapshot.artifact = artifact
+			argoGit := snapshot.argoGit
+			row, err := queries.UpdateRelease(ctx, db.UpdateReleaseParams{
+				ID: release.ID, ProjectID: release.ProjectID,
+				Version: release.Version, StepsJson: snapshot.stepsJSON,
+			})
+			if err != nil {
+				return err
+			}
+			if err := queries.DeleteReleaseVariablesByRelease(
+				ctx,
+				release.ID,
+			); err != nil {
+				return err
+			}
+			if err := repository.InsertPreparedReleaseVariables(
+				ctx,
+				queries,
+				release.ID,
+				snapshot.variables,
+			); err != nil {
+				return err
+			}
+			if err := repo.SyncRotatedReleaseCredentials(
+				ctx,
+				queries,
+				release.ProjectID,
+				release.ID,
+			); err != nil {
+				return err
+			}
+			if err := queries.DeleteReleaseArtifact(
+				ctx,
+				release.ID,
+			); err != nil {
+				return err
+			}
+			if err := snapshot.artifact.Insert(
+				ctx,
+				queries,
+				release.ID,
+			); err != nil {
+				return err
+			}
+			if argoGit != nil {
+				prevGitSnap, prevGitErr := queries.GetReleaseArgoGitSnapshot(
+					ctx,
+					release.ID,
+				)
+				if prevGitErr != nil && !errors.Is(prevGitErr, sql.ErrNoRows) {
+					return prevGitErr
+				}
+				if err := queries.DeleteReleaseArgoGitSnapshot(
+					ctx,
+					release.ID,
+				); err != nil {
+					return err
+				}
+				const inferredPair = argoGitInferredRepo | argoGitInferredCommit
+				var inferred int64
+				if prevGitErr == nil {
+					if prevGitSnap.InferredProvenance&inferredPair ==
+						inferredPair {
+						inferred = inferredPair
+					}
+				} else if row.RepositoryUrl == "" && row.CommitSha == "" {
+					inferred = inferredPair
+				}
+				argoGit.InferredProvenance = inferred
+				if err := argoGit.insert(
+					ctx, repo, queries, release.ProjectID, release.ID,
+				); err != nil {
+					return err
+				}
+				if argoGit.InferredProvenance == inferredPair {
+					newRepo := argoGit.RepositoryURL
+					newSHA := argoGit.CommitSHA
+					if newRepo != row.RepositoryUrl ||
+						newSHA != row.CommitSha {
+						if err := queries.UpdateReleaseProvenance(
+							ctx,
+							db.UpdateReleaseProvenanceParams{
+								RepositoryUrl: newRepo,
+								CommitSha:     newSHA,
+								ID:            release.ID,
+								ProjectID:     release.ProjectID,
+							},
+						); err != nil {
+							return err
+						}
+						row.RepositoryUrl = newRepo
+						row.CommitSha = newSHA
+					}
+				}
+			} else {
+				if err := queries.BumpReleaseArgoGitSnapshotRevision(
+					ctx,
+					db.BumpReleaseArgoGitSnapshotRevisionParams{
+						SnapshotRevision: uuid.NewString(),
+						ReleaseID:        release.ID,
 					},
 				); err != nil {
-					return db.Release{}, err
+					return err
 				}
-				updated.RepositoryUrl = newRepo
-				updated.CommitSha = newSHA
 			}
-		}
-	} else {
-		if err := queries.BumpReleaseArgoGitSnapshotRevision(
-			ctx,
-			db.BumpReleaseArgoGitSnapshotRevisionParams{
-				SnapshotRevision: uuid.NewString(),
-				ReleaseID:        release.ID,
-			},
-		); err != nil {
-			return db.Release{}, err
-		}
-	}
-	if err := tx.Commit(); err != nil {
+			updated = row
+			return nil
+		},
+	)
+	if err != nil {
 		return db.Release{}, err
 	}
 	return updated, nil
@@ -276,11 +289,7 @@ func buildReleaseSnapshot(
 	// SQL Server needs range locks, PostgreSQL needs a stable snapshot, and
 	// SQLite keeps one read view for the transaction. Do not hold this
 	// transaction across artifact network requests or release persistence.
-	var (
-		snapshots []releaseStepSnapshot
-		argoGit   *argoGitReleaseSnapshot
-		argoKey   argoGitRevisionKey
-	)
+	var data releaseSnapshotData
 	err := mssqldriver.RetryDeadlock(ctx, func() error {
 		tx, err := repo.DB.BeginTx(ctx, &sql.TxOptions{
 			Isolation: sql.LevelSerializable,
@@ -290,38 +299,21 @@ func buildReleaseSnapshot(
 		}
 		defer func() { repository.LogRollbackError(tx.Rollback()) }()
 		queries := repo.Queries.WithTx(tx)
-		steps, err := queries.ListStepsByProject(ctx, projectID)
-		if err != nil {
-			return err
-		}
-		snapshots, err = releaseStepSnapshots(
-			ctx,
-			queries,
-			steps,
-			repo.ResourceLimits().Execution,
+		built, err := buildReleaseSnapshotInTx(
+			ctx, repo, queries, projectID, expectedStepsRevision,
 		)
 		if err != nil {
 			return err
 		}
-		argoGit, argoKey, err = loadArgoGitReleaseSnapshotWithKey(
-			ctx, repo, queries, projectID,
-		)
-		if err != nil {
+		if err := tx.Commit(); err != nil {
 			return err
 		}
-		return tx.Commit()
+		data = built
+		return nil
 	})
 	if err != nil {
 		return releaseSnapshotData{}, err
 	}
-	data, err := finalizeReleaseSnapshot(
-		ctx, repo, projectID, snapshots, expectedStepsRevision,
-	)
-	if err != nil {
-		return releaseSnapshotData{}, err
-	}
-	data.argoGit = argoGit
-	data.argoGitVersion = argoKey
 	return data, nil
 }
 

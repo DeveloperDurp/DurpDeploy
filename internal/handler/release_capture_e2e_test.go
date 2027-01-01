@@ -199,15 +199,30 @@ func testReleaseCapture(
 		t.Fatalf("captured releases: %v: %v", releases, err)
 	}
 	releaseID := releases[0].ID
-	h.assertCapturedSource(
-		t,
-		owner,
-		apiPath,
-		releaseID,
-		"echo old",
-		"agent",
-		[]string{"old-agent"},
-	)
+	if action == "refresh" {
+		// F-0221 rebuilds inside the write lock after preflight, so a
+		// concurrent edit committed before the lock is acquired yields the
+		// complete new snapshot.
+		h.assertCapturedSource(
+			t,
+			owner,
+			apiPath,
+			releaseID,
+			"echo new",
+			target,
+			selectors,
+		)
+	} else {
+		h.assertCapturedSource(
+			t,
+			owner,
+			apiPath,
+			releaseID,
+			"echo old",
+			"agent",
+			[]string{"old-agent"},
+		)
+	}
 	// A later refresh must see the complete committed new source.
 	refresh := releaseCaptureRequest(
 		t,

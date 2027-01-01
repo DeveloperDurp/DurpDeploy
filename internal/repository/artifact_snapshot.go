@@ -118,6 +118,23 @@ func (s *ArtifactSnapshot) Insert(
 	return q.CreateReleaseArtifact(ctx, row)
 }
 
+// EnsureNoProjectArtifactRepository checks that no artifact repository was
+// attached after resolution observed none.
+func EnsureNoProjectArtifactRepository(
+	ctx context.Context,
+	q *db.Queries,
+	projectID int64,
+) error {
+	_, err := q.GetProjectArtifactRepository(ctx, projectID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return ErrArtifactRepositoryPinned
+}
+
 func (r *Repository) DownloadDeploymentArtifact(
 	ctx context.Context,
 	deploymentID int64,
