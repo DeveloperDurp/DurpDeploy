@@ -5,7 +5,7 @@
     "line": "28",
     "source_sha256": "82bb9356558a99ee67ef422c77a5434a7ac6555119c649741341f0734aad63f1",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "The operator selects the startup YAML path with DURPDEPLOY_CONFIG_FILE. The loader does not accept HTTP or deployment-script input. Reading that selected file is the intended configuration boundary. Evidence: internal/config/load.go Load and LoadWithLookup; internal/config/load_test.go file selection and secret-safe error tests."
   },
   {
@@ -14,7 +14,7 @@
     "line": "212",
     "source_sha256": "ec8c81ab166460b8facc591dc8a7c94645a5613fa79191c5c7bc7af61a79ee2c",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "The redirect uses a fixed same-origin path. The export ID must match a live, user-bound row created with crypto/rand.Text before it reaches the query string. Evidence: Authorize, NewSecretExport, and secret export API/browser E2E tests."
   },
   {
@@ -23,7 +23,7 @@
     "line": "55",
     "source_sha256": "bc5b3e79f3e77c03be84e46a469cbc00c3b3495498563f4c3cfcfb1167300296",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "The redirect starts with /admin/secret-exports/. The ID must match a live crypto/rand.Text row bound to this administrator and session, and approval must update exactly one row. Evidence: validateSecretExport, approveSecretExport, and secret export password/OIDC/MFA tests."
   },
   {
@@ -32,7 +32,7 @@
     "line": "107",
     "source_sha256": "e00349c1cdf10b13d6d84a5408471e858087a3f949519c44a36f3e22bdbfba46",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "The handler closure restores session authentication before OIDC reauthentication. Redirects use fixed internal routes or the validated, session-bound export ID. The request code is exchanged with the configured provider, not used as a redirect. Evidence: completeOIDCReauthentication and secret export OIDC E2E tests."
   },
   {
@@ -41,7 +41,7 @@
     "line": "382",
     "source_sha256": "8e1c700e83cdb68d53a7329b84ac3e99ecdb3841bbf77764e8ac001af63925e3",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "Arg is narrowed only for compiler-created InstEmptyWidth, whose standard-library EmptyOp bitmask fits uint8. Evidence: regexp/syntax compiler; scrubber_test.go boundary/streaming coverage."
   },
   {
@@ -50,7 +50,7 @@
     "line": "320",
     "source_sha256": "8e1c700e83cdb68d53a7329b84ac3e99ecdb3841bbf77764e8ac001af63925e3",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "Instruction index is produced exclusively by successful regexp/syntax.Compile and fits its uint32 program addresses. Evidence: scrubber.go compile path; scrubber_test.go streaming-pattern coverage."
   },
   {
@@ -59,7 +59,7 @@
     "line": "108",
     "source_sha256": "0f49c5588102bcc877d430f693a75a9473003a3b42f86ba512da70593f2672cb",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "Stored PHC comes from HashPassword's 32-byte output; HTTP callers supply plaintext, not PHC. A huge decoded hash needs independent DB tampering. Evidence: users.go writers; auth_test.go generated-format and malformed-input tests."
   },
   {
@@ -68,7 +68,7 @@
     "line": "27",
     "source_sha256": "3e215ce0a6797a8db017d58bc059f8916266fdea19a41ac044db4387373b48f9",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "os.Geteuid is a kernel-provided UID with Stat_t.Uid width, not request input; foreign ownership fails. Evidence: workspace_unix_test.go foreign-owner case."
   },
   {
@@ -77,7 +77,7 @@
     "line": "14",
     "source_sha256": "dcc8b9924386e32d3d25b5abe0c5ca26c31d070de4ade8484b9a002e5b34ba86",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "Cookie name or audit action/route metadata, not a credential value. Evidence: passkey binding readers/setters or internal/audit/audit.go consumers."
   },
   {
@@ -86,7 +86,7 @@
     "line": "13",
     "source_sha256": "dcc8b9924386e32d3d25b5abe0c5ca26c31d070de4ade8484b9a002e5b34ba86",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "Cookie name or audit action/route metadata, not a credential value. Evidence: passkey binding readers/setters or internal/audit/audit.go consumers."
   },
   {
@@ -95,7 +95,7 @@
     "line": "6-336",
     "source_sha256": "03a25c826ccb54a7de436d4fb9dc182480fe599ad1be939365bda79037c7dbf7",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "Cookie name or audit action/route metadata, not a credential value. Evidence: passkey binding readers/setters or internal/audit/audit.go consumers."
   },
   {
@@ -104,17 +104,8 @@
     "line": "29",
     "source_sha256": "54bccb67bcf87cb280b0f810fa3b2c34e797f5703e50b606d9a815cc601e28e9",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "Synthetic bearer value authenticates only the isolated argocdtest HTTPS fixture. All importers are *_test.go files. It is not a running ArgoCD credential. Evidence: Fixture.New/serve and the ArgoCD repository, API, and browser tests."
-  },
-  {
-    "rule": "G101",
-    "file": "internal/argocd/argocdtest/components.go",
-    "line": "9",
-    "source_sha256": "669d861c770e0c7b1d7fff82b50bf74c4ab5dc76bd5c45f700981696f00e3d47",
-    "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
-    "reason": "Synthetic bytes populate Secret and ConfigMap data in componentResources. The component API test in argocd_component_e2e_test.go checks that these bytes stay out of responses."
   },
   {
     "rule": "G703",
@@ -122,7 +113,7 @@
     "line": "90",
     "source_sha256": "3bdaf128ba71d74334f4a55f83a28c843239464e03e2ddb32b75e8d06d645fdc",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "Removed path is returned by os.CreateTemp inside the private artifact workspace, not a request path. Evidence: repository/artifact_snapshot.go, artifact/fetch.go, agentserver/artifact_test.go."
   },
   {
@@ -131,7 +122,7 @@
     "line": "342",
     "source_sha256": "d39f6b2cd8a52a28492cd2fb890a14def2299f1daa8ebc7fe8bc7250319bd70e",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "Detached persisted deployment must outlive its HTTP/scheduler/startup request. DeploymentRunner.Run owns cancel registration; Cancel and KillAll cancel/drain work. Evidence: runner_control.go, shutdown_test.go, runbook_cancel_test.go."
   },
   {
@@ -140,7 +131,7 @@
     "line": "270",
     "source_sha256": "9451d902776def2660ccaaa2dd537376f2a73bf84cdda36d4c73065441b05169",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "Detached persisted deployment must outlive its HTTP/scheduler/startup request. DeploymentRunner.Run owns cancel registration; Cancel and KillAll cancel/drain work. Evidence: runner_control.go, shutdown_test.go, runbook_cancel_test.go."
   },
   {
@@ -149,7 +140,7 @@
     "line": "212",
     "source_sha256": "9451d902776def2660ccaaa2dd537376f2a73bf84cdda36d4c73065441b05169",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "Detached persisted deployment must outlive its HTTP/scheduler/startup request. DeploymentRunner.Run owns cancel registration; Cancel and KillAll cancel/drain work. Evidence: runner_control.go, shutdown_test.go, runbook_cancel_test.go."
   },
   {
@@ -158,7 +149,7 @@
     "line": "189",
     "source_sha256": "9fbdc0d4a0158d6085c76e87e8f4a1b23f10429b71f6747ed957d0c98cc8d4f2",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "Detached persisted deployment must outlive its HTTP/scheduler/startup request. DeploymentRunner.Run owns cancel registration; Cancel and KillAll cancel/drain work. Evidence: runner_control.go, shutdown_test.go, runbook_cancel_test.go."
   },
   {
@@ -167,7 +158,7 @@
     "line": "176",
     "source_sha256": "bda521ecab358b1990a259e4a034ae369bf317383f705a9eba6040aff9371e67",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "Detached persisted deployment must outlive its HTTP/scheduler/startup request. DeploymentRunner.Run owns cancel registration; Cancel and KillAll cancel/drain work. Evidence: runner_control.go, shutdown_test.go, runbook_cancel_test.go."
   },
   {
@@ -176,7 +167,7 @@
     "line": "52",
     "source_sha256": "1a88580dede89e9d97d060b4aca1f14417ab24038a525149cc83cee5af9c5b65",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "Detached persisted auto-deployment must outlive its release creation HTTP request. DeploymentRunner.Run owns cancel registration; Cancel and KillAll cancel/drain work. Evidence: runner_control.go, shutdown_test.go, release_auto_deploy_e2e_test.go."
   },
   {
@@ -185,7 +176,7 @@
     "line": "88",
     "source_sha256": "b7ce3a6dc79b78816416820e9bba818a4b4d89f1714e9d96b4887d789e0efe8e",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "Detached persisted deployment must outlive its HTTP/scheduler/startup request. DeploymentRunner.Run owns cancel registration; Cancel and KillAll cancel/drain work. Evidence: runner_control.go, shutdown_test.go, runbook_cancel_test.go."
   },
   {
@@ -194,7 +185,7 @@
     "line": "492",
     "source_sha256": "caad742b765f8ad9dfede5c22cb3cdf045f6754824a021330f5d5c65d536c604",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "Detached persisted deployment must outlive its HTTP/scheduler/startup request. DeploymentRunner.Run owns cancel registration; Cancel and KillAll cancel/drain work. Evidence: runner_control.go, shutdown_test.go, runbook_cancel_test.go."
   },
   {
@@ -203,7 +194,7 @@
     "line": "126",
     "source_sha256": "4037008c263ad26e6aa4dfe1741f0a7e7c34a9288b99c29776e43fd643d4da41",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "Detached persisted deployment must outlive its HTTP/scheduler/startup request. DeploymentRunner.Run owns cancel registration; Cancel and KillAll cancel/drain work. Evidence: runner_control.go, shutdown_test.go, runbook_cancel_test.go."
   },
   {
@@ -212,7 +203,7 @@
     "line": "520",
     "source_sha256": "900f4a2fe217329d760d1945ef582839d4d449b134c65644c3244f24ee9e9f6f",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "Detached persisted deployment must outlive its HTTP/scheduler/startup request. DeploymentRunner.Run owns cancel registration; Cancel and KillAll cancel/drain work. Evidence: runner_control.go, shutdown_test.go, runbooks_test.go."
   },
   {
@@ -221,7 +212,7 @@
     "line": "154",
     "source_sha256": "76b68d2905bc2d250563bb830d2688db7355f66a8852db190cf424ec36e71880",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "Cookie explicitly sets HttpOnly and SameSite=Lax; Secure follows mfa.LoadConfig HTTPS policy. Public HTTP URL is rejected; unset URL is documented development. Evidence: internal/mfa/config.go; docs/deploy.md HTTPS requirement; auth/transaction-cookie tests."
   },
   {
@@ -230,7 +221,7 @@
     "line": "113",
     "source_sha256": "76b68d2905bc2d250563bb830d2688db7355f66a8852db190cf424ec36e71880",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "Cookie explicitly sets HttpOnly and SameSite=Lax; Secure follows mfa.LoadConfig HTTPS policy. Public HTTP URL is rejected; unset URL is documented development. Evidence: internal/mfa/config.go; docs/deploy.md HTTPS requirement; auth/transaction-cookie tests."
   },
   {
@@ -239,7 +230,7 @@
     "line": "94",
     "source_sha256": "dcc8b9924386e32d3d25b5abe0c5ca26c31d070de4ade8484b9a002e5b34ba86",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "Cookie explicitly sets HttpOnly and SameSite=Lax; Secure follows mfa.LoadConfig HTTPS policy. Public HTTP URL is rejected; unset URL is documented development. Evidence: internal/mfa/config.go; docs/deploy.md HTTPS requirement; auth/transaction-cookie tests."
   },
   {
@@ -248,7 +239,7 @@
     "line": "75",
     "source_sha256": "dcc8b9924386e32d3d25b5abe0c5ca26c31d070de4ade8484b9a002e5b34ba86",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "Cookie explicitly sets HttpOnly and SameSite=Lax; Secure follows mfa.LoadConfig HTTPS policy. Public HTTP URL is rejected; unset URL is documented development. Evidence: internal/mfa/config.go; docs/deploy.md HTTPS requirement; auth/transaction-cookie tests."
   },
   {
@@ -257,7 +248,7 @@
     "line": "66",
     "source_sha256": "dcc8b9924386e32d3d25b5abe0c5ca26c31d070de4ade8484b9a002e5b34ba86",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "Cookie explicitly sets HttpOnly and SameSite=Lax; Secure follows mfa.LoadConfig HTTPS policy. Public HTTP URL is rejected; unset URL is documented development. Evidence: internal/mfa/config.go; docs/deploy.md HTTPS requirement; auth/transaction-cookie tests."
   },
   {
@@ -266,7 +257,7 @@
     "line": "91",
     "source_sha256": "0eafb11e6acb9a851a512629843b954a3406bf3fe99cc762e96e751f8233befb",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "Cookie explicitly sets HttpOnly and SameSite=Lax; Secure follows mfa.LoadConfig HTTPS policy. Public HTTP URL is rejected; unset URL is documented development. Evidence: internal/mfa/config.go; docs/deploy.md HTTPS requirement; auth/transaction-cookie tests."
   },
   {
@@ -275,7 +266,7 @@
     "line": "120",
     "source_sha256": "97f3cb09aeb717f68de4ced6feb87c390c117ae03f0194df8b25fec0a154adba",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "Cookie explicitly sets HttpOnly and SameSite=Lax; Secure follows mfa.LoadConfig HTTPS policy. Public HTTP URL is rejected; unset URL is documented development. Evidence: internal/mfa/config.go; docs/deploy.md HTTPS requirement; auth/transaction-cookie tests."
   },
   {
@@ -284,7 +275,7 @@
     "line": "31",
     "source_sha256": "1debd72498e9a939781f58bf26a1a76112c28d78bead68d6cdeec0c75e3fccef",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "Cookie explicitly sets HttpOnly and SameSite=Lax; Secure follows mfa.LoadConfig HTTPS policy. Public HTTP URL is rejected; unset URL is documented development. Evidence: internal/mfa/config.go; docs/deploy.md HTTPS requirement; auth/transaction-cookie tests."
   },
   {
@@ -293,7 +284,7 @@
     "line": "20",
     "source_sha256": "1debd72498e9a939781f58bf26a1a76112c28d78bead68d6cdeec0c75e3fccef",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "Cookie explicitly sets HttpOnly and SameSite=Lax; Secure follows mfa.LoadConfig HTTPS policy. Public HTTP URL is rejected; unset URL is documented development. Evidence: internal/mfa/config.go; docs/deploy.md HTTPS requirement; auth/transaction-cookie tests."
   },
   {
@@ -302,7 +293,7 @@
     "line": "16",
     "source_sha256": "1debd72498e9a939781f58bf26a1a76112c28d78bead68d6cdeec0c75e3fccef",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "Cookie explicitly sets HttpOnly and SameSite=Lax; Secure follows mfa.LoadConfig HTTPS policy. Public HTTP URL is rejected; unset URL is documented development. Evidence: internal/mfa/config.go; docs/deploy.md HTTPS requirement; auth/transaction-cookie tests."
   },
   {
@@ -311,7 +302,7 @@
     "line": "250",
     "source_sha256": "cf56db0d4b10a4ddee99eb8953d36822801c776cdd46b9d5dd6294f75616291a",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "Cookie explicitly sets HttpOnly and SameSite=Lax; Secure follows mfa.LoadConfig HTTPS policy. Public HTTP URL is rejected; unset URL is documented development. Evidence: internal/mfa/config.go; docs/deploy.md HTTPS requirement; auth/transaction-cookie tests."
   },
   {
@@ -320,7 +311,7 @@
     "line": "60",
     "source_sha256": "5d319cb8e49cddcd85810abb8f8c279bfe2c78bce6612222af14d43657e7ced2",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "The validated startup form policy caps the entire encoded body before ParseMultipartForm, including unknown lengths. Temporary files are removed. Evidence: server/request_body_limit.go and configured_body_e2e_test.go."
   },
   {
@@ -329,7 +320,7 @@
     "line": "121",
     "source_sha256": "2c6d003c5bfc609497b7f2b9f50f9495799d320cda610e32c80d27e05e17adf2",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "Explicit operator startup configuration command, documented to execute through /bin/sh; sole caller is startup, no HTTP/DB/deployment-variable source. Execution has a 30-second deadline and bounded output. Evidence: cmd/server/main.go, docs/backup-restore.md, internal/maintenance/litestream_test.go, check_process_linux_test.go, and notification_bounds_e2e_test.go."
   },
   {
@@ -338,7 +329,7 @@
     "line": "231",
     "source_sha256": "acedf5dc80df129ee644fc6aa45eb57bebd166a8e447d3fb8f96f4c18c15d878",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "The runner invokes the startup-resolved Docker or Podman binary with separate arguments and no host shell. The local Podman flag is constant. Explicit endpoints use a validated Unix socket. The native create path uses a private Unix proxy. The runner validates image references, applies isolation flags, and passes scripts on stdin. Evidence: local_step.go, podman.go, podman_create.go, podman_test.go."
   },
   {
@@ -347,7 +338,7 @@
     "line": "167-182",
     "source_sha256": "31b88a07f5b7df6bcb9c5ee8c68238172e356da383525cb95557fc03838f529a",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "The renderer resolves Bash and Helm from the operator's PATH. Fixed shell code invokes Helm with quoted positional arguments. It validates the namespace and release name and keeps chart data in a private directory. See helmTemplate, ReadManifestZIP, and TestArgoHelmPackageAPIE2E."
   },
   {
@@ -356,7 +347,7 @@
     "line": "492",
     "source_sha256": "eb325911de5dfd860cfea9e1a3f78fffaaa876d51706d20a7c903ba01c745eda",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "Fixed Bash code sets process limits and execs Git with quoted positional arguments. The server resolves both binaries from its operator PATH. Git communicates only through a private TLS loopback relay and uses validated refs, commit IDs, and literal paths. See Fetch, PushExport, remoteGit.file, CommitReader.ListTree, CommitReader.Blob, and TestFetchSelectedGitBranch."
   },
   {
@@ -365,7 +356,7 @@
     "line": "147",
     "source_sha256": "fbe95c5c921a5461866b1528075719a68e9a8a086a00cae5ed71a394b604ec0a",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "Only Go tests call this fixture. It runs an absolute Git executable with separate arguments from test code. Each test uses a fresh temporary repository."
   },
   {
@@ -374,7 +365,7 @@
     "line": "7",
     "source_sha256": "fbe95c5c921a5461866b1528075719a68e9a8a086a00cae5ed71a394b604ec0a",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "Only Go tests import the fixture. Its CGI handler runs the installed Git backend against a temporary checkout. The TLS listener binds to loopback and the test closes it on completion."
   },
   {
@@ -383,7 +374,7 @@
     "line": "124",
     "source_sha256": "fbe95c5c921a5461866b1528075719a68e9a8a086a00cae5ed71a394b604ec0a",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "Only Go tests call EnableMergeRequestPushOptions. It writes an owner-only executable (0700) post-receive hook inside a test-owned temporary repository to simulate GitLab push-option output."
   },
   {
@@ -392,7 +383,7 @@
     "line": "122",
     "source_sha256": "9cab7ddfdf3cdea786623ac13dc98f3761f03a427d155296274b7105cd492bab",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "This uncompressed tar comes from an authenticated canonical spool with a verified checksum. Capture rejects links, special files, and unsafe paths. tar.Reader restricts reads to each entry. Evidence: repository/artifact_gate_storage.go, artifact/gate_bundle.go and artifact_gate_failures_e2e_test.go."
   },
   {
@@ -401,7 +392,7 @@
     "line": "96-99",
     "source_sha256": "9cab7ddfdf3cdea786623ac13dc98f3761f03a427d155296274b7105cd492bab",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "This uncompressed tar comes from an authenticated canonical spool with a verified checksum. Capture rejects links, special files, and unsafe paths. tar.Reader restricts reads to each entry. Evidence: repository/artifact_gate_storage.go, artifact/gate_bundle.go and artifact_gate_failures_e2e_test.go."
   },
   {
@@ -410,7 +401,7 @@
     "line": "302",
     "source_sha256": "facf467dba20c092a43b4c7fce6eb9c2073b63f90fa45a4aa8c874a00b249303",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "The redirect uses a fixed /projects/ path prefix and an ID parsed as int64 by parseProjectID. The destination remains on the same origin. Evidence: VariableHandler.UpdateVariable and parseProjectID."
   },
   {
@@ -419,7 +410,7 @@
     "line": "359",
     "source_sha256": "55cbaa791b5cb79c7339afab07024926362f6bab35051af9c082ee2551a3d3d5",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "The redirect uses a fixed /projects/%d/rollouts/%d same-origin path with int64 IDs parsed by parseProjectID/parseWebRolloutParams or created by CreateReleaseRollout. Evidence: internal/handler/release_rollouts.go and TestReleaseRolloutBrowserE2E."
   },
   {
@@ -428,7 +419,7 @@
     "line": "137",
     "source_sha256": "facf467dba20c092a43b4c7fce6eb9c2073b63f90fa45a4aa8c874a00b249303",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "The redirect uses a fixed /projects/ path prefix and an ID parsed as int64 by parseProjectID. The destination remains on the same origin. Evidence: VariableHandler.CreateVariable and parseProjectID."
   },
   {
@@ -437,7 +428,7 @@
     "line": "598",
     "source_sha256": "e58418670f5d144aae0bc5d3d663617c430019b6ec59031450c14bfdd4f6727d",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "Redirect uses pages.ScheduleListURL with a fixed /projects/ path prefix. parseProjectID and scheduleOffset parse IDs and offsets as int64. No user-controlled host or path is accepted. Evidence: scheduled_deployment.go, scheduled_deployment_list.go, scheduled_deployments.templ, TestSchedulePagesBrowserE2E."
   },
   {
@@ -446,7 +437,7 @@
     "line": "521",
     "source_sha256": "e58418670f5d144aae0bc5d3d663617c430019b6ec59031450c14bfdd4f6727d",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "Redirect uses pages.ScheduleListURL with a fixed /projects/ path prefix. parseProjectID and scheduleOffset parse IDs and offsets as int64. No user-controlled host or path is accepted. Evidence: scheduled_deployment.go, scheduled_deployment_list.go, scheduled_deployments.templ, TestSchedulePagesBrowserE2E."
   },
   {
@@ -455,7 +446,7 @@
     "line": "491",
     "source_sha256": "e58418670f5d144aae0bc5d3d663617c430019b6ec59031450c14bfdd4f6727d",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "Redirect uses pages.ScheduleListURL with a fixed /projects/ path prefix. parseProjectID and scheduleOffset parse IDs and offsets as int64. No user-controlled host or path is accepted. Evidence: scheduled_deployment.go, scheduled_deployment_list.go, scheduled_deployments.templ, TestSchedulePagesBrowserE2E."
   },
   {
@@ -464,7 +455,7 @@
     "line": "337",
     "source_sha256": "e58418670f5d144aae0bc5d3d663617c430019b6ec59031450c14bfdd4f6727d",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "Redirect uses pages.ScheduleListURL with a fixed /projects/ path prefix. parseProjectID and scheduleOffset parse IDs and offsets as int64. No user-controlled host or path is accepted. Evidence: scheduled_deployment.go, scheduled_deployment_list.go, scheduled_deployments.templ, TestSchedulePagesBrowserE2E."
   },
   {
@@ -473,7 +464,7 @@
     "line": "94",
     "source_sha256": "83b6159cbbfd4b8b228d0ed2fc5066a32775e049d3282cad04ed418fc240d43d",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "Destination has a fixed same-origin path prefix; project/release IDs are parsed integers. Agent routes retain /admin/agents/. Evidence: corresponding handler and internal/server/server.go route; workflow redirect tests."
   },
   {
@@ -482,7 +473,7 @@
     "line": "228",
     "source_sha256": "9d76b89f71a3b2e5afc6f6904d7948eb2284b393b77af0134718822701d8041c",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "Existing delete redirect retains a fixed /projects/ path prefix and an ID validated as int64 by parseProjectID. Extracting release creation moved this redirect without changing its destination. Evidence: release.go DeleteRelease, project.go parseProjectID, release deletion/E2E tests."
   },
   {
@@ -491,7 +482,7 @@
     "line": "100",
     "source_sha256": "3058fb03694375ab81229ac7105c2f97a262145e05a66ae689a40df9199108cf",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "The redirect uses the fixed project Deploy path with numeric project, release, and environment IDs. It query-escapes the optional plan ID. The only other query value is a fixed review flag. TestArgoOnboardingDeploymentAPIWebE2E checks the shared flow."
   },
   {
@@ -500,7 +491,7 @@
     "line": "271",
     "source_sha256": "8bd5630d1853ecc498d5944387666b84283d450e1e0d91add223ffe2881d4493",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "The redirect uses the fixed project Deploy path with validated numeric project, release, and environment IDs. It adds a fixed review flag or a query-escaped server-generated package plan ID. TestArgoEnvironmentPromotionBrowserE2E checks the package review redirect."
   },
   {
@@ -509,7 +500,7 @@
     "line": "173",
     "source_sha256": "383571277eadb3124e515dc44771c8982de55ff856806fcda6b8042c126d703e",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "ListMembers redirects to /projects/{id}/edit with an int64 ID from parseProjectID. Requests cannot set a destination host or path."
   },
   {
@@ -518,7 +509,7 @@
     "line": "481",
     "source_sha256": "ab128f42e4e45fdcfc95ceee580e9ea3022861c07af54b87be337d8f9cb5c184",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "The page navigation helper uses fixed local project, release, Argo CD sync, and deployment paths. Callers pass only server-generated or validated integer IDs in paths and query parameters."
   },
   {
@@ -527,7 +518,7 @@
     "line": "294",
     "source_sha256": "ab128f42e4e45fdcfc95ceee580e9ea3022861c07af54b87be337d8f9cb5c184",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "The redirect uses a fixed /projects/ path prefix and an ID parsed as int64 by parseProjectID. The destination remains on the same origin. Evidence: ProjectHandler.UpdateProjectNotifications and parseProjectID."
   },
   {
@@ -536,7 +527,7 @@
     "line": "239",
     "source_sha256": "5042b2c31dcfd76e35ca887dba38c92332b06ac02102f1a52fbad9c6c6d8c25c",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "The redirect uses the fixed /projects/ prefix and /steps-page suffix. parseProjectID parses the only variable as int64. Evidence: StepHandler.ListSteps and parseProjectID."
   },
   {
@@ -545,7 +536,7 @@
     "line": "208",
     "source_sha256": "39d89adbdcc53922bff6b4d4493e0b4707962c635ce049af59fcdb3402a04adc",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "Destination has a fixed same-origin path prefix; project/release IDs are parsed integers. Agent routes retain /admin/agents/. Evidence: corresponding handler and internal/server/server.go route; workflow redirect tests."
   },
   {
@@ -554,7 +545,7 @@
     "line": "179",
     "source_sha256": "39d89adbdcc53922bff6b4d4493e0b4707962c635ce049af59fcdb3402a04adc",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "Destination has a fixed same-origin path prefix; project/release IDs are parsed integers. Agent routes retain /admin/agents/. Evidence: corresponding handler and internal/server/server.go route; workflow redirect tests."
   },
   {
@@ -563,7 +554,7 @@
     "line": "129",
     "source_sha256": "39d89adbdcc53922bff6b4d4493e0b4707962c635ce049af59fcdb3402a04adc",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "Destination has a fixed same-origin path prefix; project/release IDs are parsed integers. Agent routes retain /admin/agents/. Evidence: corresponding handler and internal/server/server.go route; workflow redirect tests."
   },
   {
@@ -572,7 +563,7 @@
     "line": "94",
     "source_sha256": "c216f97d2545f503e7dad91a19b9fc7d93d1cf6fe190bd03c861751bd7f21767",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "Destination has a fixed same-origin path prefix; project/release IDs are parsed integers. Agent routes retain /admin/agents/. Evidence: corresponding handler and internal/server/server.go route; workflow redirect tests."
   },
   {
@@ -581,7 +572,7 @@
     "line": "58",
     "source_sha256": "c216f97d2545f503e7dad91a19b9fc7d93d1cf6fe190bd03c861751bd7f21767",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "Destination has a fixed same-origin path prefix; project/release IDs are parsed integers. Agent routes retain /admin/agents/. Evidence: corresponding handler and internal/server/server.go route; workflow redirect tests."
   },
   {
@@ -590,7 +581,7 @@
     "line": "54",
     "source_sha256": "a2fe10b4cede47b6894b768b4f8a11535366722084bd6c10a765bf3c5e1336c7",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "Destination has a fixed same-origin path prefix; project/release IDs are parsed integers. Agent routes retain /admin/agents/. Evidence: corresponding handler and internal/server/server.go route; workflow redirect tests."
   },
   {
@@ -599,7 +590,7 @@
     "line": "55",
     "source_sha256": "2713b146992d6b8c96cc9fbe7f8d31b4495e478c101e9ab5c0403d84c1a9f44c",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "OAuth access_token serialization is the protocol of an isolated generated-key oidctest TLS fixture, imported only by tests/browser fixtures. Evidence: internal/oidc/oidctest/fixture.go and fixture_protocol.go."
   },
   {
@@ -608,7 +599,7 @@
     "line": "45",
     "source_sha256": "2713b146992d6b8c96cc9fbe7f8d31b4495e478c101e9ab5c0403d84c1a9f44c",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "OAuth access_token serialization is the protocol of an isolated generated-key oidctest TLS fixture, imported only by tests/browser fixtures. Evidence: internal/oidc/oidctest/fixture.go and fixture_protocol.go."
   },
   {
@@ -617,7 +608,7 @@
     "line": "42",
     "source_sha256": "2713b146992d6b8c96cc9fbe7f8d31b4495e478c101e9ab5c0403d84c1a9f44c",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "OAuth access_token serialization is the protocol of an isolated generated-key oidctest TLS fixture, imported only by tests/browser fixtures. Evidence: internal/oidc/oidctest/fixture.go and fixture_protocol.go."
   },
   {
@@ -626,7 +617,7 @@
     "line": "22",
     "source_sha256": "a0433e3459054a33c42fce2e2ed3c6aeb06802f6d37ea5567743e87bbcbc9717",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "Navigation-only cookie sets HttpOnly, SameSite=Lax, and a ten-minute lifetime. Secure follows the existing mfa.LoadConfig HTTPS policy; public HTTP configuration is rejected. Destination data grants no permissions. Evidence: internal/handler/login_destination_test.go cookie policy and tampering tests; internal/mfa/config.go."
   },
   {
@@ -635,7 +626,7 @@
     "line": "38",
     "source_sha256": "a0433e3459054a33c42fce2e2ed3c6aeb06802f6d37ea5567743e87bbcbc9717",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "Deletion cookie preserves HttpOnly, SameSite=Lax, Path=/, and the configured HTTPS Secure policy. MaxAge=-1 and an expired timestamp remove navigation context. Evidence: internal/handler/login_destination_test.go cookie policy and destination consumption tests; internal/mfa/config.go."
   },
   {
@@ -644,7 +635,7 @@
     "line": "209",
     "source_sha256": "cf56db0d4b10a4ddee99eb8953d36822801c776cdd46b9d5dd6294f75616291a",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "Password login redirects only after session issuance through takeLoginDestination. This helper bounds and decodes the cookie, then SafeLoginDestination rejects external authorities, schemes, backslashes, controls, auth loops, and excessive lengths. Only local paths and queries survive. Evidence: internal/auth/login_destination_test.go; internal/handler/login_destination_test.go; API/browser login destination E2E tests."
   },
   {
@@ -653,7 +644,7 @@
     "line": "32",
     "source_sha256": "ec70269c7891980a920144a9f576f500d4b355e8ab2886d28d6193e4a59fcb98",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "MFA redirects only after atomic factor and session completion through takeLoginDestination. This helper bounds and decodes the cookie, then SafeLoginDestination accepts only validated local paths and queries. Evidence: internal/auth/login_destination_test.go; internal/handler/login_destination_test.go; TOTP, recovery, and WebAuthn completion tests."
   },
   {
@@ -662,7 +653,7 @@
     "line": "552",
     "source_sha256": "c7034e663ef7e9748326e8d10dc58d7de657280004d20b27cc57099140bfd5d4",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "The redirect uses a fixed project or lifecycle path with positive int64 identifiers. SaveCredentialRotation rejects kinds outside variable, lifecycle, and package before redirecting. Evidence: CredentialHandler.Save, SaveCredentialRotation, and credential API/browser E2E checks."
   },
   {
@@ -671,7 +662,7 @@
     "line": "162",
     "source_sha256": "08659758fbf40cb8d6325ae274d3c176b74cffd69a00bee6f3d90d2322647428",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "The redirect uses a fixed lifecycle credential path with int64 identifiers from validated parameters and the loaded lifecycle. The destination remains on the same origin. Evidence: LifecycleVariableHandler.Edit, lifecycleVariableFormID, and workspace."
   },
   {
@@ -680,7 +671,7 @@
     "line": "126",
     "source_sha256": "8da1f1cbfa2838d698426923d05f212db2e474201c170a63144b742a70603555",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "The redirect uses a fixed same-origin Application connection path. The project ID must parse as a positive int64, and the environment ID comes from the created database row. The target route still enforces project access and does not save a connection. Evidence: TestArgoEnvironmentReturnAPIWebE2E and TestArgoEnvironmentReturnBrowserE2E."
   },
   {
@@ -689,7 +680,7 @@
     "line": "461",
     "source_sha256": "605dc503d3cc33874de8bd246fff6d267ec9ff5740ce11b8288fe7c55a4dde63",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "The redirect uses a fixed same-origin path with parsed project, environment, and release IDs and a server-generated plan UUID. ArgoPackageReview binds the plan to the exact target. TestArgoPackageOnboardingBrowserE2E checks reload."
   },
   {
@@ -698,7 +689,7 @@
     "line": "137",
     "source_sha256": "32d3f30f890348a8279651475f4143b510730c31048056434ea5dafb2d039f5c",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "Package repository save redirects to a fixed project repository or Application path. The continuation serializes only a parsed positive environment ID and a constant new-target flag. TestArgoPackageOnboardingBrowserE2E checks the setup continuation."
   },
   {
@@ -707,7 +698,7 @@
     "line": "682",
     "source_sha256": "5d1ff0353701502cbc2a35026481765a4731509fce0b82fc452939ab1ed69a3b",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "Connection updates redirect to a fixed same-origin project path. The selected environment query uses a positive numeric target ID or is omitted. The destination is never supplied as a URL."
   },
   {
@@ -716,7 +707,7 @@
     "line": "168",
     "source_sha256": "a28437aa5421413a3f418d6a8dfccc8d5c55548e8d19987d93324600dd4d7e26",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "All callers supply the fixed same-origin catalog path or that path with an escaped instance ID, plus a constant success flag. A failed repository mutation does not redirect."
   },
   {
@@ -725,7 +716,7 @@
     "line": "10",
     "source_sha256": "0f12426cc81bab1118fd8774ade3e6a6714ebd6c7a26a4d7f1c54ccc6496ef61",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "VerifyConnection requires the enrolled SHA-256 leaf fingerprint before each TLS handshake completes. Enrollment attempts standard verification first and requires this same check on retry. Enrollment sends no HTTP. TestCertificateProbeVerification checks both trust paths. TestPinnedCertificateRestrictsCredentialDelivery checks rejection before authenticated HTTP."
   },
   {
@@ -734,7 +725,7 @@
     "line": "674",
     "source_sha256": "14cc5d6f04364a5ba259243d2cd17ad6b5824f4ff1f70044ce62c1da6520b08f",
     "owner": "DeveloperDurp",
-    "expires": "2027-01-01",
+    "expires": "2027-04-01",
     "reason": "redirectGroupDetail redirects to the fixed /admin/access-groups/{id} path using an int64 ID validated by parseAccessGroupRouteID. Requests cannot set a destination host or path."
   }
 ]

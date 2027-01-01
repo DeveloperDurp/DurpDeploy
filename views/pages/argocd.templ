@@ -789,6 +789,16 @@ templ ArgoSharedSourceReview(project db.Project, release db.Release, plan reposi
 	}
 }
 
+templ argoProjectGrants(kinds []string) {
+	if len(kinds) == 1 && kinds[0] == argocd.AllResourceKindsLabel {
+		<div class="alert alert-warning" role="status">
+			<p><strong>{ kinds[0] }</strong>. Every Application in this AppProject can manage resources outside the destination namespace, subject to cluster permissions. A global administrator must approve this grant.</p>
+		</div>
+	} else if len(kinds) > 0 {
+		<p class="break-words">Added resource kinds: { strings.Join(kinds, ", ") }</p>
+	}
+}
+
 templ ArgoPrerequisiteWarnings(warnings []string) {
 	if len(warnings) > 0 {
 		<ul class="list-disc space-y-1 pl-5 text-sm" aria-label="ArgoCD prerequisites to verify">
@@ -829,20 +839,18 @@ templ ArgoDeploymentInfo(projectID int64, record repository.ArgoSyncRecord) {
 				<p>Create AppProject <strong>{ record.Snapshot.AppProjectToCreate }</strong>.</p>
 			}
 			if record.Snapshot.AppProjectToUpdate != "" && record.Status == "pending_approval" {
-				if len(record.Snapshot.AppProjectResourceKinds) == 0 {
-					<p>Update AppProject <strong>{ record.Snapshot.AppProjectToUpdate }</strong> to allow this destination and its Helm source.</p>
-				} else if record.Snapshot.AppProjectSource == "" {
-					<p>Update AppProject <strong>{ record.Snapshot.AppProjectToUpdate }</strong> to allow additional namespaced resource kinds.</p>
+				if record.Snapshot.AppProjectSource == "" {
+					<p>Update the resource permissions for AppProject <strong>{ record.Snapshot.AppProjectToUpdate }</strong>.</p>
 				} else {
-					<p>Update AppProject <strong>{ record.Snapshot.AppProjectToUpdate }</strong> to allow this destination, its Helm source, and additional namespaced resource kinds.</p>
+					<p>Update AppProject <strong>{ record.Snapshot.AppProjectToUpdate }</strong> to allow this destination and its Helm source.</p>
 				}
 				if record.Snapshot.AppProjectSource != "" {
 					<p class="break-all">Helm source: { record.Snapshot.AppProjectSource }</p>
 				}
-				if len(record.Snapshot.AppProjectResourceKinds) > 0 {
-					<p class="break-words">Added resource kinds: { strings.Join(record.Snapshot.AppProjectResourceKinds, ", ") }</p>
-				}
 				<p>All Applications in this AppProject share the policy. An applied policy update stays in place after cancellation.</p>
+			}
+			if record.Status == "pending_approval" {
+				@argoProjectGrants(record.Snapshot.AppProjectResourceKinds)
 			}
 			<a class="link" href={ ArgoEnvironmentPath(fmt.Sprintf("/projects/%d/argocd", projectID), record.EnvironmentID) } hx-boost="false">View Application</a>
 			<details id="argocd-sync-details" class="space-y-2" hx-preserve>

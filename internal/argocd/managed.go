@@ -18,6 +18,7 @@ const failOnSharedResource = "FailOnSharedResource=true"
 
 // ManagedDefinition has no workload content or credentials.
 type ManagedDefinition struct {
+	AllResourceKinds       bool                     `json:"all_resource_kinds,omitempty"`
 	ManifestSHA256         string                   `json:"manifest_sha256"`
 	Owner                  string                   `json:"owner"`
 	RepositoryURL          string                   `json:"repository_url"`

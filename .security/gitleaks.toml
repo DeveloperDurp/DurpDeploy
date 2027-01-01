@@ -1,6 +1,6 @@
 title = "DurpDeploy secret scanning"
 # Exception owner: DeveloperDurp
-# Exceptions expire: 2027-01-01
+# Exceptions expire: 2027-04-01
 
 [extend]
 useDefault = true

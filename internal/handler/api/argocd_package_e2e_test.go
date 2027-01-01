@@ -640,10 +640,11 @@ func checkArgoAppProjectScope(
 	t.Helper()
 	var project struct {
 		Spec struct {
-			SourceRepos              []string
-			Destinations             []argocd.Destination
-			ClusterResourceWhitelist []map[string]string
-			ClusterResourceBlacklist []map[string]string
+			SourceRepos                []string
+			Destinations               []argocd.Destination
+			NamespaceResourceWhitelist []map[string]string
+			ClusterResourceWhitelist   []map[string]string
+			ClusterResourceBlacklist   []map[string]string
 		}
 	}
 	decodeLifecycleTest(t, upstream.AppProject(), &project)
@@ -657,12 +658,14 @@ func checkArgoAppProjectScope(
 	}
 	allow := project.Spec.ClusterResourceWhitelist
 	deny := project.Spec.ClusterResourceBlacklist
-	if len(allow) != 1 || len(deny) != 1 ||
-		allow[0]["group"] != "" || allow[0]["kind"] != "Namespace" ||
-		allow[0]["name"] != plan.Destination.Namespace ||
-		deny[0]["group"] != "" || deny[0]["kind"] != "Namespace" ||
-		deny[0]["name"] != "kube-*" {
-		t.Fatal("AppProject must allow only the approved workload namespace")
+	ns := project.Spec.NamespaceResourceWhitelist
+	if len(allow) != 2 || len(deny) != 0 || len(ns) != 1 ||
+		ns[0]["group"] != "*" || ns[0]["kind"] != "*" ||
+		allow[0]["group"] != "*" || allow[0]["kind"] != "*" ||
+		allow[1]["kind"] != "Namespace" || allow[1]["name"] != plan.Destination.Namespace {
+		t.Fatal(
+			"expected wildcard permissions and the reviewed automatic namespace",
+		)
 	}
 }
 

@@ -123,33 +123,31 @@ Include rendered `.yaml` or `.yml` files below the selected directory, or select
 Use `.` to select the ZIP root.
 Multi-document YAML is supported.
 The limit is 2 MiB and 500 resources.
-Supported kinds use an explicit allowlist:
-- `v1`: Service, ConfigMap, Secret, and PersistentVolumeClaim.
-- `apps/v1`: Deployment, StatefulSet, and DaemonSet.
-- `networking.k8s.io/v1`: Ingress.
-- `cert-manager.io/v1`: Certificate.
-- `traefik.io/v1alpha1`: IngressRoute.
-- `external-secrets.io/v1`: ExternalSecret.
 
-Namespaced CRDs can reference cluster-scoped or cross-namespace resources, such as a `ClusterIssuer` or middleware in another namespace.
-Grant these kinds only when you trust package authors with those cluster references.
+DurpDeploy accepts all Kubernetes resource types in plain YAML and rendered Helm packages, including Git snapshots.
+Examples include Traefik Middleware, custom resource definitions, and cluster roles.
+ArgoCD and the destination cluster determine which API versions and kinds are available.
+DurpDeploy validates and counts each resource in a Kubernetes list separately.
+A successful preview does not guarantee that the cluster can apply each resource.
 
-Managed AppProjects also allow these controller-spawned child kinds in `namespaceResourceWhitelist`:
-- `v1`: Endpoints and Pod.
-- `apps/v1`: ReplicaSet.
-- `cert-manager.io/v1`: CertificateRequest.
-- `discovery.k8s.io/v1`: EndpointSlice.
+New managed AppProjects allow all namespaced and cluster-scoped resource types with `*/*` rules.
+A global administrator must approve creation or expansion of these grants.
+Check `app_project_resource_kinds` in the deployment plan.
+DurpDeploy does not update external AppProjects.
 
-ArgoCD ties resource-tree visibility to `namespaceResourceWhitelist`.
-Without these entries, ArgoCD hides those child resources from its UI and from DurpDeploy's Deployment Pods view.
-DurpDeploy still rejects direct submissions of these kinds in package YAML and rendered Helm output.
-Because ArgoCD shares one whitelist for visibility and sync, this setting allows direct ArgoCD sync of those kinds outside DurpDeploy.
+**Warning** — Cluster-scoped resources can change access and affect workloads outside the destination namespace.
+All Applications in the AppProject share these permissions.
+Use trusted package sources and authors.
+Limit the destination credential to the permissions that the workloads need.
+Omit `metadata.namespace` for cluster-scoped resources.
+ArgoCD supplies the destination namespace for namespaced resources that omit it.
+The inventory namespace identifies the deployment destination and does not establish resource scope.
 
 Omit `metadata.namespace`, or set it to the configured destination namespace.
 Remove server-generated metadata and status.
 Aliases, duplicate keys, duplicate resource identities, hooks, and `argocd.argoproj.io/*` or `helm.sh/*` annotations are rejected.
 Pruning remains disabled on managed Applications.
-Nested Applications, RBAC, cluster resources, Jobs, other custom resources, and Kustomize input are unsupported.
+Kustomize input is unsupported.
 Package scripts do not run.
 The inventory hides Secret bodies and configuration values.
 
@@ -228,8 +226,8 @@ Give the destination cluster credential permission to read and create the namesp
 Grant the ArgoCD token `clusters, get` for the destination cluster.
 
 For automatic setup, give the token `projects, get` and `projects, create` for the AppProject name.
-DurpDeploy limits a new AppProject to the reviewed chart source, destination, and supported namespaced resources.
-With ArgoCD 3.3 or later, the new AppProject permits creation of the exact workload namespace.
+DurpDeploy uses the reviewed chart source and destination for a new AppProject.
+With ArgoCD 3.3 or later, DurpDeploy tracks automatic namespace creation with an exact Namespace entry.
 For earlier ArgoCD versions, use a pre-created workload namespace.
 If the cluster registration disables cluster resource management, use a pre-created workload namespace.
 Choose a workload namespace outside the ArgoCD installation namespace.
@@ -241,7 +239,7 @@ Give the token `projects, update` on the AppProject.
 Give the token `repositories, update` on the raw chart source URL.
 The policy check uses the raw URL, without the AppProject prefix.
 Give the token `clusters, update` on any new destination server.
-If Namespace rules change, grant `clusters, update` on all servers in the resulting policy.
+If cluster resource rules change, grant `clusters, update` on all servers in the resulting policy.
 Some ArgoCD versions cannot verify `clusters, update` for a raw cluster URL without a write.
 Deployment review identifies this limitation.
 All Applications in the AppProject share its policy.

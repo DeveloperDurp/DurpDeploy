@@ -112,6 +112,7 @@ The ZIP repository contains rendered workload YAML below `manifests`.
 | Private source | Request the source index without its generated credential | The server returns `401` |
 | Source retention | Read an earlier published chart with its source credential | The exact chart bytes and digest remain unchanged |
 | Promotion | Configure `dev`, `tst`, and `prod` targets on one project. Open its release and select **Deploy** | The form preserves the release. A stage becomes available after the preceding stage deploys that package generation |
+| All resource types | Prepare a package with an IngressRoute, its Middleware, and a ClusterRole in an isolated test cluster. | Check all three resources in the plan. Confirm the wildcard grants before approval. Verify that the route references the Middleware. |
 | Shared AppProject update | Use the AppProject DurpDeploy created for `dev` when setting up a new `tst` target. Review and approve the deployment | The review shows the update. ArgoCD adds the exact source and destination after approval. Both Applications use the same AppProject |
 | Production approval | Select `prod` after `tst` succeeds. Review the production namespace and submit | The deployment waits for approval before ArgoCD creates or changes the production Application |
 | Ordinary refresh | Refresh the owned Application in ArgoCD | The approved package source and workload configuration remain |

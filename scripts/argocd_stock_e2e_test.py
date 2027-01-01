@@ -573,7 +573,9 @@ def verify_deployments(api, client, token, cert, argos, origin, tls, email, pass
     deploy(second, VERSIONS[1], "dev", 0)
     deploy(second, VERSIONS[1], "tst", 0, "update")
     shared = json.loads(argo.control("get", "appproject", APP_PROJECT, "-o", "json"))
-    assert not shared["spec"].get("clusterResourceWhitelist")
+    for field in ("clusterResourceWhitelist", "namespaceResourceWhitelist"):
+        assert shared["spec"][field] == [{"group": "*", "kind": "*"}]
+    assert not shared["spec"].get("clusterResourceBlacklist")
     assert set(shared["spec"]["sourceRepos"]) == set(first_sources)
     actual = {(item["server"], item["namespace"]) for item in shared["spec"]["destinations"]}
     assert actual == {(CLUSTER_SERVER, namespace) for namespace in NAMESPACES.values()}

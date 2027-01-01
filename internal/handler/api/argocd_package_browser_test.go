@@ -622,6 +622,11 @@ func TestArgoPackageOnboardingBrowserE2E(t *testing.T) {
 		upstream.WorkloadNamespaceExists() {
 		t.Fatal("browser preparation deployed before approval")
 	}
+	browser.wait(
+		t,
+		`document.querySelector('[data-argocd-package-review]')?.innerText.includes('All namespaced and cluster-scoped resources (*/*)') &&
+		document.querySelector('[data-argocd-package-review]')?.innerText.includes('A global administrator must approve this grant.')`,
+	)
 	browser.screenshot(t, "argocd-package-review-desktop")
 	browser.call(
 		t,
@@ -669,6 +674,11 @@ func TestArgoPackageOnboardingBrowserE2E(t *testing.T) {
 	browser.wait(
 		t,
 		`document.querySelector('#argocd-operation')?.innerText.includes('Create AppProject applications')`,
+	)
+	browser.wait(
+		t,
+		`document.querySelector('#argocd-operation')?.innerText.includes('All namespaced and cluster-scoped resources (*/*)') &&
+		document.querySelector('#argocd-operation')?.innerText.includes('A global administrator must approve this grant.')`,
 	)
 	browser.screenshot(t, "argocd-app-project-approval")
 	f.api(

@@ -26,7 +26,7 @@ const MaxManifestResources = 500
 const maxYAMLFolderOptions = 20
 
 var ErrManifests = errors.New(
-	"invalid workload YAML; check the selected directory, supported kinds, names, namespace, and manifest limits",
+	"invalid workload YAML; check the selected directory, apiVersion, kind, names, namespace, and manifest limits",
 )
 
 var ErrNoWorkloadYAML = errors.New(
@@ -554,13 +554,41 @@ func appendManifestDocument(
 		return ErrManifests
 	}
 	value, err := decodeManifestNode(node.Content[0])
-	object, ok := value.(map[string]any)
-	if err != nil || !ok {
+	if err != nil {
 		return ErrManifests
 	}
-	resource, err := manifestResource(object, namespace)
+	return appendManifestObject(result, value, namespace, identities)
+}
+
+func appendManifestObject(
+	result *ManifestBundle,
+	value any,
+	namespace string,
+	identities map[string]bool,
+) error {
+	object, ok := value.(map[string]any)
+	if !ok {
+		return ErrManifests
+	}
+	// Argo CD expands top-level items arrays regardless of the kind.
+	// Publish the validated children so the chart matches the inventory.
+	items, list := object["items"].([]any)
+	resource, err := manifestResource(object, namespace, list)
 	if err != nil {
 		return err
+	}
+	if list {
+		for _, item := range items {
+			if err := appendManifestObject(result, item, namespace, identities); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if items, exists := object["items"]; exists && items == nil {
+		if _, hasSpec := object["spec"]; !hasSpec {
+			return ErrManifests
+		}
 	}
 	key := resource.Group + "/" + resource.Kind + "/" + namespace + "/" + resource.Name
 	if identities[key] || len(result.Inventory) >= MaxManifestResources {
@@ -644,40 +672,32 @@ func boundedYAMLNode(
 	return true
 }
 
-func supportedManifestKind(version, kind string) bool {
-	switch version {
-	case "v1":
-		return kind == "Service" || kind == "ConfigMap" ||
-			kind == "Secret" || kind == "PersistentVolumeClaim"
-	case "apps/v1":
-		return kind == "Deployment" || kind == "StatefulSet" ||
-			kind == "DaemonSet"
-	case "networking.k8s.io/v1":
-		return kind == "Ingress"
-	case "cert-manager.io/v1":
-		return kind == "Certificate"
-	case "traefik.io/v1alpha1":
-		return kind == "IngressRoute"
-	case "external-secrets.io/v1":
-		return kind == "ExternalSecret"
-	default:
-		return false
+var manifestKind = regexp.MustCompile(`^[A-Za-z]([-A-Za-z0-9]*[A-Za-z0-9])?$`)
+
+func validAPIVersion(value string) bool {
+	group, version, grouped := strings.Cut(value, "/")
+	if !grouped {
+		return validNamespace(value)
 	}
+	return validName(group, 253) && validNamespace(version)
 }
 
 func manifestResource(
 	object map[string]any,
 	namespace string,
+	list bool,
 ) (Resource, error) {
 	version, _ := object["apiVersion"].(string)
 	kind, _ := object["kind"].(string)
 	metadata, ok := object["metadata"].(map[string]any)
-	if !supportedManifestKind(version, kind) {
+	if !validAPIVersion(version) || len(kind) > 253 ||
+		!manifestKind.MatchString(kind) {
 		return Resource{}, invalidManifest(
-			"only Deployments, StatefulSets, DaemonSets, Services, ConfigMaps, Secrets, PersistentVolumeClaims, Ingresses, Certificates, IngressRoutes, and ExternalSecrets are supported",
+			"include a valid Kubernetes apiVersion and kind",
 		)
 	}
-	if !ok || object["status"] != nil {
+	if (!ok && (!list || object["metadata"] != nil)) ||
+		object["status"] != nil {
 		return Resource{}, invalidManifest(
 			"include metadata and remove server-generated status",
 		)
@@ -689,7 +709,7 @@ func manifestResource(
 			"a resource namespace differs from the configured application destination",
 		)
 	}
-	if !validManifestName(kind, name) {
+	if !list && !validManifestName(kind, name) {
 		return Resource{}, invalidManifest(
 			"use valid Kubernetes names; Service names must be a single DNS label starting with a letter",
 		)
@@ -697,10 +717,11 @@ func manifestResource(
 	if err := manifestMetadata(metadata); err != nil {
 		return Resource{}, err
 	}
-	metadata["namespace"] = namespace
-	group := ""
-	if strings.Contains(version, "/") {
-		group = strings.SplitN(version, "/", 2)[0]
+	// Argo CD defaults the destination only for namespaced resources.
+	// Do not inject a namespace into cluster-scoped objects.
+	group, _, grouped := strings.Cut(version, "/")
+	if !grouped {
+		group = ""
 	}
 	return Resource{
 		Group:     group,

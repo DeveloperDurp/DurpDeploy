@@ -127,26 +127,27 @@ Update `manifest_path` through the package Application API and prepare the same 
 Approval controls AppProject changes, source registration, Application writes, and synchronization.
 Package scripts do not run.
 DurpDeploy renders Helm templates before it freezes a Helm package.
-Supported rendered YAML kinds use this explicit allowlist:
-- `v1`: Service, ConfigMap, Secret, and PersistentVolumeClaim.
-- `apps/v1`: Deployment, StatefulSet, and DaemonSet.
-- `networking.k8s.io/v1`: Ingress.
-- `cert-manager.io/v1`: Certificate.
-- `traefik.io/v1alpha1`: IngressRoute.
-- `external-secrets.io/v1`: ExternalSecret.
 
-Namespaced CRDs can reference cluster-scoped or cross-namespace resources, such as a `ClusterIssuer` or middleware in another namespace.
-Annotations under `argocd.argoproj.io/*` and `helm.sh/*` remain rejected.
+DurpDeploy accepts all Kubernetes resource types in plain YAML and rendered Helm packages, including Git snapshots.
+Examples include Traefik Middleware, custom resource definitions, and cluster roles.
+ArgoCD and the destination cluster determine which API versions and kinds are available.
+DurpDeploy validates and counts each resource in a Kubernetes list separately.
+A successful preview does not guarantee that the cluster can apply each resource.
 
-Managed AppProjects also include these controller-spawned child kinds in `namespaceResourceWhitelist`:
-- `v1`: Endpoints and Pod.
-- `apps/v1`: ReplicaSet.
-- `cert-manager.io/v1`: CertificateRequest.
-- `discovery.k8s.io/v1`: EndpointSlice.
+New managed AppProjects allow all namespaced and cluster-scoped resource types with `*/*` rules.
+A global administrator must approve creation or expansion of these grants.
+Check `app_project_resource_kinds` in the deployment plan.
+DurpDeploy does not update external AppProjects.
 
-ArgoCD requires those kinds in `namespaceResourceWhitelist` to show them in the resource tree and in DurpDeploy's Pods view.
-Package validation still rejects direct submissions of those kinds in package YAML and rendered Helm output.
-ArgoCD uses the same whitelist for visibility and sync, so direct ArgoCD sync outside DurpDeploy can target those kinds.
+**Warning** — Cluster-scoped resources can change access and affect workloads outside the destination namespace.
+All Applications in the AppProject share these permissions.
+Use trusted package sources and authors.
+Limit the destination credential to the permissions that the workloads need.
+Omit `metadata.namespace` for cluster-scoped resources.
+ArgoCD supplies the destination namespace for namespaced resources that omit it.
+The inventory namespace identifies the deployment destination and does not establish resource scope.
+
+Do not use annotations under `argocd.argoproj.io/*` or `helm.sh/*`.
 The bundle limit is 2 MiB and 500 resources.
 Automatic synchronization and pruning remain disabled for managed Applications.
 ArgoCD must reach and trust the stable HTTPS `DURPDEPLOY_URL`.
@@ -157,7 +158,7 @@ For a preconfigured external AppProject, `projects, get` is optional.
 Without it, ArgoCD enforces the policy during deployment and the plan shows a warning.
 If the plan sets `create_namespace`, ArgoCD creates the missing workload namespace during the approved package sync.
 The destination cluster credential needs permission to read and create that Namespace.
-DurpDeploy scopes new AppProjects to the exact workload namespace on ArgoCD 3.3 or later.
+DurpDeploy tracks automatic namespace creation separately from resource type permissions.
 For an existing AppProject, see the namespace setup requirements in `docs/argocd.md`.
 For automatic AppProject creation, grant `projects, get` and `projects, create` for the exact name.
 Reuse one AppProject across environments on the same ArgoCD instance.

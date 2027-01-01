@@ -339,6 +339,16 @@ metadata:
   name: git-secret
 stringData:
   token: %s
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata: {name: route}
+spec: {routes: [{middlewares: [{name: limit-buffering}]}]}
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata: {name: limit-buffering}
+spec: {buffering: {maxRequestBodyBytes: 10000000000}}
 `, replicas, secretVal),
 	}
 }
@@ -466,7 +476,7 @@ func TestGitArgoCDFullLifecycleAndAuthorizationAPIE2E(t *testing.T) {
 	}
 	if len(preview1.ArgoCD.Inspections) != 1 ||
 		preview1.ArgoCD.Inspections[0].Mode != "yaml" ||
-		preview1.ArgoCD.Inspections[0].ResourceCount != 2 {
+		preview1.ArgoCD.Inspections[0].ResourceCount != 4 {
 		t.Fatalf("unexpected inspections: %+v", preview1.ArgoCD.Inspections)
 	}
 	viewerPreview := f.requestAs(
@@ -619,7 +629,9 @@ func TestGitArgoCDFullLifecycleAndAuthorizationAPIE2E(t *testing.T) {
 		"release_id":     rel1.ID,
 		"environment_id": f.envID,
 	}, 200, &plan1)
-	if plan1.GitCommitSHA != sha1 || plan1.GitRepositoryURL != remote.URL {
+	if len(plan1.Resources) != 4 || plan1.Resources[3].Kind != "Middleware" ||
+		plan1.GitCommitSHA != sha1 ||
+		plan1.GitRepositoryURL != remote.URL {
 		t.Fatalf("expected frozen sha1 in plan1, got %+v", plan1)
 	}
 
@@ -1056,10 +1068,18 @@ func TestGitArgoCDHelmVariableRefreshInvalidatesPreparedPlan(t *testing.T) {
 	}
 	remote := gitfixture.Start(t)
 	sha := remote.Commit(t, map[string]string{
-		".durpdeploy/argocd.yaml":           "version: 1\nworkload_path: workloads\ntargets:\n  dev:\n    manifest_path: chart\n",
-		"workloads/chart/Chart.yaml":        "apiVersion: v2\nname: demo\nversion: 0.1.0\n",
-		"workloads/chart/values.yaml":       "app:\n  name: default\n",
-		"workloads/chart/templates/cm.yaml": "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: {{ .Values.app.name | quote }}\n",
+		".durpdeploy/argocd.yaml":     "version: 1\nworkload_path: workloads\ntargets:\n  dev:\n    manifest_path: chart\n",
+		"workloads/chart/Chart.yaml":  "apiVersion: v2\nname: demo\nversion: 0.1.0\n",
+		"workloads/chart/values.yaml": "app:\n  name: default\n",
+		"workloads/chart/templates/middleware.yaml": `apiVersion: v1
+kind: List
+items:
+  - apiVersion: traefik.io/v1alpha1
+    kind: Middleware
+    metadata:
+      name: {{ .Values.app.name | quote }}
+    spec: {buffering: {maxRequestBodyBytes: 10000000000}}
+`,
 	})
 	f, _ := newGitArgoAPI(t, remote)
 	upstream := argocdtest.NewManaged(t)
@@ -1078,7 +1098,8 @@ func TestGitArgoCDHelmVariableRefreshInvalidatesPreparedPlan(t *testing.T) {
 		"version": "1.0.0",
 	}, 201, &rel)
 	plan1 := f.planRelease(t, rel.ID)
-	if len(plan1.Resources) != 1 || plan1.Resources[0].Name != "helm-v1" {
+	if len(plan1.Resources) != 1 || plan1.Resources[0].Name != "helm-v1" ||
+		plan1.Resources[0].Kind != "Middleware" {
 		t.Fatalf("unexpected initial Helm plan: %+v", plan1)
 	}
 

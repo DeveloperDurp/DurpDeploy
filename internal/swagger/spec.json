@@ -19985,6 +19985,13 @@
     "ArgoApplicationSnapshot": {
       "type": "object",
       "properties": {
+        "app_project_resource_kinds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "x-go-name": "AppProjectResourceKinds"
+        },
         "app_project_source": {
           "type": "string",
           "x-go-name": "AppProjectSource"
@@ -20631,6 +20638,13 @@
         "action": {
           "type": "string",
           "x-go-name": "Action"
+        },
+        "app_project_resource_kinds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "x-go-name": "AppProjectResourceKinds"
         },
         "app_project_to_create": {
           "type": "string",

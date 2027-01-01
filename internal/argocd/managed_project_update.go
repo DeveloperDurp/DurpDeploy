@@ -39,9 +39,13 @@ func (definition ManagedDefinition) AppProjectUpdateAddsTarget() bool {
 		update.RepositoryURL != "" || len(update.ClusterServers) > 0)
 }
 
-// AppProjectUpdateResourceKinds formats the namespace resource whitelist
-// entries added by an AppProject update.
+const AllResourceKindsLabel = "All namespaced and cluster-scoped resources (*/*)"
+
+// AppProjectUpdateResourceKinds describes grants in a frozen creation or update.
 func (definition ManagedDefinition) AppProjectUpdateResourceKinds() []string {
+	if definition.AllResourceKinds {
+		return []string{AllResourceKindsLabel}
+	}
 	if definition.AppProjectUpdate == nil ||
 		len(definition.AppProjectUpdate.AddNamespaceResources) == 0 {
 		return nil
@@ -63,6 +67,9 @@ func (definition ManagedDefinition) AppProjectUpdateResourceKinds() []string {
 
 func (definition ManagedDefinition) PackageConfigScope() string {
 	scope := definition.NamespaceScope
+	if definition.AllResourceKinds {
+		scope = "all-resource-kinds-v1\x00" + scope
+	}
 	if definition.AppProjectUpdate != nil {
 		switch {
 		case len(definition.AppProjectUpdate.AddNamespaceResources) > 0:
@@ -128,29 +135,36 @@ func (c *Client) planAppProjectUpdate(
 	namespaceAllowed := policy.allowsWorkloadNamespace(target.Namespace)
 	// Extend an existing Namespace policy only for a new destination.
 	if namespaceAllowed ||
-		(len(policy.Allowed) != 0 && !slices.Contains(policy.Destinations, target)) {
+		(policy.hasNamespaceRules() && !slices.Contains(policy.Destinations, target)) {
 		createNamespace, err = c.planNamespaceCreation(ctx, target)
 		if err != nil {
 			return false, err
 		}
 	}
-	addNamespaceResources := missingNamespaceResources(policy.NamespaceAllowed)
+	addClusterKinds := !slices.Contains(policy.Allowed, allClusterKinds)
+	all := addClusterKinds ||
+		(len(policy.NamespaceAllowed) > 0 && !slices.Contains(policy.NamespaceAllowed, allKinds))
 	update := ManagedAppProjectUpdate{
 		Name: project.Metadata.Name, UID: project.Metadata.UID,
 		ResourceVersion: project.Metadata.Version,
 		Owner:           owner, Creation: operation, BeforeScope: before,
-		Server:                target.Server,
-		AddDestination:        !slices.Contains(policy.Destinations, target),
-		AddNamespace:          createNamespace && !namespaceAllowed,
-		AddNamespaceResources: addNamespaceResources,
+		Server:         target.Server,
+		AddDestination: !slices.Contains(policy.Destinations, target),
+		AddNamespace:   createNamespace && !namespaceAllowed,
 	}
-	update.setPermissionObjects(policy, target, definition.RepositoryURL)
+	update.setPermissionObjects(
+		policy,
+		target,
+		definition.RepositoryURL,
+		addClusterKinds,
+	)
 	next, changed, err := extendAppProjectPolicy(
 		policy,
 		target,
 		definition.RepositoryURL,
 		update.AddNamespace,
 		update.AddNamespaceResources,
+		all,
 	)
 	if err != nil || !changed {
 		return false, err
@@ -175,6 +189,7 @@ func (c *Client) planAppProjectUpdate(
 		definition.NamespaceServer = target.Server
 	}
 	definition.AppProjectUpdate = &update
+	definition.AllResourceKinds = all
 	return true, nil
 }
 
@@ -207,16 +222,20 @@ func (c *Client) checkPlannedNamespaceCreation(
 }
 
 func (update *ManagedAppProjectUpdate) setPermissionObjects(
-	policy namespacePolicy, target Destination, source string,
+	policy namespacePolicy,
+	target Destination,
+	source string,
+	addClusterKinds bool,
 ) {
 	if !slices.Contains(policy.Sources, source) {
 		update.RepositoryURL = source
 	}
+	clusterRulesChanged := update.AddNamespace || addClusterKinds
 	for _, destination := range policy.Destinations {
-		if destination.Server == target.Server && !update.AddNamespace {
+		if destination.Server == target.Server && !clusterRulesChanged {
 			return
 		}
-		if update.AddNamespace {
+		if clusterRulesChanged {
 			update.ClusterServers = append(
 				update.ClusterServers,
 				destination.Server,
@@ -228,29 +247,10 @@ func (update *ManagedAppProjectUpdate) setPermissionObjects(
 	update.ClusterServers = slices.Compact(update.ClusterServers)
 }
 
-func missingNamespaceResources(
-	allowed []NamespaceResource,
-) []NamespaceResource {
-	// An empty whitelist or wildcard entry already permits namespaced kinds.
-	if len(allowed) == 0 ||
-		slices.Contains(allowed, NamespaceResource{Group: "*", Kind: "*"}) {
-		return nil
-	}
-	var missing []NamespaceResource
-	for _, want := range packageNamespaceResources {
-		if !slices.Contains(allowed, want) &&
-			!slices.Contains(
-				allowed,
-				NamespaceResource{Group: want.Group, Kind: "*"},
-			) &&
-			!slices.Contains(
-				allowed,
-				NamespaceResource{Group: "*", Kind: want.Kind},
-			) {
-			missing = append(missing, want)
-		}
-	}
-	return missing
+func (p namespacePolicy) hasNamespaceRules() bool {
+	return slices.ContainsFunc(p.Allowed, func(r namedClusterResource) bool {
+		return r.Kind == "Namespace"
+	})
 }
 
 func validPackageNamespaceResources(items []NamespaceResource) bool {
@@ -264,7 +264,7 @@ func validPackageNamespaceResources(items []NamespaceResource) bool {
 
 func extendAppProjectPolicy(
 	policy namespacePolicy, destination Destination, source string,
-	addNamespace bool, addNamespaceResources []NamespaceResource,
+	addNamespace bool, addNamespaceResources []NamespaceResource, all bool,
 ) (namespacePolicy, bool, error) {
 	policy.mode = namespaceSharedTargets
 	addDestination := !slices.Contains(policy.Destinations, destination)
@@ -276,7 +276,8 @@ func extendAppProjectPolicy(
 			missing = append(missing, resource)
 		}
 	}
-	if !addDestination && !addSource && !addNamespace && len(missing) == 0 {
+	if !addDestination && !addSource && !addNamespace && len(missing) == 0 &&
+		!all {
 		return policy, false, nil
 	}
 	var spec map[string]json.RawMessage
@@ -311,6 +312,18 @@ func extendAppProjectPolicy(
 			Kind: "Namespace", Name: destination.Namespace,
 		})
 		spec["clusterResourceWhitelist"], _ = json.Marshal(policy.Allowed)
+	}
+	if all {
+		if !slices.Contains(policy.Allowed, allClusterKinds) {
+			policy.Allowed = append(policy.Allowed, allClusterKinds)
+		}
+		policy.Denied = nil
+		delete(spec, "clusterResourceBlacklist")
+		spec["clusterResourceWhitelist"], _ = json.Marshal(policy.Allowed)
+		if len(policy.NamespaceAllowed) > 0 &&
+			!slices.Contains(policy.NamespaceAllowed, allKinds) {
+			missing = append(missing, allKinds)
+		}
 	}
 	if len(missing) > 0 {
 		policy.NamespaceAllowed = append(policy.NamespaceAllowed, missing...)
@@ -402,6 +415,7 @@ func (c *Client) PrepareAppProjectUpdate(
 		definition.RepositoryURL,
 		addNamespace,
 		update.AddNamespaceResources,
+		definition.AllResourceKinds,
 	)
 	if err != nil || !changed {
 		return nil, ErrChanged

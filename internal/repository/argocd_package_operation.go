@@ -257,8 +257,8 @@ func prepareArgoPackageSnapshotTx(
 		AppProjectToCreate: definition.AppProjectName(),
 		AppProjectToUpdate: definition.AppProjectUpdateName(),
 	}
+	snapshot.AppProjectResourceKinds = definition.AppProjectUpdateResourceKinds()
 	if definition.AppProjectUpdate != nil {
-		snapshot.AppProjectResourceKinds = definition.AppProjectUpdateResourceKinds()
 		if len(snapshot.AppProjectResourceKinds) == 0 ||
 			definition.AppProjectUpdateAddsTarget() {
 			snapshot.AppProjectSource = definition.RepositoryURL
@@ -593,7 +593,7 @@ func (r *Repository) validateArgoPackageReady(
 			}
 			return err
 		}
-		if snapshot.AppProjectToUpdate != "" &&
+		if requiresGlobalArgoApproval(snapshot) &&
 			approval.RequiredApproverRole != argoAppProjectApproverRole {
 			return argocd.ErrChanged
 		}

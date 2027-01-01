@@ -131,6 +131,20 @@ func TestArgoPackageOwnedAppProjectUpdateAPIE2E(t *testing.T) {
 	approvePath := fmt.Sprintf("/deployments/%d/approve", deployment.ID)
 
 	f := fixture.f
+	checkArgoProjectApprovalScope(t, f, approvePath)
+	fixture.requireNoExtensionWrites(t)
+
+	f.api(t, "POST", "/api/v1"+approvePath, nil, 200)
+	settleArgoPackage(t, f, deployment, "succeeded")
+	fixture.requireSharedPolicy(t)
+}
+
+func checkArgoProjectApprovalScope(
+	t *testing.T,
+	f *artifactE2E,
+	approvePath string,
+) {
+	t.Helper()
 	maintainer := seedAPIUser(
 		t,
 		f.h.repo,
@@ -163,11 +177,6 @@ func TestArgoPackageOwnedAppProjectUpdateAPIE2E(t *testing.T) {
 	}
 	limited.token = token
 	limited.api(t, "POST", "/api/v1"+approvePath, nil, 403)
-	fixture.requireNoExtensionWrites(t)
-
-	f.api(t, "POST", "/api/v1"+approvePath, nil, 200)
-	settleArgoPackage(t, f, deployment, "succeeded")
-	fixture.requireSharedPolicy(t)
 }
 
 func (fixture argoOwnedProjectFixture) requireSharedPolicy(t *testing.T) {
@@ -202,7 +211,9 @@ func (fixture argoOwnedProjectFixture) requireSharedPolicy(t *testing.T) {
 		) ||
 		!slices.Equal(policy.Spec.SourceRepos,
 			[]string{fixture.first.SourceURL, fixture.second.SourceURL}) ||
-		len(policy.Spec.ClusterResourceWhitelist) != 2 {
+		len(
+			policy.Spec.ClusterResourceWhitelist,
+		) != 3 || policy.Spec.ClusterResourceWhitelist[0].Kind != "*" {
 		t.Fatalf(
 			"expected an additive, exact AppProject update: %+v",
 			policy.Spec,
@@ -417,7 +428,9 @@ func argoExtraKindsZIP(t *testing.T) string {
 		"apiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: nexus-data\nspec:\n  accessModes: [ReadWriteOnce]\n",
 		"apiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata:\n  name: nexus\nspec: {}\n",
 		"apiVersion: cert-manager.io/v1\nkind: Certificate\nmetadata:\n  name: nexus-tls\nspec:\n  secretName: nexus-tls\n  issuerRef:\n    name: letsencrypt\n    kind: ClusterIssuer\n",
-		"apiVersion: traefik.io/v1alpha1\nkind: IngressRoute\nmetadata:\n  name: nexus\nspec: {}\n",
+		"apiVersion: traefik.io/v1alpha1\nkind: IngressRoute\nmetadata:\n  name: nexus\nspec: {routes: [{middlewares: [{name: limit-buffering}]}]}\n",
+		"apiVersion: traefik.io/v1alpha1\nkind: Middleware\nmetadata: {name: limit-buffering}\nspec: {buffering: {maxRequestBodyBytes: 10000000000}}\n",
+		"apiVersion: v1\nkind: List\nitems:\n- apiVersion: example.org/v1\n  kind: GlobalWidget\n  metadata: {name: example}\n",
 		"apiVersion: external-secrets.io/v1\nkind: ExternalSecret\nmetadata:\n  name: nexus-secrets\nspec: {}\n",
 	}, "---\n")
 	if _, err := io.WriteString(file, body); err != nil {
@@ -478,16 +491,7 @@ func TestArgoPackageOwnedAppProjectUpdateExtendsNamespaceWhitelistAPIE2E(
 		)
 	}
 	wantAddedKinds := []string{
-		"Endpoints",
-		"PersistentVolumeClaim",
-		"Pod",
-		"apps/ReplicaSet",
-		"cert-manager.io/Certificate",
-		"cert-manager.io/CertificateRequest",
-		"discovery.k8s.io/EndpointSlice",
-		"external-secrets.io/ExternalSecret",
-		"networking.k8s.io/Ingress",
-		"traefik.io/IngressRoute",
+		"All namespaced and cluster-scoped resources (*/*)",
 	}
 	if !slices.Equal(plan.AppProjectResourceKinds, wantAddedKinds) {
 		t.Fatalf(
@@ -496,9 +500,10 @@ func TestArgoPackageOwnedAppProjectUpdateExtendsNamespaceWhitelistAPIE2E(
 			wantAddedKinds,
 		)
 	}
-	if len(plan.Resources) != 6 {
+	if len(plan.Resources) != 8 || plan.Resources[5].Kind != "Middleware" ||
+		plan.Resources[6].Kind != "GlobalWidget" {
 		t.Fatalf(
-			"expected 6 resources in inventory, got %d",
+			"expected 8 resources in inventory, got %d",
 			len(plan.Resources),
 		)
 	}
@@ -529,11 +534,11 @@ func TestArgoPackageOwnedAppProjectUpdateExtendsNamespaceWhitelistAPIE2E(
 	)
 	if !strings.Contains(
 		approvalPage,
-		"to allow additional namespaced resource kinds.",
+		"Update the resource permissions for AppProject",
 	) ||
 		strings.Contains(
 			approvalPage,
-			"to allow this destination and its Helm source.",
+			"additional namespaced resource kinds",
 		) ||
 		strings.Contains(approvalPage, "Helm source:") ||
 		!strings.Contains(approvalPage, strings.Join(wantAddedKinds, ", ")) {
@@ -558,36 +563,14 @@ func TestArgoPackageOwnedAppProjectUpdateExtendsNamespaceWhitelistAPIE2E(
 		}
 	}
 	decodeLifecycleTest(t, argo.AppProject(), &after)
-	for _, want := range []argocd.NamespaceResource{
-		{Group: "", Kind: "ConfigMap"},
-		{Group: "", Kind: "Endpoints"},
-		{Group: "", Kind: "PersistentVolumeClaim"},
-		{Group: "", Kind: "Pod"},
-		{Group: "", Kind: "Secret"},
-		{Group: "", Kind: "Service"},
-		{Group: "apps", Kind: "DaemonSet"},
-		{Group: "apps", Kind: "Deployment"},
-		{Group: "apps", Kind: "ReplicaSet"},
-		{Group: "apps", Kind: "StatefulSet"},
-		{Group: "cert-manager.io", Kind: "Certificate"},
-		{Group: "cert-manager.io", Kind: "CertificateRequest"},
-		{Group: "discovery.k8s.io", Kind: "EndpointSlice"},
-		{Group: "external-secrets.io", Kind: "ExternalSecret"},
-		{Group: "networking.k8s.io", Kind: "Ingress"},
-		{Group: "traefik.io", Kind: "IngressRoute"},
-	} {
-		if !slices.Contains(after.Spec.NamespaceResourceWhitelist, want) {
-			t.Fatalf(
-				"updated AppProject missing %+v in %+v",
-				want,
-				after.Spec.NamespaceResourceWhitelist,
-			)
-		}
-	}
-	if len(after.Spec.NamespaceResourceWhitelist) != 16 {
-		t.Fatalf(
-			"expected exact 16-entry whitelist, got %+v",
+	if len(after.Spec.NamespaceResourceWhitelist) != 7 ||
+		!slices.Contains(
 			after.Spec.NamespaceResourceWhitelist,
+			argocd.NamespaceResource{Group: "*", Kind: "*"},
+		) {
+		t.Fatalf(
+			"expected wildcard appended to existing grants: %+v",
+			after.Spec,
 		)
 	}
 
@@ -597,4 +580,32 @@ func TestArgoPackageOwnedAppProjectUpdateExtendsNamespaceWhitelistAPIE2E(
 	if followUp.AppProjectToUpdate != "" {
 		t.Fatalf("expected no further AppProject update, got %+v", followUp)
 	}
+}
+
+func TestArgoWildcardCreationApprovalAPIE2E(t *testing.T) {
+	t.Setenv("DURPDEPLOY_URL", "https://durpdeploy.example")
+	f := newArtifactE2E(t)
+	upstream := argocdtest.NewManaged(t)
+	upstream.RemoveAppProject()
+	setupArgoPackage(t, f, upstream)
+	plan := prepareArgoPackage(t, f, verificationRelease(t, f, "1.0.0").ID)
+	if !slices.Contains(
+		plan.AppProjectResourceKinds,
+		"All namespaced and cluster-scoped resources (*/*)",
+	) {
+		t.Fatal("creation plan omitted cluster-wide permissions")
+	}
+	var deployment db.Deployment
+	decodeLifecycleTest(
+		t,
+		f.api(t, "POST", f.base()+"/argocd/sync", argoPackageInput(plan), 201),
+		&deployment,
+	)
+	checkArgoProjectApprovalScope(
+		t,
+		f,
+		fmt.Sprintf("/deployments/%d/approve", deployment.ID),
+	)
+	approveArgoPackageBootstrap(t, f, upstream, deployment)
+	settleArgoPackage(t, f, deployment, "succeeded")
 }

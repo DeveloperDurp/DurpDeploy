@@ -409,8 +409,8 @@ Gitleaks found ten historical and five current synthetic test credentials;
 the reviewed exceptions cover their exact rule, path, and literal only.
 
 `.security/gosec-exceptions.json` records each reviewed rule, relative file,
-line, complete source-file SHA-256, reason, owner, and expiration. Entries
-expire January 1, 2027. Changes to an excepted file require re-review.
+line, complete source-file SHA-256, reason, owner, and expiration.
+Changes to an excepted file require re-review.
 The exact Gitleaks canaries have the same owner and expiration; their gate
 fails when that review expires.
 Reasons distinguish operator-controlled script execution, private artifact
@@ -423,6 +423,12 @@ verify the stated contract, and update only the reviewed entry. New findings
 need a fix or a documented maintainer risk decision; scanner errors need
 repair, never suppression. Real credentials require revocation/rotation
 and incident review before any narrowly justified history exception.
+
+The January 1, 2027 review matched 81 blocking Gosec results from GitLab job 126211 to their exact entries.
+The review removed one obsolete entry for `internal/argocd/argocdtest/components.go`.
+The remaining exceptions retain their original source hashes, rules, locations, owners, and reasons.
+The 11 Gitleaks exceptions still match only the reviewed test data and test identifiers.
+Both reviews expire on April 1, 2027.
 
 Issue #145 re-reviewed the two G115 conversions in `internal/logscrub/scrubber.go`.
 Only the standard-library regular expression compiler creates their instruction indexes and empty-width flags.

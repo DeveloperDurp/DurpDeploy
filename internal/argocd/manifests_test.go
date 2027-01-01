@@ -150,35 +150,24 @@ func TestWorkloadBundleRejectsUnsafeDocuments(t *testing.T) {
 		)
 	}
 	cases := map[string]string{
-		"empty":                  "",
-		"comment-only":           "# no rendered resources\n",
-		"malformed":              "apiVersion: [\n",
-		"duplicate-key":          base + "data:\n  key: one\n  key: two\n",
-		"alias":                  base + "data:\n  first: &value secret\n  second: *value\n",
-		"namespace":              base + "  namespace: prod\n",
-		"duplicate-resource":     base + "---\n" + base,
-		"cluster-scope":          "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: prod\n",
-		"cluster-issuer":         "apiVersion: cert-manager.io/v1\nkind: ClusterIssuer\nmetadata:\n  name: letsencrypt\n",
-		"cluster-external":       "apiVersion: external-secrets.io/v1\nkind: ClusterExternalSecret\nmetadata:\n  name: shared\n",
-		"job":                    "apiVersion: batch/v1\nkind: Job\nmetadata:\n  name: migrate\n",
-		"pod":                    "apiVersion: v1\nkind: Pod\nmetadata:\n  name: web\n",
-		"replicaset":             "apiVersion: apps/v1\nkind: ReplicaSet\nmetadata:\n  name: web\n",
-		"endpoints":              "apiVersion: v1\nkind: Endpoints\nmetadata:\n  name: web\n",
-		"endpointslice":          "apiVersion: discovery.k8s.io/v1\nkind: EndpointSlice\nmetadata:\n  name: web\n",
-		"certificaterequest":     "apiVersion: cert-manager.io/v1\nkind: CertificateRequest\nmetadata:\n  name: tls\n",
-		"role":                   "apiVersion: rbac.authorization.k8s.io/v1\nkind: Role\nmetadata:\n  name: reader\n",
-		"middleware":             "apiVersion: traefik.io/v1alpha1\nkind: Middleware\nmetadata:\n  name: headers\n",
-		"old-ingress-version":    "apiVersion: extensions/v1beta1\nkind: Ingress\nmetadata:\n  name: web\n",
-		"old-cert-version":       "apiVersion: cert-manager.io/v1beta1\nkind: Certificate\nmetadata:\n  name: tls\n",
-		"old-traefik-group":      "apiVersion: traefik.containo.us/v1alpha1\nkind: IngressRoute\nmetadata:\n  name: web\n",
-		"old-ext-secret-version": "apiVersion: external-secrets.io/v1beta1\nkind: ExternalSecret\nmetadata:\n  name: creds\n",
-		"application":            "apiVersion: argoproj.io/v1alpha1\nkind: Application\nmetadata:\n  name: child\n",
-		"hook":                   base + "  annotations:\n    helm.sh/hook: pre-install\n",
-		"force":                  base + "  annotations:\n    argocd.argoproj.io/sync-options: Force=true\n",
-		"crd-force":              "apiVersion: cert-manager.io/v1\nkind: Certificate\nmetadata:\n  name: tls\n  annotations:\n    argocd.argoproj.io/sync-options: Force=true\n",
-		"crd-hook":               "apiVersion: traefik.io/v1alpha1\nkind: IngressRoute\nmetadata:\n  name: web\n  annotations:\n    helm.sh/hook: post-install\n",
-		"server-metadata":        base + "  resourceVersion: '1'\n",
-		"too-many":               many.String(),
+		"empty":              "",
+		"comment-only":       "# no rendered resources\n",
+		"malformed":          "apiVersion: [\n",
+		"duplicate-key":      base + "data:\n  key: one\n  key: two\n",
+		"alias":              base + "data:\n  first: &value secret\n  second: *value\n",
+		"namespace":          base + "  namespace: prod\n",
+		"duplicate-resource": base + "---\n" + base,
+		"invalid group":      "apiVersion: /v1\nkind: Job\nmetadata: {name: app}\n",
+		"invalid version":    "apiVersion: a/b/c\nkind: Job\nmetadata: {name: app}\n",
+		"invalid kind":       "apiVersion: v1\nkind: '../Job'\nmetadata: {name: app}\n",
+		"missing version":    "kind: Job\nmetadata: {name: app}\n",
+		"missing kind":       "apiVersion: v1\nmetadata: {name: app}\n",
+		"hook":               base + "  annotations:\n    helm.sh/hook: pre-install\n",
+		"force":              base + "  annotations:\n    argocd.argoproj.io/sync-options: Force=true\n",
+		"crd-force":          "apiVersion: cert-manager.io/v1\nkind: Certificate\nmetadata:\n  name: tls\n  annotations:\n    argocd.argoproj.io/sync-options: Force=true\n",
+		"crd-hook":           "apiVersion: traefik.io/v1alpha1\nkind: IngressRoute\nmetadata:\n  name: web\n  annotations:\n    helm.sh/hook: post-install\n",
+		"server-metadata":    base + "  resourceVersion: '1'\n",
+		"too-many":           many.String(),
 		"oversize": base + "data:\n  value: " + strings.Repeat(
 			"x",
 			MaxManifestBytes,
@@ -217,7 +206,7 @@ func TestWorkloadBundleAllowsExtraNamespacedKinds(t *testing.T) {
 	})
 	bundle, err := ReadManifestZIP(t.Context(), filename, "manifests", "nexus")
 	if err != nil {
-		t.Fatalf("expected all 11 allowlisted kinds to pass: %v", err)
+		t.Fatalf("expected all 11 original kinds to pass: %v", err)
 	}
 	want := []Resource{
 		{Group: "apps", Kind: "Deployment", Namespace: "nexus", Name: "app"},
@@ -312,5 +301,114 @@ func TestInspectWorkloadZIPBytesAcceptsUmbrellaHelmChart(t *testing.T) {
 		t.Context(), badSubRaw, "umbrella", "dev",
 	); err == nil {
 		t.Fatal("expected invalid subchart Chart.yaml version 'latest' to fail")
+	}
+}
+
+func TestWorkloadBundleAcceptsArbitraryResourceTypes(t *testing.T) {
+	for name, body := range map[string]string{
+		"cluster-scope":          "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: prod\n",
+		"cluster-issuer":         "apiVersion: cert-manager.io/v1\nkind: ClusterIssuer\nmetadata:\n  name: letsencrypt\n",
+		"cluster-external":       "apiVersion: external-secrets.io/v1\nkind: ClusterExternalSecret\nmetadata:\n  name: shared\n",
+		"job":                    "apiVersion: batch/v1\nkind: Job\nmetadata:\n  name: migrate\n",
+		"pod":                    "apiVersion: v1\nkind: Pod\nmetadata:\n  name: web\n",
+		"replicaset":             "apiVersion: apps/v1\nkind: ReplicaSet\nmetadata:\n  name: web\n",
+		"endpoints":              "apiVersion: v1\nkind: Endpoints\nmetadata:\n  name: web\n",
+		"endpointslice":          "apiVersion: discovery.k8s.io/v1\nkind: EndpointSlice\nmetadata:\n  name: web\n",
+		"certificaterequest":     "apiVersion: cert-manager.io/v1\nkind: CertificateRequest\nmetadata:\n  name: tls\n",
+		"role":                   "apiVersion: rbac.authorization.k8s.io/v1\nkind: Role\nmetadata:\n  name: reader\n",
+		"middleware":             "apiVersion: traefik.io/v1alpha1\nkind: Middleware\nmetadata:\n  name: headers\n",
+		"old-ingress-version":    "apiVersion: extensions/v1beta1\nkind: Ingress\nmetadata:\n  name: web\n",
+		"old-cert-version":       "apiVersion: cert-manager.io/v1beta1\nkind: Certificate\nmetadata:\n  name: tls\n",
+		"old-traefik-group":      "apiVersion: traefik.containo.us/v1alpha1\nkind: IngressRoute\nmetadata:\n  name: web\n",
+		"old-ext-secret-version": "apiVersion: external-secrets.io/v1beta1\nkind: ExternalSecret\nmetadata:\n  name: creds\n",
+		"application":            "apiVersion: argoproj.io/v1alpha1\nkind: Application\nmetadata:\n  name: child\n",
+		"future":                 "apiVersion: example.test/v42\nkind: NewThing\nmetadata: {name: example}\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := manifestZIP(t, map[string]string{"app.yaml": body})
+			bundle, err := ReadManifestZIP(t.Context(), path, ".", "dev")
+			if err != nil || len(bundle.Inventory) != 1 ||
+				bytes.Contains(bundle.Content, []byte(`"namespace"`)) {
+				t.Fatalf("unexpected bundle: %s, %v", bundle.Content, err)
+			}
+		})
+	}
+}
+
+func TestMiddlewareRouteBundle(t *testing.T) {
+	const body = `apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata: {name: speed, namespace: dev}
+spec: {routes: [{middlewares: [{name: limit-buffering}]}]}
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata: {name: limit-buffering}
+spec: {buffering: {maxRequestBodyBytes: 10000000000}}
+`
+	path := manifestZIP(t, map[string]string{"app.yaml": body})
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundle, err := ReadManifestZIPBytes(t.Context(), data, ".", "dev")
+	if err != nil || len(bundle.Inventory) != 2 ||
+		!bytes.Contains(
+			bundle.Content,
+			[]byte(`"middlewares":[{"name":"limit-buffering"}]`),
+		) ||
+		!bytes.Contains(
+			bundle.Content,
+			[]byte(`"maxRequestBodyBytes":10000000000`),
+		) ||
+		!bytes.Contains(bundle.Content, []byte(`"namespace":"dev"`)) {
+		t.Fatalf("route or middleware changed: %s, %v", bundle.Content, err)
+	}
+}
+
+func TestManifestListItems(t *testing.T) {
+	const wrapper = "apiVersion: v1\nkind: List\nmetadata: {name: bundle}\nitems:\n"
+	const item = "- {apiVersion: v1, kind: ConfigMap, metadata: {name: app}}\n"
+	const nested = "- apiVersion: v1\n  kind: ConfigMapList\n  items:\n  " + item
+	var bundle ManifestBundle
+	err := appendManifestDocuments(
+		&bundle,
+		[]byte(wrapper+nested),
+		"dev",
+		map[string]bool{},
+	)
+	if err != nil || len(bundle.Inventory) != 1 ||
+		bundle.Inventory[0].Name != "app" ||
+		bytes.Contains(bundle.Content, []byte("List")) {
+		t.Fatalf("expected only the nested resource: %+v, %v", bundle, err)
+	}
+	var many strings.Builder
+	for i := 0; i <= MaxManifestResources; i++ {
+		fmt.Fprintf(
+			&many,
+			"- {apiVersion: v1, kind: Secret, metadata: {name: x-%d}}\n",
+			i,
+		)
+	}
+	for name, body := range map[string]string{
+		"duplicate":        wrapper + nested + item,
+		"across documents": wrapper + item + "---\napiVersion: v1\nkind: ConfigMap\nmetadata: {name: app}\n",
+		"namespace":        wrapper + strings.Replace(item, "name: app", "name: app, namespace: other", 1),
+		"annotation":       wrapper + strings.Replace(item, "name: app", "name: app, annotations: {helm.sh/hook: test}", 1),
+		"other kind":       strings.Replace(wrapper, "kind: List", "kind: Custom", 1) + "- invalid\n",
+		"limit":            wrapper + many.String(),
+		"null":             strings.TrimSuffix(wrapper, "\n") + " null\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := appendManifestDocuments(
+				&ManifestBundle{},
+				[]byte(body),
+				"dev",
+				map[string]bool{},
+			)
+			if !errors.Is(err, ErrManifests) {
+				t.Fatalf("expected invalid list, got %v", err)
+			}
+		})
 	}
 }

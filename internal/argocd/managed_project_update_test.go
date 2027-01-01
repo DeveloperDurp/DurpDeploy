@@ -20,12 +20,14 @@ func TestAppProjectUpdatePermissionObjects(t *testing.T) {
 		},
 	}
 	for _, tc := range []struct {
-		name         string
-		server       string
-		addNamespace bool
-		wants        []string
+		name            string
+		server          string
+		addNamespace    bool
+		addClusterKinds bool
+		wants           []string
 	}{
 		{name: "existing cluster", server: first},
+		{name: "cluster wildcard", server: other, addClusterKinds: true, wants: []string{first, other}},
 		{name: "new cluster", server: other, wants: []string{other}},
 		{
 			name: "namespace rule", server: other, addNamespace: true,
@@ -36,7 +38,7 @@ func TestAppProjectUpdatePermissionObjects(t *testing.T) {
 			update := ManagedAppProjectUpdate{AddNamespace: tc.addNamespace}
 			update.setPermissionObjects(policy, Destination{
 				Server: tc.server, Namespace: "new",
-			}, chart)
+			}, chart, tc.addClusterKinds)
 			if update.RepositoryURL != chart ||
 				!slices.Equal(update.ClusterServers, tc.wants) {
 				t.Fatalf("unexpected AppProject RBAC objects: %+v", update)
@@ -45,7 +47,7 @@ func TestAppProjectUpdatePermissionObjects(t *testing.T) {
 	}
 }
 
-func TestMissingAndExtendedNamespaceResources(t *testing.T) {
+func TestFrozenLegacyNamespaceResources(t *testing.T) {
 	legacy := []NamespaceResource{
 		{Group: "", Kind: "ConfigMap"},
 		{Group: "", Kind: "Secret"},
@@ -65,58 +67,6 @@ func TestMissingAndExtendedNamespaceResources(t *testing.T) {
 		{Group: "external-secrets.io", Kind: "ExternalSecret"},
 		{Group: "networking.k8s.io", Kind: "Ingress"},
 		{Group: "traefik.io", Kind: "IngressRoute"},
-	}
-	if got := missingNamespaceResources(legacy); !slices.Equal(
-		got, wantMissing,
-	) {
-		t.Fatalf("missing = %+v, want %+v", got, wantMissing)
-	}
-	declarative := []NamespaceResource{
-		{Group: "", Kind: "ConfigMap"},
-		{Group: "", Kind: "PersistentVolumeClaim"},
-		{Group: "", Kind: "Secret"},
-		{Group: "", Kind: "Service"},
-		{Group: "apps", Kind: "DaemonSet"},
-		{Group: "apps", Kind: "Deployment"},
-		{Group: "apps", Kind: "StatefulSet"},
-		{Group: "cert-manager.io", Kind: "Certificate"},
-		{Group: "external-secrets.io", Kind: "ExternalSecret"},
-		{Group: "networking.k8s.io", Kind: "Ingress"},
-		{Group: "traefik.io", Kind: "IngressRoute"},
-	}
-	wantChildKinds := []NamespaceResource{
-		{Group: "", Kind: "Endpoints"},
-		{Group: "", Kind: "Pod"},
-		{Group: "apps", Kind: "ReplicaSet"},
-		{Group: "cert-manager.io", Kind: "CertificateRequest"},
-		{Group: "discovery.k8s.io", Kind: "EndpointSlice"},
-	}
-	for _, child := range wantChildKinds {
-		if !slices.Contains(packageNamespaceResources, child) {
-			t.Fatalf("packageNamespaceResources missing child %+v", child)
-		}
-	}
-	if got := missingNamespaceResources(declarative); !slices.Equal(
-		got, wantChildKinds,
-	) {
-		t.Fatalf(
-			"declarative missing = %+v, want %+v",
-			got,
-			wantChildKinds,
-		)
-	}
-	if got := missingNamespaceResources(packageNamespaceResources); len(
-		got,
-	) != 0 {
-		t.Fatalf("full allowlist reported missing: %+v", got)
-	}
-	if got := missingNamespaceResources(nil); len(got) != 0 {
-		t.Fatalf("empty whitelist reported missing: %+v", got)
-	}
-	if got := missingNamespaceResources(
-		[]NamespaceResource{{Group: "*", Kind: "*"}},
-	); len(got) != 0 {
-		t.Fatalf("wildcard whitelist reported missing: %+v", got)
 	}
 	spec, _ := json.Marshal(map[string]any{
 		"destinations": []Destination{
@@ -149,7 +99,7 @@ func TestMissingAndExtendedNamespaceResources(t *testing.T) {
 		policy.Destinations[0],
 		policy.Sources[0],
 		false,
-		wantMissing,
+		wantMissing, false,
 	)
 	if err != nil || !changed {
 		t.Fatalf("extendAppProjectPolicy = (changed=%v, err=%v)", changed, err)
@@ -163,7 +113,7 @@ func TestMissingAndExtendedNamespaceResources(t *testing.T) {
 		next.Destinations[0],
 		next.Sources[0],
 		false,
-		wantMissing,
+		wantMissing, false,
 	); err != nil || changed {
 		t.Fatalf(
 			"expected idempotent re-run, got changed=%v err=%v",

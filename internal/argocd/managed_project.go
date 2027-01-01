@@ -140,7 +140,15 @@ func (c *Client) PlanAppProject(
 		definition.NamespaceServer = project.Server
 	}
 	definition.AppProject = project
-	_, err = c.plannedAppProject(*definition)
+	definition.AllResourceKinds = true
+	planned, err := c.plannedAppProject(*definition)
+	if err != nil {
+		return err
+	}
+	definition.NamespaceScope, err = namespacePolicyFingerprint(
+		planned.Spec,
+		project.Server,
+	)
 	return err
 }
 
@@ -312,7 +320,7 @@ func reviewedAppProjectPolicy(
 type namedClusterResource struct {
 	Group string `json:"group"`
 	Kind  string `json:"kind"`
-	Name  string `json:"name"`
+	Name  string `json:"name,omitempty"`
 }
 
 // NamespaceResource identifies one allowed Kubernetes resource group and kind.
@@ -321,9 +329,10 @@ type NamespaceResource struct {
 	Kind  string `json:"kind"`
 }
 
-// ArgoCD ties resource-tree visibility to namespaceResourceWhitelist. Include
-// controller-spawned child kinds here while manifests.go continues to reject
-// direct package submissions of those kinds.
+var allKinds = NamespaceResource{Group: "*", Kind: "*"}
+var allClusterKinds = namedClusterResource{Group: "*", Kind: "*"}
+
+// Preserve the exact policy of plans approved before wildcard support.
 var packageNamespaceResources = []NamespaceResource{
 	{Group: "", Kind: "ConfigMap"},
 	{Group: "", Kind: "Endpoints"},
@@ -552,6 +561,9 @@ func (p namespacePolicy) safeNamespaceRules(appNamespace string) bool {
 		namespaces[namespace] = struct{}{}
 	}
 	for _, resource := range p.Allowed {
+		if resource == allClusterKinds && len(p.Denied) == 0 {
+			continue
+		}
 		_, ok := namespaces[resource.Name]
 		if resource.Group != "" || resource.Kind != "Namespace" || !ok {
 			return false
@@ -641,6 +653,23 @@ func (c *Client) plannedAppProject(
 		spec["clusterResourceBlacklist"] = []map[string]string{
 			{"group": "", "kind": "Namespace", "name": "kube-*"},
 		}
+	}
+	if definition.AllResourceKinds {
+		project.Metadata.Annotations[managedNamespaceAnnotation] = namespaceSharedTargets
+		spec["namespaceResourceWhitelist"] = []NamespaceResource{allKinds}
+		// Keep exact Namespace entries as the record of automatic creation.
+		allowed := []namedClusterResource{allClusterKinds}
+		if definition.NamespaceServer == planned.Server {
+			allowed = append(
+				allowed,
+				namedClusterResource{
+					Kind: "Namespace",
+					Name: destination.Namespace,
+				},
+			)
+		}
+		spec["clusterResourceWhitelist"] = allowed
+		delete(spec, "clusterResourceBlacklist")
 	}
 	project.Spec, _ = json.Marshal(spec)
 	return project, nil

@@ -108,6 +108,7 @@ func TestArgoPackageOwnedMixedNamespacePolicySurvivesUpgradeAPIE2E(
 		fixture.second.SourceURL,
 	}
 	spec["clusterResourceWhitelist"] = []map[string]string{
+		{"group": "*", "kind": "*"},
 		{"group": "", "kind": "Namespace", "name": first.Namespace},
 	}
 	delete(spec, "clusterResourceBlacklist")
@@ -133,5 +134,84 @@ func TestArgoPackageOwnedMixedNamespacePolicySurvivesUpgradeAPIE2E(
 	if upstream.AppProjectWrites() != 1 || upstream.Posts() != 2 ||
 		!bytes.Equal(upstream.AppProject(), before) {
 		t.Fatal("promotion must synchronize without changing AppProject policy")
+	}
+}
+
+func TestArgoPackageLegacyClusterGrantsAPIE2E(t *testing.T) {
+	fixture := newArgoOwnedProjectFixtureWithExistingNamespaces(t, true)
+	f, upstream := fixture.f, fixture.argo
+	var project map[string]any
+	decodeLifecycleTest(t, fixture.before, &project)
+	spec := project["spec"].(map[string]any)
+	delete(spec, "clusterResourceWhitelist")
+	spec["clusterResourceBlacklist"] = []argocd.NamespaceResource{
+		{Group: "*", Kind: "*"},
+	}
+	spec["namespaceResourceWhitelist"] = []argocd.NamespaceResource{
+		{Kind: "Service"},
+	}
+	upstream.SetAppProject(project)
+	before := upstream.AppProject()
+	permission := argocd.Permission{
+		Resource: "clusters",
+		Action:   "update",
+		Object:   "https://kubernetes.default.svc",
+	}
+	upstream.DenyPermission(permission)
+	review := prepareArgoPromotion(
+		t,
+		f,
+		fixture.release.ID,
+		fixture.first.Connection.EnvironmentID,
+	)
+	if !slices.ContainsFunc(review.Warnings, func(w string) bool {
+		return strings.Contains(w, "clusters, update")
+	}) {
+		t.Fatal("expected warning for unverified cluster update permission")
+	}
+	upstream.AllowPermission(permission)
+	plan := prepareArgoPromotion(
+		t,
+		f,
+		fixture.release.ID,
+		fixture.first.Connection.EnvironmentID,
+	)
+	if plan.CreateNamespace ||
+		plan.AppProjectToUpdate != upstream.Config.Project ||
+		!slices.Contains(
+			plan.AppProjectResourceKinds,
+			"All namespaced and cluster-scoped resources (*/*)",
+		) {
+		t.Fatalf("missing wildcard review: %+v", plan)
+	}
+	var deployment db.Deployment
+	decodeLifecycleTest(
+		t,
+		f.api(t, "POST", f.base()+"/argocd/sync", argoPackageInput(plan), 201),
+		&deployment,
+	)
+	if deployment.Status != "pending_approval" ||
+		!bytes.Equal(upstream.AppProject(), before) {
+		t.Fatal("changed legacy policy before approval")
+	}
+	f.api(
+		t,
+		"POST",
+		fmt.Sprintf("/api/v1/deployments/%d/approve", deployment.ID),
+		nil,
+		200,
+	)
+	settleArgoPackage(t, f, deployment, "succeeded")
+	var after struct {
+		Spec struct {
+			ClusterResourceWhitelist, ClusterResourceBlacklist, NamespaceResourceWhitelist []argocd.NamespaceResource
+		}
+	}
+	decodeLifecycleTest(t, upstream.AppProject(), &after)
+	all := argocd.NamespaceResource{Group: "*", Kind: "*"}
+	if len(after.Spec.ClusterResourceBlacklist) != 0 ||
+		!slices.Contains(after.Spec.ClusterResourceWhitelist, all) ||
+		!slices.Contains(after.Spec.NamespaceResourceWhitelist, all) {
+		t.Fatalf("missing reviewed grants: %+v", after.Spec)
 	}
 }

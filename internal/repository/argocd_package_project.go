@@ -50,6 +50,12 @@ func (r *Repository) createdArgoAppProject(
 
 const argoAppProjectApproverRole = "global_admin"
 
+func requiresGlobalArgoApproval(snapshot argocd.Snapshot) bool {
+	// Older create plans have no resource grants in their snapshot.
+	return snapshot.AppProjectToUpdate != "" ||
+		(snapshot.AppProjectToCreate != "" && len(snapshot.AppProjectResourceKinds) > 0)
+}
+
 func requireArgoAppProjectApprover(
 	ctx context.Context, q *db.Queries, deployment db.Deployment,
 	approval *db.CreateApprovalParams, global bool,
@@ -65,7 +71,7 @@ func requireArgoAppProjectApprover(
 	if json.Unmarshal([]byte(request.SnapshotJson), &snapshot) != nil {
 		return argocd.ErrChanged
 	}
-	if snapshot.AppProjectToUpdate == "" {
+	if !requiresGlobalArgoApproval(snapshot) {
 		return nil
 	}
 	if !global {

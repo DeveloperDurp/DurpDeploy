@@ -878,8 +878,9 @@ async function mobileInteractionFailure(page, target, viewport) {
 			const id = target.name === "schedules" ? config.scheduleID : config.variableID;
 			const record = page.locator(`[data-mobile-${action}="${id}"]`);
 			const edit = record.locator(`[data-${action}-action="edit"]`);
-			if (await edit.getAttribute("hx-target") !== `#${action}-row-${id}`) {
-				return `${target.name} mobile edit changed its stable row target`;
+			const expectedTarget = action === "schedule" ? null : `#variable-row-${id}`;
+			if (await edit.getAttribute("hx-target") !== expectedTarget) {
+				return `${target.name} mobile edit has an unexpected hx-target`;
 			}
 			if (action === "variable") await openIndividualVariableMenu(record);
 			await edit.click();
