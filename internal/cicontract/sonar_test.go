@@ -19,8 +19,9 @@ func TestSonarPipelineEventsAndDependencies(t *testing.T) {
 	}
 	var root struct {
 		Include []struct {
-			Local string
-			Rules []rule
+			Local     string
+			Component string
+			Rules     []rule
 		}
 	}
 	if err := yaml.Unmarshal(data, &root); err != nil {
@@ -66,6 +67,9 @@ func TestSonarPipelineEventsAndDependencies(t *testing.T) {
 			extended := strings.HasPrefix(fixture.name, "full-")
 			included := map[string]bool{}
 			for _, include := range root.Include {
+				if include.Local == "" && include.Component != "" {
+					continue
+				}
 				addIncludedJobs(t, include.Local, include.Rules, env, included)
 			}
 			for name, want := range map[string]bool{

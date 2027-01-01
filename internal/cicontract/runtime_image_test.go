@@ -21,8 +21,9 @@ func TestRuntimeIsPinnedAndRefreshedOnlyFromProtectedMain(t *testing.T) {
 		Variables map[string]string
 		Default   struct{ Image string }
 		Include   []struct {
-			Local string
-			Rules []rule
+			Local     string
+			Component string
+			Rules     []rule
 		}
 		Workflow struct{ Rules []rule }
 	}
@@ -54,6 +55,9 @@ func TestRuntimeIsPinnedAndRefreshedOnlyFromProtectedMain(t *testing.T) {
 			}
 			included := map[string]bool{"ci-runtime": true}
 			for _, inc := range root.Include {
+				if inc.Local == "" && inc.Component != "" {
+					continue
+				}
 				addIncludedJobs(t, inc.Local, inc.Rules, env, included)
 			}
 			var enabled []string
