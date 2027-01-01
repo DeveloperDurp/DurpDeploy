@@ -27,6 +27,7 @@ static/css/output.css
 .idea/
 .vscode/
 .env
+compose.app.env
 *.swp
 *.swo
 *~

@@ -34,12 +34,17 @@ services:
       DURPDEPLOY_CONTAINER_NAMESPACE: durpdeploy
       # Only the fixed Caddy peer may supply forwarding headers.
       DURPDEPLOY_TRUSTED_PROXIES: 172.28.0.10/32
-      # Optional. The mounted secret file at /etc/durpdeploy/key is the
-      # primary path; secret/secret.go reads file first, env fallback. Set
-      # this only when delivering the key via env (k8s, swarm, etc.).
-      DURPDEPLOY_SECRET_KEY: ${DURPDEPLOY_SECRET_KEY:-}
-      DURPDEPLOY_LITESTREAM_CHECK_COMMAND: ${DURPDEPLOY_LITESTREAM_CHECK_COMMAND:-}
-      DURPDEPLOY_LITESTREAM_CHECK_INTERVAL: ${DURPDEPLOY_LITESTREAM_CHECK_INTERVAL:-1h}
+      # Optional DURPDEPLOY_SECRET_KEY, DURPDEPLOY_LITESTREAM_CHECK_COMMAND, and
+      # DURPDEPLOY_LITESTREAM_CHECK_INTERVAL belong in compose.app.env so
+      # environment entries do not override them. On upgrade, copy those exact
+      # active values from .env or the shell into compose.app.env before
+      # recreating the app container so existing encrypted data still decrypts
+      # and backup health checks stay enabled. If the stack relied on
+      # /etc/durpdeploy/key, remove any stale key from YAML and set
+      # DURPDEPLOY_SECRET_KEY= in compose.app.env so no masked key overrides it.
+      # internal/secret/secret.go resolves DURPDEPLOY_SECRET_KEY before YAML
+      # secret_key and the /etc/durpdeploy/key fallback. An empty env value
+      # allows file fallback.
     volumes:
       - durpdeploy-data:/data
       - durpdeploy-agent-identity:/var/lib/durpdeploy/agent-identity
@@ -123,6 +128,11 @@ services:
     depends_on:
       app:
         condition: service_healthy
+    # Match /data (0700, 10001:10001) without CAP_DAC_OVERRIDE. On upgrade,
+    # keep the host bind source for /etc/litestream.yml readable by mapped
+    # UID/GID 10001 (rootful: chown root:10001 and chmod 0640, or 10001:10001
+    # and 0600; rootless Podman: podman unshare chown 0:10001 and chmod 0640).
+    user: "10001:10001"
     security_opt:
       - no-new-privileges:true
     cap_drop: [ALL]

@@ -1,6 +1,6 @@
 # Environment variables override this optional file.
 # Set DURPDEPLOY_CONFIG_FILE to select the file.
-# Resource overrides remain unavailable until enforcement is integrated in MR !66.
+# Startup validates and enforces the limits below. Override them here or with DURPDEPLOY_LIMITS_* variables.
 addr: ":8080"
 db: "durpdeploy.db?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)"
 url: ""

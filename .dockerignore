@@ -50,3 +50,4 @@ node_modules/
 # Compose artifacts
 compose.yml
 compose.override.yml
+compose.app.env

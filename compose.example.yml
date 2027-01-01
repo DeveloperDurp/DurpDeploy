@@ -180,6 +180,11 @@ services:
     # Backup health checks are disabled by default. To enable them, supply a
     # trusted DURPDEPLOY_LITESTREAM_CHECK_COMMAND executable inside the app
     # container; see docs/backup-restore.md. The app image has no Litestream CLI.
+    # Match /data (0700, 10001:10001) without CAP_DAC_OVERRIDE. On upgrade,
+    # keep the host bind source for /etc/litestream.yml readable by mapped
+    # UID/GID 10001 (rootful: chown root:10001 and chmod 0640, or 10001:10001
+    # and 0600; rootless Podman: podman unshare chown 0:10001 and chmod 0640).
+    user: "10001:10001"
     security_opt:
       - no-new-privileges:true
     cap_drop: [ALL]
