@@ -5214,7 +5214,7 @@
     },
     "/deployments/{id}/logs/page": {
       "get": {
-        "description": "Defaults are 500 rows, 1 MiB per page, and 16 KiB per text field.\nRead limit, byte_limit, and line_byte_limit for effective budgets.\nUse next_before for older rows. Full exports preserve complete output.\nThe before cursor is exclusive. Query limit does not override server budgets.",
+        "description": "Defaults are 2000 rows, 4 MiB per page, and 16 KiB per text field.\nRead limit, byte_limit, and line_byte_limit for effective budgets.\nUse next_before for older rows. Full exports preserve complete output.\nThe before cursor is exclusive. Query limit does not override server budgets.",
         "tags": [
           "logs"
         ],
@@ -5236,6 +5236,15 @@
             "x-go-name": "Before",
             "description": "Return rows older than this ID. Omit to read the latest page.",
             "name": "before",
+            "in": "query"
+          },
+          {
+            "minimum": -1,
+            "type": "integer",
+            "format": "int64",
+            "x-go-name": "StepIndex",
+            "description": "Filter to one step index, or -1 for deployment messages.",
+            "name": "step_index",
             "in": "query"
           }
         ],
@@ -24192,7 +24201,7 @@
           "x-go-name": "Before"
         },
         "byte_limit": {
-          "description": "Configured JSON response budget, including the envelope. Default: 1048576 bytes.",
+          "description": "Configured JSON response budget, including the envelope. Default: 4194304 bytes.",
           "type": "integer",
           "format": "int64",
           "x-go-name": "ByteLimit"
@@ -24211,7 +24220,7 @@
           "x-go-name": "LastID"
         },
         "limit": {
-          "description": "Configured maximum number of returned rows. Default: 500.",
+          "description": "Configured maximum number of returned rows. Default: 2000.",
           "type": "integer",
           "format": "int64",
           "x-go-name": "Limit"

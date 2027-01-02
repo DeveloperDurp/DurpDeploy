@@ -94,12 +94,12 @@ limits:
     idle_timeout_seconds: 60
     stream_write_timeout_seconds: 60
   logs:
-    page_bytes: 1048576
+    page_bytes: 4194304
     line_bytes: 16384
     preview_batch: 64
     pending_bytes: 1048576
     export_batch: 256
-    page_rows: 500
+    page_rows: 2000
   token_telemetry:
     concurrency: 8
     interval_seconds: 60

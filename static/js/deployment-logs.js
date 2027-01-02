@@ -315,8 +315,22 @@ export function registerLogComponents(Alpine) {
 		renderLogLine,
 		renderEntry: renderLogEntry,
 		url,
+		deploymentID: view.deploymentID,
+		lazySteps: Boolean(view.lazySteps),
 		deploymentStatus: status,
-		panels: view.panels,
+		panels: (view.panels || []).map(panel => ({
+			...panel,
+			olderBefore: panel.olderBefore || '0',
+			loaded: !view.lazySteps || panel.index < 0,
+			loading: false,
+			loadingOlder: false,
+			loadError: false,
+			errorMode: null,
+			hasOlderHistory: false,
+			loadedMaxID: '0',
+			retainedBytes: 0,
+			pending: [],
+		})),
 		lastID: view.lastID,
 		limit: view.limit,
 		byteLimit: view.byteLimit,
@@ -325,6 +339,139 @@ export function registerLogComponents(Alpine) {
 		retained: [],
 		retainedBytes: 0,
 		source: null,
+		destroyed: false,
+		panelToggled(position, isOpen) {
+			if (!isOpen || !this.lazySteps) return;
+			const panel = this.panels[position];
+			if (!panel || panel.index < 0 || panel.loaded || panel.loading) return;
+			void this.loadPanel(position);
+		},
+		retryPanel(position) {
+			const panel = this.panels[position];
+			if (!panel) return;
+			if (panel.errorMode === 'older') void this.loadOlderPanel(position);
+			else void this.loadPanel(position);
+		},
+		entryBytes(entry) {
+			return encoder.encode(JSON.stringify(entry)).length;
+		},
+		drainPending(panel) {
+			if (!panel.pending.length) return;
+			let maxID = BigInt(panel.loadedMaxID || '0');
+			const seen = new Set(panel.live.map(entry => entry.id));
+			const additions = [];
+			for (const entry of panel.pending) {
+				if (seen.has(entry.id)) continue;
+				if (BigInt(entry.id) > maxID) {
+					additions.push(entry);
+					seen.add(entry.id);
+					maxID = BigInt(entry.id);
+				}
+			}
+			panel.pending = [];
+			if (additions.length) {
+				panel.live = [...panel.live, ...additions];
+				panel.retainedBytes += additions.reduce(
+					(sum, entry) => sum + this.entryBytes(entry), 0,
+				);
+				panel.loadedMaxID = maxID.toString();
+			}
+		},
+		trimPanel(panel) {
+			if (panel.hasOlderHistory || panel.loadingOlder) return;
+			while (panel.live.length > this.limit ||
+				panel.retainedBytes > this.byteLimit) {
+				if (this.logUpdate) this.logUpdate.trimmed = true;
+				const removed = panel.live.shift();
+				panel.retainedBytes -= this.entryBytes(removed);
+				panel.olderBefore = panel.live[0]?.id ||
+					(BigInt(removed.id) + 1n).toString();
+			}
+		},
+		async loadPanel(position) {
+			const panel = this.panels[position];
+			if (!panel || panel.loading) return;
+			panel.loading = true;
+			panel.loadError = false;
+			panel.errorMode = null;
+			panel.pending = [];
+			try {
+				const response = await fetch(
+					`/deployments/${this.deploymentID}/logs/page?step_index=${panel.index}`,
+					{ headers: { Accept: 'application/json' } },
+				);
+				if (!response.ok) throw new Error(`HTTP ${response.status}`);
+				const data = await response.json();
+				if (this.destroyed) return;
+				const items = Array.isArray(data.items) ? data.items : [];
+				panel.live = items;
+				panel.loadedMaxID = BigInt(data.last_id || '0').toString();
+				panel.olderBefore = data.next_before || '0';
+				panel.retainedBytes = items.reduce(
+					(sum, entry) => sum + this.entryBytes(entry), 0,
+				);
+				this.drainPending(panel);
+				this.trimPanel(panel);
+				panel.loaded = true;
+				this.$nextTick(() => this.trackLogScroll());
+			} catch {
+				if (!this.destroyed) {
+					panel.loadError = true;
+					panel.errorMode = 'initial';
+					panel.pending = [];
+				}
+			} finally {
+				if (!this.destroyed) panel.loading = false;
+			}
+		},
+		async loadOlderPanel(position) {
+			const panel = this.panels[position];
+			if (!panel || panel.loadingOlder || !panel.olderBefore || panel.olderBefore === '0') return;
+			panel.loadingOlder = true;
+			panel.loadError = false;
+			panel.errorMode = null;
+			const panelEl = this.$root.querySelector(`details[data-step-index="${panel.index}"]`);
+			const anchor = panelEl?.querySelector('[data-log-id]');
+			const anchorTop = anchor?.getBoundingClientRect().top ?? 0;
+			try {
+				const response = await fetch(
+					`/deployments/${this.deploymentID}/logs/page?step_index=${panel.index}&before=${encodeURIComponent(panel.olderBefore)}`,
+					{ headers: { Accept: 'application/json' } },
+				);
+				if (!response.ok) throw new Error(`HTTP ${response.status}`);
+				const data = await response.json();
+				if (this.destroyed) return;
+				const oldest = panel.live[0] ? BigInt(panel.live[0].id) : null;
+				const older = (Array.isArray(data.items) ? data.items : [])
+					.filter(entry => oldest === null || BigInt(entry.id) < oldest);
+				if (older.length > 0) {
+					panel.hasOlderHistory = true;
+					panel.live = [...older, ...panel.live];
+					panel.retainedBytes += older.reduce(
+						(sum, entry) => sum + this.entryBytes(entry), 0,
+					);
+				}
+				panel.olderBefore = data.next_before || '0';
+				await this.$nextTick();
+				if (anchor?.isConnected) {
+					window.scrollBy({
+						top: anchor.getBoundingClientRect().top - anchorTop,
+						behavior: 'instant',
+					});
+				}
+			} catch {
+				if (!this.destroyed) {
+					panel.loadError = true;
+					panel.errorMode = 'older';
+				}
+			} finally {
+				if (!this.destroyed) {
+					panel.loadingOlder = false;
+					this.drainPending(panel);
+					this.trimPanel(panel);
+				}
+			}
+		},
 		showDeploymentMessages(event) {
 			if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
 			const panel = this.$root.querySelector('#deployment-messages');
@@ -335,6 +482,13 @@ export function registerLogComponents(Alpine) {
 		},
 		init() {
 			initialize(this);
+			if (this.lazySteps) {
+				this.panels.forEach((panel, position) => {
+					if (panel.index >= 0 && this.$root.querySelector(`details[data-step-index="${panel.index}"]`)?.open) {
+						void this.loadPanel(position);
+					}
+				});
+			}
 			if (view.historical) return;
 			this.$nextTick(() => this.trackLogScroll());
 			// Cancellation can set terminal status before the runner writes final logs.
@@ -354,35 +508,58 @@ export function registerLogComponents(Alpine) {
 		terminal() {
 			return ['succeeded', 'failed', 'cancelled', 'rejected', 'expired', 'cleanup_unconfirmed'].includes(this.deploymentStatus);
 		},
-		message(event) {
-			const entry = JSON.parse(event.data);
-			entry.id = event.lastEventId;
-			if (BigInt(entry.id) <= BigInt(this.lastID)) return;
-			this.beforeLogUpdate();
-			this.lastID = entry.id;
+		resolvePanel(entry) {
 			let panel = this.panels.find(item => item.index === entry.step_index);
 			if (!panel && entry.step && entry.step !== view.verificationLogName) {
 				const matches = this.panels.filter(item => item.index >= 0 &&
 					(entry.step === item.name || entry.step.startsWith(`${item.name} @ `)));
 				if (matches.length === 1) panel = matches[0];
 			}
-			panel ??= this.panels.find(item => item.index === -1);
+			return panel ?? this.panels.find(item => item.index === -1);
+		},
+		applyPanelState(panel, entry) {
+			if (entry.state) {
+				const queuedCancel = entry.state === 'cancelled' &&
+					entry.line === view.queuedCancellationLine;
+				panel.state = queuedCancel ? 'not_run_queued' : entry.state;
+				return;
+			}
+			if (panel.state !== 'pending') return;
+			if (entry.line === 'Not run: skipped (outside_retry).') {
+				panel.state = 'outside_retry';
+			} else if (entry.line === 'Not run: skipped (operator_excluded).') {
+				panel.state = 'skipped';
+			} else {
+				panel.state = 'unknown';
+			}
+		},
+		appendLazyEntry(panel, entry) {
+			if (panel.loading || panel.loadingOlder) {
+				panel.pending.push(entry);
+				return;
+			}
+			if (!panel.loaded) return;
+			if (panel.loadedMaxID !== '0' && BigInt(entry.id) <= BigInt(panel.loadedMaxID)) return;
+			panel.loadedMaxID = entry.id;
+			this.beforeLogUpdate();
+			panel.live.push(entry);
+			panel.retainedBytes += this.entryBytes(entry);
+			this.trimPanel(panel);
+		},
+		message(event) {
+			const entry = JSON.parse(event.data);
+			entry.id = event.lastEventId;
+			if (BigInt(entry.id) <= BigInt(this.lastID)) return;
+			this.lastID = entry.id;
+			const panel = this.resolvePanel(entry);
+			this.applyPanelState(panel, entry);
+			if (this.lazySteps && panel.index >= 0) {
+				this.appendLazyEntry(panel, entry);
+				return;
+			}
+			this.beforeLogUpdate();
 			panel.live.push(entry);
 			retain(this, { id: entry.id, panel }, entry);
-			if (entry.state) {
-				panel.state = entry.state;
-				if (entry.state === 'cancelled' && entry.line === view.queuedCancellationLine) {
-					panel.state = 'not_run_queued';
-				}
-			} else if (panel.state === 'pending') {
-				if (entry.line === 'Not run: skipped (outside_retry).') {
-					panel.state = 'outside_retry';
-				} else if (entry.line === 'Not run: skipped (operator_excluded).') {
-					panel.state = 'skipped';
-				} else {
-					panel.state = 'unknown';
-				}
-			}
 		},
 		stateLabel(state) {
 			return ({ waiting: 'Waiting for agents', running: 'Running',
@@ -428,6 +605,7 @@ export function registerLogComponents(Alpine) {
 			}
 		},
 		destroy() {
+			this.destroyed = true;
 			this.stopLogFollowing();
 			this.source?.close();
 			this.source = null;

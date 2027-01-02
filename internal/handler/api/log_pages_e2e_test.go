@@ -43,7 +43,7 @@ func TestDeploymentLogHistoryPagesAPIWebE2E(t *testing.T) {
 	apiPath := fmt.Sprintf("/api/v1/deployments/%d/logs", deployment.ID)
 	webPath := fmt.Sprintf("/deployments/%d", deployment.ID)
 	// When: API and browser users open the latest page and its older history.
-	assertLogPages(t, f, apiPath, webPath)
+	assertLogPages(t, f, apiPath, webPath, true)
 	// Then: the quiet step keeps its independent running state.
 	page := f.web(t, "GET", webPath, nil, 200)
 	if strings.Contains(page, "quiet-start") ||
@@ -86,6 +86,58 @@ func TestDeploymentLogHistoryPagesAPIWebE2E(t *testing.T) {
 		!strings.Contains(historical, ">Succeeded</span>") {
 		t.Fatal("historical output lost the current step state")
 	}
+	// Per-step log pages filter to the requested step or deployment messages.
+	var stepPage repository.LogPage
+	decodeStepLogTest(
+		t,
+		f.api(t, "GET", apiPath+"/page?step_index=1", nil, 200),
+		&stepPage,
+	)
+	if len(stepPage.Items) != int(repository.LogPageLimit) ||
+		stepPage.Items[0].Line != "history-0010" {
+		t.Fatalf(
+			"step_index=1 page boundaries invalid: %d",
+			len(stepPage.Items),
+		)
+	}
+	var stepOlder repository.LogPage
+	decodeStepLogTest(
+		t,
+		f.api(
+			t,
+			"GET",
+			fmt.Sprintf(
+				"%s/page?step_index=1&before=%d",
+				apiPath,
+				stepPage.NextBefore,
+			),
+			nil,
+			200,
+		),
+		&stepOlder,
+	)
+	if len(stepOlder.Items) != 10 || stepOlder.NextBefore != 0 {
+		t.Fatalf("step_index=1 older page invalid: %d", len(stepOlder.Items))
+	}
+	var msgPage repository.LogPage
+	decodeStepLogTest(
+		t,
+		f.api(t, "GET", apiPath+"/page?step_index=-1", nil, 200),
+		&msgPage,
+	)
+	if len(msgPage.Items) != 1 ||
+		msgPage.Items[0].Line != "large-cursor-start" {
+		t.Fatalf("step_index=-1 messages page invalid: %+v", msgPage.Items)
+	}
+	webStepBody := f.web(t, "GET", webPath+"/logs/page?step_index=1", nil, 200)
+	if !strings.Contains(webStepBody, `"history-0010"`) ||
+		!strings.Contains(webStepBody, `"next_before":"`) {
+		t.Fatal("web step log page omitted expected payload")
+	}
+	for _, bad := range []string{"-2", "bad", "9223372036854775808"} {
+		f.api(t, "GET", apiPath+"/page?step_index="+bad, nil, 400)
+		f.web(t, "GET", webPath+"/logs/page?step_index="+bad, nil, 400)
+	}
 	f.assertLogByteBudget(t, logHistoryTarget{
 		DeploymentID: deployment.ID, APIPath: apiPath, WebPath: webPath,
 	})
@@ -119,14 +171,17 @@ func TestRunbookLogHistoryPagesAPIWebE2E(t *testing.T) {
 		execution.ID,
 	)
 	// When: the same public pagination and web navigation are used.
-	assertLogPages(t, f, apiPath, webPath)
+	assertLogPages(t, f, apiPath, webPath, false)
 	// Then: both API and browser export still return complete history.
 	for _, body := range []string{
 		string(f.api(t, "GET", strings.TrimSuffix(apiPath, "/logs")+"/logs.txt", nil, 200)),
 		f.web(t, "GET", webPath+"/logs.txt", nil, 200),
 	} {
 		if !strings.Contains(body, "history-0000") ||
-			!strings.Contains(body, "history-0509") {
+			!strings.Contains(
+				body,
+				fmt.Sprintf("history-%04d", logPageSeedCount-1),
+			) {
 			t.Fatal("runbook export omitted older or latest output")
 		}
 	}
@@ -146,10 +201,12 @@ func seedLargeLogCursor(t *testing.T, f *artifactE2E, deploymentID int64) {
 	}
 }
 
+const logPageSeedCount = int(repository.LogPageLimit) + 10
+
 func seedLogPageRows(t *testing.T, f *artifactE2E, deploymentID int64) {
 	t.Helper()
 	if err := f.h.repo.WithTx(t.Context(), func(q *db.Queries) error {
-		for index := range 510 {
+		for index := range logPageSeedCount {
 			if _, err := q.CreateStepDeploymentLog(t.Context(),
 				db.CreateStepDeploymentLogParams{
 					DeploymentID: deploymentID,
@@ -169,7 +226,33 @@ func seedLogPageRows(t *testing.T, f *artifactE2E, deploymentID int64) {
 	}
 }
 
-func assertLogPages(t *testing.T, f *artifactE2E, apiPath, webPath string) {
+func assertInitialLogHTML(
+	t *testing.T,
+	latestHTML string,
+	limit int,
+	lazySteps bool,
+) {
+	t.Helper()
+	if lazySteps {
+		if strings.Contains(latestHTML, "history-0000") ||
+			strings.Contains(latestHTML, "history-0010") ||
+			!strings.Contains(latestHTML, "large-cursor-start") {
+			t.Fatal("lazy deployment view included step logs before open")
+		}
+		return
+	}
+	if strings.Contains(latestHTML, "history-0000") ||
+		strings.Count(latestHTML, " data-log-id=") != limit {
+		t.Fatal("web view did not bound initial history")
+	}
+}
+
+func assertLogPages(
+	t *testing.T,
+	f *artifactE2E,
+	apiPath, webPath string,
+	lazySteps bool,
+) {
 	t.Helper()
 	var page repository.LogPage
 	body := f.api(t, "GET", apiPath+"/page", nil, 200)
@@ -177,8 +260,10 @@ func assertLogPages(t *testing.T, f *artifactE2E, apiPath, webPath string) {
 		t.Fatal("internal metadata marker escaped the public log API")
 	}
 	decodeStepLogTest(t, body, &page)
-	if len(page.Items) != 500 || page.NextBefore != page.Items[0].ID ||
-		page.LastID != page.Items[499].ID || page.Items[0].Line != "history-0010" {
+	limit := int(repository.LogPageLimit)
+	if len(page.Items) != limit || page.NextBefore != page.Items[0].ID ||
+		page.LastID != page.Items[limit-1].ID ||
+		page.Items[0].Line != "history-0010" {
 		t.Fatal("latest log page has invalid boundaries")
 	}
 	for i := 1; i < len(page.Items); i++ {
@@ -207,13 +292,13 @@ func assertLogPages(t *testing.T, f *artifactE2E, apiPath, webPath string) {
 		f.web(t, "GET", webPath+"?before="+invalid, nil, 400)
 	}
 	latestHTML := f.web(t, "GET", webPath, nil, 200)
-	if strings.Contains(latestHTML, "history-0000") ||
-		strings.Count(latestHTML, " data-log-id=") != 500 {
-		t.Fatal("web view did not bound initial history")
-	}
+	assertInitialLogHTML(t, latestHTML, limit, lazySteps)
 	olderHTML := f.web(t, "GET", webPath+query, nil, 200)
 	if !strings.Contains(olderHTML, "history-0000") ||
-		strings.Contains(olderHTML, "history-0509") {
+		strings.Contains(
+			olderHTML,
+			fmt.Sprintf("history-%04d", logPageSeedCount-1),
+		) {
 		t.Fatal("web history navigation omitted or mixed pages")
 	}
 	assertLogPageAccess(t, f, apiPath, webPath)
@@ -247,6 +332,15 @@ func assertLogPageAccess(
 		viewer.api(t, "GET", apiPath+".txt", nil, expected)
 		viewer.web(t, "GET", webPath, nil, expected)
 		viewer.web(t, "GET", webPath+"/logs.txt", nil, expected)
+		if strings.HasPrefix(webPath, "/deployments/") {
+			viewer.web(
+				t,
+				"GET",
+				webPath+"/logs/page?step_index=1",
+				nil,
+				expected,
+			)
+		}
 		if expected == 200 {
 			f.api(
 				t,

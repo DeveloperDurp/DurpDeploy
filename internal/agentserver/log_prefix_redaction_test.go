@@ -321,7 +321,7 @@ func assertPrefixPublicSurfaces(
 		"/api/v1/deployments/%d/logs/stream",
 		"/api/v1/deployments/%d/logs/stream?format=structured",
 		"/api/v1/deployments/%d/logs/stream?format=ndjson",
-		"/deployments/%d", "/deployments/%d/logs.txt",
+		"/deployments/%d/logs/page", "/deployments/%d/logs.txt",
 		"/deployments/%d/logs/stream?format=structured&preview=true",
 	} {
 		response := read(surface, true)

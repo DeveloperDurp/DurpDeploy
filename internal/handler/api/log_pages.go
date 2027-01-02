@@ -10,7 +10,7 @@ import (
 
 // swagger:route GET /deployments/{id}/logs/page logs pageDeploymentLogs
 // Read log previews within configured row and byte budgets, ordered by increasing ID.
-// Defaults are 500 rows, 1 MiB per page, and 16 KiB per text field.
+// Defaults are 2000 rows, 4 MiB per page, and 16 KiB per text field.
 // Read limit, byte_limit, and line_byte_limit for effective budgets.
 // Use next_before for older rows. Full exports preserve complete output.
 // The before cursor is exclusive. Query limit does not override server budgets.
@@ -28,20 +28,31 @@ func (h *LogHandler) Page(w http.ResponseWriter, r *http.Request) {
 		RespondError(w, 400, "Invalid deployment ID")
 		return
 	}
-	h.page(w, r, id)
+	stepIndex, err := handler.LogPageStepIndex(r)
+	if err != nil {
+		RespondError(w, 400, err.Error())
+		return
+	}
+	h.page(w, r, id, stepIndex)
 }
 
 func (h *LogHandler) page(
 	w http.ResponseWriter,
 	r *http.Request,
 	deploymentID int64,
+	stepIndex *int64,
 ) {
 	before, err := handler.LogPageCursor(r)
 	if err != nil {
 		RespondError(w, 400, err.Error())
 		return
 	}
-	page, err := h.repo.ReadLogPage(r.Context(), deploymentID, before)
+	page, err := h.repo.ReadLogPageForStep(
+		r.Context(),
+		deploymentID,
+		before,
+		stepIndex,
+	)
 	if err != nil {
 		RespondError(w, 500, "Cannot read log page")
 		return
@@ -101,7 +112,7 @@ func (h *RunbookHandler) LogPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	NewLogHandler(h.runner.Broker(), h.repo).page(
-		w, r, execution.DeploymentID,
+		w, r, execution.DeploymentID, nil,
 	)
 }
 

@@ -67,6 +67,10 @@ func (f *artifactE2E) verifyStreamingLogTimestamp(
 	browser.openStepLogPage(t, fmt.Sprintf(
 		"%s/deployments/%d", f.baseURL, deployment.ID,
 	))
+	browser.evaluate(
+		t,
+		`document.querySelector('[data-step-index="1"]').open = true; true`,
+	)
 	browser.wait(t, assertion)
 	if string(browser.evaluate(t, selectionAssertion)) != "true" {
 		t.Fatal("saved log selection includes timestamps or omits log text")

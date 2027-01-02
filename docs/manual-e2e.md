@@ -2281,26 +2281,24 @@ Create a disposable project with a Bash container step.
 Use this script to produce more than two pages of output:
 
 ```bash
-for i in $(seq 1 1200); do
+for i in $(seq 1 4200); do
     printf 'history-%04d\n' "$i"
 done
 ```
 
 Deploy the release and open its deployment page.
 Expand the step panel.
-Confirm that the page shows at most 500 recent entries.
-Confirm that the viewer retains at most 1 MiB of previews.
-Select **Older logs** and confirm that earlier entries appear.
-Confirm that the page states that live updates are paused.
-Confirm that completed step states remain visible on older pages.
-Select **Latest logs** to return to recent output.
-Select **Export all logs** and confirm that both `history-0001` and `history-1200` appear.
-Repeat these checks with a runbook containing the same step.
+Confirm that the panel loads up to 2000 recent entries for that step.
+Confirm that the panel retains at most 4 MiB of previews.
+Select **Older logs** inside the step panel and confirm that earlier entries prepend in place without reloading.
+Confirm that the page keeps completed step states visible.
+Select **Export all logs** and confirm that both `history-0001` and `history-4200` appear.
+Repeat these checks with a runbook containing the same step (runbook **Older logs** navigates to `?before=` with live updates paused; **Latest logs** resumes).
 Repeat navigation with the keyboard and a narrow browser window.
 
 Request `GET /api/v1/deployments/{id}/logs/page`.
-Confirm that `items` contains at most 500 entries with increasing IDs.
-Confirm that the JSON response contains at most 1 MiB, including its envelope.
+Confirm that `items` contains at most 2000 entries with increasing IDs.
+Confirm that the JSON response contains at most 4 MiB, including its envelope.
 Check `byte_limit` and `line_byte_limit` for the documented limits.
 Pass `next_before` as `?before=ID` to read an older page.
 Confirm that pages do not overlap.
@@ -2312,13 +2310,13 @@ Repeat the deployment and runbook checks with oversized lines:
 
 ```bash
 line=$(printf '%020000d' 0)
-for i in $(seq 1 180); do
+for i in $(seq 1 300); do
     printf 'long-%03d:%s:complete-tail-%03d\n' "$i" "$line" "$i"
 done
 ```
 
 Confirm that oversized lines show a truncation marker.
-Confirm that the viewer can retain fewer than 500 entries because of the byte budget.
+Confirm that the viewer can retain fewer than 2000 entries because of the byte budget.
 Check that previews contain at most 16 KiB per text field, including their markers.
 Confirm that shortened API entries contain `truncated: true`.
 Page through the history and confirm that each persisted ID appears once.

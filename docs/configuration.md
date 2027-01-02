@@ -39,12 +39,12 @@ Use the `limits.logs` YAML section for these settings.
 
 | Environment variable | YAML field | Default | Purpose |
 | --- | --- | --- | --- |
-| `DURPDEPLOY_LIMITS_LOGS_PAGE_BYTES` | `page_bytes` | `1048576` | JSON page and browser retention bytes |
+| `DURPDEPLOY_LIMITS_LOGS_PAGE_BYTES` | `page_bytes` | `4194304` | JSON page and browser retention bytes |
 | `DURPDEPLOY_LIMITS_LOGS_LINE_BYTES` | `line_bytes` | `16384` | UTF-8 preview bytes per text field, including truncation markers |
 | `DURPDEPLOY_LIMITS_LOGS_PREVIEW_BATCH` | `preview_batch` | `64` | Database rows per preview query |
 | `DURPDEPLOY_LIMITS_LOGS_PENDING_BYTES` | `pending_bytes` | `1048576` | Server script output buffer bytes, including each incoming write |
 | `DURPDEPLOY_LIMITS_LOGS_EXPORT_BATCH` | `export_batch` | `256` | Database rows per complete export or full stream batch |
-| `DURPDEPLOY_LIMITS_LOGS_PAGE_ROWS` | `page_rows` | `500` | Rows per history page and browser retention window |
+| `DURPDEPLOY_LIMITS_LOGS_PAGE_ROWS` | `page_rows` | `2000` | Rows per history page and browser retention window |
 
 All six settings require positive integers. The line budget must be at least 128 bytes.
 The page budget must cover 18 times the line budget plus 2048 bytes.
@@ -342,12 +342,12 @@ Every resource setting uses this rule without exceptions.
 | `limits.http.write_timeout_seconds` | `60` | Non-streaming response deadline |
 | `limits.http.idle_timeout_seconds` | `60` | HTTP keep-alive idle deadline |
 | `limits.http.stream_write_timeout_seconds` | `60` | Per-event streaming write deadline |
-| `limits.logs.page_bytes` | `1048576` | Preview response byte budget |
+| `limits.logs.page_bytes` | `4194304` | Preview response byte budget |
 | `limits.logs.line_bytes` | `16384` | Preview text-field byte budget |
 | `limits.logs.preview_batch` | `64` | Rows read per preview batch |
 | `limits.logs.pending_bytes` | `1048576` | Pending log-write buffer budget |
 | `limits.logs.export_batch` | `256` | Rows read per complete export batch |
-| `limits.logs.page_rows` | `500` | Maximum rows per log-history page |
+| `limits.logs.page_rows` | `2000` | Maximum rows per log-history page |
 | `limits.token_telemetry.concurrency` | `8` | Concurrent best-effort token telemetry writes |
 | `limits.token_telemetry.interval_seconds` | `60` | Minimum token telemetry update interval |
 | `limits.token_telemetry.write_timeout_seconds` | `5` | Token telemetry database-write deadline |

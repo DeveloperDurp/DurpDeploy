@@ -5,6 +5,34 @@
 @source "../js/charts.js";
 @source "../js/deployment-logs.js";
 
+.deployment-log-box {
+  background-color: var(--color-crust);
+  color: var(--color-text);
+  color-scheme: dark;
+  --color-base-content: var(--color-text);
+  --color-info: oklch(84.6711% 0.083336 210.254523);
+  --color-success: oklch(85.7704% 0.109229 142.715274);
+  --color-warning: oklch(91.9303% 0.070415 86.528084);
+  --color-error: oklch(75.5592% 0.129702 2.764177);
+  --color-accent: oklch(85.8489% 0.079207 182.74949);
+}
+.deployment-log-box .text-info { color: var(--color-info); }
+.deployment-log-box .text-success { color: var(--color-success); }
+.deployment-log-box .text-warning { color: var(--color-warning); }
+.deployment-log-box .text-error { color: var(--color-error); }
+.deployment-log-box .text-accent { color: var(--color-accent); }
+[data-theme="light"] .deployment-log-box {
+  background-color: #f8fafc;
+  border: 1px solid var(--color-base-300);
+  color: #1e293b;
+  color-scheme: light;
+  --color-base-content: #334155;
+  --color-info: #075985;
+  --color-success: #166534;
+  --color-warning: #854d0e;
+  --color-error: #991b1b;
+  --color-accent: #0f766e;
+}
 .ansible-log-line {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
@@ -19,10 +47,6 @@
   color: var(--color-base-content);
   opacity: 0.65;
 }
-[data-theme="light"] .ansible-log-line .text-info { color: #075985; }
-[data-theme="light"] .ansible-log-line .text-success { color: #166534; }
-[data-theme="light"] .ansible-log-line .text-warning { color: #854d0e; }
-[data-theme="light"] .ansible-log-line .text-error { color: #991b1b; }
 .ansible-log-blank {
   height: 0.375rem;
   overflow: hidden;

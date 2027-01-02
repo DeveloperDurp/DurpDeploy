@@ -750,6 +750,9 @@ templ DeploymentDetail(project db.Project, release db.Release, environment db.En
 					data-step-index={ strconv.Itoa(panel.Index) }
 					data-log-kind={ panel.Kind }
 					open?={ panel.Open }
+					if logView.LazySteps && panel.Index >= 0 {
+						x-on:toggle={ fmt.Sprintf("panelToggled(%d, $event.target.open)", position) }
+					}
 					if panel.Index == -1 {
 						id="deployment-messages"
 						if len(panel.Logs) == 0 {
@@ -773,7 +776,25 @@ templ DeploymentDetail(project db.Project, release db.Release, environment db.En
 					if panel.Index >= 0 && retryView.isRemoteStep(panel.Index) {
 						@DeploymentStepRetryControls(deployment, panel.Index, panel.Name, panel.State, retryView, false, linkProjectID)
 					}
-					<div class="mt-4 space-y-1 overflow-x-auto">
+					<div class="deployment-log-box mt-4 p-4 rounded overflow-x-auto font-mono text-sm space-y-1">
+						if logView.LazySteps && panel.Index >= 0 {
+							<button
+								type="button"
+								class="btn btn-ghost btn-xs mb-2"
+								data-step-older-logs
+								x-cloak
+								x-show={ fmt.Sprintf("panels[%d].olderBefore !== '0'", position) }
+								x-bind:disabled={ fmt.Sprintf("panels[%d].loadingOlder", position) }
+								@click={ fmt.Sprintf("loadOlderPanel(%d)", position) }
+							>
+								<span x-text={ fmt.Sprintf("panels[%d].loadingOlder ? 'Loading older logs…' : 'Older logs'", position) }>Older logs</span>
+							</button>
+							<p class="text-base-content/75 italic" x-cloak x-show={ fmt.Sprintf("panels[%d].loading", position) }>Loading logs…</p>
+							<p class="text-error text-xs" x-cloak x-show={ fmt.Sprintf("panels[%d].loadError", position) }>
+								Could not load logs.
+								<button type="button" class="link ml-1" @click={ fmt.Sprintf("retryPanel(%d)", position) }>Retry</button>
+							</p>
+						}
 						for _, log := range panel.Logs {
 							<div class="font-mono text-sm whitespace-pre-wrap break-words" data-log-id={ strconv.FormatInt(log.ID, 10) }>
 								<span class="text-base-content/75 select-none" data-log-timestamp>[{ formatUnixTime(log.CreatedAt) }] </span>
@@ -789,7 +810,11 @@ templ DeploymentDetail(project db.Project, release db.Release, environment db.En
 							<div class="font-mono text-sm whitespace-pre-wrap break-words" x-bind:data-log-id="entry.id" x-effect="renderEntry($el, entry)"></div>
 						</template>
 						if len(panel.Logs) == 0 {
-							<p class="text-base-content/75 italic" x-show={ fmt.Sprintf("panels[%d].live.length === 0", position) } x-text={ fmt.Sprintf("emptyMessage(panels[%d].state)", position) }>{ deploymentStepEmptyMessage(panel.State) }</p>
+							if logView.LazySteps && panel.Index >= 0 {
+								<p class="text-base-content/75 italic" x-cloak x-show={ fmt.Sprintf("panels[%d].loaded && !panels[%d].loading && !panels[%d].loadError && panels[%d].live.length === 0", position, position, position, position) } x-text={ fmt.Sprintf("emptyMessage(panels[%d].state)", position) }>{ deploymentStepEmptyMessage(panel.State) }</p>
+							} else {
+								<p class="text-base-content/75 italic" x-show={ fmt.Sprintf("panels[%d].live.length === 0", position) } x-text={ fmt.Sprintf("emptyMessage(panels[%d].state)", position) }>{ deploymentStepEmptyMessage(panel.State) }</p>
+							}
 						}
 					</div>
 				</details>

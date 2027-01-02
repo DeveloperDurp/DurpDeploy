@@ -23,7 +23,7 @@ import (
 )
 
 var logFollowingMarkers = [...]string{
-	"initial-549", "first-live-9", "first-live-24", "first-live-39",
+	"initial-2049", "first-live-9", "first-live-24", "first-live-39",
 	"second-live-", "wrapped-tail-end", "final-follow-marker",
 }
 
@@ -121,7 +121,7 @@ func TestLogFollowingBrowserE2E(t *testing.T) {
 		{
 			"name": "First output",
 			"script_body": script + `
-for ((i=0; i<550; i++)); do echo "initial-$i"; done
+for ((i=0; i<2050; i++)); do echo "initial-$i"; done
 emit follow first-live 0 10
 emit trim first-live 10 25
 emit hidden first-live 25 40
@@ -778,13 +778,76 @@ func (f logFollowingBrowserFixture) logBrowserState(
 	return state, true
 }
 
+func dispatchFollowEnterKey(t *testing.T, b *packageBrowser) {
+	t.Helper()
+	for _, event := range []string{"keyDown", "keyUp"} {
+		text := ""
+		if event == "keyDown" {
+			text = "\r"
+		}
+		b.call(t, "Input.dispatchKeyEvent", map[string]any{
+			"type": event, "key": "Enter", "code": "Enter",
+			"windowsVirtualKeyCode": 13, "text": text,
+		}, &struct{}{})
+	}
+}
+
+func assertFollowOlderLogs(t *testing.T, b *packageBrowser, kind string) {
+	t.Helper()
+	if kind == "deployment" {
+		b.evaluate(
+			t,
+			`document.querySelector('[data-step-index="0"]').open = true; true`,
+		)
+		b.wait(
+			t,
+			`Boolean(document.querySelector('details[data-step-index="0"] [data-step-older-logs]')?.offsetParent)`,
+		)
+		b.evaluate(
+			t,
+			`window.prevStep0Count = document.querySelectorAll('details[data-step-index="0"] [data-log-id]').length;
+document.querySelector('details[data-step-index="0"] [data-step-older-logs]').click(); true`,
+		)
+		b.wait(
+			t,
+			`document.querySelectorAll('details[data-step-index="0"] [data-log-id]').length > window.prevStep0Count && location.search === ''`,
+		)
+		return
+	}
+	b.evaluate(
+		t,
+		`document.querySelector('[data-older-logs]').click(); true`,
+	)
+	b.wait(
+		t,
+		`location.search.includes('before=') && document.body.textContent.includes('Live updates are paused') && !document.querySelector('[data-follow-logs]')`,
+	)
+}
+
+func openLazyDeploymentPanels(t *testing.T, b *packageBrowser) {
+	t.Helper()
+	b.waitFor(
+		t,
+		`document.querySelector('[data-follow-logs]')`,
+		time.Minute,
+	)
+	b.wait(
+		t,
+		`document.querySelectorAll('details[data-step-index="0"][open], details[data-step-index="1"][open]').length === 0`,
+	)
+	b.evaluate(
+		t,
+		`document.querySelectorAll('details[data-step-index]').forEach(panel => panel.open = true); true`,
+	)
+}
+
 func (f logFollowingBrowserFixture) check(t *testing.T, kind string) {
 	t.Helper()
 	b, base, api := f.b, f.base, f.api
 	projectPath := fmt.Sprintf("/api/v1/projects/%d", f.projectID)
 	var webPath, logPath string
 	var deploymentID int64
-	expectedMarker := "initial-549"
+	expectedMarker := "initial-2049"
 	expectFollowing := true
 	f.cdp.reset()
 	t.Cleanup(func() {
@@ -820,21 +883,17 @@ func (f logFollowingBrowserFixture) check(t *testing.T, kind string) {
 		"mobile": false,
 	}, &struct{}{})
 	b.navigateBackTest(t, base+webPath)
+	if kind == "deployment" {
+		openLazyDeploymentPanels(t, b)
+	}
 	b.waitFor(
 		t,
-		`document.querySelector('[data-follow-logs]') && document.querySelectorAll('[data-log-id]').length === 500 && document.querySelector('[x-bind="logFollowing"]').textContent.includes('initial-549')`,
+		fmt.Sprintf(
+			`document.querySelector('[data-follow-logs]') && document.querySelectorAll('[data-log-id]').length === %d && document.querySelector('[x-bind="logFollowing"]').textContent.includes('initial-2049')`,
+			repository.LogPageLimit,
+		),
 		time.Minute,
 	)
-	if kind == "deployment" {
-		b.wait(
-			t,
-			`document.querySelectorAll('details[data-step-index="0"][open], details[data-step-index="1"][open]').length === 0`,
-		)
-		b.evaluate(
-			t,
-			`document.querySelectorAll('details[data-step-index]').forEach(panel => panel.open = true); true`,
-		)
-	}
 	b.evaluate(
 		t,
 		`window.followRoot = document.querySelector('[x-bind="logFollowing"]');
@@ -882,16 +941,7 @@ true)`,
 		t,
 		`document.querySelector('[data-follow-logs]').focus(); true`,
 	)
-	for _, event := range []string{"keyDown", "keyUp"} {
-		text := ""
-		if event == "keyDown" {
-			text = "\r"
-		}
-		b.call(t, "Input.dispatchKeyEvent", map[string]any{
-			"type": event, "key": "Enter", "code": "Enter",
-			"windowsVirtualKeyCode": 13, "text": text,
-		}, &struct{}{})
-	}
+	dispatchFollowEnterKey(t, b)
 	b.wait(
 		t,
 		`followState.followingLogs && lastLog().getBoundingClientRect().bottom <= innerHeight + 2`,
@@ -1037,13 +1087,6 @@ tallRow.scrollIntoView({block:'start',behavior:'instant'}); window.scrollBy(0,20
 	if !found {
 		t.Fatal("public log API lost final output")
 	}
-	b.captureStepLogs(t, kind+"-following-complete")
-	b.evaluate(
-		t,
-		`document.querySelector('[data-older-logs]').click(); true`,
-	)
-	b.wait(
-		t,
-		`location.search.includes('before=') && document.body.textContent.includes('Live updates are paused') && !document.querySelector('[data-follow-logs]')`,
-	)
+	b.logPreviewScreenshot(t, kind+"-following-complete")
+	assertFollowOlderLogs(t, b, kind)
 }

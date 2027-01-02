@@ -85,6 +85,12 @@ func TestAnsibleLogFormattingBrowserE2E(t *testing.T) {
 			b := startPackageBrowser(t)
 			b.setStepLogSession(t, f.baseURL, f.session)
 			b.navigateBackTest(t, f.baseURL+path)
+			if !runbook {
+				b.evaluate(
+					t,
+					`document.querySelectorAll('details[data-step-index]').forEach(panel => panel.open = true); true`,
+				)
+			}
 			b.wait(
 				t,
 				`document.querySelector('.ansible-log-line .text-info')?.textContent === 'PLAY [all]'`,
@@ -142,6 +148,12 @@ func TestAnsibleLogFormattingBrowserE2E(t *testing.T) {
 				append([]string{heading, heading, lines[8]}, lines...),
 			)
 			b.navigateBackTest(t, f.baseURL+path)
+			if !runbook {
+				b.evaluate(
+					t,
+					`document.querySelectorAll('details[data-step-index]').forEach(panel => panel.open = true); true`,
+				)
+			}
 			b.wait(
 				t,
 				`document.querySelectorAll('.ansible-log-line').length === 13`,

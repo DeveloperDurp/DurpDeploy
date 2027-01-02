@@ -145,8 +145,8 @@ func Defaults() Config {
 				IdleTimeoutSeconds: 60, StreamWriteTimeoutSeconds: 60,
 			},
 			Logs: LogLimits{
-				PageBytes: 1 << 20, LineBytes: 16 << 10, PreviewBatch: 64,
-				PendingBytes: 1 << 20, ExportBatch: 256, PageRows: 500,
+				PageBytes: 4 << 20, LineBytes: 16 << 10, PreviewBatch: 64,
+				PendingBytes: 1 << 20, ExportBatch: 256, PageRows: 2000,
 			},
 			TokenTelemetry: TokenTelemetryLimits{
 				Concurrency: 8, IntervalSeconds: 60, WriteTimeoutSeconds: 5,

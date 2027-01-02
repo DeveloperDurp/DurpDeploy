@@ -123,10 +123,43 @@ func (h *DeploymentHandler) renderDeploymentDetail(
 	if !ok {
 		return
 	}
-	page, err := h.repo.ReadLogPage(r.Context(), id, before)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
+	var page repository.LogPage
+	lazySteps := before == 0
+	if lazySteps {
+		latestID, err := h.repo.ReadLatestLogID(r.Context(), id)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		if latestID == 0 {
+			limits := h.repo.ResourceLimits().Logs
+			page = repository.LogPage{
+				Limit:         limits.PageRows,
+				ByteLimit:     int(limits.PageBytes),
+				LineByteLimit: int(limits.LineBytes),
+				Items:         []repository.LogPreview{},
+			}
+		} else {
+			messagesIndex := int64(-1)
+			page, err = h.repo.ReadLogPageForStepThrough(
+				r.Context(),
+				id,
+				latestID,
+				&messagesIndex,
+			)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			page.LastID = latestID
+		}
+	} else {
+		var err error
+		page, err = h.repo.ReadLogPage(r.Context(), id, before)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
 	}
 	stateThrough := page.LastID
 	if before != 0 {
@@ -161,6 +194,9 @@ func (h *DeploymentHandler) renderDeploymentDetail(
 		states,
 		verificationErr == nil,
 	)
+	if lazySteps {
+		queueCtx = pages.WithLazyStepLogs(queueCtx)
+	}
 	queueCtx = pages.WithStepSelection(queueCtx, stepSelection)
 	queueCtx = pages.WithArtifactDecisionWarning(
 		queueCtx,

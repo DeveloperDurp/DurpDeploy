@@ -55,6 +55,10 @@ func TestDeploymentStepLogsBrowserE2E(t *testing.T) {
 		t,
 		`document.querySelector('[data-step-index="0"] .badge').textContent === 'Running' && document.querySelector('[role="status"]').textContent.includes('Step 1')`,
 	)
+	browser.evaluate(
+		t,
+		`document.querySelector('[data-step-index="0"]').open = true; true`,
+	)
 	browser.captureStepLogs(t, "first-running")
 	browser.wait(
 		t,
@@ -84,6 +88,10 @@ func TestDeploymentStepLogsBrowserE2E(t *testing.T) {
 		t,
 		`document.readyState === 'complete' && document.querySelector('[data-step-index="0"] .badge').textContent === 'Running'`,
 	)
+	browser.evaluate(
+		t,
+		`document.querySelector('[data-step-index="0"]').open = true; true`,
+	)
 	browser.wait(
 		t,
 		`document.querySelector('[data-step-index="0"]').textContent.split('0[REDACTED]').length === 7`,
@@ -96,6 +104,16 @@ func TestDeploymentStepLogsBrowserE2E(t *testing.T) {
 	browser.wait(
 		t,
 		`Alpine.$data(document.querySelector('[x-data^="deploymentStepLogs"]')).source.readyState === 1`,
+	)
+	// Pre-open Step 2 and finish its lazy fetch before releasing Step 1 so
+	// second-only is guaranteed to arrive via SSE in verifyStreamingLogTimestamp.
+	browser.evaluate(
+		t,
+		`document.querySelector('[data-step-index="1"]').open = true; true`,
+	)
+	browser.wait(
+		t,
+		`Alpine.$data(document.querySelector('[x-data^="deploymentStepLogs"]')).panels[1].loaded === true`,
 	)
 	f.resumeLogStep(t, deployment.ID, "first step")
 	browser.wait(
@@ -114,7 +132,7 @@ func TestDeploymentStepLogsBrowserE2E(t *testing.T) {
 	f.verifyStreamingLogTimestamp(t, browser, deployment)
 	browser.evaluate(
 		t,
-		`(() => { const summary = document.querySelector('[data-step-index="1"] summary'); summary.click(); summary.focus(); return true; })()`,
+		`(() => { const panel = document.querySelector('[data-step-index="1"]'); const summary = panel.querySelector('summary'); if (!panel.open) summary.click(); summary.focus(); return true; })()`,
 	)
 	browser.captureStepLogs(t, "keyboard-focused")
 	for _, kind := range []string{"keyDown", "keyUp"} {

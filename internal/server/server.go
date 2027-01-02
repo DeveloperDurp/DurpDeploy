@@ -507,6 +507,7 @@ func newRouter(
 			dpr.Post("/deployments/{id}/rollback", dh.RollbackDeployment)
 			dpr.Get("/deployments/{id}/verification", dh.GetVerification)
 
+			dpr.Get("/deployments/{id}/logs/page", lh.Page)
 			dpr.Get("/deployments/{id}/logs/stream", lh.StreamLogs)
 			dpr.Get("/deployments/{id}/logs.txt", lh.ExportLogs)
 		})

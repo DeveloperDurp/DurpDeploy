@@ -66,12 +66,39 @@ func assertBrowserLogHistory(
 	b := startPackageBrowser(t)
 	b.setStepLogSession(t, f.baseURL, f.session)
 	b.navigateBackTest(t, f.baseURL+path)
-	b.wait(t, `document.querySelectorAll('[data-log-id]').length === 500`)
+	limit := repository.LogPageLimit
+	rowSelector := `[data-log-id]`
+	if component == "deploymentStepLogs" {
+		rowSelector = `details[data-step-index="1"] [data-log-id]`
+		b.wait(t, `document.querySelector('details[data-step-index="1"]')`)
+		b.evaluate(
+			t,
+			`document.querySelector('details[data-step-index="1"]').open = true; true`,
+		)
+	}
+	b.wait(
+		t,
+		fmt.Sprintf(
+			`document.querySelectorAll(%q).length === %d`,
+			rowSelector,
+			limit,
+		),
+	)
 	// When: enough live output arrives to evict both initial and live rows.
 	seedLogPageRows(t, f, deploymentID)
-	last, err := f.h.repo.Queries.CreateDeploymentLog(t.Context(),
-		db.CreateDeploymentLogParams{DeploymentID: deploymentID,
-			Line: "latest-marker <img src=x onerror=alert(1)>"})
+	last, err := f.h.repo.Queries.CreateStepDeploymentLog(t.Context(),
+		db.CreateStepDeploymentLogParams{
+			DeploymentID: deploymentID,
+			StepIndex: sql.NullInt64{
+				Int64: 1,
+				Valid: component == "deploymentStepLogs",
+			},
+			StepName: sql.NullString{
+				String: "Noisy",
+				Valid:  component == "deploymentStepLogs",
+			},
+			Line: "latest-marker <img src=x onerror=alert(1)>",
+		})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,60 +107,100 @@ func assertBrowserLogHistory(
 		t,
 		fmt.Sprintf(`document.querySelector('[data-log-id="%d"]')`, last.ID),
 	)
-	// Then: only 500 distinct rows remain, and output stays plain text.
-	b.wait(
-		t,
-		`(() => { const rows = [...document.querySelectorAll('[data-log-id]')]; return rows.length === 500 && new Set(rows.map(row => row.dataset.logId)).size === 500 && !document.querySelector('img[src=x]'); })()`,
-	)
-	oldestID := last.ID - 499
+	// Then: only the default window of distinct rows remains, as plain text.
 	b.wait(t, fmt.Sprintf(
-		`[...document.querySelectorAll('[data-log-id]')].every(row => BigInt(row.dataset.logId) >= BigInt('%d') && BigInt(row.dataset.logId) <= BigInt('%d')) && new URL(document.querySelector('[data-older-logs]').href).searchParams.get('before') === '%d'`,
-		oldestID,
-		last.ID,
-		oldestID,
+		`(() => { const rows = [...document.querySelectorAll(%q)]; return rows.length === %d && new Set(rows.map(row => row.dataset.logId)).size === %d && !document.querySelector('img[src=x]'); })()`,
+		rowSelector,
+		limit,
+		limit,
 	))
+	oldestID := last.ID - (limit - 1)
 	if component == "deploymentStepLogs" {
+		b.wait(t, fmt.Sprintf(
+			`[...document.querySelectorAll(%q)].every(row => BigInt(row.dataset.logId) >= BigInt('%d') && BigInt(row.dataset.logId) <= BigInt('%d')) && Alpine.$data(document.querySelector('[x-data^="deploymentStepLogs"]')).panels[1].olderBefore === '%d'`,
+			rowSelector,
+			oldestID,
+			last.ID,
+			oldestID,
+		))
 		b.wait(
 			t,
 			`document.querySelector('[data-step-index="0"] .badge').textContent === 'Running'`,
 		)
-	}
-	b.captureStepLogs(t, component+"-bounded-live")
-	// Older navigation pauses the stream, and latest navigation resumes it.
-	b.evaluate(t, `document.querySelector('[data-older-logs]').click(); true`)
-	b.wait(
-		t,
-		`document.readyState === 'complete' && location.search.includes('before=') && document.body.textContent.includes('Live updates are paused')`,
-	)
-	b.wait(t, fmt.Sprintf(
-		`document.querySelector('[data-log-id="%d"]') && !document.querySelector('[data-log-id="%d"]')`,
-		oldestID-1,
-		oldestID,
-	))
-	if string(
+		b.logPreviewScreenshot(t, component+"-bounded-live")
+		// Per-step Older logs prepends earlier rows in place without reloading.
 		b.evaluate(
 			t,
-			fmt.Sprintf(
-				`document.querySelector('[x-data^="%s"]') === null || Alpine.$data(document.querySelector('[x-data^="%s"]')).source === null`,
-				component,
-				component,
-			),
-		),
-	) != "true" {
-		t.Fatal("historical page opened a live stream")
-	}
-	b.captureStepLogs(t, component+"-older")
-	b.evaluate(
-		t,
-		`([...document.querySelectorAll('a')].find(a => a.textContent.trim() === 'Latest logs')).click(); true`,
-	)
-	b.wait(
-		t,
-		fmt.Sprintf(
-			`document.readyState === 'complete' && location.search === '' && document.querySelector('[data-log-id="%d"]')`,
+			`document.querySelector('details[data-step-index="1"] [data-step-older-logs]').click(); true`,
+		)
+		b.wait(t, fmt.Sprintf(
+			`document.querySelector('[data-log-id="%d"]') && document.querySelector('[data-log-id="%d"]') && location.search === ''`,
+			oldestID-1,
+			oldestID,
+		))
+		// Subsequent live SSE rows (including during the render tick) must not
+		// be dropped or evict explicitly loaded older history.
+		afterOlder, err := f.h.repo.Queries.CreateStepDeploymentLog(t.Context(),
+			db.CreateStepDeploymentLogParams{
+				DeploymentID: deploymentID,
+				StepIndex:    sql.NullInt64{Int64: 1, Valid: true},
+				StepName:     sql.NullString{String: "Noisy", Valid: true},
+				Line:         "after-older-marker",
+			})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.h.runner.Broker().Broadcast(deploymentID, "wake")
+		b.wait(t, fmt.Sprintf(
+			`document.querySelector('[data-log-id="%d"]') && document.querySelector('[data-log-id="%d"]') && Alpine.$data(document.querySelector('[x-data^="deploymentStepLogs"]')).panels[1].pending.length === 0`,
+			afterOlder.ID,
+			oldestID-1,
+		))
+		b.logPreviewScreenshot(t, component+"-older")
+	} else {
+		b.wait(t, fmt.Sprintf(
+			`[...document.querySelectorAll('[data-log-id]')].every(row => BigInt(row.dataset.logId) >= BigInt('%d') && BigInt(row.dataset.logId) <= BigInt('%d')) && new URL(document.querySelector('[data-older-logs]').href).searchParams.get('before') === '%d'`,
+			oldestID,
 			last.ID,
-		),
-	)
+			oldestID,
+		))
+		b.captureStepLogs(t, component+"-bounded-live")
+		// Older navigation pauses the stream, and latest navigation resumes it.
+		b.evaluate(t, `document.querySelector('[data-older-logs]').click(); true`)
+		b.wait(
+			t,
+			`document.readyState === 'complete' && location.search.includes('before=') && document.body.textContent.includes('Live updates are paused')`,
+		)
+		b.wait(t, fmt.Sprintf(
+			`document.querySelector('[data-log-id="%d"]') && !document.querySelector('[data-log-id="%d"]')`,
+			oldestID-1,
+			oldestID,
+		))
+		if string(
+			b.evaluate(
+				t,
+				fmt.Sprintf(
+					`document.querySelector('[x-data^="%s"]') === null || Alpine.$data(document.querySelector('[x-data^="%s"]')).source === null`,
+					component,
+					component,
+				),
+			),
+		) != "true" {
+			t.Fatal("historical page opened a live stream")
+		}
+		b.captureStepLogs(t, component+"-older")
+		b.evaluate(
+			t,
+			`([...document.querySelectorAll('a')].find(a => a.textContent.trim() === 'Latest logs')).click(); true`,
+		)
+		b.wait(
+			t,
+			fmt.Sprintf(
+				`document.readyState === 'complete' && location.search === '' && document.querySelector('[data-log-id="%d"]')`,
+				last.ID,
+			),
+		)
+	}
 	if err := f.h.repo.Queries.UpdateDeploymentStatus(
 		t.Context(),
 		db.UpdateDeploymentStatusParams{

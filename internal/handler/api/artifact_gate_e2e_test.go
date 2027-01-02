@@ -217,7 +217,10 @@ func assertNormalGateOutput(
 	}
 	detail := f.web(t, "GET",
 		fmt.Sprintf("/deployments/%d", deployment.ID), nil, 200)
-	if !strings.Contains(detail, "generation-output-visible") ||
+	stepLogs := f.web(t, "GET",
+		fmt.Sprintf("/deployments/%d/logs/page?step_index=0", deployment.ID),
+		nil, 200)
+	if !strings.Contains(stepLogs, "generation-output-visible") ||
 		strings.Contains(detail, `aria-label="Step definitions"`) {
 		t.Fatal("deployment lost normal output or still shows definitions")
 	}

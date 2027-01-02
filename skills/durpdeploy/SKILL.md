@@ -1660,11 +1660,12 @@ Its `Valid` field is `true` when the runbook is deleted.
 Runbook definition and version endpoints return `404` after deletion.
 
 Use `GET /api/v1/deployments/$DID/logs/page` for bounded history.
+Pass `step_index=N` to filter to one step, or `step_index=-1` for unscoped deployment messages.
 Runbooks support `GET /api/v1/projects/$PID/runbook-executions/$XID/logs/page`.
 Cancel a runbook execution with `POST /api/v1/projects/$PID/runbook-executions/$XID/cancel`. It returns `cancelled` when canceled immediately or `cancellation_requested` while an agent stops it.
 Responses contain `items`, `next_before`, `last_id`, `limit`, `before`, `byte_limit`, and `line_byte_limit`.
-By default, each page contains at most 500 entries, ordered by increasing persisted ID.
-The default JSON response budget is 1 MiB, including its envelope.
+By default, each page contains at most 2000 entries, ordered by increasing persisted ID.
+The default JSON response budget is 4 MiB, including its envelope.
 The default display text budget is 16 KiB per field, including truncation markers.
 Operators can change these budgets at server startup.
 Read `limit`, `byte_limit`, and `line_byte_limit` from each page for the effective budgets.
@@ -1694,9 +1695,9 @@ Confirmed local cleanup does not confirm remote cleanup.
 Unconfirmed cleanup keeps retries blocked.
 
 Deployment and runbook pages use the captured row and byte budgets for history and live retention.
-Defaults are 500 displayed entries and 1 MiB of previews.
-Use **Older logs** to view earlier output with live updates paused.
-Use **Latest logs** to resume live updates.
+Defaults are 2000 displayed entries and 4 MiB of previews.
+On deployment detail pages, collapsed step panels lazy-load on expand and use per-step **Older logs** to prepend earlier rows in place.
+On runbook pages and direct `?before=` links, use **Older logs** to view earlier output with live updates paused and **Latest logs** to resume live updates.
 Use **Export all logs** to download complete history.
 Deployment step states remain available when their output leaves the displayed window.
 Older output pages show current step states.

@@ -75,7 +75,9 @@ func TestDeploymentStepPanelsBrowserE2E(t *testing.T) {
 		}
 		f.h.runner.Broker().Broadcast(d.ID, "wake")
 		b.wait(t, fmt.Sprintf(
-			`document.querySelector('[data-log-id="%d"]')`, last.ID))
+			`BigInt(Alpine.$data(document.querySelector('[x-data^="deploymentStepLogs"]')).lastID) >= BigInt('%d')`,
+			last.ID,
+		))
 	}
 	emit("waiting")
 	if string(b.evaluate(
@@ -134,8 +136,14 @@ func TestDeploymentStepPanelsBrowserE2E(t *testing.T) {
 		t.Fatal("completion changed a manual panel choice")
 	}
 	b.captureStepLogs(t, "manual-choices-failed")
-	b.evaluate(t,
-		`document.querySelector('[data-step-index="1"] summary').click(); true`)
+	b.evaluate(
+		t,
+		`document.querySelector('[data-step-index="1"] summary').click(); true`,
+	)
+	b.wait(
+		t,
+		`document.querySelector('[data-step-index="1"]')?.innerText.includes('live output failed')`,
+	)
 	if string(b.evaluate(t, `(() => {
  const panel = document.querySelector('[data-step-index="1"]');
  return panel.open && panel.innerText.includes('live output waiting') &&
@@ -183,11 +191,18 @@ func verifyInitialStepLogPanels(
  return panels.length === 2 && panels.every(panel => !panel.open) &&
  panels[0].querySelector('summary').textContent.includes('Open manually') &&
  panels[0].querySelector('.badge').textContent === %q &&
- panels[0].textContent.includes(%q) &&
  document.querySelector('[role="status"]').getBoundingClientRect().height > 0;
-})()`, label, output))) != "true" {
+})()`, label))) != "true" {
 		t.Fatal(
 			"initial panels expanded or hid their summary information",
 		)
 	}
+	b.evaluate(
+		t,
+		`document.querySelector('[data-step-index="0"]').open = true; true`,
+	)
+	b.wait(t, fmt.Sprintf(
+		`document.querySelector('[data-step-index="0"]')?.textContent.includes(%q)`,
+		output,
+	))
 }

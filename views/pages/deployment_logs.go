@@ -14,16 +14,19 @@ import (
 )
 
 type deploymentLogPanel struct {
-	Index int                  `json:"index"`
-	Name  string               `json:"name"`
-	Kind  string               `json:"kind"`
-	State string               `json:"state"`
-	Open  bool                 `json:"-"`
-	Live  []httpstream.StepLog `json:"live"`
-	Logs  []db.DeploymentLog   `json:"-"`
+	Index       int                  `json:"index"`
+	Name        string               `json:"name"`
+	Kind        string               `json:"kind"`
+	State       string               `json:"state"`
+	Open        bool                 `json:"-"`
+	OlderBefore string               `json:"olderBefore"`
+	Live        []httpstream.StepLog `json:"live"`
+	Logs        []db.DeploymentLog   `json:"-"`
 }
 
 type deploymentLogView struct {
+	DeploymentID           int64                `json:"deploymentID,string"`
+	LazySteps              bool                 `json:"lazySteps"`
 	Panels                 []deploymentLogPanel `json:"panels"`
 	LastID                 int64                `json:"lastID,string"`
 	Historical             bool                 `json:"historical"`
@@ -66,6 +69,7 @@ func deploymentLogPanelsWithSelection(
 ) deploymentLogView {
 	steps := parseReleaseSteps(release.StepsJson)
 	view := deploymentLogView{
+		DeploymentID:           deployment.ID,
 		Panels:                 make([]deploymentLogPanel, len(steps)+1),
 		Limit:                  repository.LogPageLimit,
 		ByteLimit:              repository.LogPageByteLimit,
@@ -80,19 +84,21 @@ func deploymentLogPanelsWithSelection(
 			state = "skipped"
 		}
 		view.Panels[index] = deploymentLogPanel{
-			Index: index,
-			Name:  step.Name,
-			Kind:  step.Kind,
-			State: state,
-			Live:  []httpstream.StepLog{},
+			Index:       index,
+			Name:        step.Name,
+			Kind:        step.Kind,
+			State:       state,
+			OlderBefore: "0",
+			Live:        []httpstream.StepLog{},
 		}
 	}
 	view.Panels[len(steps)] = deploymentLogPanel{
-		Index: -1,
-		Name:  "Deployment messages",
-		State: "unknown",
-		Open:  true,
-		Live:  []httpstream.StepLog{},
+		Index:       -1,
+		Name:        "Deployment messages",
+		State:       "unknown",
+		Open:        true,
+		OlderBefore: "0",
+		Live:        []httpstream.StepLog{},
 	}
 	ordered := append([]db.DeploymentLog(nil), logs...)
 	sort.Slice(

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"durpdeploy/internal/db"
+	"durpdeploy/internal/repository"
 )
 
 func (f *artifactE2E) assertBrowserLogBytes(
@@ -45,7 +46,7 @@ func (f *artifactE2E) assertBrowserLogBytes(
 		}
 		return last
 	}
-	seed(80)
+	seed(140)
 	b.navigateBackTest(t, f.baseURL+path)
 	selector := fmt.Sprintf(
 		`document.querySelector('[x-data^="%s"]')`,
@@ -55,19 +56,19 @@ func (f *artifactE2E) assertBrowserLogBytes(
 		t,
 		selector+` && window.Alpine && document.querySelector('[data-log-id]')`,
 	)
-	// When: live output exceeds the byte budget before reaching 500 entries.
-	last := seed(80)
+	// When: live output exceeds the byte budget before reaching the row limit.
+	last := seed(140)
 	f.h.runner.Broker().Broadcast(deploymentID, "wake")
 	b.wait(t, fmt.Sprintf(`document.querySelector('[data-log-id="%d"]')`, last))
 	b.wait(t, fmt.Sprintf(`(() => {
 		const state = Alpine.$data(%s);
 		const rows = [...document.querySelectorAll('[data-log-id]')];
 		return state.retainedBytes <= state.byteLimit && rows.length > 0 &&
-			rows.length < 500 && new Set(rows.map(row => row.dataset.logId)).size === rows.length &&
+			rows.length < %d && new Set(rows.map(row => row.dataset.logId)).size === rows.length &&
 			rows.every(row => !row.textContent.includes('complete-tail')) &&
 			new URL(document.querySelector('[data-older-logs]').href).searchParams.get('before') === state.retained[0].id &&
 			!document.querySelector('img[src=x]');
-	})()`, selector))
+	})()`, selector, repository.LogPageLimit))
 	// Then: displayed previews fit the budget at every supported viewport.
 	for _, width := range []int{375, 768, 1280} {
 		b.call(t, "Emulation.setDeviceMetricsOverride", map[string]any{
@@ -88,7 +89,7 @@ func (f *artifactE2E) assertBrowserLogBytes(
 		}))()`), &state); err != nil {
 			t.Fatal(err)
 		}
-		if state.Bytes > 1<<20 || state.Overflow {
+		if state.Bytes > repository.LogPageByteLimit || state.Overflow {
 			t.Fatalf(
 				"width=%d bytes=%d overflow=%t",
 				width,

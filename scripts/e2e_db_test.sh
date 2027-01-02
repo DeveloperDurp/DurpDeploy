@@ -1127,7 +1127,9 @@ assert "bash-e2e" in lines and "python-e2e=container-value" in lines, lines
 '
 INTERPRETER_DEPLOYMENT_PAGE=$(curl_body \
     "$BASE/deployments/$INTERPRETER_DEPLOYMENT_ID")
-grep -q 'python-e2e=container-value' <<<"$INTERPRETER_DEPLOYMENT_PAGE" && \
+INTERPRETER_DEPLOYMENT_LOG_PAGE=$(curl_body \
+    "$BASE/deployments/$INTERPRETER_DEPLOYMENT_ID/logs/page")
+grep -q 'python-e2e=container-value' <<<"$INTERPRETER_DEPLOYMENT_LOG_PAGE" && \
     ! grep -q 'aria-label="Step definitions"' <<<"$INTERPRETER_DEPLOYMENT_PAGE" || {
     echo "FAIL: deployment page lost interpreter logs or shows definitions"; exit 1;
 }
@@ -1199,11 +1201,13 @@ assert "powershell-e2e" not in lines, lines
 '
 INTERPRETER_REDEPLOY_PAGE=$(curl_body \
     "$BASE/deployments/$INTERPRETER_REDEPLOY_ID")
-grep -q 'python-e2e=container-value' <<<"$INTERPRETER_REDEPLOY_PAGE" && \
+INTERPRETER_REDEPLOY_LOG_PAGE=$(curl_body \
+    "$BASE/deployments/$INTERPRETER_REDEPLOY_ID/logs/page")
+grep -q 'python-e2e=container-value' <<<"$INTERPRETER_REDEPLOY_LOG_PAGE" && \
     ! grep -q 'aria-label="Step definitions"' <<<"$INTERPRETER_REDEPLOY_PAGE" || {
     echo "FAIL: redeployment page lost frozen Python logs or shows definitions"; exit 1;
 }
-if grep -q 'powershell-e2e' <<<"$INTERPRETER_REDEPLOY_PAGE"; then
+if grep -q 'powershell-e2e' <<<"$INTERPRETER_REDEPLOY_LOG_PAGE"; then
     echo "FAIL: redeployment page displayed refreshed PowerShell output"; exit 1
 fi
 echo "  Interpreter validation and immutable redeploy snapshot: OK"

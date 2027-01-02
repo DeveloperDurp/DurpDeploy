@@ -36,6 +36,10 @@ printf '%s' '{"format_version":"1.2","resource_changes":[{"address":"example.add
 	deployment := verificationDeploy(t, f, release)
 	address := fmt.Sprintf("%s/deployments/%d", f.baseURL, deployment.ID)
 	b.openStepLogPage(t, address)
+	b.evaluate(
+		t,
+		`document.querySelector('[data-step-index="0"]').open = true; true`,
+	)
 	b.wait(
 		t,
 		`Alpine.$data(document.querySelector('[x-data^="deploymentStepLogs"]')).source?.readyState === 1 &&
@@ -69,6 +73,10 @@ printf '%s' '{"format_version":"1.2","resource_changes":[{"address":"example.add
 		t.Fatal("public log API lost the original terminal colors")
 	}
 	b.navigateBackTest(t, address)
+	b.evaluate(
+		t,
+		`document.querySelector('[data-step-index="0"]').open = true; true`,
+	)
 	b.wait(t, colors)
 	var review artifact.TerraformReviewResponse
 	decodeStepLogTest(

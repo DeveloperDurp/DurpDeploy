@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	LogPageByteLimit     = 1 << 20
+	LogPageByteLimit     = 4 << 20
 	LogLineByteLimit     = 16 << 10
 	LogPreviewBatchLimit = 64
 	logPreviewSuffix     = " … [truncated; export all logs for complete output]"

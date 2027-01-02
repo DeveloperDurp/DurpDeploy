@@ -247,6 +247,10 @@ func TestDeploymentStepRetryBrowserE2E(t *testing.T) {
 		if (d) d.open = true;
 		return true;
 	})()`)
+	browser.wait(
+		t,
+		`document.querySelector('details[data-step-index="2"]')?.innerText.includes('STEP_C_SUCCEEDED_RETRY')`,
+	)
 
 	// Verify child deployment UI shows parent lineage and Skipped (outside retry) on steps 1 & 2.
 	var childCheck struct {
@@ -308,6 +312,10 @@ func TestDeploymentStepRetryBrowserE2E(t *testing.T) {
 		if (d) d.open = true;
 		return true;
 	})()`)
+	browser.wait(
+		t,
+		`document.querySelector('details[data-step-index="2"]')?.innerText.includes('STEP_C_FAILED_FIRST')`,
+	)
 	var sourceCheck struct {
 		History    string `json:"history"`
 		HasFailLog bool   `json:"hasFailLog"`
@@ -448,6 +456,10 @@ func TestDeploymentStepRetryContinueBrowserE2E(t *testing.T) {
 		document.querySelectorAll('details[data-step-index]').forEach(d => d.open = true);
 		return true;
 	})()`)
+	browser.wait(
+		t,
+		`document.body.textContent.includes('STEP1_RAN') && document.body.textContent.includes('STEP4_RAN')`,
+	)
 	var check struct {
 		Banner string `json:"banner"`
 		Body   string `json:"body"`

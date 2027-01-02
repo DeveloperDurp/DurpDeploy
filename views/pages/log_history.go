@@ -9,6 +9,17 @@ import (
 
 type logHistoryKey struct{}
 type stepSelectionKey struct{}
+type lazyStepLogsKey struct{}
+
+// WithLazyStepLogs enables per-step on-demand loading on deployment detail.
+func WithLazyStepLogs(ctx context.Context) context.Context {
+	return context.WithValue(ctx, lazyStepLogsKey{}, true)
+}
+
+func lazyStepLogs(ctx context.Context) bool {
+	enabled, _ := ctx.Value(lazyStepLogsKey{}).(bool)
+	return enabled
+}
 
 type logHistory struct {
 	Page            repository.LogPage
@@ -92,6 +103,8 @@ func deploymentPageLogView(
 		}
 		panel.Logs = rows
 	}
+	view.DeploymentID = deployment.ID
+	view.LazySteps = lazyStepLogs(ctx) && history.Page.Before == 0
 	view.LastID = history.Page.LastID
 	view.Historical = history.Page.Before != 0
 	view.OlderBefore = history.Page.NextBefore

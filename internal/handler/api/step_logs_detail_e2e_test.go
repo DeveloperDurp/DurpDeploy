@@ -57,10 +57,20 @@ func TestDeploymentStepLogsAPIWebE2E(t *testing.T) {
 		nil,
 		200,
 	)
-	for _, marker := range []string{`data-step-index="0"`, `data-step-index="1"`, "Step logs", "Succeeded", "first-only"} {
+	for _, marker := range []string{`data-step-index="0"`, `data-step-index="1"`, "Step logs", "Succeeded"} {
 		if !strings.Contains(page, marker) {
 			t.Fatalf("web log panel omitted %s", marker)
 		}
+	}
+	stepLogs := f.web(
+		t,
+		"GET",
+		fmt.Sprintf("/deployments/%d/logs/page?step_index=0", deployment.ID),
+		nil,
+		200,
+	)
+	if !strings.Contains(stepLogs, "first-only") {
+		t.Fatal("web step log page omitted first-only")
 	}
 	// Then: logs remain on the page and definitions remain in the API snapshot.
 	if strings.Contains(page, `aria-label="Step definitions"`) {

@@ -61,7 +61,8 @@ func artifactGateCaptureFailure(t *testing.T, script string) string {
 	path := fmt.Sprintf("/api/v1/deployments/%d", deployment.ID)
 	logs := string(f.api(t, "GET", path+"/logs.txt", nil, 200))
 	page := f.web(t, "GET",
-		fmt.Sprintf("/deployments/%d", deployment.ID), nil, 200)
+		fmt.Sprintf("/deployments/%d/logs/page?step_index=0", deployment.ID),
+		nil, 200)
 	for surface, output := range map[string]string{"API": logs, "web": page} {
 		if !strings.Contains(output, "Artifact approval failed:") ||
 			strings.Contains(output, "apply-must-not-run") ||

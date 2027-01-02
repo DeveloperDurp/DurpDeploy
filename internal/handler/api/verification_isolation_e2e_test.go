@@ -61,9 +61,10 @@ echo verification-isolated`
 	path := fmt.Sprintf("/deployments/%d", deployment.ID)
 	logs := string(f.api(t, "GET", "/api/v1"+path+"/logs", nil, 200))
 	page := html.UnescapeString(f.web(t, "GET", path, nil, 200))
+	stepLogs := f.web(t, "GET", path+"/logs/page", nil, 200)
 	encoded := base64.StdEncoding.EncodeToString([]byte(target))
 	for source, output := range map[string]string{
-		"API logs": logs, "deployment page": page,
+		"API logs": logs, "deployment page": page + "\n" + stepLogs,
 	} {
 		// Report each condition without printing potentially private output.
 		if strings.Contains(output, encoded) {

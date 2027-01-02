@@ -24,8 +24,9 @@ func TestDeploymentLogOrderingContractAPIE2E(t *testing.T) {
 	)
 	require.NoError(t, err)
 	d := seedDeployment(t, f.h.repo, release.ID, f.environment.ID, "failed")
+	limit := int(repository.LogPageLimit)
 	var ids []int64
-	for i := range 510 {
+	for i := range limit + 10 {
 		row, err := f.h.repo.Queries.CreateRemoteDeploymentLog(t.Context(),
 			db.CreateRemoteDeploymentLogParams{DeploymentID: d.ID,
 				Line: fmt.Sprintf("contract-%d", i), CreatedAt: 100})
@@ -62,7 +63,7 @@ func TestDeploymentLogOrderingContractAPIE2E(t *testing.T) {
 		f.api(t, "GET", path+"/page?limit=100", nil, 200),
 		&page,
 	)
-	require.Len(t, page.Items, 500)
+	require.Len(t, page.Items, limit)
 	require.Equal(t, ids[10], page.NextBefore)
 	for i, row := range page.Items {
 		require.Equal(t, ids[i+10], row.ID)

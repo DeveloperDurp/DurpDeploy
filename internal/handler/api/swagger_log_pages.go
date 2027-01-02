@@ -12,11 +12,11 @@ type swaggerLogPage struct {
 	NextBefore int64 `json:"next_before"`
 	// Highest returned ID. Use this as the live stream's after cursor.
 	LastID int64 `json:"last_id"`
-	// Configured maximum number of returned rows. Default: 500.
+	// Configured maximum number of returned rows. Default: 2000.
 	Limit int64 `json:"limit"`
 	// Requested exclusive upper ID. Zero selects the latest page.
 	Before int64 `json:"before"`
-	// Configured JSON response budget, including the envelope. Default: 1048576 bytes.
+	// Configured JSON response budget, including the envelope. Default: 4194304 bytes.
 	ByteLimit int `json:"byte_limit"`
 	// Configured UTF-8 bytes per displayed field, including markers. Default: 16384.
 	LineByteLimit int `json:"line_byte_limit"`
@@ -49,6 +49,10 @@ type swaggerDeploymentLogPageParams struct {
 	// in: query
 	// minimum: 1
 	Before int64 `json:"before"`
+	// Filter to one step index, or -1 for deployment messages.
+	// in: query
+	// minimum: -1
+	StepIndex *int64 `json:"step_index"`
 }
 
 // swagger:parameters pageRunbookLogs exportRunbookLogs

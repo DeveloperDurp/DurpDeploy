@@ -36,7 +36,7 @@ func (s *stagingE2E) assertExecutionLocationWeb(
 		t.Fatal(err)
 	}
 	request, err := http.NewRequestWithContext(t.Context(), "GET",
-		fmt.Sprintf("%s/deployments/%d", s.app.URL, id), nil)
+		fmt.Sprintf("%s/deployments/%d/logs/page", s.app.URL, id), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -386,7 +386,7 @@ templ RunbookExecutionPage(project db.Project, book db.Runbook, execution db.Get
 				<h2 class="text-xl font-bold mb-3">Live logs</h2>
 				@LogFollowControl()
 				@LogHistoryNavigation(currentPath, currentPath + "/logs.txt")
-				<div class="bg-base-300 p-4 rounded overflow-x-auto font-mono text-sm space-y-1">
+				<div class="deployment-log-box p-4 rounded overflow-x-auto font-mono text-sm space-y-1">
 					for _, log := range logs {
 						<div class="whitespace-pre-wrap" data-log-id={ strconv.FormatInt(log.ID, 10) } data-log-kind={ logStepKind(steps, log) }>
 							if logStepKind(steps, log) == "ansible" {
