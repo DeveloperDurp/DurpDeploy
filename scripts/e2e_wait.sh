@@ -32,6 +32,7 @@ PY
     E2E_PORT_RESERVATION_PID=$!
     for _ in {1..120}; do
         if [[ -s $file ]]; then
+            # shellcheck disable=SC2034 # Read by sourced E2E callers.
             E2E_RESERVED_PORT=$(cat "$file")
             return 0
         fi
@@ -82,7 +83,7 @@ PY
 }
 
 check_timeout_deployment() {
-  local id=$1 started=$SECONDS elapsed status= logs remaining
+  local id=$1 started=$SECONDS elapsed status='' logs remaining
   local terminal="data-deployment-status=\"($TERMINAL_STATUS_PATTERN|cleanup_unconfirmed)\""
   while (( (remaining = 25 - (SECONDS - started)) > 0 )); do
     status=$(curl_body --fail --show-error --max-time "$((remaining < 5 ? remaining : 5))" "$BASE/deployments/$id/status")
@@ -99,6 +100,7 @@ check_timeout_deployment() {
     exit 1
   fi
   if [[ $logs == *'[TimeoutStep] timeout-fixture-started'* ]]; then
+    # shellcheck disable=SC2034 # Read by sourced E2E callers.
     TIMEOUT_SCRIPT_STARTED=true
   fi
   printf '  Per-step timeout confirmed: OK (deployment #%s failed in %ss)\n' "$id" "$elapsed"

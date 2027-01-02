@@ -2,15 +2,17 @@
 set -euo pipefail
 
 version=${1:-2.11.3}
-root=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+root=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 target="${GOLANGCI_LINT_TOOL_DIR:-$root/bin/lint}/golangci-lint"
-if [[ -x "$target" ]] && "$target" --version | grep -Fq "version $version "; then
+if [[ -x "$target" ]] && target_version=$("$target" --version) &&
+  grep -Fq "version $version " <<<"$target_version"; then
   exit 0
 fi
 
 prebuilt=/opt/ci-tools/lint
 if [[ "$target" != "$prebuilt/golangci-lint" && -x "$prebuilt/golangci-lint" ]] &&
-  "$prebuilt/golangci-lint" --version | grep -Fq "version $version "; then
+  prebuilt_version=$("$prebuilt/golangci-lint" --version) &&
+  grep -Fq "version $version " <<<"$prebuilt_version"; then
   mkdir -p "$(dirname -- "$target")"
   cp "$prebuilt/LICENSE" "$(dirname -- "$target")/LICENSE"
   install -m 755 "$prebuilt/golangci-lint" "$target"

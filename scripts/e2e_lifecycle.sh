@@ -3,6 +3,7 @@
 CLIENT_ONLY=${DURPDEPLOY_E2E_CLIENT_ONLY:-0}
 PORT=${DURPDEPLOY_E2E_PORT:-0}
 TMP=$(mktemp -d)
+# shellcheck disable=SC2034 # Used by sourced E2E scripts.
 COOKIES="$TMP/admin-cookies"
 SERVER_PID=""
 
@@ -73,7 +74,7 @@ else
     namespace=${namespace//[^a-zA-Z0-9_-]/_}
     export DURPDEPLOY_CONTAINER_NAMESPACE=${DURPDEPLOY_CONTAINER_NAMESPACE:-$namespace}
     export AUTH_MFA_ARTIFACT_DIR=${AUTH_MFA_ARTIFACT_DIR:-"$ROOT_DIR/artifacts/auth-mfa/$DURPDEPLOY_CONTAINER_NAMESPACE"}
-    cd "$ROOT_DIR"
+    cd "$ROOT_DIR" || exit 1
 
     DB_DSN="$TMP/durpdeploy.db"
 

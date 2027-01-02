@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Sourced by dev-server; keep the key out of command output.
+# shellcheck source=/dev/null
 if [[ -f "$DURPDEPLOY_ENV_FILE" ]]; then . "$DURPDEPLOY_ENV_FILE"; fi
 if [[ -z "${DURPDEPLOY_SECRET_KEY:-}" && ! -f /etc/durpdeploy/key ]]; then
 	dev_key_file="$(dirname "$DURPDEPLOY_ENV_FILE")/.local/dev-secret-key"

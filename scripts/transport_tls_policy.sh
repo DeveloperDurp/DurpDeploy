@@ -2,7 +2,7 @@
 # Raw scanner strings remain private. Emit only fixed policy check names.
 set -euo pipefail
 [[ $# == 1 && -s $1 ]] || { echo 'TLS report missing' >&2; exit 2; }
-root=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+root=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 if ! jq -se --slurpfile policy "$root/.security/transport-policy.json" '
     def one($rows; $id): [$rows[] | select(.id==$id)] |
         if length==1 then .[0] else {} end;

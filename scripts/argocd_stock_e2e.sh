@@ -116,8 +116,8 @@ nodes:
 EOF
 
 phase_started=$SECONDS
-if ! "$runtime" image inspect --format '{{json .RepoDigests}}' "${node%@*}" 2>/dev/null | \
-  grep -Fq -- "@${node##*@}"; then
+node_digests=$("$runtime" image inspect --format '{{json .RepoDigests}}' "${node%@*}" 2>/dev/null) || node_digests=''
+if ! grep -Fq -- "@${node##*@}" <<<"$node_digests"; then
   "$runtime" pull "$node"
 fi
 cluster=dd-stock-$(basename "$work" | tr '[:upper:].' '[:lower:]-')

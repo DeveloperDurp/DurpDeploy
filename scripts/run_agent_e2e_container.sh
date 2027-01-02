@@ -19,7 +19,7 @@ trap 'exit 143' INT TERM
 
 network=(--network slirp4netns:allow_host_loopback=true)
 if ! command -v slirp4netns >/dev/null 2>&1; then
-	network=(--network pasta:--map-host-loopback,169.254.1.2)
+	network=(--network 'pasta:--map-host-loopback,169.254.1.2')
 fi
 
 # Sandboxed filesystems can deny container read access to host bind mounts

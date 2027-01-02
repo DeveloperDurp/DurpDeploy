@@ -6,12 +6,12 @@ run_live_browser_tests() (
     local selected=$1
     local -a command
     if [[ -n ${DURPDEPLOY_E2E_BROWSER_BINARY:-} ]]; then
-        cd "$SCRIPT_DIR/../internal/handler/api"
+        cd "$SCRIPT_DIR/../internal/handler/api" || return 1
         command=(bash "$SCRIPT_DIR/go_test.sh" --binary "$DURPDEPLOY_E2E_BROWSER_BINARY"
             -test.paniconexit0 -test.count=1 -test.timeout=5m -test.v -test.run "$selected")
     else
-        cd "$SCRIPT_DIR/.."
-        command=(bash "$SCRIPT_DIR/go_test.sh" -tags=e2e,packagebrowser -count=1
+        cd "$SCRIPT_DIR/.." || return 1
+        command=(bash "$SCRIPT_DIR/go_test.sh" '-tags=e2e,packagebrowser' -count=1
             -timeout=5m -v -run "$selected" ./internal/handler/api)
     fi
     if [[ ${GITLAB_CI:-} == true && -z ${DURPDEPLOY_TEST_BROWSER_ENDPOINT:-} ]]; then
@@ -172,7 +172,7 @@ QUEUE_OTHER_ID=$(echo "$QUEUE_OTHER" | python3 -c 'import json,sys; d=json.load(
 wait_running_deployment "$QUEUE_OTHER_ID" succeeded
 QUEUE_OTHER_ENV=$(api_post "{\"release_id\":$QUEUE_RELEASE_ID,\"environment_id\":$TEST_ENV_ID}" "$BASE/api/v1/projects/$API_PROJECT_ID/deployments")
 QUEUE_OTHER_ENV_ID=$(echo "$QUEUE_OTHER_ENV" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["status"]!="queued"; print(d["id"])')
-for i in {1..100}; do
+for _ in {1..100}; do
     QUEUE_OTHER_STATUS=$(api_get "$BASE/api/v1/deployments/$QUEUE_OTHER_ENV_ID/status" | python3 -c 'import json,sys; print(json.load(sys.stdin)["status"])')
     [[ "$QUEUE_OTHER_STATUS" == running ]] && break
     sleep 0.1

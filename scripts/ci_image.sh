@@ -17,7 +17,8 @@ if [[ ${CI_PIPELINE_SOURCE:-} == merge_request_event && -f .cache/go-native-buil
 fi
 if [[ ${CI_PIPELINE_SOURCE:-} == merge_request_event ]] &&
     cmp -s go.mod /opt/go-tools/go.mod && cmp -s go.sum /opt/go-tools/go.sum &&
-    go version -m /usr/local/bin/templ | grep -q 'CGO_ENABLED=0$'; then
+    templ_info=$(go version -m /usr/local/bin/templ) &&
+    grep -q 'CGO_ENABLED=0$' <<<"$templ_info"; then
   install -D /usr/local/bin/templ "$private/ci-tools/templ"
   contexts+=(--build-context "ci-tools=$private/ci-tools")
 fi

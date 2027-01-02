@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 set -euo pipefail
 
 : "${HEALTH_URL:?Set HEALTH_URL}"

@@ -6,6 +6,7 @@ destination=${2:?}
 [[ "${CI_COMMIT_SHA:?}" =~ ^[0-9a-f]{40}$ ]]
 target=$(git rev-parse "${CI_COMMIT_SHA:?}^{commit}")
 tree=$(git rev-parse "$target^{tree}")
+# shellcheck disable=SC2043 # Intentional loop structure for release arch list.
 for arch in amd64; do
 	source="$source_directory/built-image-$arch"
 	jq -e --arg commit "$target" --arg tree "$tree" --arg arch "$arch" \

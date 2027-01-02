@@ -15,8 +15,9 @@ readonly DEPLOYMENT_ID_PATTERN='/deployments/\K[0-9]+'
 readonly RELEASE_HREF_PREFIX='href="/projects/'
 readonly RELEASE_HREF_SUFFIX='/releases/\K[0-9]+'
 
-SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-ROOT_DIR=$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)
+SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck disable=SC2034 # Used by sourced E2E scripts.
+ROOT_DIR=$(CDPATH='' cd -- "$SCRIPT_DIR/.." && pwd)
 source "$SCRIPT_DIR/e2e_wait.sh"
 source "$SCRIPT_DIR/e2e_lifecycle.sh"
 
@@ -159,7 +160,7 @@ check_workload_isolation() {
     local environment=$1
     local ISOLATION_PROJECT ISOLATION_PROJECT_ID ISOLATION_STEP
     local ISOLATION_RELEASE ISOLATION_RELEASE_ID ISOLATION_DEP
-    local ISOLATION_DEP_ID ISOLATION_STATUS i
+    local ISOLATION_DEP_ID ISOLATION_STATUS
     ISOLATION_PROJECT=$(api_post '{"name":"container-isolation"}' "$BASE/api/v1/projects")
     ISOLATION_PROJECT_ID=$(echo "$ISOLATION_PROJECT" | python3 -c "$JSON_ID_FILTER")
     ISOLATION_STEP=$(api_post "{\"name\":\"isolation\",\"script_body\":\"test ! -e /data/durpdeploy.db && test ! -e /run/podman/podman.sock && test ! -e /run/user || exit 1; if (echo hi > /dev/tcp/127.0.0.1/$CONTROL_PLANE_PORT) 2>/dev/null; then exit 1; fi; echo isolated\",\"container_image\":\"$BASH_IMAGE\"}" \
@@ -170,14 +171,15 @@ check_workload_isolation() {
     ISOLATION_DEP=$(api_post "{\"release_id\":$ISOLATION_RELEASE_ID,\"environment_id\":$environment}" \
         "$BASE/api/v1/projects/$ISOLATION_PROJECT_ID/deployments")
     ISOLATION_DEP_ID=$(echo "$ISOLATION_DEP" | python3 -c "$JSON_ID_FILTER")
-    for i in {1..200}; do
+    for _ in {1..200}; do
         ISOLATION_STATUS=$(api_get "$BASE/api/v1/deployments/$ISOLATION_DEP_ID/status" \
             | python3 -c "$JSON_STATUS_FILTER")
         [[ "$ISOLATION_STATUS" =~ ^($TERMINAL_STATUS_PATTERN)$ ]] && break
         sleep 0.1
     done
     [[ "$ISOLATION_STATUS" == "$SUCCEEDED_STATUS" ]] || { echo "FAIL: step isolation status=$ISOLATION_STATUS"; return 1; }
-    api_get "$BASE/api/v1/deployments/$ISOLATION_DEP_ID/logs" | grep -q isolated \
+    ISOLATION_LOGS=$(api_get "$BASE/api/v1/deployments/$ISOLATION_DEP_ID/logs")
+    grep -q isolated <<<"$ISOLATION_LOGS" \
         || { echo "FAIL: isolation probe did not execute"; return 1; }
     echo "  Step cannot reach service state, engine socket, or control plane: OK"
 }
@@ -236,16 +238,16 @@ DEP_ID=$(echo "$DEP_URL" | grep -oP "$DEPLOYMENT_ID_PATTERN")
 [[ -n "$DEP_ID" ]] || { echo "FAIL: create deployment did not redirect"; exit 1; }
 echo "Deployment ID: $DEP_ID"
 
-for i in {1..100}; do
+for _ in {1..100}; do
   DEP_STATUS=$(curl_body "$BASE/deployments/$DEP_ID/status")
-  echo "$DEP_STATUS" | grep -qE "$TERMINAL_STATUS_PATTERN" && break
+  grep -qE "$TERMINAL_STATUS_PATTERN" <<<"$DEP_STATUS" && break
   sleep 0.2
 done
-echo "$DEP_STATUS" | grep -q "$SUCCEEDED_STATUS" || {
+grep -q "$SUCCEEDED_STATUS" <<<"$DEP_STATUS" || {
     echo "FAIL: default-variable deployment did not succeed"; exit 1;
 }
-curl_body "$BASE/deployments/$DEP_ID/logs.txt" | \
-    grep -q 'default-variable=hello' || {
+DEFAULT_VAR_LOGS=$(curl_body "$BASE/deployments/$DEP_ID/logs.txt")
+grep -q 'default-variable=hello' <<<"$DEFAULT_VAR_LOGS" || {
         echo "FAIL: empty variable restriction did not pass VAR1"; exit 1;
     }
 echo "  Empty variable restriction passes all project variables: OK"
@@ -266,21 +268,21 @@ echo "Note Deployment ID: $NOTE_DEP"
 
 # The new deployment's detail page must contain the note text.
 NOTE_PAGE=$(curl_body "$BASE/deployments/$NOTE_DEP")
-echo "$NOTE_PAGE" | grep -q "smoke-test-audit" || { echo "FAIL: note text missing from deployment detail"; exit 1; }
+grep -q "smoke-test-audit" <<<"$NOTE_PAGE" || { echo "FAIL: note text missing from deployment detail"; exit 1; }
 echo "  Note appears on deployment detail: OK"
 
 # The first deployment (F3.1) has no note — prove notes are per-deployment.
 FIRST_PAGE=$(curl_body "$BASE/deployments/$DEP_ID")
-echo "$FIRST_PAGE" | grep -q "smoke-test-audit" && { echo "FAIL: first deployment should not have note text"; exit 1; } || true
+grep -q "smoke-test-audit" <<<"$FIRST_PAGE" && { echo "FAIL: first deployment should not have note text"; exit 1; } || true
 echo "  First deployment lacks note: OK"
 
 # Finish the note deployment before reusing this environment's queue.
-for i in {1..100}; do
+for _ in {1..100}; do
   NOTE_STATUS=$(curl_body "$BASE/deployments/$NOTE_DEP/status")
-  echo "$NOTE_STATUS" | grep -qE "$TERMINAL_STATUS_PATTERN" && break
+  grep -qE "$TERMINAL_STATUS_PATTERN" <<<"$NOTE_STATUS" && break
   sleep 0.2
 done
-echo "$NOTE_STATUS" | grep -q "$SUCCEEDED_STATUS" || {
+grep -q "$SUCCEEDED_STATUS" <<<"$NOTE_STATUS" || {
   curl_body "$BASE/deployments/$NOTE_DEP/logs.txt" >&2
   echo "FAIL: note deployment did not succeed before cancellation test"; exit 1;
 }
@@ -306,24 +308,24 @@ CANCEL_DEP=$(echo "$CANCEL_URL" | grep -oP "$DEPLOYMENT_ID_PATTERN")
 [[ -n "$CANCEL_DEP" ]] || { echo "FAIL: cancel deployment did not redirect"; exit 1; }
 echo "Cancel Deployment ID: $CANCEL_DEP"
 
-for i in {1..50}; do
+for _ in {1..50}; do
   if curl_body "$BASE/deployments/$CANCEL_DEP/status" | grep "$RUNNING_STATUS" >/dev/null; then break; fi
   sleep 0.1
 done
 CANCEL_STATUS=$(curl_body "$BASE/deployments/$CANCEL_DEP/status")
 CANCEL_STATE=$(echo "$CANCEL_STATUS" | grep -oP 'badge [^"]+">\K[a-z_]+' | sed -n '1p')
-echo "$CANCEL_STATUS" | grep -q "$RUNNING_STATUS" || {
+grep -q "$RUNNING_STATUS" <<<"$CANCEL_STATUS" || {
 	curl_body "$BASE/deployments/$CANCEL_DEP/logs.txt" >&2
   echo "FAIL: cancel deployment did not reach running (state=${CANCEL_STATE:-unknown})"; exit 1;
 }
 CODE=$(curl_silent -X POST -d "csrf_token=$CSRF" "$BASE/deployments/$CANCEL_DEP/cancel")
 [[ "$CODE" == "303" ]] || { echo "FAIL: cancel got $CODE"; exit 1; }
-for i in {1..200}; do
+for _ in {1..200}; do
   CANCEL_STATUS=$(curl_body "$BASE/deployments/$CANCEL_DEP/status")
-  echo "$CANCEL_STATUS" | grep -q "$CANCELLED_STATUS" && break
+  grep -q "$CANCELLED_STATUS" <<<"$CANCEL_STATUS" && break
   sleep 0.1
 done
-echo "$CANCEL_STATUS" | grep -q "$CANCELLED_STATUS" || { echo "FAIL: web cancellation did not finish"; exit 1; }
+grep -q "$CANCELLED_STATUS" <<<"$CANCEL_STATUS" || { echo "FAIL: web cancellation did not finish"; exit 1; }
 
 echo "=== F3.2b: Per-Step Timeout ==="
 remove_test_step LongStep
@@ -366,7 +368,7 @@ check_timeout_deployment "$NEW_DEP"
 
 # The new deployment's note should record the lineage.
 RERUN_PAGE=$(curl_body "$BASE/deployments/$NEW_DEP")
-echo "$RERUN_PAGE" | grep -q "Re-run of #$TIMEOUT_DEP" || { echo "FAIL: re-run note missing lineage text"; exit 1; }
+grep -q "Re-run of #$TIMEOUT_DEP" <<<"$RERUN_PAGE" || { echo "FAIL: re-run note missing lineage text"; exit 1; }
 echo "  Re-run note records lineage: OK"
 
 echo "=== F3.2d: Step Retry on Failure ==="
@@ -387,16 +389,16 @@ RETRY_DEP=$(echo "$RETRY_URL" | grep -oP "$DEPLOYMENT_ID_PATTERN")
 [[ -n "$RETRY_DEP" ]] || { echo "FAIL: retry deployment did not redirect"; exit 1; }
 echo "Retry Deployment ID: $RETRY_DEP"
 
-for i in {1..100}; do
+for _ in {1..100}; do
   RETRY_STATUS=$(curl_body "$BASE/deployments/$RETRY_DEP/status")
-  if echo "$RETRY_STATUS" | grep -qE "$TERMINAL_STATUS_PATTERN"; then break; fi
+  if grep -qE "$TERMINAL_STATUS_PATTERN" <<<"$RETRY_STATUS"; then break; fi
   sleep 0.2
 done
-echo "$RETRY_STATUS" | grep -q 'failed' || { echo "FAIL: retry deploy did not fail, got status: $RETRY_STATUS"; exit 1; }
+grep -q 'failed' <<<"$RETRY_STATUS" || { echo "FAIL: retry deploy did not fail, got status: $RETRY_STATUS"; exit 1; }
 
 LOG_LINES=$(curl_body "$BASE/deployments/$RETRY_DEP/logs.txt")
-echo "$LOG_LINES" | grep -q "attempt 1" || { echo "FAIL: retry log missing attempt 1"; exit 1; }
-echo "$LOG_LINES" | grep -q "retrying" || { echo "FAIL: retry log missing retrying"; exit 1; }
+grep -q "attempt 1" <<<"$LOG_LINES" || { echo "FAIL: retry log missing attempt 1"; exit 1; }
+grep -q "retrying" <<<"$LOG_LINES" || { echo "FAIL: retry log missing retrying"; exit 1; }
 echo "  Step retry loop ran: OK"
 
 echo "=== F3.3: Validation Path ==="
@@ -543,12 +545,12 @@ CODE=$(curl -s -b "$COOKIES" -D "$TMP/lc-dev-headers" -o /dev/null -w "$CURL_STA
 LC_DEV_URL=$(read_redirect "$TMP/lc-dev-headers")
 LC_DEV_DEP=$(echo "$LC_DEV_URL" | grep -oP "$DEPLOYMENT_ID_PATTERN")
 [[ -n "$LC_DEV_DEP" ]] || { echo "FAIL: deploy v1 to dev did not redirect"; exit 1; }
-for i in {1..200}; do
+for _ in {1..200}; do
   LC_DEV_STATUS=$(curl_body "$BASE/deployments/$LC_DEV_DEP/status")
-  echo "$LC_DEV_STATUS" | grep -qE "$TERMINAL_STATUS_PATTERN" && break
+  grep -qE "$TERMINAL_STATUS_PATTERN" <<<"$LC_DEV_STATUS" && break
   sleep 0.1
 done
-echo "$LC_DEV_STATUS" | grep -q "$SUCCEEDED_STATUS" || { echo "FAIL: lifecycle dev deployment did not succeed"; exit 1; }
+grep -q "$SUCCEEDED_STATUS" <<<"$LC_DEV_STATUS" || { echo "FAIL: lifecycle dev deployment did not succeed"; exit 1; }
 
 # Now deploy v1 to Prod directly (skipping Test) -> 422
 CODE=$(curl_silent -X POST -d "release_id=$LC_REL_ID&environment_id=$LC_PROD_ID&csrf_token=$CSRF" "$BASE/projects/$LC_PROJECT_ID/deploy")
@@ -560,12 +562,12 @@ CODE=$(curl -s -b "$COOKIES" -D "$TMP/lc-test-headers" -o /dev/null -w "$CURL_ST
 LC_TEST_URL=$(read_redirect "$TMP/lc-test-headers")
 LC_TEST_DEP=$(echo "$LC_TEST_URL" | grep -oP "$DEPLOYMENT_ID_PATTERN")
 [[ -n "$LC_TEST_DEP" ]] || { echo "FAIL: deploy v1 to test did not redirect"; exit 1; }
-for i in {1..200}; do
+for _ in {1..200}; do
   LC_TEST_STATUS=$(curl_body "$BASE/deployments/$LC_TEST_DEP/status")
-  echo "$LC_TEST_STATUS" | grep -qE "$TERMINAL_STATUS_PATTERN" && break
+  grep -qE "$TERMINAL_STATUS_PATTERN" <<<"$LC_TEST_STATUS" && break
   sleep 0.1
 done
-echo "$LC_TEST_STATUS" | grep -q "$SUCCEEDED_STATUS" || { echo "FAIL: lifecycle test deployment did not succeed"; exit 1; }
+grep -q "$SUCCEEDED_STATUS" <<<"$LC_TEST_STATUS" || { echo "FAIL: lifecycle test deployment did not succeed"; exit 1; }
 
 # Deploy v1 to Prod after Test succeeded -> 303
 CODE=$(curl_silent -X POST -d "release_id=$LC_REL_ID&environment_id=$LC_PROD_ID&csrf_token=$CSRF" "$BASE/projects/$LC_PROJECT_ID/deploy")
@@ -626,7 +628,7 @@ DEV_URL=$(curl -s -b "$COOKIES" -D - -o /dev/null -X POST -d "release_id=$APP_RE
 DEV_DEP=$(echo "$DEV_URL" | grep -oP "$DEPLOYMENT_ID_PATTERN")
 [[ -n "$DEV_DEP" ]] || { echo "FAIL: dev deployment did not redirect"; exit 1; }
 echo "Dev Deployment ID: $DEV_DEP"
-for i in {1..200}; do
+for _ in {1..200}; do
   if curl_body "$BASE/deployments/$DEV_DEP/status" | grep "$SUCCEEDED_STATUS" >/dev/null; then break; fi
   sleep 0.1
 done
@@ -638,7 +640,7 @@ STAGING_URL=$(curl -s -b "$COOKIES" -D - -o /dev/null -X POST -d "release_id=$AP
 STAGING_DEP=$(echo "$STAGING_URL" | grep -oP "$DEPLOYMENT_ID_PATTERN")
 [[ -n "$STAGING_DEP" ]] || { echo "FAIL: staging deployment did not redirect"; exit 1; }
 echo "Staging Deployment ID: $STAGING_DEP"
-for i in {1..200}; do
+for _ in {1..200}; do
   if curl_body "$BASE/deployments/$STAGING_DEP/status" | grep "$SUCCEEDED_STATUS" >/dev/null; then break; fi
   sleep 0.1
 done
@@ -652,19 +654,19 @@ PROD_DEP=$(echo "$PROD_URL" | grep -oP "$DEPLOYMENT_ID_PATTERN")
 echo "Prod Deployment ID: $PROD_DEP"
 
 PROD_STATUS=$(curl_body "$BASE/deployments/$PROD_DEP/status")
-echo "$PROD_STATUS" | grep -q "pending_approval" || { echo "FAIL: prod deployment not pending_approval"; exit 1; }
+grep -q "pending_approval" <<<"$PROD_STATUS" || { echo "FAIL: prod deployment not pending_approval"; exit 1; }
 echo "  Prod deploy pending_approval: OK"
 
 # Approve and run
 CODE=$(curl_silent -X POST -d "approved_by=alice&csrf_token=$CSRF" "$BASE/deployments/$PROD_DEP/approve")
 [[ "$CODE" == "303" ]] || { echo "FAIL: approve prod deploy got $CODE"; exit 1; }
 
-for i in {1..100}; do
+for _ in {1..100}; do
   PROD_STATUS=$(curl_body "$BASE/deployments/$PROD_DEP/status")
-  if echo "$PROD_STATUS" | grep -qE "$TERMINAL_STATUS_PATTERN"; then break; fi
+  if grep -qE "$TERMINAL_STATUS_PATTERN" <<<"$PROD_STATUS"; then break; fi
   sleep 0.2
 done
-echo "$PROD_STATUS" | grep -q "$SUCCEEDED_STATUS" || { echo "FAIL: prod deploy did not succeed after approval, got status: $PROD_STATUS"; exit 1; }
+grep -q "$SUCCEEDED_STATUS" <<<"$PROD_STATUS" || { echo "FAIL: prod deploy did not succeed after approval, got status: $PROD_STATUS"; exit 1; }
 echo "  Prod deploy succeeded after approval: OK"
 
 APPROVAL_RECORDED=$(api_get "$BASE/api/v1/admin/audit?action=approve_deployment" | python3 -c '
@@ -712,18 +714,18 @@ echo "  Free-floating deploy page renders: OK (200)"
 
 # Page should contain the form with the release version and env name.
 PAGE=$(curl_body "$BASE/projects/$PROJECT_ID/deploy")
-echo "$PAGE" | grep -q "1.0.0" || { echo "FAIL: release 1.0.0 missing from deploy page"; exit 1; }
-echo "$PAGE" | grep -q "TestEnv" || { echo "FAIL: TestEnv missing from deploy page"; exit 1; }
-echo "$PAGE" | grep -q "action=\"/projects/$PROJECT_ID/deploy\"" || { echo "FAIL: form action missing"; exit 1; }
+grep -q "1.0.0" <<<"$PAGE" || { echo "FAIL: release 1.0.0 missing from deploy page"; exit 1; }
+grep -q "TestEnv" <<<"$PAGE" || { echo "FAIL: TestEnv missing from deploy page"; exit 1; }
+grep -q "action=\"/projects/$PROJECT_ID/deploy\"" <<<"$PAGE" || { echo "FAIL: form action missing"; exit 1; }
 
 # Lifecycle-bound deploy page: only stage envs should appear.
 CODE=$(curl_silent "$BASE/projects/$LC_PROJECT_ID/deploy")
 [[ "$CODE" == "200" ]] || { echo "FAIL: GET lifecycle deploy page got $CODE"; exit 1; }
 LCPAGE=$(curl_body "$BASE/projects/$LC_PROJECT_ID/deploy")
-echo "$LCPAGE" | grep -q "LC-Dev-$LC_TS" || { echo "FAIL: LC-Dev not in lifecycle deploy page"; exit 1; }
-echo "$LCPAGE" | grep -q "LC-Test-$LC_TS" || { echo "FAIL: LC-Test not in lifecycle deploy page"; exit 1; }
-echo "$LCPAGE" | grep -q "LC-Prod-$LC_TS" || { echo "FAIL: LC-Prod not in lifecycle deploy page"; exit 1; }
-echo "$LCPAGE" | grep -q "LC-Out-$LC_TS" && { echo "FAIL: LC-Out should NOT appear in lifecycle deploy page"; exit 1; } || true
+grep -q "LC-Dev-$LC_TS" <<<"$LCPAGE" || { echo "FAIL: LC-Dev not in lifecycle deploy page"; exit 1; }
+grep -q "LC-Test-$LC_TS" <<<"$LCPAGE" || { echo "FAIL: LC-Test not in lifecycle deploy page"; exit 1; }
+grep -q "LC-Prod-$LC_TS" <<<"$LCPAGE" || { echo "FAIL: LC-Prod not in lifecycle deploy page"; exit 1; }
+grep -q "LC-Out-$LC_TS" <<<"$LCPAGE" && { echo "FAIL: LC-Out should NOT appear in lifecycle deploy page"; exit 1; } || true
 echo "  Lifecycle deploy page filters non-stage envs: OK"
 
 # F3.9: POST to the deploy page — env restriction. Try to deploy an
@@ -744,7 +746,7 @@ echo "  Cross-project release rejected: 400"
 
 echo "=== F3.11: Scheduled Deployment ==="
 SCHEDULE_WAIT=$SECONDS
-for i in {1..130}; do
+for _ in {1..130}; do
     SCHEDULED_DEP=$(api_get --fail --show-error "$BASE/api/v1/projects/$PROJECT_ID/deployments?env_id=$ENV_ID" | python3 -c '
 import json,sys
 print(min((d["id"] for d in json.load(sys.stdin)["items"]
@@ -780,7 +782,7 @@ echo "=== F3.12: User Management (P1-2) ==="
 CODE=$(curl_silent "$BASE/admin/users")
 [[ "$CODE" == "200" ]] || { echo "FAIL: admin GET /admin/users got $CODE, want 200"; exit 1; }
 USERS_PAGE=$(curl_body "$BASE/admin/users")
-echo "$USERS_PAGE" | grep -qF "$ADMIN_EMAIL" || { echo "FAIL: admin user not in /admin/users list"; exit 1; }
+grep -qF "$ADMIN_EMAIL" <<<"$USERS_PAGE" || { echo "FAIL: admin user not in /admin/users list"; exit 1; }
 echo "  Admin lists /admin/users with seed admin: OK"
 
 # Create a new deployer via POST /admin/users.
@@ -1026,7 +1028,7 @@ api_put '{"name":"e2e-api-project","lifecycle_id":0}' \
     "$BASE/api/v1/projects/$API_PROJECT_ID" >/dev/null
 api_post '{}' "$BASE/api/v1/projects/$API_PROJECT_ID/runbooks/$RUNBOOK_ID/schedules/$RUNBOOK_SCHEDULE_ID/disable" \
     | python3 -c 'import sys,json; assert json.load(sys.stdin)["enabled"] == 0'
-for i in {1..150}; do
+for _ in {1..150}; do
     CODE=$(do_delete "$BASE/environments/$RUNBOOK_ENV_ID")
     [[ "$CODE" == "200" ]] && break
     [[ "$CODE" == "409" ]] || { echo "FAIL: web delete executed runbook environment got $CODE"; exit 1; }
@@ -1297,7 +1299,7 @@ MISSING_RELEASE_ID=$(echo "$MISSING_RELEASE" | python3 -c "$JSON_ID_FILTER")
 MISSING_DEP=$(api_post "{\"release_id\":$MISSING_RELEASE_ID,\"environment_id\":$INTERPRETER_ENV_ID}" \
     "$BASE/api/v1/projects/$MISSING_PROJECT_ID/deployments")
 MISSING_DEP_ID=$(echo "$MISSING_DEP" | python3 -c "$JSON_ID_FILTER")
-for i in {1..200}; do
+for _ in {1..200}; do
     MISSING_STATUS=$(api_get "$BASE/api/v1/deployments/$MISSING_DEP_ID/status" \
         | python3 -c "$JSON_STATUS_FILTER")
     [[ "$MISSING_STATUS" =~ ^($TERMINAL_STATUS_PATTERN)$ ]] && break
@@ -1372,7 +1374,7 @@ DELETE_HISTORY=$(api_post "{\"release_id\":$SCHEDULE_RELEASE_ID,\"environment_id
     "$BASE/api/v1/projects/$API_PROJECT_ID/deployments")
 DELETE_HISTORY_ID=$(echo "$DELETE_HISTORY" | python3 -c "$JSON_ID_FILTER")
 DELETE_HISTORY_STATUS=""
-for i in {1..300}; do
+for _ in {1..300}; do
     DELETE_HISTORY_STATUS=$(api_get "$BASE/api/v1/deployments/$DELETE_HISTORY_ID/status" \
         | python3 -c "$JSON_STATUS_FILTER")
     [[ "$DELETE_HISTORY_STATUS" =~ ^($TERMINAL_STATUS_PATTERN)$ ]] && break
@@ -1571,7 +1573,7 @@ deps = [d for d in json.loads(body)["items"] if d["release_id"] == '"$SECRET_DEP
 assert len(deps) == 1, deps
 print(deps[0]["id"])
 ')
-for i in {1..300}; do
+for _ in {1..300}; do
     SECRET_DEPLOY_STATUS=$(api_get "$BASE/api/v1/deployments/$SECRET_DEPLOY_ID/status" \
         | python3 -c "$JSON_STATUS_FILTER")
     [[ "$SECRET_DEPLOY_STATUS" =~ ^($TERMINAL_STATUS_PATTERN)$ ]] && break
@@ -1621,7 +1623,7 @@ API_DEP=$(api_post "{\"release_id\":$API_RELEASE_ID,\"environment_id\":$API_ENV_
     "$BASE/api/v1/projects/$API_PROJECT_ID/deployments")
 API_DEP_ID=$(echo "$API_DEP" | python3 -c "$JSON_ID_FILTER")
 [[ -n "$API_DEP_ID" ]] || { echo "FAIL: create deployment did not return id: $API_DEP"; exit 1; }
-for i in {1..50}; do
+for _ in {1..50}; do
     API_DEP_STATUS=$(api_get "$BASE/api/v1/deployments/$API_DEP_ID/status" | python3 -c "$JSON_STATUS_FILTER")
     [[ "$API_DEP_STATUS" == "$RUNNING_STATUS" ]] && break
     sleep 0.1
@@ -1639,7 +1641,7 @@ API_CANCEL_STATUS=$(python3 -c \
 [[ "$API_CANCEL_STATUS" == "$RUNNING_STATUS" ]] || {
     echo "FAIL: cancel acknowledgement status=$API_CANCEL_STATUS, want running"; exit 1;
 }
-for i in {1..200}; do
+for _ in {1..200}; do
     API_DEP_STATUS=$(api_get "$BASE/api/v1/deployments/$API_DEP_ID/status" | python3 -c "$JSON_STATUS_FILTER")
     [[ "$API_DEP_STATUS" == "$CANCELLED_STATUS" ]] && break
     sleep 0.1

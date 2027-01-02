@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Sourced by the running-server suite. Only its named fixtures are replaced.
 reset_e2e_fixtures() {
-    local id name code dep execution state attempt project_name
+    local id name code dep execution state project_name
     local projects="$TMP/previous-projects"
     local lifecycles="$TMP/previous-lifecycles"
     local templates="$TMP/previous-templates"
@@ -59,7 +59,7 @@ for line in sys.stdin:
                 code=$(curl_silent -X POST -d "csrf_token=$CSRF" "$BASE/deployments/$dep/cancel")
             fi
             [[ "$code" == 303 ]] || { echo "FAIL: cancel previous E2E job $dep got $code" >&2; return 1; }
-            for attempt in {1..300}; do
+            for _ in {1..300}; do
                 state=$(db_query "SELECT status FROM deployments WHERE id=$dep;")
                 [[ "$state" =~ ^(succeeded|failed|cancelled|rejected)$ ]] && break
                 sleep 0.2

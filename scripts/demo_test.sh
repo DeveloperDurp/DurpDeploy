@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-root=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+root=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 bash "$root/scripts/demo_local_test.sh"
 tmp=$(mktemp -d)
 pid=
@@ -10,7 +10,8 @@ cleanup() {
 }
 trap cleanup EXIT
 export DEMO_TEST_LOG="$tmp/commands"
-export DEMO_TEST_SQLITE=$(command -v sqlite3)
+DEMO_TEST_SQLITE=$(command -v sqlite3)
+export DEMO_TEST_SQLITE
 export DEMO_TEST_ADMIT_SQL="INSERT INTO deployments VALUES (2, 'pending', NULL, NULL, NULL);"
 cat >"$tmp/engine" <<'ENGINE'
 #!/usr/bin/env bash
@@ -51,7 +52,7 @@ func main() {
 }
 GOSTUB
 fake_server="$tmp/fake-durpdeploy"
-GO111MODULE=off CGO_ENABLED=0 GOFLAGS= go build -o "$fake_server" "$tmp/fake_server.go"
+GO111MODULE=off CGO_ENABLED=0 GOFLAGS='' go build -o "$fake_server" "$tmp/fake_server.go"
 cp "$fake_server" "$tmp/demo/bin/durpdeploy"
 mkfifo "$tmp/input"
 exec 3<>"$tmp/input"

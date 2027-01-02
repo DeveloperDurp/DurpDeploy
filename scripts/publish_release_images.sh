@@ -16,6 +16,7 @@ image=${3:-$github_image}
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 digests=()
+# shellcheck disable=SC2043 # Intentional loop structure for release arch list.
 for arch in amd64; do
 	digest="sha256:$(sha256sum "$directory/$arch/manifest.json" | cut -d ' ' -f 1)"
 	# Digest-derived staging tags never overwrite another candidate image.

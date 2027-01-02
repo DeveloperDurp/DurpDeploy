@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Sourced by https_security_test.sh to prepare and analyze the isolated fixture.
+# shellcheck disable=SC2034,SC2154 # Caller https_security_test.sh reads stage and provides private, app, stack, runtime, engine_args, run, and report.
 prepare_transport_zap() {
     local role
     stage=passive-zap-setup

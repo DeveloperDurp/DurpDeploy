@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
-SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 BASE=http://test.local
 ADMIN_EMAIL=e2e-admin@test.local
+# shellcheck disable=SC2034 # Used by sourced e2e_fixture_reset.sh.
 CSRF=test-token
 db_query() {
     local query=$1

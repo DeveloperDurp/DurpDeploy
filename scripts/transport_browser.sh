@@ -45,7 +45,7 @@ trap 'exit 143' TERM HUP
     --host-resolver-rules="MAP $2 $1, EXCLUDE localhost" about:blank \
     >/tmp/chromium.log 2>&1 &
 browser_pid=$!
-for attempt in {1..80}; do
+for _ in {1..80}; do
     if [[ -s /tmp/browser/DevToolsActivePort ]]; then
         mapfile -t address </tmp/browser/DevToolsActivePort
         if [[ ${#address[@]} == 2 && ${address[0]} =~ ^[0-9]+$ &&

@@ -17,7 +17,7 @@ esac
 	exit 2
 }
 
-root=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+root=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 tmp=$(mktemp -d)
 source "$root/scripts/e2e_wait.sh"
 nonce=${tmp##*.}
@@ -140,8 +140,9 @@ if [[ $scenario == all || $scenario == existing-server ]]; then
 		sleep 0.1
 	done
 	[[ "$status" == failed ]]
-	if curl -fsS -H "Authorization: Bearer $token" \
-		"$base/api/v1/deployments/$deployment/logs" | grep -q must-not-run; then
+	logs=$(curl -fsS -H "Authorization: Bearer $token" \
+		"$base/api/v1/deployments/$deployment/logs")
+	if grep -q must-not-run <<<"$logs"; then
 		printf 'Missing runtime executed the step\n' >&2
 		exit 1
 	fi

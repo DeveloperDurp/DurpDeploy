@@ -2,7 +2,7 @@
 # Real failure and cancellation controls. Never edit this script while it runs.
 set -euo pipefail
 umask 077
-root=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+root=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$root"
 runtime=${DEV_STACK_RUNTIME:-podman}
 command -v "$runtime" >/dev/null || runtime=docker

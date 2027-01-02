@@ -16,7 +16,7 @@ export CI_PIPELINE_ID=99 SCANNED_IMAGE_JOB_ID=111
 export BUILD_VERSION=v1.2.3+build.4 BUILD_NUMBER=742
 CI_COMMIT_SHA=$(git rev-parse HEAD)
 first_target=$CI_COMMIT_SHA
-tree=$(git rev-parse HEAD^{tree})
+tree=$(git rev-parse 'HEAD^{tree}')
 layout="$work/layout"
 mkdir -p "$layout/blobs/sha256" "$work/versioned/built-image-amd64"
 jq -nc --arg commit "$CI_COMMIT_SHA" '

@@ -3,13 +3,13 @@ set -euo pipefail
 umask 077
 export GOTOOLCHAIN=go1.26.12
 
-root=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+root=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 scanner=${1:?usage: security_scan.sh govulncheck|gosec|gitleaks [directory]}
-scan_root=$(CDPATH= cd -- "${2:-$root}" && pwd)
+scan_root=$(CDPATH='' cd -- "${2:-$root}" && pwd)
 tool_dir=${SECURITY_TOOL_DIR:-$root/bin/security}
 report_dir=${SECURITY_REPORT_DIR:-$root/artifacts/security}
 mkdir -p "$report_dir"
-report_dir=$(CDPATH= cd -- "$report_dir" && pwd)
+report_dir=$(CDPATH='' cd -- "$report_dir" && pwd)
 private=$(mktemp -d)
 trap 'rm -rf "$private"' EXIT
 

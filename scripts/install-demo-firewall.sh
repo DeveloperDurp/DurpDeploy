@@ -4,7 +4,7 @@ set -euo pipefail
 [[ $EUID != 0 && $# == 0 ]] || {
     echo "Run as your regular account: bash $0" >&2; exit 2;
 }
-root=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+root=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 account=$(id -un)
 [[ $account =~ ^[a-zA-Z_][a-zA-Z0-9_-]*$ ]] || {
     echo 'Account name requires manual sudoers configuration.' >&2; exit 2;

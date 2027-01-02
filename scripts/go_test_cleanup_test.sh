@@ -132,8 +132,9 @@ chmod +x "$test_dir/cleanup" "$test_dir/bin/go"
 chmod +x "$test_dir/bin/mv"
 chmod +x "$test_dir/bin/find"
 export FAKE_CLEANUP="$test_dir/cleanup"
-export REAL_MV=$(command -v mv)
-export REAL_FIND=$(command -v find)
+REAL_MV=$(command -v mv)
+REAL_FIND=$(command -v find)
+export REAL_MV REAL_FIND
 
 # A downloaded suite must clean up its own session without invoking go build.
 case_dir="$test_dir/compiled"
@@ -244,7 +245,7 @@ for scenario in success failure timeout INT TERM HUP nested startup-race late-ne
     if [[ $scenario == startup-race ]]; then
         # A child stopped before its startup handshake must exit without
         # running tests, even if its parent was killed before registration.
-        for attempt in {1..120}; do
+        for _ in {1..120}; do
             child=$(cat "$case_dir/child")
             if ! kill -0 "$child" 2>/dev/null; then break; fi
             state=$(ps -o stat= -p "$child" || true)

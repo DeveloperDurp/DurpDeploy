@@ -15,7 +15,9 @@ for RB_DELETE_TRANSPORT in api web; do
     api_post "{\"environment_id\":$API_ENV_ID,\"cron\":\"0 3 * * *\"}" \
         "$BASE/api/v1$RB_DELETE_PATH/schedules" >/dev/null
     if [[ "$RB_DELETE_TRANSPORT" == web ]]; then
+        # shellcheck disable=SC2034 # Read by running_features_e2e.sh.
         RUNBOOK_DELETE_BROWSER_PATH=$RB_DELETE_PATH
+        # shellcheck disable=SC2034 # Read by running_features_e2e.sh.
         RUNBOOK_DELETE_BROWSER_HISTORY=$RB_DELETE_HISTORY
         continue
     fi

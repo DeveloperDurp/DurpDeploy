@@ -2,9 +2,9 @@
 # Rebuild only a running demo's server; retain its ports, data and paired agent.
 set -euo pipefail
 umask 077
-ROOT=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+ROOT=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 [[ $# == 1 && -n "$1" ]] || { echo "Usage: $0 DEMO_DIRECTORY" >&2; exit 2; }
-directory=$(CDPATH= cd -- "$1" && pwd)
+directory=$(CDPATH='' cd -- "$1" && pwd)
 for tool in go make python3 sqlite3 curl nohup setsid flock; do
     command -v "$tool" >/dev/null || { echo "Missing prerequisite: $tool" >&2; exit 1; }
 done
@@ -76,6 +76,7 @@ while IFS= read -r -d '' setting; do
     [[ "${setting%%=*}" =~ ^(DURPDEPLOY_[A-Z0-9_]+|DOCKER_HOST|CONTAINER_HOST)$ ]] || {
         echo 'Invalid saved server configuration.' >&2; exit 1;
     }
+    # shellcheck disable=SC2163 # Name is validated above; server.env stores KEY=VALUE entries.
     export "$setting"
 done <"$directory/server.env"
 export DURPDEPLOY_ADDR="$address" TMPDIR="$directory/tmp"

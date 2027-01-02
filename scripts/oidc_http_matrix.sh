@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT_DIR=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+ROOT_DIR=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 MATRIX_RESULTS=${DURPDEPLOY_OIDC_HTTP_MATRIX_RESULTS:-}
 MATRIX_ARTIFACT_DIR=${DURPDEPLOY_OIDC_HTTP_MATRIX_ARTIFACT_DIR:-"$ROOT_DIR/artifacts/auth-mfa"}
 MATRIX_TMP=$(mktemp -d "${TMPDIR:-/tmp}/durpdeploy-oidc-matrix.XXXXXX")
@@ -74,7 +74,7 @@ matrix_write_failure_artifact() {
 
 matrix_clear_artifact() {
     local scenario=$1
-    rm -rf -- "$MATRIX_ARTIFACT_DIR/$scenario"
+    rm -rf -- "${MATRIX_ARTIFACT_DIR:?}/$scenario"
 }
 
 matrix_go_test() {

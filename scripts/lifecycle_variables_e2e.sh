@@ -27,7 +27,7 @@ for SHARED_INDEX in 1 2; do
     echo "  Release using live shared values: $BASE/projects/$SHARED_PID/releases/$SHARED_RELEASE_ID"
     echo "  Inherited deployment: $BASE/deployments/$SHARED_DEP_ID"
 done
-SHARED_OVERRIDE_ID=$(api_post '{"name":"REGION","value":"project-only"}' "$BASE/api/v1/projects/${SHARED_PROJECT_IDS[0]}/variables" | python3 -c "$SHARED_JSON_ID")
+api_post '{"name":"REGION","value":"project-only"}' "$BASE/api/v1/projects/${SHARED_PROJECT_IDS[0]}/variables" | python3 -c "$SHARED_JSON_ID" >/dev/null
 api_get "$BASE/api/v1/projects/${SHARED_PROJECT_IDS[0]}/variables/inherited" | python3 -c 'import json,sys; v=next(x for x in json.load(sys.stdin) if x["name"]=="REGION"); assert v["override"]["value"]=="project-only"'
 api_get "$BASE/api/v1/projects/${SHARED_PROJECT_IDS[1]}/variables/inherited" | python3 -c 'import json,sys; v=next(x for x in json.load(sys.stdin) if x["name"]=="REGION"); assert v["override"] is None'
 echo "  Lifecycle editor: $BASE/lifecycles/$SHARED_LC_ID"

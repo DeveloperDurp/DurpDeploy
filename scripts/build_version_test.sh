@@ -24,7 +24,7 @@ for version in "$release_version" "$development_version"; do
 	if [[ $version == "$prebuilt_version" && -n $prebuilt ]]; then
 		binary=$prebuilt
 	else
-		CI_COMMIT_TAG= BUILD_VERSION=$version BUILD_COMMIT=$commit \
+		CI_COMMIT_TAG='' BUILD_VERSION=$version BUILD_COMMIT=$commit \
 			BUILD_NUMBER=$number BUILD_MODIFIED=false \
 			bash scripts/build_server.sh -trimpath="$trimpath" -o "$binary"
 	fi

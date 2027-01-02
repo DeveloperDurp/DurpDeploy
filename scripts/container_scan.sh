@@ -2,7 +2,7 @@
 set -euo pipefail
 trap 'exit 2' ERR
 umask 077
-root=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+root=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 mode=${1:?usage: container_scan.sh image|config|dependencies INPUT REPORT_DIRECTORY}
 input=$(realpath "${2:?missing input}")
 report_dir=${3:?missing report directory}

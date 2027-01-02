@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 set -euo pipefail
 
 : "${DURPDEPLOY_STAGE_DIR:?Managed staging is required}"

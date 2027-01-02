@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 export GOTOOLCHAIN=go1.26.12
-root=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+root=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 destination=${SECURITY_TOOL_DIR:-$root/bin/security}
 mkdir -p "$destination"
-destination=$(CDPATH= cd -- "$destination" && pwd)
+destination=$(CDPATH='' cd -- "$destination" && pwd)
 
 install_tool() {
   local tool=$1 module=$2 version=$3 package=$4 candidate

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Sourced only by the owned transport fixture runner.
+# shellcheck disable=SC2154 # Caller https_security_test.sh provides stack, proxy, run, runtime, private, app_ip, proxy_ip, and report.
 check_forwarding_peers() {
     local hop=$stack-forwarder image binding hop_ip upstream expected phase
     image=$(engine container inspect "$proxy" | jq -er '.[0].Image')

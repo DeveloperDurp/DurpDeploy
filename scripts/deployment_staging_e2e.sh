@@ -8,7 +8,8 @@ deployment_staging_e2e() {
         echo 'FAIL: staging fixture size must be 1 to 512 MiB.' >&2
         return 2
     fi
-    local prefix="stage-handoff-$(date +%s)-$$"
+    local prefix
+    prefix="stage-handoff-$(date +%s)-$$"
     [[ -z "${E2E_RUN_ID:-}" ]] || prefix=stage-handoff
     echo "=== Deployment file handoff ==="
     # Given: two container steps explicitly publish and consume a shared file.

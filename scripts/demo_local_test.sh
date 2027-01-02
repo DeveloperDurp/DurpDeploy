@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-root=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+root=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 fixture=$(mktemp -d)
 trap 'rm -rf -- "$fixture"' EXIT
 mkdir -p "$fixture/scripts" "$fixture/tools"
@@ -120,8 +120,8 @@ grep -Fq 'header -Alt-Svc' "$fixture/bootstrap.Caddyfile"
 grep -Fq 'h3=\":34567\"' "$fixture/final.Caddyfile"
 assert_no_hsts
 certificate=("$fixture"/tmp/demo.*/tls/cert.pem)
-openssl x509 -in "${certificate[0]}" -noout -checkip 127.0.0.1 \
-    | grep -q 'does match certificate'
+cert_check=$(openssl x509 -in "${certificate[0]}" -noout -checkip 127.0.0.1)
+grep -q 'does match certificate' <<<"$cert_check"
 
 # The default Docker launcher uses a localhost certificate and loopback HTTPS.
 rm -rf "$fixture/tmp"
@@ -144,8 +144,8 @@ grep -Fxq mirror=unset "$fixture/settings"
 [[ ! -e "$fixture/firewall-called" ]]
 assert_no_hsts
 certificate=("$fixture"/tmp/demo.*/tls/cert.pem)
-openssl x509 -in "${certificate[0]}" -noout -checkhost localhost \
-    | grep -q 'does match certificate'
+cert_check=$(openssl x509 -in "${certificate[0]}" -noout -checkhost localhost)
+grep -q 'does match certificate' <<<"$cert_check"
 
 # Mirror and proxy image overrides survive the DURPDEPLOY_* scrub, while secrets do not.
 rm -rf "$fixture/tmp"
@@ -185,6 +185,6 @@ grep -Fq 'header -Alt-Svc' "$fixture/bootstrap.Caddyfile"
 grep -Fq 'h3=\":34567\"' "$fixture/final.Caddyfile"
 grep -Fq 'Strict-Transport-Security "max-age=86400"' "$fixture/final.Caddyfile"
 certificate=("$fixture"/tmp/demo.*/tls/cert.pem)
-openssl x509 -in "${certificate[0]}" -noout -checkhost "$lan_hostname" \
-    | grep -q 'does match certificate'
+cert_check=$(openssl x509 -in "${certificate[0]}" -noout -checkhost "$lan_hostname")
+grep -q 'does match certificate' <<<"$cert_check"
 printf 'Demo loopback launcher checks: PASS\n'

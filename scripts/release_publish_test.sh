@@ -149,6 +149,7 @@ jq -e --arg older "$older" \
 	"$transport/main-latest.json" > /dev/null
 skopeo inspect --raw "docker://$CI_REGISTRY_IMAGE:latest" > "$transport/gitlab-main-latest.json"
 cmp "$transport/main-index.json" "$transport/gitlab-main-latest.json"
+# shellcheck disable=SC2043 # Intentional loop structure for release arch list.
 for arch in amd64; do
 	expected="sha256:$(sha256sum "$work/verified/$arch/manifest.json" | cut -d ' ' -f 1)"
 	jq -e --arg arch "$arch" --arg digest "$expected" \

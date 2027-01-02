@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 set -euo pipefail
 
 : "${SERVICE_NAME:?Set SERVICE_NAME}"

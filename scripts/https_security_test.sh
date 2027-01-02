@@ -2,7 +2,7 @@
 # Isolated transport checks. Accept a mode, never an operator URL or scan target.
 set -euo pipefail
 umask 077
-root=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+root=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$root"
 mode=${1:-full}
 case $mode in
@@ -119,7 +119,7 @@ if ((build_tools)); then
         -f Dockerfile.transport-security -t "$tools_image" . >"$private/tools.log" 2>&1 &
     build_pid=$!
 fi
-stage=tool-compile
+stage='tool-compile'
 phase_started=$SECONDS
 build_cache=()
 if [[ ${GITLAB_CI:-} == true ]]; then
@@ -129,7 +129,7 @@ fi
 chmod 755 "$private/transportcheck" "$private/transport-browser.test"
 printf 'Transport test compilation: %ss\n' "$((SECONDS - phase_started))"
 if [[ -n $build_pid ]]; then
-    stage=tool-build
+    stage='tool-build'
     tool_build_exit=0
     wait "$build_pid" || tool_build_exit=$?
     build_pid=
@@ -248,7 +248,7 @@ fi
 stage=api-web
 # The forwarding and framing tests run below with their own fixture state.
 HTTPS_SECURITY_FIXTURE="$private/fixture.json" HTTPS_SECURITY_PASSIVE_REPORT="$report/passive-headers.json" \
-    HTTPS_SECURITY_ZAP_HAR="$zap_har" HTTPS_SECURITY_ZAP_PROVISION= \
+    HTTPS_SECURITY_ZAP_HAR="$zap_har" HTTPS_SECURITY_ZAP_PROVISION='' \
     DURPDEPLOY_PACKAGE_UI_EVIDENCE="$report/screenshots" run_transport_tests 3m '^TestTransport' \
     -test.skip '^TestTransport(ForwardingPeer|FramingHeaders)E2E$' \
     >"$private/api.log" 2>&1

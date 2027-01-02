@@ -56,6 +56,7 @@ project_tokens_e2e() {
     [[ "$code" == 204 ]] || return 1
     code=$(project_token_code "$revoke_token" GET "/projects/$first")
     [[ "$code" == 401 ]] || { echo 'FAIL: revoked scoped token remains valid'; return 1; }
+    # shellcheck disable=SC2034 # Read by running_features_e2e.sh.
     PROJECT_TOKEN_BROWSER_IDS="$first,$second"
     echo "  Selected projects: $BASE/projects/$first and $BASE/projects/$second"
     echo "  Denied project: $BASE/projects/$foreign"

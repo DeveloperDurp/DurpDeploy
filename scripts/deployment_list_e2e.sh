@@ -2,7 +2,8 @@
 # Sourced by e2e_test.sh; all fixtures use the public API.
 deployment_list_e2e() {
     local owned foreign env foreign_env release foreign_release user jar token csrf
-    local prefix="list-access-$(date +%s)-$$" password="list-access-password-1234"
+    local prefix password="list-access-password-1234"
+    prefix="list-access-$(date +%s)-$$"
     local owned_dep foreign_dep role query body code previous_role=maintainer
     local project_prefix=$prefix
     local -r json_id='import json,sys; print(json.load(sys.stdin)["id"])'

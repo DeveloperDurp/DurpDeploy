@@ -3,7 +3,7 @@ set -euo pipefail
 
 umask 077
 
-ROOT=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+ROOT=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 RUN_DIR=$(mktemp -d "${TMPDIR:-/tmp}/durpdeploy-agent-e2e.XXXXXX")
 EVIDENCE_DIR=${AGENT_E2E_EVIDENCE_DIR:-"$ROOT/.omo/evidence/continue-remote-agent-rollout/${RUN_DIR##*/}"}
 AGENT_SOURCE_REV=261682484e744e03afd76adc95b5fd6d68190357
@@ -100,8 +100,8 @@ verify_require() {
 
 verify_events() {
 	local output=$1
-	local expected=$2
-	node --input-type=module - "$output" "$expected" <<'JS'
+	local expected_event=$2
+	node --input-type=module - "$output" "$expected_event" <<'JS'
 import { readFile } from "node:fs/promises";
 import { verifyExactEvents } from "./scripts/agent_e2e_verify.mjs";
 
@@ -112,18 +112,18 @@ JS
 }
 
 run_scenario() {
-	local expected=$1 evidence=$2
+	local expected_event=$1 evidence=$2
 	shift 2
-	local output="$RUN_DIR/$expected.txt" status=0
+	local output="$RUN_DIR/$expected_event.txt" status=0
 	# Let Playwright and Podman finish their own cleanup before the wrapper exits.
 	TMPDIR="$RUN_DIR" node scripts/agent_admin_browser_proof.mjs "$@" \
 		--evidence-dir "$EVIDENCE_DIR/$evidence" >"$output" 2>&1 || status=$?
 	cat "$output" || return 1
 	if ((status == 0)); then
-		verify_events "$output" "$expected" || status=$?
+		verify_events "$output" "$expected_event" || status=$?
 	fi
 	if ((status != 0)); then
-		printf 'FAIL %s\n' "$expected" >&2
+		printf 'FAIL %s\n' "$expected_event" >&2
 		return "$status"
 	fi
 }
@@ -201,7 +201,7 @@ run_happy() {
 run_mixed() {
 	verify_require mixed-interpreter
 	prepare_agent || return 1
-	run_mixed_scenario "$@"
+	run_mixed_scenario
 }
 
 cd "$ROOT"

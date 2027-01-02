@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT_DIR=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+ROOT_DIR=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 RUN_DIR=$(mktemp -d "${TMPDIR:-/tmp}/durpdeploy-oidc-browser.XXXXXX")
 EVIDENCE_DIR=${DURPDEPLOY_OIDC_BROWSER_EVIDENCE_DIR:-"$ROOT_DIR/.omo/evidence/task-17-oidc-browser/${RUN_DIR##*/}"}
 READY_FILE="$RUN_DIR/readiness.json"

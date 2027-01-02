@@ -3,7 +3,7 @@
 set -euo pipefail
 umask 077
 
-root=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+root=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 fail() { printf 'dev-stack: %s\n' "$*" >&2; exit 1; }
 [[ $# == 2 || ( $# == 3 && $1 == logs ) ]] ||
     fail 'Usage: dev_stack.sh up|status|logs|down STATE_DIRECTORY [app|caddy]'

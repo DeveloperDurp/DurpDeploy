@@ -2,8 +2,8 @@
 # Source this from an auth/MFA scenario. The caller owns app startup and its
 # process trap; this helper only owns per-scenario HTTP files and diagnostics.
 
-AUTH_MFA_HTTP_FIXTURE_DIR=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-AUTH_MFA_HTTP_FIXTURE_ROOT=$(CDPATH= cd -- "$AUTH_MFA_HTTP_FIXTURE_DIR/.." && pwd)
+AUTH_MFA_HTTP_FIXTURE_DIR=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+AUTH_MFA_HTTP_FIXTURE_ROOT=$(CDPATH='' cd -- "$AUTH_MFA_HTTP_FIXTURE_DIR/.." && pwd)
 
 if ! declare -p AUTH_MFA_USER_EMAILS >/dev/null 2>&1; then
     declare -gA AUTH_MFA_USER_EMAILS=()
@@ -262,10 +262,10 @@ auth_mfa_register_header_secret() {
 
 auth_mfa_register_cookie_secrets() {
     local jar=${1-}
-    local domain flag path secure expires name value
+    local domain path name value
 
     [[ -f "$jar" ]] || return 0
-    while IFS=$'\t' read -r domain flag path secure expires name value; do
+    while IFS=$'\t' read -r domain _ path _ _ name value; do
         [[ "$domain" == \#* && "$domain" != \#HttpOnly_* ]] && continue
         [[ -n "$name" && -n "$value" ]] && auth_mfa_secret_add "$value"
     done < "$jar"
@@ -572,13 +572,13 @@ auth_mfa_assert_body_not_contains() {
 auth_mfa_assert_cookie() {
     local jar=$1
     local expected=$2
-    local domain flag path secure expires name value
+    local domain path name value
 
     [[ -f "$jar" ]] || {
         auth_mfa_fail "cookie jar is missing"
         return 1
     }
-    while IFS=$'\t' read -r domain flag path secure expires name value; do
+    while IFS=$'\t' read -r domain _ path _ _ name value; do
         [[ "$domain" == \#* && "$domain" != \#HttpOnly_* ]] && continue
         if [[ "$name" == "$expected" ]]; then
             auth_mfa_secret_add "$value"

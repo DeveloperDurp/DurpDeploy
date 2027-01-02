@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 set -euo pipefail
 
 : "${COMPOSE_FILE:?Set COMPOSE_FILE}"

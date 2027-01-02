@@ -190,7 +190,7 @@ DOCKER_BUILDKIT=1 BUILDX_CONFIG="$work/buildx" \
 app_tests="$smoke|TestConfiguredRequestBodyAPIWebE2E"
 common=(--label="$owner" --pull=never --cpus=1 --pids-limit=256 --read-only \
     --user=65534:65534 --cap-drop=ALL --security-opt=no-new-privileges)
-app_limits=(--memory=512m --memory-swap=512m --tmpfs=/tmp:rw,nosuid,nodev,mode=1777,size=64m \
+app_limits=(--memory=512m --memory-swap=512m '--tmpfs=/tmp:rw,nosuid,nodev,mode=1777,size=64m' \
     --env=GOMAXPROCS=1 --env=GOMEMLIMIT=384MiB --log-driver=local)
 stop_at=$((SECONDS + 600))
 
@@ -209,6 +209,7 @@ scenario_capture() {
     local -n result=$1
     shift
     scenario_command "$@" >"$work/command-output"
+    # shellcheck disable=SC2034 # Writes through nameref result=$1.
     result=$(<"$work/command-output")
 }
 
@@ -261,6 +262,7 @@ commit=$(git rev-parse HEAD)
 changes=$(git status --porcelain)
 dirty=false
 if [[ -n $changes ]]; then dirty=true; fi
+docker_version=''
 scenario_capture docker_version 10 "${runtime[@]}" version --format '{{.Server.Version}}'
 [[ $docker_version =~ ^[0-9]+\.[0-9]+\.[0-9]+([.+~-][0-9A-Za-z.+~-]+)?$ ]]
 jq -n --arg commit "$commit" --argjson dirty "$dirty" --arg docker "$docker_version" --arg vegeta "$version" \

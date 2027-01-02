@@ -3,11 +3,11 @@
 set -euo pipefail
 umask 077
 
-ROOT=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+ROOT=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 
 stop_demo() {
     local directory=$1 engine container pid command_line proxy
-    directory=$(CDPATH= cd -- "$directory" && pwd)
+    directory=$(CDPATH='' cd -- "$directory" && pwd)
     engine=$(cat "$directory/runtime")
     container=$(cat "$directory/container")
     pid=$(cat "$directory/server.pid")
@@ -212,7 +212,7 @@ if [[ "$runtime" == podman ]]; then
     if command -v slirp4netns >/dev/null; then
         network_args=(--network=slirp4netns:allow_host_loopback=true)
     else
-        network_args=(--network=pasta:--map-host-loopback,169.254.1.2)
+        network_args=('--network=pasta:--map-host-loopback,169.254.1.2')
     fi
 else
     # Match the invoking UID/GID so Caddy (--cap-drop=ALL) can read umask-077 TLS files.
@@ -238,7 +238,7 @@ export DURPDEPLOY_CONTAINER_NAMESPACE="$container"
 export DURPDEPLOY_EXECUTION_BOUNDARY=service
 export DURPDEPLOY_AGENT_IDENTITY_DIR="$directory/server-identity"
 export DURPDEPLOY_ADDR="$http_host:0"
-for attempt in {1..5}; do
+for _ in {1..5}; do
     control_port=$(python3 -c 'import socket,sys
 with socket.socket() as listener:
     listener.bind((sys.argv[1], 0))
@@ -392,8 +392,9 @@ for _ in {1..300}; do
     sleep 0.2
 done
 [[ "$status" == succeeded ]] || { echo "Demo agent execution: $status" >&2; exit 1; }
-api GET "deployments/$deployment_id/logs" | grep -q demo-agent-connected
-api GET "deployments/$deployment_id/logs" >"$directory/agent-deployment-logs.json"
+agent_logs=$(api GET "deployments/$deployment_id/logs")
+grep -q demo-agent-connected <<<"$agent_logs"
+printf '%s\n' "$agent_logs" >"$directory/agent-deployment-logs.json"
 for marker in bash python pwsh; do
     grep -q "demo-agent-container-$marker" "$directory/agent-deployment-logs.json"
 done

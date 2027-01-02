@@ -32,7 +32,7 @@ if [[ "${1:-}" == --fake-docker ]]; then
 	exit 0
 fi
 
-root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 test_script="$root/scripts/check_e2e_containers_test.sh"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-root=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+root=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 deployment="$root/charts/durpdeploy/templates/deployment.yaml"
 service="$root/charts/durpdeploy/templates/service.yaml"
 pvc="$root/charts/durpdeploy/templates/agent-identity-pvc.yaml"
@@ -30,13 +30,12 @@ grep -Fq 'listenAddress: ""' "$values"
 
 if command -v helm >/dev/null 2>&1; then
 	helm lint "$root/charts/durpdeploy" >/dev/null
-	helm template contract "$root/charts/durpdeploy" | grep -Fq 'name: agent-identity'
-	helm template contract "$root/charts/durpdeploy" \
-		| grep -A1 -F 'name: DURPDEPLOY_AGENT_LISTEN_ADDR' \
-		| grep -Fq 'value: "0.0.0.0:23187"'
-	helm template contract "$root/charts/durpdeploy" \
-		| grep -A1 -F 'name: DURPDEPLOY_EMBEDDED_AGENT_ENABLED' \
-		| grep -Fq 'value: "false"'
+	rendered=$(helm template contract "$root/charts/durpdeploy")
+	grep -Fq 'name: agent-identity' <<<"$rendered"
+	listen_addr=$(grep -A1 -F 'name: DURPDEPLOY_AGENT_LISTEN_ADDR' <<<"$rendered")
+	grep -Fq 'value: "0.0.0.0:23187"' <<<"$listen_addr"
+	embedded_agent=$(grep -A1 -F 'name: DURPDEPLOY_EMBEDDED_AGENT_ENABLED' <<<"$rendered")
+	grep -Fq 'value: "false"' <<<"$embedded_agent"
 	(cd "$root" && bash scripts/go_test.sh -race -count=1 ./charts/durpdeploy)
 fi
 

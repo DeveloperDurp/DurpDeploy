@@ -5,7 +5,8 @@ private=$(mktemp -d)
 trap 'rm -rf -- "$private"' EXIT
 mkdir -p "$private/scripts" "$private/input directory"
 cp "$root/scripts/ci_build_diagnostics.sh" "$private/scripts/"
-mkdir -m 0700 -p "$private/artifacts/ci-build-diagnostics"
+mkdir -p "$private/artifacts"
+mkdir -m 0700 "$private/artifacts/ci-build-diagnostics"
 touch "$private/artifacts/ci-build-diagnostics/before.txt"
 chmod 0600 "$private/artifacts/ci-build-diagnostics/before.txt"
 for phase in before success failure; do

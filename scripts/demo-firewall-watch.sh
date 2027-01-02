@@ -2,7 +2,7 @@
 # Unprivileged watcher; the root-owned helper only grants expiring TCP leases.
 set -euo pipefail
 [[ $# == 1 ]] || { echo "Usage: $0 DEMO_DIRECTORY" >&2; exit 2; }
-directory=$(CDPATH= cd -- "$1" && pwd)
+directory=$(CDPATH='' cd -- "$1" && pwd)
 exec 8>"$directory/firewall.watch.lock"
 flock -n 8 || { echo 'This demo already has a firewall watcher.' >&2; exit 1; }
 engine=$(cat "$directory/runtime")

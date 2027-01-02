@@ -5,7 +5,7 @@ terraform_approval_e2e() {
     local -r json_id='import json,sys; print(json.load(sys.stdin)["id"])'
     local prefix="terraform-approval"
     local script_dir
-    script_dir=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+    script_dir=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
     engine=${DURPDEPLOY_CONTAINER_RUNTIME:-}
     if [[ -z "$engine" ]]; then
         for engine in docker podman; do
