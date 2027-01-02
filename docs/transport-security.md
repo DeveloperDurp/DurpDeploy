@@ -70,7 +70,7 @@ Existing agent lifecycle suites cover pairing and revocation.
 
 Web administration and `/api/v1/admin/*` remain authenticated application routes.
 They are not separate public administration listeners.
-The fixture expects no debug, metrics, database, or runtime API listener.
+In the default fixture (with the opt-in internal Prometheus metrics listener disabled), no debug, metrics, database, or runtime API listener is expected.
 SQLite, WAL, and SHM files are not network services or web assets.
 External PostgreSQL and SQL Server deployments remain operator-owned services outside this scan.
 
@@ -82,7 +82,7 @@ Run `make transport-security` for the additional RSA and ECDSA testssl.sh scans.
 Run `make transport-security-contract` for detection, redaction, inventory, and CI boundary controls.
 Run `bash scripts/transport_cleanup_test.sh` for real scanner failure, browser timeout, and cancellation controls.
 
-The runner accepts only `quick` or `full` mode.
+The runner accepts only `quick` or `full` scan modes (plus `clear-evidence` to remove prior scan evidence).
 It accepts no scan URL, host range, or port override.
 It derives targets from owned container records and engine inspection.
 Each run creates a private internal network, synthetic account, database, identity, and certificates.

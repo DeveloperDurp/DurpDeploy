@@ -313,7 +313,7 @@ bash scripts/check-agent-compose-contract.sh
 make container-scan-test
 ```
 
-Requirements: Linux AMD64 or ARM64, Bash, curl, tar, sha256sum, jq, realpath, Git, OpenSSL, and Helm 4.2.2.
+Requirements: Linux AMD64 or ARM64, Bash, curl, tar, sha256sum, jq, realpath, Git, OpenSSL, and Helm 4.3.3 (as pinned in CI; Helm 4.3.x).
 The first scan downloads the public vulnerability database or check bundle.
 Task-local caches stay in ignored `bin/trivy-cache/`.
 Trivy 0.76.0 uses fixed SHA-256 archive checksums for each architecture.

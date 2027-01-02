@@ -162,23 +162,28 @@ type swaggerDeployment struct {
 	// Int64 is 1 for check, 0 for apply. Invalid means legacy step options.
 	AnsibleCheckMode swaggerSQLNullInteger `json:"ansible_check_mode"`
 	// Present on the deployment detail response.
-	Provenance         *swaggerReleaseSource            `json:"provenance,omitempty"`
-	QueuePosition      int64                            `json:"queue_position"`
-	ActiveDeploymentID int64                            `json:"active_deployment_id,omitempty"`
-	ActiveWorkURL      string                           `json:"active_work_url,omitempty"`
-	ID                 int64                            `json:"id"`
-	ReleaseID          int64                            `json:"release_id"`
-	EnvironmentID      int64                            `json:"environment_id"`
-	Status             string                           `json:"status"`
-	StartedAt          *int64                           `json:"started_at"`
-	FinishedAt         *int64                           `json:"finished_at"`
-	CreatedAt          int64                            `json:"created_at"`
-	Forced             int64                            `json:"forced"`
-	Note               *string                          `json:"note"`
-	StepSelection      *swaggerDeploymentStepSelection  `json:"step_selection,omitempty"`
-	Steps              []swaggerDeploymentStepSummary   `json:"steps,omitempty"`
-	StepRetry          *swaggerDeploymentStepRetryInfo  `json:"step_retry,omitempty"`
-	StepRetries        []swaggerDeploymentStepRetryInfo `json:"step_retries,omitempty"`
+	Provenance          *swaggerReleaseSource            `json:"provenance,omitempty"`
+	QueuePosition       int64                            `json:"queue_position"`
+	ActiveDeploymentID  int64                            `json:"active_deployment_id,omitempty"`
+	ActiveWorkURL       string                           `json:"active_work_url,omitempty"`
+	ID                  int64                            `json:"id"`
+	ReleaseID           int64                            `json:"release_id"`
+	EnvironmentID       int64                            `json:"environment_id"`
+	Status              string                           `json:"status"`
+	StartedAt           swaggerSQLNullInteger            `json:"started_at"`
+	FinishedAt          swaggerSQLNullInteger            `json:"finished_at"`
+	CreatedAt           int64                            `json:"created_at"`
+	Forced              int64                            `json:"forced"`
+	Note                swaggerSQLNullString             `json:"note"`
+	AssignedAgentID     swaggerSQLNullString             `json:"assigned_agent_id"`
+	Kind                string                           `json:"kind"`
+	ContainerNamespace  swaggerSQLNullString             `json:"container_namespace"`
+	CleanupConfirmedAt  swaggerSQLNullInteger            `json:"cleanup_confirmed_at"`
+	CleanupOverriddenAt swaggerSQLNullInteger            `json:"cleanup_overridden_at"`
+	StepSelection       *swaggerDeploymentStepSelection  `json:"step_selection,omitempty"`
+	Steps               []swaggerDeploymentStepSummary   `json:"steps,omitempty"`
+	StepRetry           *swaggerDeploymentStepRetryInfo  `json:"step_retry,omitempty"`
+	StepRetries         []swaggerDeploymentStepRetryInfo `json:"step_retries,omitempty"`
 }
 
 // DeploymentStepSelectionRequest selects release snapshot steps by zero-based index.
@@ -1115,11 +1120,16 @@ type swaggerUserResponse struct {
 	OneTimePassword string `json:"one_time_password,omitempty"`
 }
 
-// UserListResponse is a list of users.
+// UserListResponse is a paginated list of users.
 // swagger:model UserListResponse
 //
 //nolint:unused // Used by Swagger specification generation.
-type swaggerUserListResponse []swaggerUserResponse
+type swaggerUserListResponse struct {
+	Items  []swaggerUserResponse `json:"items"`
+	Total  int64                 `json:"total"`
+	Limit  int64                 `json:"limit"`
+	Offset int64                 `json:"offset"`
+}
 
 // GlobalNotificationRequest is the body for global notification settings.
 // swagger:model GlobalNotificationRequest
@@ -1144,28 +1154,39 @@ type swaggerGlobalNotificationRequest struct {
 //nolint:unused // Used by Swagger specification generation.
 type swaggerEmptyResponse struct{}
 
+// DeploymentActionStatusResponse reports the new status after approve or cancel.
+// swagger:model DeploymentActionStatusResponse
+//
+//nolint:unused // Used by Swagger specification generation.
+type swaggerDeploymentActionStatusResponse struct {
+	Status string `json:"status"`
+}
+
 // DeploymentScheduleRequest is the body for scheduling a deployment.
 // swagger:model DeploymentScheduleRequest
 //
 //nolint:unused // Used by Swagger specification generation.
 type swaggerDeploymentScheduleRequest struct {
 	// Default false. Applies to Ansible steps only.
-	AnsibleCheckMode bool   `json:"ansible_check_mode,omitempty"`
-	ReleaseID        int64  `json:"release_id"`
-	EnvironmentID    int64  `json:"environment_id"`
-	Force            bool   `json:"force"`
-	Note             string `json:"note"`
+	AnsibleCheckMode bool  `json:"ansible_check_mode,omitempty"`
+	ReleaseID        int64 `json:"release_id"`
+	EnvironmentID    int64 `json:"environment_id"`
 	// Optional step selection within the release snapshot. Omission runs all steps.
 	Selection *swaggerDeploymentStepSelectionRequest `json:"selection,omitempty"`
 }
 
-// Array response models.
+// Paginated and array response models.
 
-// TokenListResponse is a list of API tokens.
+// TokenListResponse is a paginated list of API tokens.
 // swagger:model TokenListResponse
 //
 //nolint:unused // Used by Swagger specification generation.
-type swaggerTokenListResponse []swaggerTokenResponse
+type swaggerTokenListResponse struct {
+	Items  []swaggerTokenResponse `json:"items"`
+	Total  int64                  `json:"total"`
+	Limit  int64                  `json:"limit"`
+	Offset int64                  `json:"offset"`
+}
 
 // TokenPageResponse is the paginated envelope for ListAdminUserTokens.
 // swagger:model TokenPageResponse
@@ -1178,17 +1199,27 @@ type swaggerTokenPageResponse struct {
 	Offset int64                  `json:"offset"`
 }
 
-// EnvironmentListResponse is a list of environments.
+// EnvironmentListResponse is a paginated list of environments.
 // swagger:model EnvironmentListResponse
 //
 //nolint:unused // Used by Swagger specification generation.
-type swaggerEnvironmentListResponse []swaggerEnvironment
+type swaggerEnvironmentListResponse struct {
+	Items  []swaggerEnvironment `json:"items"`
+	Total  int64                `json:"total"`
+	Limit  int64                `json:"limit"`
+	Offset int64                `json:"offset"`
+}
 
-// LifecycleListResponse is a list of lifecycles.
+// LifecycleListResponse is a paginated list of lifecycles.
 // swagger:model LifecycleListResponse
 //
 //nolint:unused // Used by Swagger specification generation.
-type swaggerLifecycleListResponse []swaggerLifecycle
+type swaggerLifecycleListResponse struct {
+	Items  []swaggerLifecycle `json:"items"`
+	Total  int64              `json:"total"`
+	Limit  int64              `json:"limit"`
+	Offset int64              `json:"offset"`
+}
 
 // LifecycleStageListResponse is a list of lifecycle stages.
 // swagger:model LifecycleStageListResponse
@@ -1214,29 +1245,49 @@ type swaggerStepTemplateListResponse []swaggerStepTemplate
 //nolint:unused // Used by Swagger specification generation.
 type swaggerStepTemplateVersionListResponse []swaggerStepTemplateVersion
 
-// ReleaseListResponse is a list of releases.
+// ReleaseListResponse is a paginated list of releases.
 // swagger:model ReleaseListResponse
 //
 //nolint:unused // Used by Swagger specification generation.
-type swaggerReleaseListResponse []swaggerRelease
+type swaggerReleaseListResponse struct {
+	Items  []swaggerRelease `json:"items"`
+	Total  int64            `json:"total"`
+	Limit  int64            `json:"limit"`
+	Offset int64            `json:"offset"`
+}
 
-// VariableListResponse is a list of variables.
+// VariableListResponse is a paginated list of variables.
 // swagger:model VariableListResponse
 //
 //nolint:unused // Used by Swagger specification generation.
-type swaggerVariableListResponse []swaggerVariableResponse
+type swaggerVariableListResponse struct {
+	Items  []swaggerVariableResponse `json:"items"`
+	Total  int64                     `json:"total"`
+	Limit  int64                     `json:"limit"`
+	Offset int64                     `json:"offset"`
+}
 
-// ScheduledDeploymentListResponse is a list of scheduled deployments.
+// ScheduledDeploymentListResponse is a paginated list of scheduled deployments.
 // swagger:model ScheduledDeploymentListResponse
 //
 //nolint:unused // Used by Swagger specification generation.
-type swaggerScheduledDeploymentListResponse []swaggerScheduledDeployment
+type swaggerScheduledDeploymentListResponse struct {
+	Items  []swaggerScheduledDeployment `json:"items"`
+	Total  int64                        `json:"total"`
+	Limit  int64                        `json:"limit"`
+	Offset int64                        `json:"offset"`
+}
 
-// AuditLogListResponse is a list of audit log entries.
+// AuditLogListResponse is a paginated list of audit log entries.
 // swagger:model AuditLogListResponse
 //
 //nolint:unused // Used by Swagger specification generation.
-type swaggerAuditLogListResponse []swaggerAuditLog
+type swaggerAuditLogListResponse struct {
+	Items  []swaggerAuditLog `json:"items"`
+	Total  int64             `json:"total"`
+	Limit  int64             `json:"limit"`
+	Offset int64             `json:"offset"`
+}
 
 // NotificationEventListResponse is a list of notification events.
 // swagger:model NotificationEventListResponse
@@ -1244,11 +1295,16 @@ type swaggerAuditLogListResponse []swaggerAuditLog
 //nolint:unused // Used by Swagger specification generation.
 type swaggerNotificationEventListResponse []swaggerNotificationEvent
 
-// ProjectMemberListResponse is a list of project members.
+// ProjectMemberListResponse is a paginated list of project members.
 // swagger:model ProjectMemberListResponse
 //
 //nolint:unused // Used by Swagger specification generation.
-type swaggerProjectMemberListResponse []swaggerProjectMemberResponse
+type swaggerProjectMemberListResponse struct {
+	Items  []swaggerProjectMemberResponse `json:"items"`
+	Total  int64                          `json:"total"`
+	Limit  int64                          `json:"limit"`
+	Offset int64                          `json:"offset"`
+}
 
 // LogLineListResponse is a list of streamed log lines.
 // swagger:model LogLineListResponse
@@ -1261,11 +1317,13 @@ type swaggerLogLineListResponse []swaggerLogEntry
 //
 //nolint:unused // Used by Swagger specification generation.
 type swaggerDeploymentLog struct {
-	ID           int64  `json:"id"`
-	DeploymentID int64  `json:"deployment_id"`
-	StepName     string `json:"step_name"`
-	Line         string `json:"line"`
-	CreatedAt    int64  `json:"created_at"`
+	ID           int64                 `json:"id"`
+	DeploymentID int64                 `json:"deployment_id"`
+	StepName     swaggerSQLNullString  `json:"step_name"`
+	Line         string                `json:"line"`
+	CreatedAt    int64                 `json:"created_at"`
+	StepIndex    swaggerSQLNullInteger `json:"step_index"`
+	StepState    swaggerSQLNullString  `json:"step_state"`
 }
 
 // DeploymentLogListResponse is a list of deployment log entries.
@@ -1593,6 +1651,7 @@ type swaggerRunbookExecutionDetail struct {
 	ProjectID          int64                 `json:"project_id"`
 	RunbookName        string                `json:"runbook_name"`
 	EnvironmentName    string                `json:"environment_name"`
+	AnsibleCheckMode   swaggerSQLNullInteger `json:"ansible_check_mode"`
 }
 
 // swagger:model RunbookExecutionListResponse

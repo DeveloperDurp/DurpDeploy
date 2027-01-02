@@ -11,7 +11,7 @@ code, migrations, authorization, and required verification rules.
 
 Run `make lint` to check all Go packages and tests with `golangci-lint`.
 The target generates required templates and Swagger assets before analysis.
-It downloads the version pinned in `Makefile` into ignored `bin/lint/`.
+It downloads the version pinned in `scripts/install_golangci_lint.sh` into ignored `bin/lint/`.
 The installer verifies the release checksum and retains its license.
 Linux and macOS support `amd64` and `arm64` binaries.
 CI runs the same target before the dependent Go and E2E jobs.
@@ -268,7 +268,7 @@ Generate missing embedded assets before any Go check:
 ```bash
 make templ-generate swagger-ui-copy
 go vet ./...
-go test -v -count=1 -timeout=20m ./...
+bash scripts/go_test.sh -v -count=1 -timeout=20m ./...
 bash scripts/check-agent-documentation-contract.sh
 bash scripts/check-mfa-documentation-contract.sh
 node scripts/check-oidc-docs.mjs
@@ -276,8 +276,10 @@ bash scripts/check-mobile-browser-container-contract.sh
 ```
 
 Use focused tests during implementation. Run applicable Go, API E2E, and web E2E
-suites at final verification. CI runs lint, test, and build stages on pull requests.
-SonarCloud is also PR-only. See [security scanning](security-scanning.md) and
+suites at final verification. GitLab CI runs `lint`, `prepare`, `validate`, `test`,
+`scan`, `verify`, `publish`, and `release` stages across merge request and protected
+branch pipelines. SonarCloud runs on same-project merge requests and protected
+`main` pushes. See [security scanning](security-scanning.md) and
 [mobile browser CI](mobile-browser-ci.md) for their separate commands and gates.
 
 ## Source layout

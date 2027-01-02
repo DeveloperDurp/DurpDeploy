@@ -13,7 +13,7 @@ type deleteVariableResetParam struct {
 }
 
 // ID path parameter. Linked to every operation whose path contains an {id} segment.
-// swagger:parameters addLifecycleStage addMember adminCreateUserToken adminDeleteUser adminGetUser adminGetUserPreferences adminListUserTokens adminRevokeUserToken adminUpdateUser adminUpdateUserPreferences adminUpdateUserTokenScope approveDeployment cancelDeployment cancelRollout createDeployment createRelease createRollout createSchedule createStep createVariable deleteEnvironment deleteLifecycle deleteLifecycleStage deleteProject deleteRelease deleteSchedule deleteStep deleteTemplate deleteVariable deploymentEvents exportLogs getDeployment getDeploymentStatus getEnvironment getLifecycle getLog getProject getProjectNotifications getRelease getReleaseDeploymentTargets getRollout getSchedule getStep getTemplate getTemplateHistory getVariable listDeploymentLogs listDeployments listMembers listReleases listRollouts listSchedules listSteps listVariables pauseRollout redeployDeployment redeployRollout refreshRelease removeMember reorderLifecycleStages reorderSteps resumeRollout retryDeployment revokeAnyToken revokeToken saveLifecycle streamLogs templatesPicker toggleSchedule updateEnvironment updateLifecycleStage updateMemberRole updateProject updateProjectNotifications updateSchedule updateStep updateTemplate updateVariable listRunbooks previewGitRunbooks importGitRunbooks exportGitRunbooks pushGitRunbooksExport createRunbook getRunbook deleteRunbook saveRunbookVersion getRunbookVersion executeRunbook listRunbookExecutions getRunbookExecution listRunbookLogs streamRunbookLogs cancelRunbookExecution approveRunbookExecution retryRunbookExecution listRunbookSchedules createRunbookSchedule disableRunbookSchedule pauseRunbookSchedule resumeRunbookSchedule getDeploymentVerification previewRollback rollbackDeployment getEnvironmentWindows setEnvironmentWindows deleteEnvironmentWindows getProjectWindows setProjectWindows deleteProjectWindows runDeploymentNow
+// swagger:parameters addLifecycleStage addMember adminCreateUserToken adminDeleteUser adminGetUser adminGetUserPreferences adminListUserTokens adminRevokeUserToken adminUpdateUser adminUpdateUserPreferences adminUpdateUserTokenScope approveDeployment cancelDeployment cancelRollout createDeployment createRelease createRollout createSchedule createStep createVariable deleteEnvironment deleteLifecycle deleteLifecycleStage deleteProject deleteRelease deleteSchedule deleteStep deleteTemplate deleteVariable deploymentEvents exportLogs getDeployment getDeploymentStatus getEnvironment getLifecycle getLog getProject getProjectNotifications getRelease getReleaseDeploymentTargets getRollout getSchedule getStep getTemplate getTemplateHistory getVariable listDeploymentLogs listDeployments listMembers listReleases listRollouts listSchedules listSteps listVariables pauseRollout redeployDeployment redeployRollout refreshRelease removeMember reorderLifecycleStages reorderSteps resumeRollout retryDeployment saveLifecycle streamLogs templatesPicker toggleSchedule updateEnvironment updateLifecycleStage updateMemberRole updateProject updateProjectNotifications updateSchedule updateStep updateTemplate updateVariable listRunbooks previewGitRunbooks importGitRunbooks exportGitRunbooks pushGitRunbooksExport createRunbook getRunbook deleteRunbook saveRunbookVersion getRunbookVersion executeRunbook listRunbookExecutions getRunbookExecution listRunbookLogs streamRunbookLogs cancelRunbookExecution approveRunbookExecution retryRunbookExecution listRunbookSchedules createRunbookSchedule disableRunbookSchedule pauseRunbookSchedule resumeRunbookSchedule getDeploymentVerification previewRollback rollbackDeployment getEnvironmentWindows setEnvironmentWindows deleteEnvironmentWindows getProjectWindows setProjectWindows deleteProjectWindows runDeploymentNow
 //
 //nolint:unused // Used by Swagger specification generation.
 type idPathParam struct {
@@ -458,15 +458,36 @@ type updateTokenScopeBodyParam struct {
 
 // Query parameter structs.
 
-// swagger:parameters listDeployments listAllDeployments
+// swagger:parameters listAllDeployments
+//
+//nolint:unused // Used by Swagger specification generation.
+type listAllDeploymentsQueryParam struct {
+	// Literal case-insensitive search of project, environment, release, or note. Maximum 1000 bytes.
+	// in: query
+	Q string `json:"q"`
+	// in: query
+	ProjectID int64 `json:"project_id"`
+	// in: query
+	EnvID int64 `json:"env_id"`
+	// in: query
+	Status string `json:"status"`
+	// in: query
+	From int64 `json:"from"`
+	// in: query
+	To int64 `json:"to"`
+	// in: query
+	Limit int64 `json:"limit"`
+	// in: query
+	Offset int64 `json:"offset"`
+}
+
+// swagger:parameters listDeployments
 //
 //nolint:unused // Used by Swagger specification generation.
 type listDeploymentsQueryParam struct {
 	// Literal case-insensitive search of project, environment, release, or note. Maximum 1000 bytes.
 	// in: query
 	Q string `json:"q"`
-	// in: query
-	ProjectID int64 `json:"project_id"`
 	// in: query
 	EnvID int64 `json:"env_id"`
 	// in: query
@@ -489,18 +510,33 @@ type streamLogsQueryParam struct {
 	//
 	// in: query
 	Format string `json:"format"`
-	// Replay events with an ID greater than this cursor (structured only).
+	// Replay events with an ID greater than this cursor.
 	//
 	// in: query
 	// minimum: 0
 	After int64 `json:"after"`
-	// Reconnection cursor; overrides after (structured only).
+	// Reconnection cursor; overrides after.
 	//
 	// in: header
 	LastEventID string `json:"Last-Event-ID"`
 	// Bound structured display text to 16 KiB. Defaults to false.
 	// in: query
 	Preview bool `json:"preview"`
+}
+
+// swagger:parameters deploymentEvents
+//
+//nolint:unused // Used by Swagger specification generation.
+type deploymentEventsQueryParam struct {
+	// Replay events with an ID greater than this cursor.
+	//
+	// in: query
+	// minimum: 0
+	After int64 `json:"after"`
+	// Reconnection cursor; overrides after.
+	//
+	// in: header
+	LastEventID string `json:"Last-Event-ID"`
 }
 
 // swagger:parameters streamRunbookLogs
@@ -511,6 +547,15 @@ type streamRunbookLogsQueryParam struct {
 	//
 	// in: query
 	Format string `json:"format"`
+	// Replay events with an ID greater than this cursor.
+	//
+	// in: query
+	// minimum: 0
+	After int64 `json:"after"`
+	// Reconnection cursor; overrides after.
+	//
+	// in: header
+	LastEventID string `json:"Last-Event-ID"`
 	// Bound structured display text to 16 KiB. Defaults to false.
 	// in: query
 	Preview bool `json:"preview"`
@@ -543,12 +588,22 @@ type listAuditLogsQueryParam struct {
 	EntityType string `json:"entity_type"`
 }
 
-// swagger:parameters listTokens listAllTokens adminListUserTokens
+// swagger:parameters listAllTokens
+//
+//nolint:unused // Used by Swagger specification generation.
+type listAllTokensQueryParam struct {
+	// in: query
+	UserID int64 `json:"user_id"`
+	// in: query
+	Limit int64 `json:"limit"`
+	// in: query
+	Offset int64 `json:"offset"`
+}
+
+// swagger:parameters listTokens adminListUserTokens
 //
 //nolint:unused // Used by Swagger specification generation.
 type listTokensQueryParam struct {
-	// in: query
-	UserID int64 `json:"user_id"`
 	// in: query
 	Limit int64 `json:"limit"`
 	// in: query
@@ -680,16 +735,6 @@ type listMembersQueryParam struct {
 	Offset int64 `json:"offset"`
 }
 
-// swagger:parameters listDeploymentLogs
-//
-//nolint:unused // Used by Swagger specification generation.
-type listDeploymentLogsQueryParam struct {
-	// in: query
-	Limit int64 `json:"limit"`
-	// in: query
-	Offset int64 `json:"offset"`
-}
-
 // swagger:parameters createRunbook saveRunbookVersion
 //
 //nolint:unused // Used by Swagger specification generation.
@@ -724,6 +769,15 @@ type gitRunbookApprovalBody struct {
 	// in: body
 	// required: true
 	Body gitRunbookApproval `json:"body"`
+}
+
+// swagger:parameters exportGitSteps
+//
+//nolint:unused // Used by Swagger specification generation.
+type exportGitStepsQueryParam struct {
+	// Include managed ArgoCD targets when the project also has a ZIP package repository.
+	// in: query
+	IncludeArgoCD bool `json:"include_argocd"`
 }
 
 // swagger:parameters pushGitRunbooksExport

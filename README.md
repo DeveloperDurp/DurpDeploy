@@ -7,32 +7,31 @@
 
 Read [software versions and build numbers](docs/versioning.md) for CLI, API, container, and upgrade diagnostics.
 
-A single-binary deployment tool for Bash, PowerShell, and Python scripts.
+A single-binary deployment tool for Bash, PowerShell, Python, Ansible, and ArgoCD workflows.
 Organize projects and environments, capture releases, and deploy with live logs.
 
 ![Main Screen](screenshots/main_screen.png)
 
 ## What it does
 
-- Ordered script steps, environment-scoped variables, and secret masking.
+- Ordered script and [native Ansible](docs/ansible.md) steps, environment-scoped variables, and secret masking.
+- [Git-backed steps and runbooks](docs/git-steps.md) with approved revision review and release commit pinning.
 - Release snapshots of steps and variables. Refresh affects future deployments;
   existing deployment snapshots stay frozen.
-- Deployment approvals, cancellation, verification, rollback, and schedules.
+- Deployment approvals, cancellation, verification, rollback, schedules, [deployment windows](docs/deploy.md#deployment-windows), and sequential lifecycle rollouts.
 - Remote agent fan-out over pinned mTLS, with environment and capability routing.
-- Reusable templates, runbooks, package repositories, and artifact approval.
+- Reusable templates, runbooks, package repositories, credential expiry tracking, and artifact approval.
 - [ArgoCD Application connections](docs/argocd.md) with destination namespaces and approved source synchronization.
-- Slack, email, Gotify, and Discord notifications.
-- Browser sessions, optional MFA/OIDC, bearer API tokens, and an audit log.
+- Slack, email, Gotify, and Discord notifications, plus opt-in Prometheus metrics.
+- Browser sessions, optional MFA/OIDC, access groups, bearer API tokens, and an audit log.
 
 ## Local quick start
 
 Use the [curated template library](docs/template-library.md) for Bash, PowerShell, Python, and approval-gated Terraform deployment starters.
 
-Install Go 1.26+, Node.js, the [templ CLI](https://templ.guide/quick-start/installation),
-and Docker or Podman. Build and start the development HTTPS proxy:
+Install Go 1.26.12+, Node.js, and Docker or Podman. `make build` runs `npm ci --ignore-scripts` and `go tool templ generate` automatically. Build and start the development HTTPS proxy:
 
 ```bash
-npm ci
 make build
 make dev
 ```
@@ -77,7 +76,7 @@ credentials; an MFA reset does not revoke them. The public Swagger reference
 is at `/api/swagger/` on a running server.
 
 External agents can discover the shipped [operator skill](skills/durpdeploy/SKILL.md)
-at `/.well-known/skills/index.json` or `/.well-known/agent-skills/`.
+at `/.well-known/skills/index.json` or `/.well-known/agent-skills/index.json`.
 For opencode, add `skills: { urls: ["https://your-host/.well-known/skills/"] }`,
 or copy the served skill into `~/.config/opencode/skills/durpdeploy/SKILL.md`.
 
@@ -90,8 +89,11 @@ are host-only. Preserve paired state when upgrading.
 | Task | Guide |
 | --- | --- |
 | Install with Compose | [Deployment](docs/deploy.md) |
+| Configure startup limits and YAML | [Startup configuration](docs/configuration.md) |
 | Install on Kubernetes | [Helm chart](charts/durpdeploy/README.md) |
 | Configure remote agents | [Agent operations](docs/agents.md) and [protocol](docs/agent-protocol.md) |
+| Run native Ansible playbooks | [Native Ansible steps](docs/ansible.md) |
+| Manage steps and runbooks in Git | [Git steps and runbooks](docs/git-steps.md) |
 | Back up, restore, or prune audit logs | [Backup and maintenance](docs/backup-restore.md) |
 | Set up optional OIDC | [OIDC / Authentik](docs/authentik-oidc.md) |
 | Assign user permissions | [Roles](docs/roles.md) |
@@ -99,7 +101,7 @@ are host-only. Preserve paired state when upgrading.
 | Rotate a GitLab project token with a runbook | [GitLab token rotation](docs/gitlab-token-rotation.md) |
 | Review generated plans | [Artifact approval](docs/artifact-approval.md) |
 | Understand security boundaries | [Security](docs/security.md) and [attack drill](docs/attack-drill.md) |
-| Reproduce CI security gates | [Security scanning](docs/security-scanning.md) |
+| Reproduce CI security gates | [Security scanning](docs/security-scanning.md) and [transport security](docs/transport-security.md) |
 | Configure GitLab pipelines and runners | [GitLab CI](docs/gitlab-ci.md) |
 | Build and test | [Development](docs/development.md), [manual E2E](docs/manual-e2e.md), [mobile CI](docs/mobile-browser-ci.md) |
 | Change the UI | [Design system](DESIGN.md) |

@@ -132,9 +132,9 @@ A changed retry or expired claim returns `409`.
 An invalid TAR returns `422`, and an oversized body returns `413`.
 Only regular files and directories are accepted.
 The TAR root marker must be an empty directory.
-Each snapshot permits 512 MiB of contents, 20,000 entries, and a 544 MiB TAR body.
-Staging upload and download requests share four active permits per server process.
-Each authenticated agent can hold one permit.
+Each snapshot permits 512 MiB of contents, 20,000 entries, and a 544 MiB TAR body by default.
+Staging upload, staging download, and package artifact download requests share four active permits per server process by default.
+Each authenticated agent can hold one permit by default.
 Excess requests receive `429` with `Retry-After: 1` before spool allocation or decryption.
 Retry the same transfer after the requested delay.
 The server releases admission after success, failure, cancellation, or disconnect.
@@ -146,8 +146,9 @@ Cancellation closes temporary spools without publishing a partial snapshot or ch
 The entry limit includes parent directories omitted from TAR headers.
 Staging transfers have no fixed total network deadline.
 Staging requests pause the assigned run's step timeout while they remain active.
-Both peers stop transfers after five minutes without network I/O progress.
+Both peers stop transfers after five minutes without network I/O progress by default.
 Each staging read and write receives a fresh socket deadline.
+See [resource settings](configuration.md#resource-settings) to configure staging, merge, and transfer defaults.
 
 Agents keep heartbeats active during transfers and purge local staging before reporting their outcome.
 The server encrypts snapshots at rest and merges all successful agent outputs against the same input.

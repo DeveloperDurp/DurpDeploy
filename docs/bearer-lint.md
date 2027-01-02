@@ -15,6 +15,7 @@ It does not trim or normalize script text.
 
 Every valid effective role can analyze its own text.
 Global and scoped PATs can use this route without selecting a project.
+Execute-only API tokens (`scope: "execute"`) cannot call `POST /api/v1/lint` and receive `403`.
 Normal owner, grant, expiry, revocation, and role-ceiling checks still apply.
 Cookie-only requests fail with JSON `401` and no login redirect.
 This operation grants no stored project or script access.

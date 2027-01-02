@@ -7,7 +7,7 @@ The attachment preserves all release provenance fields.
 Deployment start, success, and failure events appear at `/admin/notifications`.
 External delivery uses project settings or administrator-managed global channels:
 
-- Project events: **Project menu → Settings → Notifications**.
+- Project events: **More ▾ → Notifications** in the project sub-navigation.
 - System events, including backup and agent health: `/admin/notifications/settings`.
 - SMTP transport: server environment variables, shared by email delivery.
 

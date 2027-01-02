@@ -19,7 +19,7 @@ Theme definitions and Tailwind scanning live in `static/css/input.css`.
 Use the default system sans-serif and 4px spacing scale. Reuse `gap-2`, `gap-4`,
 `p-4`, `mb-4`, and `space-y-6`. Use semantic colors, borders, and shadows.
 The main shell is `w-full px-4 sm:px-6 lg:px-8`, without a centered maximum width.
-The document owns scrolling except inside native dialogs and the project drawer.
+The document owns scrolling except inside native dialogs.
 
 `page-header` places actions beside the title on desktop and below it on phones.
 Keep Save and Back together. Controls use full touch sizes on phones and compact
@@ -42,8 +42,10 @@ for column patterns. Flex action groups belong inside cells.
 
 Deployment filters start collapsed below `md`. The toggle shows an Active badge;
 closing it retains values. Desktop filters stay visible. Load more appends the
-same cards. Releases list Version, Created At, and Actions; environment selectors
-and Deploy/Force belong on the project Deploy page.
+same cards. Project history (`/projects/{id}/deployments`) shows deployments and
+runbook executions together with a **Type** filter and compact/expanded toggle.
+Releases list Version, Created At, and Actions; environment selectors and
+Deploy/Force belong on the project Deploy page.
 
 ## Forms and dialogs
 
@@ -59,9 +61,10 @@ inside the dialog. Success refreshes the relevant list/detail and closes it.
 Cancel, Back, Escape, and backdrop clicks discard drafts and restore focus.
 Preserve standalone URLs and native form submissions. Deployments use their pages.
 
-Open the standalone editor from **Project menu**, under **Settings**.
-Save returns to the project overview and shows a confirmation.
-Keep member management on the edit page.
+Open the standalone project editor from **More ▾ → Edit Project** in the project
+sub-navigation. Organize **Project Details**, **Git**, **Members** (including
+Assigned Access Groups and Effective Access), and **Danger Zone** in collapsible
+sections. Save returns to the project overview and shows a confirmation.
 
 Lifecycle cards open the full workspace page. Keep promotion stages, shared
 variables for global administrators, and lifecycle settings together.
@@ -102,45 +105,46 @@ Replace direct entries to avoid loops; keep anchors functional without JavaScrip
 Use Navigation API position when available, otherwise favor real browser history.
 Breadcrumbs, named destinations, and Cancel retain explicit destinations.
 
-The project header has a **Project menu** drawer.
-The drawer has **Configuration**, **Operations**, and **Settings** groups.
-Writers open **Edit Project** under **Settings**.
-Read-only users open the roster through **Members**.
-The header shows **Deploy** to users with deploy access.
-The drawer is 24rem wide and at least 1rem narrower than the viewport.
-Align its top edge with the bottom of the navbar.
-Use internal vertical scrolling and a sticky title and **Close** button.
-Escape, backdrop clicks, and **Close** restore focus.
-Links close the drawer and use existing HTMX navigation.
+The project header shows **Deploy…** (plus an optional release picker and
+**Deploy to `<env>`** promotion action when eligible) to users with deploy access.
+Below the header, a persistent horizontal project sub-navigation bar
+(`ProjectSubNav`) shows primary tabs (`Overview`, `Releases`, `Rollouts`,
+`Steps`, `Variables`, `Deployments`) and places secondary project pages
+(`Runbooks`, `Schedules`, `Deployment windows`, `Credentials`, `Notifications`,
+`Packages`, `ArgoCD`, `Save as Template`, `Edit Project`) under **More ▾**.
+When an item inside **More ▾** is active, it promotes into the visible tab strip.
+Authenticated users select their theme (`mocha` or `light`) and overview density
+(`Relaxed` pipeline stepper or `Compact` status strips) on `/settings/profile`;
+the navbar theme toggle renders only for unauthenticated visitors.
+Links use existing HTMX navigation. Reduced-motion preferences disable motion.
+Avoid new motion or JavaScript packages.
 
-Open from the right in 200ms.
-Close in 180ms.
-Keep native modal focus until exit.
-Reduced-motion preferences disable travel. Avoid new motion or JavaScript packages.
+## Home dashboard and Statistics
 
-## Home dashboard
+The home dashboard (`/`) focuses on active work and refreshes every five seconds
+through one HTMX fragment. It shows **Needs attention** (pending approvals,
+artifact gates, waiting windows, failed or unconfirmed items) and **Running**
+executions, or an **All clear** mascot card when nothing requires action. Home
+has no create controls; Projects and Environments provide them.
 
-Summary counts use two columns on phones and four on desktop. Home has no create
-controls; Projects and Environments provide them. Running, waiting, latest, and
-recent deployments refresh together every five seconds through one HTMX fragment.
-Queued work and approvals belong under Waiting and never count as running.
-Keep the page and summary cards mounted; update counts and charts in place.
-
-Chart.js cards sit below summaries, one column on phones and two at `lg`.
-Use fixed-height responsive canvases, semantic colors, visible status labels,
-exact totals, and screen-reader daily counts. Load the chart bundle only with data.
-Refresh chart data every 30 seconds, independently of deployment panels.
-Stop the chart timer on removal.
-Destroy chart instances and theme observers on removal. Avoid animation/redraw for
-unchanged activity. Native view transitions animate deployment sections for 200ms;
-keep header/charts outside them and respect reduced motion and unsupported browsers.
+Operational metrics live on `/statistics` (linked from the top navbar).
+Summary counts use three cards (`Projects`, `Environments`, `Deployments today (UTC)`)
+in `grid-cols-2 lg:grid-cols-3`. Chart.js cards sit below summaries, one column on
+phones and two at `lg`. Use fixed-height responsive canvases, semantic colors,
+visible status labels, exact totals, and screen-reader daily counts. Load the
+chart bundle only with data. Refresh chart data every 30 seconds. Stop the chart
+timer and destroy chart instances and theme observers on removal. Avoid
+animation/redraw for unchanged activity. Native view transitions animate
+deployment sections for 200ms; keep header/charts outside them and respect
+reduced motion and unsupported browsers.
 
 ## Deployment and agent surfaces
 
 Deployment details stack metadata, actions, and live step logs on phones.
 Keep verification below logs; disabled verification is a compact text line.
 Show scripts on project/release pages rather than duplicating them in execution
-logs. Export/Rollback live in More; one polling fragment updates other actions
+logs. **Rollback** renders directly in `#deployment-actions`, and **Export all
+logs** sits in log history navigation; one polling fragment updates actions
 without moving Back. Rollback confirms explicit source/target/environment/gates.
 Viewers see results and queue state without write controls.
 
@@ -148,12 +152,16 @@ Each release step has one native `details` log disclosure in release order.
 Running, waiting, and failed steps open automatically. A polite status line names
 the active step even when quiet. Show unattributed history as deployment messages.
 Render terminal colors/bold as escaped spans, including plain plan diff markers.
-In the light theme, mix semantic log colors with 55% `base-content` for contrast.
+`.deployment-log-box` uses dedicated light-theme surface (`#f8fafc`), border,
+text (`#1e293b`), and semantic color overrides for readable contrast in both
+`mocha` and `light` themes.
 
-Log views use the captured startup row and byte budgets, with defaults of 500 entries and 1 MiB of previews.
+Log views use the captured startup row and byte budgets, with defaults of 2,000
+entries and 4 MiB of previews, and lazy-load per step through
+`/deployments/{id}/logs/page?step_index=...` with per-step **Older logs**.
 Shorten oversized lines to 16 KiB at UTF-8 boundaries and show an explicit truncation marker.
-Use Older logs and Latest logs for history navigation.
-Pause live updates on older pages. Keep complete output available through Export all logs.
+Use **Older logs** and **Latest logs** for history navigation.
+Pause live updates on older pages. Keep complete output available through **Export all logs**.
 Keep step states visible when their output leaves the display window.
 
 Use native Server container / Agent and Host / Container selects. Show only

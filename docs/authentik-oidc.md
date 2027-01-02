@@ -89,6 +89,7 @@ so the ID token contains:
 * Email verification follows the policy below.
 * `name`, when you want Authentik to supply the display name.
 * `groups`, an array of strings containing the exact configured group names.
+* `iat`, a valid positive numeric issued-at timestamp (emitted by standard Authentik ID tokens; required to prevent stale claims from overwriting newer access-group syncs).
 
 Attach that mapping to the scopes that the provider selects. Usually, attach
 it to the `profile` scope. You can also attach it to a dedicated scope. Do not
@@ -147,8 +148,9 @@ DURPDEPLOY_OIDC_GROUP_CLAIM=groups
 DURPDEPLOY_OIDC_REQUIRE_EMAIL_VERIFIED=<true|false>
 ```
 
-Required: `DURPDEPLOY_URL`, issuer, client ID, client secret, and all three role
-groups. Defaults: `DURPDEPLOY_OIDC_DISPLAY_NAME=SSO`,
+Required: `DURPDEPLOY_URL`, issuer, client ID, client secret, and the three required role
+groups (`admin`, `deployer`, and `viewer`; `DURPDEPLOY_OIDC_MAINTAINER_GROUP` is optional).
+Defaults: `DURPDEPLOY_OIDC_DISPLAY_NAME=SSO`,
 `DURPDEPLOY_OIDC_GROUP_CLAIM=groups`, and email verification enabled.
 Use lowercase `false` only under [the email-assurance policy](#2-configure-scopes-and-claims).
 
@@ -179,7 +181,7 @@ Synchronization preserves independently managed local group memberships and dire
 Disabling or deleting a mapping immediately removes its synchronized memberships.
 Disabling OIDC retains the last synchronized memberships until an administrator disables or deletes the mapping.
 
-## 5. Verify the complete path
+## 6. Verify the complete path
 
 Use a test account before changing production group membership.
 

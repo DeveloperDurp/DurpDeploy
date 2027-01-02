@@ -155,7 +155,7 @@ Successful applications produce the `apply_library_template` audit event.
 
 ## Library maintenance
 
-Definitions reside in `internal/repository/template_library_catalog.go`.
+Definitions reside in `internal/repository/template_library_catalog.go` (Bash) and `internal/repository/template_library_languages.go` (PowerShell, Python, and Terraform).
 Scripts reside in `internal/repository/template_library/` and are embedded in the binary.
 Change the entry version when its scripts, requirements, or configuration contract changes.
 Keep a blank line after the final PowerShell block because the container runner reads standard input.

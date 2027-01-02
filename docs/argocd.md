@@ -1,6 +1,6 @@
 # ArgoCD application deployment
 
-Deploy workload YAML or Helm charts from ZIP packages, or connect an existing ArgoCD Application.
+Deploy workload YAML or Helm charts from ZIP packages or Git repositories, or connect an existing ArgoCD Application.
 ArgoCD performs synchronization in both modes.
 One DurpDeploy project can configure an ArgoCD target for each environment.
 Each target chooses an Application and its workload destination.
@@ -31,7 +31,7 @@ DurpDeploy saves the resolved cluster endpoint with the grant.
 Use the exact workload namespace in the grant.
 For package deployment, enter the planned Application name before the first deployment.
 
-Rotate a token in **Administration → ArgoCD Instances**.
+Rotate a token in **Admin → ArgoCD instances**.
 Linked targets use the replacement token with the same Application and destination.
 To change the endpoint or CA, register an instance with the new settings.
 Open each target and authorize its Application on the replacement instance.
@@ -52,7 +52,7 @@ To roll back a database with instance bindings, restore the pre-upgrade backup a
 1. Create a lifecycle with the `dev`, `tst`, and `prod` environments in that order.
 2. Set the approvals for each stage.
 3. Assign the lifecycle to the project.
-4. Open **Project menu → ArgoCD**.
+4. Open **More ▾ → ArgoCD** in the project sub-navigation.
 5. Configure the destination for each stage.
 6. Use **Manage targets** to add the remaining stages.
 
@@ -62,7 +62,7 @@ On one ArgoCD instance, an in-cluster destination can share a workload namespace
 When two stages use separate ArgoCD instances, each instance can target its own in-cluster address in the same namespace.
 
 Create the package release once.
-On the release page, select **Deploy** and choose `dev`.
+On the release page, select **Deploy release** and choose `dev`.
 After a successful deployment, open the same release and select `tst`.
 After a successful `tst` deployment, select `prod` and request its approval.
 Each package stage requires a successful ArgoCD deployment of the same package generation in the previous stage.
@@ -77,15 +77,15 @@ Back up the database and matching encryption key before upgrades or rollback.
 
 ## Deploy workload YAML from packages
 
-1. Open **Project menu → ArgoCD**.
+1. Open **More ▾ → ArgoCD** in the project sub-navigation.
 2. Select **Set up new Application**.
-3. If the repository is missing, enter its details and select **Save and continue ArgoCD setup**.
+3. If neither a Git source nor a ZIP package repository is configured, use the inline alert to **Configure Git source** or **Set up ZIP package repository** (then select **Save and continue ArgoCD setup**).
 4. Enter the package directory inside the ZIP.
 5. Select the DurpDeploy environment.
 6. As a global administrator, fill in the target fields. As a maintainer, choose an approved target.
 7. Select **Save Application**.
 8. If the package version is new, create its release on the **Releases** page.
-9. On the project page, select **Deploy**.
+9. On the project page, select **Deploy…** (or **Deploy to `<environment>`** when promoting).
 10. Select the release and environment.
 11. Select **Review deployment**.
 12. Review the destination and resources.
@@ -96,7 +96,7 @@ Back up the database and matching encryption key before upgrades or rollback.
 To deploy another version, select **New Release** on the **Releases** page.
 Enter the package version.
 Select **Create package release**.
-Open the new release and select **Deploy**.
+Open the new release and select **Deploy release**.
 The release form shows invalid or duplicate versions for correction.
 If preparation offers validated workload folders, select a folder.
 Select **Save folder and prepare**.
@@ -219,7 +219,7 @@ ArgoCD must reach that URL and trust its certificate.
 For an existing AppProject, permit the exact destination.
 ArgoCD includes the registered project-scoped Helm source in its effective policy.
 An explicit source deny rule still blocks deployment.
-Read the source URL under **Platform setup requirements** after saving settings.
+Read the source URL under **Platform handoff and requirements** after saving settings.
 ArgoCD creates a missing workload namespace during package sync when the AppProject permits setup.
 The normal deployment approval rules apply.
 Give the destination cluster credential permission to read and create the namespace.
@@ -315,7 +315,7 @@ Existing-source mode reads the destination from the Application.
 It does not create the Application or change its source.
 
 1. Open the project.
-2. Select **Project menu → ArgoCD → Connect existing Application**.
+2. Open **More ▾ → ArgoCD**, then select **Connect existing Application**.
 3. Select the DurpDeploy environment for this destination.
 4. As a global administrator, fill in the target fields. As a maintainer, choose an approved target.
 5. Select **Connect Application**.
@@ -363,11 +363,11 @@ During an active request, the page updates automatically every five seconds.
 Check **Current deployment** for the in-progress release and its result.
 Select **View deployment** to open progress or approval details.
 After completion, check **Latest deployment** for the final result.
-Select **View latest deployment** to open the record.
+Select **View deployment** to open the record.
 Select **Refresh status** to read the latest observations available from ArgoCD.
 The page confirms when the refresh finishes.
 
-Read the Configuration and Application health badges separately.
+Read the **Application health** and **ArgoCD sync** badges separately.
 The badges show **Up to date**, **Changes pending**, **Starting**, or another reported state.
 The Application components section shows resources in the linked destination namespace.
 The overview shows up to 500 managed resources.
@@ -382,7 +382,7 @@ Select **Refresh status** to try again.
 **Not reported** means no current health assessment is available.
 The API retains the original ArgoCD status values.
 
-Read **ArgoCD last reconciled** for the time ArgoCD compared the Application with its source.
+Read **ArgoCD checked** for the time ArgoCD compared the Application with its source.
 Expand **Source revision** below the components to see the complete identifier.
 Deployment history shows release labels and environment names.
 On a phone, component and deployment cards show status beside each item.
@@ -427,7 +427,7 @@ If the diff is unavailable, inspect the Live and Desired YAML.
 ## Request synchronization
 
 1. If no release exists, create a release label on the **Releases** page.
-2. On the project, select **Deploy**.
+2. On the project, select **Deploy…** (or **Deploy to `<environment>`**).
 3. Select the release and environment.
 4. Select **Review deployment**.
 5. Review the Application, destination, and source revision.
@@ -590,6 +590,7 @@ Enable **Create merge request automatically** to send GitLab merge-request push 
 
 Use `/api/v1/admin/argocd/instances` to manage the catalog as a global administrator.
 Register an instance with `name`, `url`, `token`, and optional `ca`.
+Rename an instance with `PUT /{id}` and rotate an instance credential with `PUT /{id}/credentials/{credentialId}`.
 Read the credential ID from `GET /{id}`.
 Get `/{id}/clusters?credential_id={credential_id}` to list cluster names.
 Post a grant to `/{id}/grants`.

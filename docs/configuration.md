@@ -5,7 +5,7 @@ Environment variables override YAML values, followed by built-in defaults.
 The server captures settings before creating identities, migrating the database, or starting listeners.
 
 Token telemetry uses the resolved concurrency, interval, and write timeout.
-Both HTTP listeners use the resolved header, read, write, and idle timeouts.
+The browser/API listener, the mTLS agent listener, and the optional Prometheus metrics listener use the resolved header, read, write, and idle timeouts.
 Live log streams use the resolved per-event write timeout.
 Artifact clients use the captured fetch, dial, TLS, and response-header timeouts.
 
@@ -246,12 +246,12 @@ The loader records explicit presence for existing validators, including OIDC val
 | --- | --- | --- |
 | `addr` | `DURPDEPLOY_ADDR` | `:8080` |
 | `db` | `DURPDEPLOY_DB` | SQLite DSN in the example |
-| `url` | `DURPDEPLOY_URL` | Empty disables WebAuthn |
+| `url` | `DURPDEPLOY_URL` | Empty disables WebAuthn, OIDC, HTTPS secure cookies, and ArgoCD managed package source URLs |
 | `secret_key` | `DURPDEPLOY_SECRET_KEY` | Required key source; no generated default |
 | `trusted_proxies` | `DURPDEPLOY_TRUSTED_PROXIES` | Empty trusts loopback prefixes |
 | `audit_retention_days` | `DURPDEPLOY_AUDIT_RETENTION_DAYS` | `180`; applies to audit pruning |
 | `extra_scrub_patterns` | `DURPDEPLOY_EXTRA_SCRUB_PATTERNS` | Empty; comma-separated regular expressions |
-| `execution_boundary` | `DURPDEPLOY_EXECUTION_BOUNDARY` | No default |
+| `execution_boundary` | `DURPDEPLOY_EXECUTION_BOUNDARY` | Empty by default (set to `service` in container images and `development` in `make dev`) |
 | `oidc.issuer` | `DURPDEPLOY_OIDC_ISSUER` | Unset disables OIDC when other OIDC settings are absent |
 | `oidc.client_id` | `DURPDEPLOY_OIDC_CLIENT_ID` | Required when OIDC is enabled |
 | `oidc.client_secret` | `DURPDEPLOY_OIDC_CLIENT_SECRET` | Required when OIDC is enabled |
@@ -410,7 +410,7 @@ Increase the interval to reduce write frequency and permit older usage timestamp
 Increase concurrency to permit more simultaneous database writes.
 Increase the write timeout to hold admission slots longer during database delays.
 
-HTTP timeouts apply to the browser/API listener and the mTLS agent listener.
+HTTP timeouts apply to the browser/API listener, the mTLS agent listener, and the dedicated Prometheus metrics listener when enabled.
 The read timeout limits the whole request, including its headers and body.
 The header timeout cannot exceed the read timeout.
 The write timeout bounds ordinary responses.
@@ -450,7 +450,7 @@ Per-agent transfer concurrency cannot exceed global transfer concurrency.
 
 Artifact staging nodes must cover the artifact file count.
 The staging archive must allow its payload plus at least 1024 framing bytes.
-The password form budget cannot exceed the general form budget.
+The password and package-repository form budgets cannot exceed the general form budget.
 The HTTP header timeout cannot exceed the HTTP read timeout.
 
 Log lines require at least 128 bytes.

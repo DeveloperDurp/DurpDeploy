@@ -199,8 +199,8 @@ Existing external Applications reject commits containing `.durpdeploy/argocd.yam
 - `POST /steps/git-check` schedules a coalesced immediate branch check and returns `202` (Maintainer+).
 - `GET /steps/git-preview` returns step changes plus the optional `argocd` block with target `manifest_path` changes, bounded unified diffs with Secret redaction, workload inspections, and `preview_token`.
 - `POST /steps/git-import` applies a pinned `preview_token` (with `confirm_replacement: true` when required) atomically for both steps and ArgoCD workloads without issuing ArgoCD writes (Maintainer+).
-- `GET /steps/git-export` downloads current steps, `.durpdeploy/argocd.yaml`, and applied workloads as a ZIP archive (Project Administrator).
-- `POST /steps/git-export/push` commits current steps, `.durpdeploy/argocd.yaml`, and workloads to a new branch with optional one-time credentials and GitLab auto-MR push options (Project Administrator).
+- `GET /steps/git-export` downloads current steps, `.durpdeploy/argocd.yaml`, and applied workloads as a ZIP archive (Project Administrator). Pass `?include_argocd=true` to force including managed ArgoCD targets when a project also has a ZIP package repository.
+- `POST /steps/git-export/push` commits current steps, `.durpdeploy/argocd.yaml`, and workloads to a new branch with optional one-time credentials, optional `"include_argocd": true`, and GitLab auto-MR push options (Project Administrator).
 
 Creating a release freezes the applied Git ArgoCD snapshot.
 When neither the caller nor the project `default_repository_url` provides provenance, release creation also records the applied Git ArgoCD `repository_url` and `commit_sha`.
@@ -278,6 +278,10 @@ It grants no stored script or project access and performs no execution.
 Limit scripts to 65,536 UTF-8 bytes and encoded bodies to 524,288 bytes.
 A smaller configured JSON ceiling still applies.
 Read at most 100 complete warnings and check the explicit `truncated` flag.
+Empty warnings do not prove valid syntax or safe execution.
+Reject incomplete responses and preserve authorization errors.
+Protect real bodies from request logs and use only synthetic evidence.
+Use the served OpenAPI specification for the exact response schema.
 
 ## Project execution history
 
@@ -331,10 +335,6 @@ Execute-only tokens can cancel or retry executions that they created via `POST .
 They cannot pass `ansible_check_mode` or `selection` overrides.
 Expiry, revocation, grant removal, or owner demotion blocks further API calls and closes active log streams.
 Already accepted queued or running executions finish with their captured inputs and remain cancellable by an authorized operator.
-Empty warnings do not prove valid syntax or safe execution.
-Reject incomplete responses and preserve authorization errors.
-Protect real bodies from request logs and use only synthetic evidence.
-Use the served OpenAPI specification for the exact response schema.
 
 ## Export secret variables
 
@@ -574,39 +574,6 @@ Use a global administrator with a global Admin token to manage groups.
 Legacy global administrator tokens without a ceiling also work.
 Create a group with `POST /api/v1/project-groups` and `{"name":"Team"}`.
 Rename a group with `PUT /api/v1/project-groups/$GROUP_ID` and the same body shape.
-
-### Access groups (team RBAC)
-
-Catalog `/api/v1/project-groups` only organizes the project list and grants no access.
-Use `/api/v1/access-groups` to assign teams of users to projects.
-
-Global administrator endpoints (require global `admin` and an unscoped admin token):
-
-- `GET /api/v1/access-groups` — list access groups (paginated).
-- `POST /api/v1/access-groups` — create with `{"name":"payments-team","description":"..."}`.
-- `GET /api/v1/access-groups/{groupId}` — fetch one access group.
-- `PUT /api/v1/access-groups/{groupId}` — update name and description.
-- `DELETE /api/v1/access-groups/{groupId}` — delete the group and its grants.
-- `GET /api/v1/access-groups/{groupId}/members` — list local and OIDC-managed members.
-- `POST /api/v1/access-groups/{groupId}/members` — add a local member with `{"user_id":123}`.
-- `DELETE /api/v1/access-groups/{groupId}/members/{userId}` — remove only the local membership.
-- `GET /api/v1/access-groups/{groupId}/oidc-mappings` — list exact provider-group mappings.
-- `POST /api/v1/access-groups/{groupId}/oidc-mappings` — create with `{"issuer":"...","provider_group":"...","enabled":true}`.
-- `PUT /api/v1/access-groups/{groupId}/oidc-mappings/{mappingId}` — update or disable (disabling immediately removes its synchronized members).
-- `DELETE /api/v1/access-groups/{groupId}/oidc-mappings/{mappingId}` — delete and immediately remove its synchronized members.
-
-Project endpoints (under existing project access rules; writes require project admin):
-
-- `GET /api/v1/projects/{id}/access-groups` — list assigned access groups and roles.
-- `POST /api/v1/projects/{id}/access-groups` — assign with `{"access_group_id":1,"role":"deployer"}`.
-- `PUT /api/v1/projects/{id}/access-groups/{groupId}` — update assigned role.
-- `DELETE /api/v1/projects/{id}/access-groups/{groupId}` — unassign the group from the project.
-- `GET /api/v1/projects/{id}/effective-members` — list effective users, resolved roles, and sources (`direct`, `local_group`, `oidc_group`).
-
-Direct `/api/v1/projects/{id}/members` endpoints continue to manage only direct user grants.
-Effective project role is the highest active grant, limited by the user's global role and token ceiling.
-OIDC group changes synchronize on the user's next successful OIDC login.
-Disabling OIDC retains the last synchronized memberships until the mapping is disabled or deleted.
 Delete a group with `DELETE /api/v1/project-groups/$GROUP_ID`.
 Deletion returns `204` and moves projects to Ungrouped.
 
@@ -670,6 +637,39 @@ Pagination selects projects before the web list adds group headings.
 A group can appear on more than one page.
 Changing a filter starts from the first page.
 
+## Access groups (team RBAC)
+
+Catalog `/api/v1/project-groups` only organizes the project list and grants no access.
+Use `/api/v1/access-groups` to assign teams of users to projects.
+
+Global administrator endpoints (require global `admin` and an unscoped admin token without a permission ceiling):
+
+- `GET /api/v1/access-groups` — list access groups (paginated).
+- `POST /api/v1/access-groups` — create with `{"name":"payments-team","description":"..."}`.
+- `GET /api/v1/access-groups/{groupId}` — fetch one access group.
+- `PUT /api/v1/access-groups/{groupId}` — update name and description.
+- `DELETE /api/v1/access-groups/{groupId}` — delete the group and its grants.
+- `GET /api/v1/access-groups/{groupId}/members` — list local and OIDC-managed members.
+- `POST /api/v1/access-groups/{groupId}/members` — add a local member with `{"user_id":123}`.
+- `DELETE /api/v1/access-groups/{groupId}/members/{userId}` — remove only the local membership.
+- `GET /api/v1/access-groups/{groupId}/oidc-mappings` — list exact provider-group mappings.
+- `POST /api/v1/access-groups/{groupId}/oidc-mappings` — create with `{"issuer":"...","provider_group":"...","enabled":true}`.
+- `PUT /api/v1/access-groups/{groupId}/oidc-mappings/{mappingId}` — update or disable (disabling immediately removes its synchronized members).
+- `DELETE /api/v1/access-groups/{groupId}/oidc-mappings/{mappingId}` — delete and immediately remove its synchronized members.
+
+Project endpoints (under existing project access rules; writes require project admin):
+
+- `GET /api/v1/projects/{id}/access-groups` — list assigned access groups and roles.
+- `POST /api/v1/projects/{id}/access-groups` — assign with `{"access_group_id":1,"role":"deployer"}`.
+- `PUT /api/v1/projects/{id}/access-groups/{groupId}` — update assigned role.
+- `DELETE /api/v1/projects/{id}/access-groups/{groupId}` — unassign the group from the project.
+- `GET /api/v1/projects/{id}/effective-members` — list effective users, resolved roles, and sources (`direct`, `local_group`, `oidc_group`).
+
+Direct `/api/v1/projects/{id}/members` endpoints continue to manage only direct user grants.
+Effective project role is the highest active grant, limited by the user's global role and token ceiling.
+OIDC group changes synchronize on the user's next successful OIDC login.
+Disabling OIDC retains the last synchronized memberships until the mapping is disabled or deleted.
+
 ## Remote CLI: durpdeployctl
 
 Use an installed, verified binary from the [durpdeployctl project](https://gitlab.durp.info/durfy/apps/durpdeployctl).
@@ -718,10 +718,19 @@ If the CLI cannot perform an operation, use the bearer-token helpers and endpoin
 Run on the host with the server's database (matching `DURPDEPLOY_DB`):
 
 ```bash
+durpdeploy version                               # print software version, build number, and commit
 durpdeploy admin create --email X --password Y   # first admin, runs migrations
-durpdeploy tokens create --user admin@example.com --name ci   # prints token ONCE
+durpdeploy admin queue list                      # list held deployment queue slots and unconfirmed cleanup
+durpdeploy admin queue resolve <deployment-id> \
+  --actor <admin-email> --acknowledge-unconfirmed-cleanup --reason <text>
+durpdeploy tokens create --user admin@example.com --name ci [--expires-at <RFC3339|unix>]  # prints token ONCE
 durpdeploy tokens create --user admin@example.com --name author --scope scoped --role maintainer --project-id 12
+durpdeploy tokens create --user admin@example.com --name exec --scope execute \
+  --execute-coverage <global|scoped|pinned> [--execute-projects] [--execute-runbooks] \
+  [--runbook-grant <project_id:environment_id:runbook_id:version_id>] --expires-at <RFC3339|unix>
 durpdeploy tokens list --user admin@example.com
+durpdeploy tokens revoke <token-prefix>
+durpdeploy secret-key rotate [--plaintext]       # rotate encryption key (stop server first)
 durpdeploy audit prune --days 180
 ```
 
@@ -1506,7 +1515,9 @@ Enforced identically on web and API (source: `internal/gate/gate.go`):
 
 - **Lifecycle order**: projects bound to a lifecycle deploy along its stage
   order. Skipping the previous stage → `422` (bypassable with `force=true`
-  on the deploy request). Deploying to an environment outside the
+  on the web deploy form `POST /projects/{id}/deploy`; the REST API
+  `POST /api/v1/projects/{id}/deployments` does not accept `force`).
+  Deploying to an environment outside the
   lifecycle → `422` and **force does not help**.
 - **Approval**: stages with `requires_approval` park at `pending_approval`
   instead of running. Approve is admin-only.
@@ -1534,13 +1545,16 @@ Enforced identically on web and API (source: `internal/gate/gate.go`):
   Reordering preserves each stage's environment and approval requirement.
   A missing lifecycle returns `404`. Invalid stage permutations return `400` without a stage change.
 - **Cross-project release**: deploying a release id under the wrong
-  project → `400`.
+  project → `404`.
 
 ## Scheduling
 
-`POST /api/v1/projects/$PID/schedules` with `release_id`, `environment_id`,
-5-field `cron` (e.g. `* * * * *`), optional `note`, `enabled=true`. The
-scheduler ticks once per minute — never test sub-minute cron expectations.
+Manage project schedules with `GET/POST /api/v1/projects/$PID/schedules`,
+`GET/PUT/DELETE /api/v1/projects/$PID/schedules/{schedId}`, and
+`POST /api/v1/projects/$PID/schedules/{schedId}/toggle`. Create with
+`release_id`, `environment_id`, 5-field `cron` (e.g. `* * * * *`), optional
+`note`, `enabled=true`. The scheduler ticks once per minute — never test
+sub-minute cron expectations.
 Schedule creation and updates return `404` if the selected release is deleted
 before the write commits.
 An old image-less server release cannot be scheduled. Existing schedules
@@ -1978,9 +1992,13 @@ contain merged values are not migrated; recreate them when upgrading.
 | Shared lifecycle variables | `/api/v1/lifecycles/{id}/variables[/{varId}]` (global admin) |
 | Releases | `/api/v1/projects/{id}/releases[/{relId}]` (`GET/POST/DELETE`), `GET .../deployment-targets`, `POST .../refresh` |
 | Deployments | `POST /api/v1/projects/{id}/deployments`, `GET /api/v1/deployments` (member projects; global admins see all; optional positive `project_id` filter) |
-| Deployment detail | `GET /deployments/{id}`, `/status`, `/logs`, `/logs/{logId}` |
-| Actions | `POST /deployments/{id}/cancel\|redeploy`; admin-only `POST .../approve` |
-| Runbooks | `/api/v1/projects/{id}/runbooks[/{runbookId}]`, `/runbook-executions[/{executionId}]` |
+| Deployment detail | `GET /deployments/{id}`, `/status`, `/logs`, `/logs/{logId}`, `/logs/stream`, `/events` (text SSE alias), `/logs.txt` |
+| Actions | `POST /deployments/{id}/cancel\|redeploy\|retry\|rollback\|run-now`, `POST /deployments/{id}/steps/{stepIndex}/retry`; admin-only `POST .../approve` |
+| Lifecycles | `/api/v1/lifecycles[/{id}]`, `POST /lifecycles/{id}/save`, `/stages`, `/stages/reorder`, `POST /stages/{stageId}/delete` |
+| Schedules | `/api/v1/projects/{id}/schedules[/{schedId}]`, `POST .../schedules/{schedId}/toggle` |
+| Runbooks | `/api/v1/projects/{id}/runbooks[/{runbookId}]`, `GET .../versions/{versionId}`, `/runbook-executions[/{executionId}]` |
+| Notifications | `GET/PUT /api/v1/projects/{id}/notifications`, `GET /api/v1/admin/notifications`, `GET/PUT /api/v1/admin/notifications/settings` |
+| Admin / diagnostics | `GET /api/v1/admin/stats`, `GET /api/v1/admin/db-tables`, `GET /api/v1/admin/tokens`, `DELETE /api/v1/admin/tokens/{id}`, `POST /api/v1/admin/agents/{id}/retry-pair`, `/api/v1/admin/argocd/instances[/{id}]` (`GET/PUT/DELETE`, `PUT .../credentials/{credentialID}`, `DELETE .../grants/{grantID}`) |
 | Users/tokens | admin under `/api/v1/admin/...`; `/api/v1/users/me`; `POST /api/v1/tokens` (`{"name":"..."}`) mints another token for yourself — 201, plaintext is in the `id` field of the reply |
 
 User updates require `name` and `role` in `PUT /api/v1/admin/users/{id}`.

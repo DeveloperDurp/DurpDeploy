@@ -344,7 +344,7 @@ the socket URL to the mounted path. Container-mode workloads receive no runtime
 socket. Host-mode scripts run inside the supervisor and inherit socket access
 and the operator's runtime authority; use only scripts trusted with that account.
 Do not grant socket permissions automatically or configure TCP/SSH endpoints.
-See the pinned agent's [container setup](https://github.com/DeveloperDurp/durpdeploy-agent/blob/261682484e744e03afd76adc95b5fd6d68190357/docs/agents.md#container-step-execution-agent3).
+See the pinned agent's [container setup](https://github.com/DeveloperDurp/durpdeploy-agent/blob/1ef380c12e4f/docs/agents.md#container-step-execution-agent3).
 
 Remote steps use `agent_execution_mode: "host"` by default. Select
 `"container"` and an image to opt in. Labels still route the step, and only
@@ -473,7 +473,7 @@ The image supplies Bash; this image does not install Python or PowerShell.
 Override the image, host pairing port, or container name when needed:
 
 ```bash
-make dev-agent DEV_AGENT_IMAGE=ghcr.io/developerdurp/durpdeploy-agent:4110429 DEV_AGENT_PORT=10945
+make dev-agent DEV_AGENT_IMAGE=ghcr.io/developerdurp/durpdeploy-agent:4110429 DEV_AGENT_PORT=24443
 ```
 
 `DEV_AGENT_CONTAINER` also determines the default state-volume name. Supply
@@ -531,7 +531,7 @@ Server steps still require containers, including development runs. See
 
 The agent lives in the standalone
 [`DeveloperDurp/durpdeploy-agent`](https://github.com/DeveloperDurp/durpdeploy-agent)
-repository. Install Git, GNU Make, `jq`, and Go 1.25.7 or newer, then build the
+repository. Install Git, GNU Make, `jq`, and Go 1.26.12 or newer, then build the
 agent from the version required by the DurpDeploy server release. In a trusted
 server checkout, record the pinned version, authenticated module checksum, and
 source commit:
@@ -559,7 +559,7 @@ fail closed if a tag was rewritten:
 ```bash
 set -euo pipefail
 AGENT_MODULE=github.com/DeveloperDurp/durpdeploy-agent
-AGENT_VERSION=v0.1.2-0.20261024215522-261682484e74 # use the value recorded from the server checkout
+AGENT_VERSION=v0.1.2-0.20261228183224-1ef380c12e4f # use the value recorded from the server checkout
 AGENT_SUM='h1:...' # use the value recorded from the server checkout
 AGENT_COMMIT=... # use the value recorded from the server checkout
 AGENT_DOWNLOAD=$(go mod download -json "$AGENT_MODULE@$AGENT_VERSION")
@@ -862,7 +862,7 @@ Changing `DURPDEPLOY_AGENT_PUBLIC_URL` affects new pairings only.
 10. Restart the server and agents with their existing state directories.
 11. Verify polling, a test deployment, and streamed logs before resuming normal work.
 
-For Helm, set `agent.port=23187` and `agent.listenAddress=0.0.0.0:23187`.
+For Helm, `agent.port` defaults to `23187` and `agent.listenAddress` can stay empty (rendering `0.0.0.0:<agent.port>`), or be set explicitly with a matching port.
 Set `agent.publicURL` to the reachable agent endpoint.
 Preserve the identity PVC and an external forwarding path for existing endpoints.
 

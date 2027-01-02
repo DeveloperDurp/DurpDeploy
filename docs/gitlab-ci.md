@@ -86,7 +86,7 @@ The refresh pipeline runs only the tooling job.
 The `test-assets` job generates the Go templates, Swagger UI files, and test cleanup helper once for the binary builds.
 The `coverage-test-binaries` job compiles the API coverage binary.
 It uploads a four-hour archive for the API shards.
-The repository job compiles and runs the entire package in one process.
+The repository job compiles the package once and runs two isolated processes concurrently, one for SQLite/PostgreSQL and one for SQL Server.
 All repository tests share one PostgreSQL server and one SQL Server instance.
 Each test still gets its own database.
 The repository coverage job runs up to two database subtests at a time.
@@ -214,7 +214,7 @@ The published application image uses `USER 10001:10001`.
 The browser image installs templ from `go.mod` and `go.sum` with `-mod=readonly`.
 It disables npm lifecycle scripts with `npm ci --ignore-scripts`.
 
-The application builder and CI tools use Node.js 24.22.3 from digest-pinned official images.
+The application builder and CI tools use Node.js 26.15.1 from digest-pinned official images.
 The browser image removes its preinstalled Node distribution before copying the pinned distribution.
 The copied distribution retains Node and npm dependency license notices.
 The independent cache cleanup job uses the same pinned Node version.
@@ -1028,7 +1028,7 @@ Automatic development tags do not start another pipeline.
 Release notes remain available in `artifacts/release/notes.md` for one day.
 
 After merge, the default branch pipeline builds and scans the merged source before publication.
-Publication requires successful lint, source security, configuration security, and image retention jobs from that pipeline.
+Publication requires successful `version`, `lint`, `vet`, source security, configuration security, and image retention jobs from that pipeline.
 
 ## Project settings and cutover
 

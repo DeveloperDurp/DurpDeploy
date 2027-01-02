@@ -19,32 +19,38 @@ PostgreSQL and SQL Server use native backup tools alongside the same key and ide
 ## Option 1 — Litestream (continuous replication)
 
 The [Compose stack](deploy.md) runs Litestream as a separate sidecar sharing
-`/data/durpdeploy.db` with the app. It uses **Litestream 0.3**. Use that version's
-configuration and commands; newer LTX commands do not apply to this image.
-Replication is asynchronous: recovery reaches the latest successfully uploaded
-data, and an unavailable replica can increase data loss.
+`/data/durpdeploy.db` with the app. By default, `compose.yml` and
+`compose.example.yml` pull `docker.io/litestream/litestream:0.5`, which uses
+`litestream ltx` to inspect replicated files. To run Litestream 0.3 with the
+`snapshots` and `wal` commands below, pin `DURPDEPLOY_LITESTREAM_IMAGE=docker.io/litestream/litestream:0.3`
+in `.env`. Replication is asynchronous: recovery reaches the latest successfully
+uploaded data, and an unavailable replica can increase data loss.
 
 ### Configure and verify
 
 Edit [`deploy/litestream.example.yml`](../deploy/litestream.example.yml), the
-file mounted at `/etc/litestream.yml`. Set the bucket, unique replica prefix,
-region, and optional S3-compatible endpoint. Put `AWS_ACCESS_KEY_ID`,
-`AWS_SECRET_ACCESS_KEY`, and `LITESTREAM_S3_BUCKET` in `compose.litestream.env`.
-Keep that file private. Start the stack using the deployment guide, then check:
+file mounted at `/etc/litestream.yml`. Keep that file readable by mapped UID/GID
+`10001`. Set the bucket, unique replica prefix, region, and optional
+S3-compatible endpoint. Put `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and
+`LITESTREAM_S3_BUCKET` in `compose.litestream.env`. Keep that file private.
+Start the stack using the deployment guide, then verify replication:
 
 ```bash
 docker compose logs --tail=100 litestream
+# Litestream 0.5 (default Compose image):
+docker compose run --rm --no-deps litestream ltx \
+  -config /etc/litestream.yml /data/durpdeploy.db
+# Litestream 0.3 (when DURPDEPLOY_LITESTREAM_IMAGE pins 0.3):
 docker compose run --rm --no-deps litestream snapshots \
   -config /etc/litestream.yml /data/durpdeploy.db
 docker compose run --rm --no-deps litestream wal \
   -config /etc/litestream.yml /data/durpdeploy.db
 ```
 
-The [0.3 snapshots](https://litestream.io/v0.3/reference/snapshots/) and
-[WAL commands](https://litestream.io/v0.3/reference/wal/) list replica data.
-Check that uploaded WAL entries advance after a known database write; an idle
-database need not advance. A successful command or table header alone does
-not prove freshness. Alert on replication errors and periodically test a restore.
+Check that replicated LTX or WAL entries advance after a known database write.
+An idle database does not need to advance. A successful command or table header
+alone does not prove freshness. Alert on replication errors and periodically
+test a restore.
 
 ### Restore
 
@@ -163,7 +169,7 @@ Archive files and matching keys stay inside the runner-owned private directory.
 SQLite interruption checks allow four minutes for setup, including compilation.
 Native database interruption checks allow nine minutes for setup, including compilation.
 The Go timeout starts at two minutes for SQLite and four minutes for PostgreSQL and SQL Server.
-The timeout fixture uses twice the TERM fixture's observed startup time plus 30 seconds, within those limits.
+The timeout fixture uses the TERM fixture's observed startup time plus 45 seconds, within those limits.
 The timeout fixture always gets at least one minute.
 If setup exhausts this budget, the drill retries once with the original Go timeout.
 The active workload has a thirty-minute timeout.
@@ -189,11 +195,12 @@ The drill checks these recovery results:
 - A valid but mismatched application key prevents an encrypted-data API read.
 - The matching key restores successful application operation.
 - Restored sequences or identity counters allow new application writes.
+- Restored ArgoCD connections, private package sources, chart bundle bytes, sync history (without upstream replay), and encrypted Git step source credentials remain intact.
 - Existing and new Unicode data remain readable.
 - Test timeout and interruption remove owned processes, containers, volumes, and temporary data.
 - Cleanup preserves an unrelated container.
 
-PR CI runs `make backup-restore-test` in a separate job for each backend.
+GitLab merge request CI runs `make backup-restore-test` in a separate job for each backend when the `full-ci` label is applied (and on manual or scheduled `CI_FULL_TESTS=true` pipelines).
 Each job checks cleanup after TERM.
 The PostgreSQL job also checks cleanup after a native Go timeout with a session-owned database volume.
 The drill removes its temporary data, processes, and containers after completion.

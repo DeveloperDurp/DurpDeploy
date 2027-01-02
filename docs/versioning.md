@@ -44,6 +44,7 @@ ghcr.io/developerdurp/durpdeploy:v0.0.0-dev.742_g0123456789ab
 ```
 
 CI builds and scans Linux AMD64 before publication.
+CI publishes container images to both the GitLab Container Registry and GHCR (`ghcr.io/developerdurp/durpdeploy`), and publishes the OCI Helm chart to the GitLab Container Registry.
 Publication uses the current pipeline's scanned image and does not require matching merge request artifacts.
 The publisher verifies the current build metadata and publishes the scanned image bytes.
 It refuses to replace an existing version tag with different image bytes.
@@ -78,7 +79,9 @@ Plain `go build` reports `dev`, an unknown build number, and available Go VCS me
 Source archives and shallow checkouts report unknown values when source history is unavailable.
 They do not invent a commit count.
 
-For a container build, compute metadata before the build context excludes `.git`:
+For a container build, compute metadata before the build context excludes `.git`.
+`Dockerfile` pulls base images from `harbor.durp.info/dockerhub/` and supports `x86_64` and `aarch64` builds.
+On external networks, substitute a reachable Docker Hub mirror or upstream registry in `Dockerfile`.
 
 ```bash
 source scripts/build_metadata.sh

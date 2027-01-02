@@ -1,7 +1,7 @@
 # DurpDeploy roles
 
 The bearer [script warning API](bearer-lint.md) accepts caller text from every valid effective role.
-Scoped and global PATs can use the exact `POST /api/v1/lint` operation.
+Scoped and global PATs can use the exact `POST /api/v1/lint` operation (execute-only tokens cannot).
 This read-only exception grants no stored script or project access.
 Other POST operations retain their existing permission checks.
 
@@ -20,7 +20,7 @@ Use the [host recovery procedure](deploy.md#forgot-the-admin-password) if no adm
 | Role | Read accessible data and logs | Deployment execution | Content authoring |
 |---|---|---|---|
 | `viewer` | Yes | No | No |
-| `deployer` | Yes | Start existing releases, promote, pause, resume, and cancel rollouts, redeploy rollout stages, retry, re-run, and cancel deployments | No |
+| `deployer` | Yes | Start existing releases, promote, pause, resume, and cancel rollouts, redeploy rollout stages, retry deployments or single steps, re-run and cancel deployments, prepare ArgoCD application plans, and trigger ArgoCD syncs | No |
 | `maintainer` | Yes | Yes, including runbooks and rollback | Yes, within existing administrator boundaries |
 | `admin` | All data | Yes | Yes, including instance administration |
 
@@ -30,13 +30,14 @@ This restriction includes scripts, steps, runbooks, releases, variables, package
 Deployers cannot execute, retry, or cancel runbooks.
 Deployers cannot request rollback or approve deployments and artifacts.
 
-Viewers and Deployers can log out and manage their own Security settings.
+A viewer may manage only their own Security settings, update their own display preferences (`/settings/profile` and `PUT /api/v1/users/me/preferences` with an unrestricted global token), and log out.
+Deployers have the same self-service account exceptions.
 Every role can change its own local password after current-password verification.
 The public password-change API requires an unrestricted global token and the current password.
 It rejects project-scoped tokens and tokens with a permission ceiling.
 These browser actions require the existing CSRF and reauthentication checks.
 Only Maintainers and administrators can manage their own API tokens.
-Global administrators can manage preferences and API tokens for non-admin users, including Viewers and Deployers.
+Global administrators can manage preferences and API tokens for other non-admin users (never themselves or other global admins), including Viewers and Deployers, through an admin browser session or an unrestricted global admin token.
 The server CLI can also provision tokens for restricted users.
 
 ## Project memberships
@@ -215,7 +216,7 @@ Legacy global tokens without a ceiling inherit the owner's current permissions.
 Name-only creation through the API, CLI, or legacy web form retains this behavior.
 The token settings page defaults to all accessible projects and a `viewer` ceiling.
 
-Tokens with explicit ceilings cannot access token management APIs.
+Tokens with explicit ceilings cannot access token management APIs or manage access groups (`/api/v1/access-groups*`).
 Scoped tokens cannot create projects, change shared resources, or access instance administration.
 Project templates belong to their source project.
 Current source-project membership controls template lists and previews.
@@ -236,7 +237,7 @@ An empty project selection never becomes global access.
 Deleting the last selected project makes the token unusable.
 
 Use the owner's authorized browser session or a legacy global token to edit grants.
-Global administrators can also manage preferences and API tokens for other non-admin users under `/admin/users/{id}` and `/api/v1/admin/users/{id}`.
+Global administrators can also manage preferences and API tokens for other non-admin users (excluding themselves and other global admins) under `/admin/users/{id}` and `/api/v1/admin/users/{id}` using an admin browser session or an unrestricted global admin token; project-scoped tokens and tokens with an explicit permission ceiling return `403`.
 All tokens created or updated this way stay bounded by the target user's current permissions.
 Use an explicit `global` scope to remove project restrictions.
 
@@ -259,8 +260,8 @@ Pinned tokens reject omitted or zero `version_id` values.
 Explicit credential rotation preserves pinned version digests while script or step changes invalidate them.
 
 Execute-only tokens follow a deny-by-default route policy.
-They can call `GET /api/v1/execute-grants`, safe project release and runbook discovery routes, authorized execution endpoints, and read, stream, cancel, or retry operations on executions created by the same token.
-They cannot read scripts, step definitions, variables, unrelated executions, or backing deployment IDs.
+They can call `GET /api/v1/version`, `GET /api/v1/users/me`, `GET /api/v1/execute-grants`, safe project release and runbook discovery routes, authorized execution endpoints (including sequential rollout create, read, pause, resume, redeploy, and cancel when project execution is allowed), and read, stream, cancel, or retry operations on executions created by the same token.
+They cannot call `POST /api/v1/lint`, and they cannot read scripts, step definitions, variables, unrelated executions, or backing deployment IDs.
 They cannot author content, override deployment step selections or check mode, approve operations, trigger rollbacks, or manage API tokens.
 
 Expiry, revocation, grant removal, or owner demotion immediately blocks new API calls and closes active log streams.

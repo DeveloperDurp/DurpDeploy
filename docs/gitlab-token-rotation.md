@@ -42,7 +42,7 @@ Read [GitLab's project token requirements](https://docs.gitlab.com/user/project/
 3. Record the active token's name, creation date, expiry date, role, and scopes.
 4. Confirm that no other active token has the same name.
 5. In DurpDeploy, open the application project.
-6. Open **Project menu > Credentials**.
+6. Open **More ▾ → Credentials** in the project sub-navigation.
 7. Select **New credential or enroll secret**.
 
 If `GITLAB_PROJECT_TOKEN` is an existing secret, find it under **Enroll an existing secret**.
@@ -88,7 +88,7 @@ If you cannot open the token settings, ask your DurpDeploy administrator to crea
 The GitLab management token must be a personal access token.
 A GitLab project access token cannot create replacement project tokens.
 
-In the rotation project, open **Project menu > Credentials**.
+In the rotation project, open **More ▾ → Credentials**.
 For each row below, select **New credential or enroll secret** and complete **New credential variable**.
 Use **All environments**.
 Enter the token in **Credential value**.
@@ -104,8 +104,8 @@ Keep these tokens in credential fields, away from the script and ordinary variab
 
 ## 3. Enter the runbook settings
 
-1. In the rotation project, open **Project menu > Variables**.
-2. In **New Variable**, enter a name and value from the table below.
+1. In the rotation project, open **Variables** in the project sub-navigation.
+2. Expand **Add variable ▾**, then enter a name and value from the table below.
 3. Set **Environment** to **Unscoped**.
 4. Leave **Secret** clear for these nonsecret settings.
 5. Select **Add Variable**.
@@ -130,7 +130,7 @@ The bundle must trust both servers.
 
 ## 4. Create the runbook
 
-1. In the rotation project, open **Project menu > Runbooks**.
+1. In the rotation project, open **More ▾ → Runbooks**.
 2. Select **New runbook**.
 3. Enter `Rotate GitLab project token` in **Name**.
 4. Leave **Package from project release** set to **No package** in this dedicated project.
@@ -179,7 +179,7 @@ If the execution fails, follow [Recover from a failed run](#recover-from-a-faile
 
 ## 6. Check the replacement and retire the old token
 
-1. Open the application project's **Project menu > Credentials**.
+1. Open **More ▾ → Credentials** in the application project.
 2. Find `GITLAB_PROJECT_TOKEN`.
 3. Check **Last rotated (server time)**, **Expires at (server time)**, and **Rotate by (server time)**.
 4. Start a fresh application deployment or runbook that uses the token.

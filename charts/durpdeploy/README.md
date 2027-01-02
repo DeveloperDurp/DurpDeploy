@@ -22,8 +22,12 @@ kubectl create secret generic durpdeploy-postgres -n durpdeploy \
 unset KEY PG_PASSWORD
 
 # 3. Install with the existing secrets.
+# The chart defaults to the internal Harbor repository and `dev` tag.
+# Override image.repository and image.tag for external clusters.
 helm install durpdeploy ./charts/durpdeploy \
   --namespace durpdeploy \
+  --set image.repository=ghcr.io/developerdurp/durpdeploy \
+  --set image.tag=latest \
   --set secretKey.existingSecret=durpdeploy-secret-key \
   --set postgres.existingSecret=durpdeploy-postgres \
   --set externalPostgres.host=my-rds.example.com \
@@ -87,10 +91,12 @@ See [database TLS settings](../../docs/deploy.md#database-tls-and-permitted-exce
 | ✓ Renders                                       | ✗ Does not                                       |
 |-------------------------------------------------|--------------------------------------------------|
 | Deployment (single replica, non-root, RO root)  | A Postgres server (bring your own)               |
-| Service (ClusterIP :80 → :8080)                 | Litestream (Postgres replaces SQLite + Litestream) |
-| ServiceAccount (no token automount)             | A Caddy reverse proxy (use an Ingress)           |
-| Optional Secret for the encryption key          | A baked admin user (you create it post-install)  |
-| Optional Secret for the Postgres password       | Anything TLS / LetsEncrypt (terminate at Ingress) |
+| Service (ClusterIP :80 → :8080, :23187 → :23187) | Litestream (Postgres replaces SQLite + Litestream) |
+| PersistentVolumeClaim for agent-listener identity (unless `agent.persistence.existingClaim` is set) | A Caddy reverse proxy (use an Ingress) |
+| ServiceAccount (no token automount)             | A baked admin user (you create it post-install)  |
+| Optional Secret for the encryption key          | Anything TLS / LetsEncrypt (terminate at Ingress) |
+| Optional Secret for the Postgres password       |                                                  |
+| Optional metrics Service (`:9090`) and `ServiceMonitor` |                                          |
 | Ingress, PDB (opt-in)                           |                                                  |
 
 The chart assumes you'll handle Postgres through whatever you already
@@ -110,11 +116,15 @@ HorizontalPodAutoscaler until these components support coordinated operation.
 
 ## Encryption key rotation
 
-The CLI currently skips encrypted TOTP seeds, stored agent identity ciphertext,
-and remote log scrub buffers. Do not rotate instances containing those records;
-see [the current limitation](../../docs/security.md#key-rotation-runbook).
+`durpdeploy secret-key rotate` re-encrypts all persisted server-key ciphertext
+in one database transaction, including project/lifecycle variables, credentials,
+TOTP seeds, stored agent identities, remote log scrub buffers, ArgoCD
+credentials/bundles, Git source credentials, and retry staging chunks.
+Rotation fails if active deployment staging or unconfirmed cleanup exists, and
+in-flight browser OIDC login flows must restart after rotation. See the
+[key rotation runbook](../../docs/security.md#key-rotation-runbook).
 
-For an eligible instance, finish workloads and scale the Deployment to zero.
+Before rotating, finish workloads and scale the Deployment to zero.
 Run `durpdeploy secret-key rotate` in a separate utility pod or Job with the
 same database connection and current encryption-key Secret. It generates the
 new key itself. Install the **exact printed key**, then start the Deployment.
@@ -135,10 +145,12 @@ in the main repo for the S3-compatible approach when using SQLite.
 See `values.yaml`. Notable knobs:
 
 - `replicaCount` — keep at 1 unless you've read the comment above.
+- `image.repository` / `image.tag` — container image reference. Override for external clusters because `values.yaml` defaults to `harbor.durp.info/github/developerdurp/durpdeploy` and `Chart.yaml` `appVersion` (`dev`).
 - `externalPostgres.*` — connection fields, or `externalPostgres.dsnSecret` for a complete DSN.
-- `agent.port` / `agent.listenAddress` — `DURPDEPLOY_AGENT_LISTEN_ADDR`
-  defaults to `0.0.0.0:<agent.port>`. If you set `agent.listenAddress`, its
-  port must match `agent.port`.
+- `agent.port` / `agent.listenAddress` / `agent.publicURL` / `agent.persistence.*` — `DURPDEPLOY_AGENT_LISTEN_ADDR`
+  defaults to `0.0.0.0:<agent.port>` (`23187`). If you set `agent.listenAddress`, its
+  port must match `agent.port`. `agent.publicURL` sets the pinned mTLS URL advertised to agents. `agent.persistence` configures the PVC (`1Gi` default) or `existingClaim` for `/var/lib/durpdeploy/agent-identity`.
+- `oidc.*` — optional OIDC SSO settings (`oidc.publicURL`, `oidc.issuer`, `oidc.clientId`, `oidc.clientSecret.existingSecret`, role groups including optional `oidc.maintainerGroup`, `oidc.displayName`, `oidc.groupClaim`, `oidc.requireEmailVerified`).
 - `secretKey.existingSecret` / `postgres.existingSecret` — bring your own
   Secrets to integrate with External Secrets, Sealed Secrets, or SOPS. Default
   `secretKey.create: false` and `postgres.enabled: false` also expect
@@ -146,6 +158,7 @@ See `values.yaml`. Notable knobs:
 - `ingress.enabled` — front with cert-manager + your IngressController
   for TLS.
 - `extraEnv` — pass through `DURPDEPLOY_SMTP_*` or a complete database DSN.
+  Do not set `DURPDEPLOY_AGENT_LISTEN_ADDR` here (chart rendering rejects it; use `agent.port` and `agent.listenAddress`).
   Discord webhook URLs are configured through the app, not server environment variables.
 - `embeddedAgent.enabled` — keep disabled until native Kubernetes Job
   execution is available in
@@ -166,5 +179,7 @@ helm uninstall durpdeploy -n durpdeploy
 kubectl delete pvc -n durpdeploy -l app.kubernetes.io/instance=durpdeploy
 ```
 
-Postgres data is not touched — drop the database in your managed
-instance or destroy the Postgres server per its own operator docs.
+Deleting the PVC removes the server's mTLS agent-listener identity, so paired
+remote agents must re-pair with a future installation. Postgres data is not
+touched — drop the database in your managed instance or destroy the Postgres
+server per its own operator docs.

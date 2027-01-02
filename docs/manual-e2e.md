@@ -67,17 +67,8 @@ Run `TestArgoInstanceAdministrationBrowserE2E` to verify this workflow in Chromi
 
 ## Package-driven ArgoCD Applications
 
-Open the [retained package Application](https://citadel.durp.loc:42183/projects/38/argocd).
-Read the review login from `/home/user/.local/state/durpdeploy/argocd-79-25331819-sonar-final/login.json`.
-Use a separate browser profile with this fixture's certificate trust.
-Read its `public/connection.json` for the CA path and stop command.
-The demo retains its original history and only the shared `dev`, `tst`, and `prod` environments.
-
-The owned Kind AppProject is `durpdeploy-packages-25331819`.
-The main Application is `argocd/package-demo-25331819`.
-Its destination namespace is `durpdeploy-package-demo-25331819`.
-The DevOps, developer, and nontechnical trial projects retain separate Applications and namespaces.
-They use the same three DurpDeploy environments.
+Start an isolated `make dev-stack` or `make demo` instance with a connected ArgoCD instance and open the project's **ArgoCD** page (`/projects/{id}/argocd`).
+Use a separate browser profile with the fixture's certificate trust and read its `connection.json` or `login.txt` for the login, CA path, and stop command.
 The ZIP repository contains rendered workload YAML below `manifests`.
 
 | Scenario | Repeat action | Expected result |
@@ -137,25 +128,12 @@ The three persona trials then created their Applications normally through DurpDe
 Read `.opencode/artifacts/argocd/package-real/` for the operator recovery and browser evidence.
 Read `.opencode/artifacts/argocd/package-personas/` for each trial's original reports and later assessments.
 
-The separate regression demo at `https://citadel.durp.loc:45669` passed the full running-server suite.
-Its data directory is `tmp/demo.yVSjEI` in this worktree.
-Read its private `login.txt` for the generated `admin@durp.info` login.
-Read `agent-capabilities.json` and `agent-deployment-logs.json` for `agent/3` and container execution evidence.
-Stop it with `bash scripts/demo.sh stop "$PWD/tmp/demo.yVSjEI"` after manual review.
+To verify the full running-server suite with `agent/3` and container execution, start an isolated demo with `make demo`, check `login.txt`, `agent-capabilities.json`, and `agent-deployment-logs.json` in the printed demo directory, and stop it with `make demo-stop DEMO_DIR=<demo-dir>` after review.
 
 ## ArgoCD Application connections
 
-Open the [retained ArgoCD project](https://durpdeploy-dev-b694430e51e9f967638e53f1.localhost:35335/projects/1/argocd) on Citadel.
-Use the generated review login in the private state directory.
-Read `/home/user/.local/state/durpdeploy/argocd-79-25331819-proof/login.json` for that login.
-Trust only this fixture's certificate in a separate browser profile.
-Read `connection.json` for the CA path and runtime identities.
-This retained stack stays outside automatic thread teardown.
-
-The linked Application is `argocd/durpdeploy-smoke` in ArgoCD project `durpdeploy-79`.
-Its destination namespace is `argocd-smoke`.
-Its destination cluster is `https://kubernetes.default.svc`.
-Its existing source uses commit `b8d53912f62fd6bb75a03414ea686857523cac11`.
+Start an isolated `make dev-stack` instance with a connected existing ArgoCD Application and open `/projects/{id}/argocd`.
+Read the generated login and CA path from that stack's state directory (`connection.json`), and trust its certificate in a separate browser profile.
 ArgoCD owns synchronization.
 DurpDeploy does not upload manifests or execute release scripts for this operation.
 
@@ -197,18 +175,14 @@ DURPDEPLOY_PACKAGE_UI_EVIDENCE="$PWD/.opencode/artifacts/argocd/browser" \
 
 If the scoped ArgoCD credential expires, replace it before testing.
 Package-owned test databases are temporary.
-The linked running-server example and its operation history remain available.
-The broader E2E suite retains its [regression projects](https://durpdeploy-dev-f0815060d62676d279f98c66.localhost:46555/projects) in a separate stack.
 Keep schedules disabled after running the broader E2E suite.
 Enable a retained schedule only for a deliberate manual check.
 Disable that schedule after the check.
 
-Before stopping the stack, export its database and matching encryption key if you need its history.
-Stop only this stack with the following command:
+Before stopping a retained stack, export its database and matching encryption key if you need its history, then stop it with:
 
 ```bash
-make dev-stack ACTION=down \
-  STATE=/home/user/.local/state/durpdeploy/argocd-79-25331819-proof
+make dev-stack ACTION=down STATE=/absolute/path/to/stack-state
 ```
 
 That command deletes the stack's database volumes.
@@ -622,12 +596,9 @@ Use a disposable SSH target and a dedicated test key.
 Keep the target, project, environment, releases, and deployments available after testing.
 Keep schedules disabled.
 
-Open the populated [Native Ansible test project](https://citadel.durp.loc:43415/projects/50).
-Deployment [52](https://citadel.durp.loc:43415/deployments/52) captures check mode.
-Deployment [53](https://citadel.durp.loc:43415/deployments/53) applies the same release.
-Both executions use release `36`.
+Open the populated Native Ansible test project on your demo instance and inspect a check-mode deployment and an apply deployment of the same release.
 
-Expand the Ansible step logs on deployment `53`.
+Expand the Ansible step logs on the apply deployment.
 Confirm that play, task, and recap headings have no star banners.
 Confirm that status words use colors and remain readable.
 Confirm that recap counts use green for nonzero `ok` and amber for nonzero `changed`, `rescued`, or `ignored`.
@@ -640,13 +611,8 @@ Reload the page and confirm that formatting stays the same.
 Select **Export all logs** and confirm that the raw banners remain present.
 Repeat these checks during a new deployment or manual runbook execution.
 
-Open the [saved runbook](https://citadel.durp.loc:43415/projects/50/runbooks/5) to test manual execution options.
-
-Read the generated login from `tmp/demo.F0Q48G/login.txt` in this worktree.
-Use `tmp/demo.F0Q48G/tls/cert.pem` for scoped certificate trust.
-The data and logs remain in `tmp/demo.F0Q48G`.
-Before stopping the demo, finish or cancel active executions and confirm cleanup.
-Run `bash tmp/demo.F0Q48G/stop-ansible-demo.sh` to stop its server, agent, proxy, and SSH target.
+Open the project's saved Ansible runbook to test manual execution options.
+Before stopping the demo, finish or cancel active executions and confirm cleanup, then run `make demo-stop DEMO_DIR=<demo-dir>` (and stop any disposable SSH target container).
 
 1. Open the retained Native Ansible project.
 2. Open Steps.
@@ -2216,30 +2182,7 @@ Release the held response and repeat the request.
 Expect verified ZIP bytes and removal of temporary files after response completion.
 Keep the synthetic project, environment assignment, release, and deployment history for manual review.
 
-The retained #172 fixture uses this separate stack:
-
-- Project: `https://durpdeploy-dev-8f06f137d6e5f3cb2a33c1d8.localhost:43249/projects/1`.
-- Successful package deployment: `https://durpdeploy-dev-8f06f137d6e5f3cb2a33c1d8.localhost:43249/deployments/3`.
-- Stack state: `/home/user/.local/state/durpdeploy/security-172-retained`.
-- CA certificate: `/home/user/.local/state/durpdeploy/security-172-retained/tls/ca.pem`.
-- HTTPS source container: `security172-package-source`.
-
-Use release `v2` with environment `security-172` for repeat deployments.
-Expect the log marker `security-172-package-ok`, a pinned SHA-256, and an empty staging list after cleanup.
-The source serves synthetic ZIPs inside the retained stack network.
-This fixture has no schedules.
-Its state remains outside the thread cleanup registration.
-
-The complete running-server suite also has a retained snapshot:
-
-- Origin: `https://durpdeploy-dev-1a013c4444852274fbd5e91f.localhost:33153`.
-- State: `/home/user/.local/state/durpdeploy/security-172-e2e-retained`.
-- CA certificate: `/home/user/.local/state/durpdeploy/security-172-e2e-retained/tls/ca.pem`.
-
-Use this origin with the paths printed by the suite.
-The snapshot retains 46 projects and 48 original deployment and runbook execution records.
-It also retains releases, templates, test accounts, and disabled schedules.
-Deployment `/deployments/52` verifies a new execution from the retained release snapshot.
+For manual #172 package checks, start an isolated `make dev-stack` instance with a local synthetic HTTPS package source container, use release `v2` in its test environment, and expect the log marker `security-172-package-ok`, a pinned SHA-256, and an empty staging list after cleanup. Keep all schedules disabled.
 
 1. Attach a package repository to a disposable project. Use a missing version
    or an unreachable repository such as `https://asdf/{version}`.
@@ -2969,8 +2912,8 @@ a successful remote deployment and can be run again. All E2E schedules stay
 disabled; the table below explains how to enable one for a manual check.
 
 Run `make e2e-test` against your running server. Use the printed project links.
-Projects, lifecycles, and templates use stable names with no run ID. Each run
-replaces the previous E2E fixtures and their test history. Projects carry a
+Core `e2e_db_test.sh` projects, lifecycles, and templates use stable names with no run ID, and each run replaces those core fixtures and their test history.
+Feature-specific sub-suites (shared lifecycle variables, step variable viewer, environment identity, and curated template library) retain per-run `-<run-id>` names. Projects carry a
 `Managed by make e2e-test.` description; unmanaged name collisions stop the
 suite. The template names `python-template` and `python-step` are reserved
 for the interpreter example. Unrelated records are preserved. All projects
@@ -3125,7 +3068,7 @@ creates this example after its execution checks. Approval waits in earlier
 projects no longer block the new run's projects; release snapshots,
 deployment history, and runbook versions remain available. Each run leaves a
 fresh pending example for manual approval checks.
-# Notification failure diagnostics
+## Notification failure diagnostics
 
 Run the isolated notification diagnostics checks:
 
@@ -3139,7 +3082,7 @@ Confirm that settings lookup failures produce failed history results instead of 
 Confirm that API and web history preserve generic failure statuses and show recovery.
 Confirm that warnings contain operation and entity identifiers without driver details or credentials.
 
-# Notification settings cards
+## Notification settings cards
 
 Run the notification settings browser checks:
 
@@ -3158,7 +3101,7 @@ Open the project page as a viewer and confirm that it shows no inputs or Save bu
 Confirm that a viewer receives HTTP 403 for global settings and notification writes.
 Retain the test project and settings. Keep schedules disabled after testing.
 
-# Notification settings preparation
+## Notification settings preparation
 
 Run the notification preparation regression:
 
@@ -3180,7 +3123,7 @@ Verify that the credential shows **not configured**.
 Keep the retained project and test account available for manual review.
 Keep schedules disabled.
 
-# Gotify destination binding
+## Gotify destination binding
 
 Run the API and web delivery regression:
 
@@ -3211,7 +3154,7 @@ Confirm that the clear flag takes precedence.
 Retain the project, release, deployment history, and disabled settings for manual review.
 Keep schedules disabled after testing.
 
-# JSON notification delivery
+## JSON notification delivery
 
 Run the isolated JSON delivery checks:
 
@@ -3231,7 +3174,7 @@ Read delivery results through `GET /api/v1/admin/notifications` and `/admin/noti
 Retain the project, release, deployments, and notification history.
 Keep schedules disabled after testing.
 
-# SMTP delivery warnings
+## SMTP delivery warnings
 
 Configure the server to use a disposable SMTP relay without STARTTLS.
 Clear `DURPDEPLOY_SMTP_USER` for this unauthenticated relay.
@@ -3245,7 +3188,7 @@ Expect the email result to contain `ok: sent without TLS`.
 If the relay uses verified STARTTLS, expect `ok` instead.
 If TLS certificate verification fails, expect `failed: delivery failed` without a plaintext retry.
 
-# Shared lifecycle variables
+## Release refresh while deployment is active
 
 On a release with a deployment awaiting approval, click **Refresh** and accept
 the confirmation. The release page must remain open and show **Unable to
@@ -3254,9 +3197,10 @@ cleanup and log sync guidance, and a **View project deployments** link.
 The API refresh must return `409` while that deployment is active. Cancel a
 disposable deployment or let it complete, then retry: the API returns `200`
 and the web refresh returns to the release page with the error cleared.
-The retained demo has a disposable pending-approval case at
-`/projects/4/releases/9`, with `/deployments/25` awaiting approval; check its
-current status before retrying. Keep its release/history after testing.
+Use a disposable pending-approval release in your running demo and keep its
+release/history after testing.
+
+## Shared lifecycle variables
 
 `make e2e-test` retains a `shared-lifecycle-<run>` lifecycle and two
 `shared-project-<run>` projects. The suite prints their editor, variables,
@@ -3282,24 +3226,7 @@ Project Maintainers can override their own values.
 Viewers and Deployers see no write controls.
 Unassigned projects inherit nothing.
 
-The refreshed demo is `https://citadel.durp.loc:45465`, with data in
-`tmp/demo.zU6HfZ` and its temporary certificate at `tls/cert.pem`.
-Credentials are in that directory's `login.txt`. Stop only this demo with
-`make demo-stop DEMO_DIR=/absolute/path/to/tmp/demo.zU6HfZ`.
-Previous `tmp/demo.ugv3mx` and `tmp/demo.pX7hhv` histories are retained on disk.
-
-The hands-on scope-change example is lifecycle
-[`Live scope manual`](https://citadel.durp.loc:45465/lifecycles/6), project
-[`Live scope manual`](https://citadel.durp.loc:45465/projects/24), and release
-[`before-scope-edit`](https://citadel.durp.loc:45465/projects/24/releases/36).
-Deployment [42](https://citadel.durp.loc:45465/deployments/42) prints
-`LIVE=all-stages` before the shared edit. The same release then prints
-`LIVE=unset` in prod in deployment
-[43](https://citadel.durp.loc:45465/deployments/43), and `LIVE=dev-only` in dev in
-deployment [44](https://citadel.durp.loc:45465/deployments/44).
-The TOKEN output is redacted. Repeat by editing LIVE on the lifecycle page and
-deploying release 36 to Live scope prod or Live scope dev, without refreshing it.
-These examples create no schedules; all retained schedules remain disabled.
+To test live scope changes manually, create a lifecycle with `dev` and `prod` stages, a project assigned to it, and a shared variable `LIVE=all-stages` (plus a secret `TOKEN`). Create a release, deploy to verify `LIVE=all-stages` with `TOKEN` redacted, then change `LIVE` from **All stages** to `dev` (`LIVE=dev-only`) without refreshing the release. Deploying the same release prints `LIVE=unset` in `prod` and `LIVE=dev-only` in `dev`. Keep all schedules disabled.
 
 Both retained `shared-v1` releases contain only project-owned variables. Their
 successful deployments use `shared-updated`, which the suite set after creating
@@ -3591,18 +3518,7 @@ bash scripts/go_test.sh -tags=e2e,packagebrowser -race -count=1 -run '^TestLifec
 The backend checks cover reorder and append concurrency on SQLite, PostgreSQL, and SQL Server.
 The rollback checks inject failures after temporary positions are written.
 
-Retained #167 examples use [this lifecycle](https://durpdeploy-dev-828746a5d4d124bc2fbbc446.localhost:44567/lifecycles/2).
-Inspect the [browser reorder project](https://durpdeploy-dev-828746a5d4d124bc2fbbc446.localhost:44567/projects/1) and [API reorder project](https://durpdeploy-dev-828746a5d4d124bc2fbbc446.localhost:44567/projects/2).
-Both projects retain successful deployments and runbook executions after administrator approval.
-Use `admin@durp.info` with password `password` on this isolated fixture.
-Read `/home/user/.local/state/durpdeploy/security-167-retained/connection.json` for connection details.
-Read its `qa/actions.json` and screenshots for the request and browser evidence.
-
-Stop the retained fixture when manual checks are complete:
-
-```bash
-make dev-stack ACTION=down STATE=/home/user/.local/state/durpdeploy/security-167-retained
-```
+When running the #167 lifecycle-reorder check in a retained `make dev-stack` instance, inspect the lifecycle and browser/API reorder projects from the stack's printed URLs and `connection.json`, then stop it with `make dev-stack ACTION=down STATE=<stack-state>`.
 
 ## Configured container process and thread limits
 
@@ -4337,12 +4253,12 @@ The server and agent each enforce their local package safety budgets.
 These retained instances use the configured default timeout for saved zero-timeout steps.
 The server preserves explicit positive timeouts and stored release snapshots.
 
-| Default | Retained example | Expected result |
+| Default | Example path | Expected result |
 | --- | --- | --- |
-| 3 seconds | `http://localhost:47961/deployments/1` | The four-second script times out and fails. |
-| 6 seconds | `http://localhost:56657/deployments/1` | The same four-second script succeeds. |
-| 600 seconds | `http://localhost:40747/deployments/1` | A zero-timeout step uses the raised default and succeeds. |
-| Explicit 12 seconds | `http://localhost:47961/deployments/2` | The four-second script succeeds despite the three-second default. |
+| 3 seconds | `/deployments/1` (3s default instance) | The four-second script times out and fails. |
+| 6 seconds | `/deployments/1` (6s default instance) | The same four-second script succeeds. |
+| 600 seconds | `/deployments/1` (600s default instance) | A zero-timeout step uses the raised default and succeeds. |
+| Explicit 12 seconds | `/deployments/2` (3s default instance) | The four-second script succeeds despite the three-second default. |
 
 Keep the credentials private in `.opencode/optimization-roadmap/resource-config/execution/default-<seconds>/credentials.json`.
 Open the retained project from each deployment.
@@ -4366,10 +4282,10 @@ The repository test rejects queueing, direct claims, and both payload claim path
 
 These retained instances use the same startup limits for forms, APIs, snapshots, and execution.
 
-| Policy | Retained example | Expected result |
+| Policy | Example path | Expected result |
 | --- | --- | --- |
-| Zero retries, 3 seconds | `http://localhost:52333/deployments/1` | The failing script runs once. |
-| 11 retries, 172800 seconds | `http://localhost:60467/deployments/1` | The failing script runs 12 times. |
+| Zero retries, 3 seconds | `/deployments/1` (lower-policy instance) | The failing script runs once. |
+| 11 retries, 172800 seconds | `/deployments/1` (higher-policy instance) | The failing script runs 12 times. |
 | Zero step values | `/deployments/2` on either instance | The script succeeds with one attempt and the captured default timeout. |
 
 Keep credentials private in `.opencode/optimization-roadmap/resource-config/execution-validation/<lower-or-higher>/credentials.json`.
@@ -4399,7 +4315,7 @@ Expect refresh to replace the release steps while preserving existing deployment
 With maximum retries `9007199254740993`, create a runbook through the API with that exact retry count.
 Open its editor and create another version without changing the step.
 Read that version through the API and confirm that `max_retries` remains `9007199254740993`.
-Use `http://localhost:44355/projects/1/runbooks/1` for the retained exact-retry example.
+Use `/projects/1/runbooks/1` on that precision test instance for the retained exact-retry example.
 Use releases `refresh-api` and `refresh-web` in the same project for the refresh recovery examples.
 The server now uses a three-second maximum. Deployment #1 retains its original 600-second timeout and two retries.
 Keep that instance's credentials private in `.opencode/optimization-roadmap/resource-config/execution-validation/r2/precision/credentials.json`.
@@ -4411,12 +4327,12 @@ The agent checks received steps against its local limits.
 Use these retained examples for the server staging configuration.
 Keep credentials private under `.opencode/optimization-roadmap/resource-config/staging-payload/<instance>/credentials.json`.
 
-| Instance | Retained example | Expected result |
+| Instance | Example path | Expected result |
 | --- | --- | --- |
-| `lower` | `http://localhost:46579/deployments/2` | A 24-byte approval context exceeds the 23-byte budget and fails. |
-| `exact` | `http://localhost:42595/deployments/3` | The 24-byte context with three entries reaches approval before test cancellation. |
-| `exact` after restart | `http://localhost:42595/deployments/4` | The saved context exceeds the new two-entry budget and fails before downstream execution. |
-| `raised` | `http://localhost:37639/deployments/1` | The script confirms filesystem capacity for 536875008 payload bytes and 20001 entries. |
+| `lower` | `/deployments/2` | A 24-byte approval context exceeds the 23-byte budget and fails. |
+| `exact` | `/deployments/3` | The 24-byte context with three entries reaches approval before test cancellation. |
+| `exact` after restart | `/deployments/4` | The saved context exceeds the new two-entry budget and fails before downstream execution. |
+| `raised` | `/deployments/1` | The script confirms filesystem capacity for 536875008 payload bytes and 20001 entries. |
 
 Inspect `GET /api/v1/admin/resource-config` with an admin token.
 Confirm the captured `staging.payload_bytes` and `staging.entries` values.
@@ -4448,12 +4364,12 @@ Each process applies its local staging budgets.
 Use these retained examples for the server archive configuration.
 Keep credentials private under `.opencode/optimization-roadmap/resource-config/staging-archive/<instance>/credentials.json`.
 
-| Instance | Retained example | Expected result |
+| Instance | Example path | Expected result |
 | --- | --- | --- |
-| `lower` | `http://localhost:37035/deployments/3` | The web deployment fails because its 4096-byte context exceeds the 4095-byte archive budget. |
-| `exact` | `http://localhost:45291/deployments/3` | The 4096-byte context reaches approval before test cancellation. |
-| `exact` after restart | `http://localhost:45291/deployments/4` | Approval returns `409` after the budget decreases to 4095 bytes. Test cancellation follows. |
-| `raised` | `http://localhost:48111/deployments/1` | The capacity probe succeeds with a 570426368-byte archive budget above the historical ceiling. |
+| `lower` | `/deployments/3` | The web deployment fails because its 4096-byte context exceeds the 4095-byte archive budget. |
+| `exact` | `/deployments/3` | The 4096-byte context reaches approval before test cancellation. |
+| `exact` after restart | `/deployments/4` | Approval returns `409` after the budget decreases to 4095 bytes. Test cancellation follows. |
+| `raised` | `/deployments/1` | The capacity probe succeeds with a 570426368-byte archive budget above the historical ceiling. |
 
 Inspect `GET /api/v1/admin/resource-config` with an admin token.
 Confirm `staging.archive_bytes` and the associated payload and entry budgets.
@@ -4491,13 +4407,13 @@ Use these retained two-agent examples for the server merge settings.
 Keep credentials private under `.opencode/optimization-roadmap/resource-config/merge/<instance>/state.json`.
 Keep each instance's database, server identity, agent identities, and logs in the same directory.
 
-| Instance | Retained deployment | Expected result |
+| Instance | Example path | Expected result |
 | --- | --- | --- |
-| `bytes` | `http://127.0.0.1:33939/deployments/1` | Aggregate input is 5120 bytes. The 5119-byte budget rejects the merge. |
-| `entries` | `http://127.0.0.1:38377/deployments/1` | Two entry visits exceed the one-visit budget. |
-| `outputs` | `http://127.0.0.1:42297/deployments/1` | Two outputs exceed the one-output budget. |
-| `exact` | `http://127.0.0.1:40779/deployments/1` | The merge succeeds at exactly 5120 bytes, two visits, and two outputs. |
-| `raised` | `http://127.0.0.1:44901/deployments/1` | The same deployment succeeds with budgets above all three historical defaults. |
+| `bytes` | `/deployments/1` | Aggregate input is 5120 bytes. The 5119-byte budget rejects the merge. |
+| `entries` | `/deployments/1` | Two entry visits exceed the one-visit budget. |
+| `outputs` | `/deployments/1` | Two outputs exceed the one-output budget. |
+| `exact` | `/deployments/1` | The merge succeeds at exactly 5120 bytes, two visits, and two outputs. |
+| `raised` | `/deployments/1` | The same deployment succeeds with budgets above all three historical defaults. |
 
 Inspect `GET /api/v1/admin/resource-config` with the retained admin token.
 Confirm the captured `merge.archive_bytes`, `merge.entry_visits`, and `merge.agent_outputs` values.
@@ -4711,26 +4627,13 @@ If cleanup fails, expect `cleanup_unconfirmed` and an unconfirmed cleanup reason
 Confirm that retries remain blocked until cleanup succeeds.
 Do not remove runtime or database state to bypass that block.
 
-The retained issue 196 example is [deployment 4](https://durpdeploy-dev-813cb2a2b60c9dd050f31194.localhost:33601/deployments/4).
-Its state directory is `/home/user/.local/state/durpdeploy/issue196-retained-20261109`.
-Read `connection.json` for its certificate and runtime resources.
-Read the private `issue196-credentials.json` file for its generated test login.
-This fixture has no schedules.
-Use the retained release to repeat deployment before restarting the app.
-
-Stop it with `make dev-stack ACTION=down STATE=/home/user/.local/state/durpdeploy/issue196-retained-20261109`.
+When verifying issue #196 in an isolated `make dev-stack` fixture, read `connection.json` from the stack's state directory for its certificate and runtime resources, repeat deployment from the retained release before restarting the app, and stop the stack with `make dev-stack ACTION=down STATE=<stack-state>` when finished.
 
 The retained probe also attempted a 70 MiB write to ordinary workload `/tmp`.
 The write failed at the default 64 MiB bound.
 Supervisor mounts and host-mode scripts have separate resource boundaries.
 
 ## Shared step-template visibility
-
-Use the [retained template history](https://durpdeploy-dev-6e1846d6a3a5f78336ddf8fa.localhost:41067/templates/1/history) for manual review.
-The retained destination project is `/projects/2` on that instance.
-Read `.local/evidence/184/private-live.json` in the task worktree for fixture credentials.
-The separate stack state is `/home/user/.local/state/durpdeploy/retained-184-20261109`.
-Stop it with `make dev-stack ACTION=down STATE=/home/user/.local/state/durpdeploy/retained-184-20261109`.
 
 Use two disposable projects named Shared template source and Shared template destination.
 Retain both projects and the saved template after these checks.

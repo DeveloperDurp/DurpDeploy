@@ -2498,6 +2498,12 @@
               "$ref": "#/definitions/AuditLogListResponse"
             }
           },
+          "400": {
+            "description": "ErrorResponse",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          },
           "401": {
             "description": "Unauthorized error response.",
             "schema": {
@@ -3463,6 +3469,12 @@
               "$ref": "#/definitions/TokenListResponse"
             }
           },
+          "400": {
+            "description": "ErrorResponse",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          },
           "401": {
             "description": "Unauthorized error response.",
             "schema": {
@@ -3473,6 +3485,12 @@
             "description": "Forbidden error response.",
             "schema": {
               "$ref": "#/definitions/ForbiddenError"
+            }
+          },
+          "404": {
+            "description": "ErrorResponse",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
             }
           },
           "500": {
@@ -4598,12 +4616,6 @@
               "$ref": "#/definitions/NotFoundError"
             }
           },
-          "413": {
-            "description": "Request body exceeds the 4 MiB encoded byte ceiling.",
-            "schema": {
-              "$ref": "#/definitions/RequestEntityTooLargeError"
-            }
-          },
           "500": {
             "description": "Server error response.",
             "schema": {
@@ -4637,9 +4649,9 @@
         ],
         "responses": {
           "200": {
-            "description": "Deployment represents a release executing against an environment.",
+            "description": "DeploymentActionStatusResponse",
             "schema": {
-              "$ref": "#/definitions/Deployment"
+              "$ref": "#/definitions/DeploymentActionStatusResponse"
             }
           },
           "400": {
@@ -4664,6 +4676,12 @@
             "description": "Not found error response.",
             "schema": {
               "$ref": "#/definitions/NotFoundError"
+            }
+          },
+          "409": {
+            "description": "ErrorResponse",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
             }
           },
           "413": {
@@ -4992,9 +5010,9 @@
         ],
         "responses": {
           "200": {
-            "description": "Deployment represents a release executing against an environment.",
+            "description": "DeploymentActionStatusResponse",
             "schema": {
-              "$ref": "#/definitions/Deployment"
+              "$ref": "#/definitions/DeploymentActionStatusResponse"
             }
           },
           "400": {
@@ -5015,10 +5033,22 @@
               "$ref": "#/definitions/NotFoundError"
             }
           },
+          "409": {
+            "description": "ErrorResponse",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          },
           "413": {
             "description": "Request body exceeds the 4 MiB encoded byte ceiling.",
             "schema": {
               "$ref": "#/definitions/RequestEntityTooLargeError"
+            }
+          },
+          "422": {
+            "description": "ErrorResponse",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
             }
           },
           "500": {
@@ -5054,6 +5084,20 @@
             "name": "id",
             "in": "path",
             "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Replay events with an ID greater than this cursor.",
+            "name": "after",
+            "in": "query"
+          },
+          {
+            "type": "string",
+            "description": "Reconnection cursor; overrides after.",
+            "name": "Last-Event-ID",
+            "in": "header"
           }
         ],
         "responses": {
@@ -5109,20 +5153,6 @@
             "name": "id",
             "in": "path",
             "required": true
-          },
-          {
-            "type": "integer",
-            "format": "int64",
-            "x-go-name": "Limit",
-            "name": "limit",
-            "in": "query"
-          },
-          {
-            "type": "integer",
-            "format": "int64",
-            "x-go-name": "Offset",
-            "name": "offset",
-            "in": "query"
           }
         ],
         "responses": {
@@ -5184,6 +5214,12 @@
             "description": "TextResponse is a plain text response.",
             "schema": {
               "$ref": "#/definitions/TextResponse"
+            }
+          },
+          "400": {
+            "description": "ErrorResponse",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
             }
           },
           "401": {
@@ -5321,14 +5357,14 @@
             "type": "integer",
             "format": "int64",
             "x-go-name": "After",
-            "description": "Replay events with an ID greater than this cursor (structured only).",
+            "description": "Replay events with an ID greater than this cursor.",
             "name": "after",
             "in": "query"
           },
           {
             "type": "string",
             "x-go-name": "LastEventID",
-            "description": "Reconnection cursor; overrides after (structured only).",
+            "description": "Reconnection cursor; overrides after.",
             "name": "Last-Event-ID",
             "in": "header"
           },
@@ -6154,6 +6190,12 @@
               "$ref": "#/definitions/EnvironmentListResponse"
             }
           },
+          "400": {
+            "description": "ErrorResponse",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          },
           "401": {
             "description": "Unauthorized error response.",
             "schema": {
@@ -6959,6 +7001,12 @@
             "description": "Not found error response.",
             "schema": {
               "$ref": "#/definitions/NotFoundError"
+            }
+          },
+          "409": {
+            "description": "ErrorResponse",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
             }
           },
           "500": {
@@ -8845,6 +8893,12 @@
               "$ref": "#/definitions/ProjectListResponse"
             }
           },
+          "400": {
+            "description": "ErrorResponse",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          },
           "401": {
             "description": "Unauthorized error response.",
             "schema": {
@@ -9445,6 +9499,12 @@
               "$ref": "#/definitions/ArgoPackagePlan"
             }
           },
+          "403": {
+            "description": "ErrorResponse",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          },
           "409": {
             "description": "Conflict error response.",
             "schema": {
@@ -10042,6 +10102,12 @@
               "$ref": "#/definitions/UnauthorizedError"
             }
           },
+          "403": {
+            "description": "ErrorResponse",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          },
           "409": {
             "description": "Conflict error response.",
             "schema": {
@@ -10099,6 +10165,12 @@
               "$ref": "#/definitions/UnauthorizedError"
             }
           },
+          "403": {
+            "description": "ErrorResponse",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          },
           "409": {
             "description": "Conflict error response.",
             "schema": {
@@ -10149,6 +10221,12 @@
             "description": "OK",
             "schema": {
               "$ref": "#/definitions/ArgoSyncRecord"
+            }
+          },
+          "400": {
+            "description": "ErrorResponse",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
             }
           },
           "401": {
@@ -10825,6 +10903,12 @@
               "$ref": "#/definitions/UnauthorizedError"
             }
           },
+          "403": {
+            "description": "Project access denied.",
+            "schema": {
+              "$ref": "#/definitions/ForbiddenError"
+            }
+          },
           "404": {
             "description": "Not found error response.",
             "schema": {
@@ -10835,12 +10919,6 @@
             "description": "Server error response.",
             "schema": {
               "$ref": "#/definitions/ServerError"
-            }
-          },
-          "403": {
-            "description": "Project access denied.",
-            "schema": {
-              "$ref": "#/definitions/ForbiddenError"
             }
           }
         },
@@ -10876,13 +10954,6 @@
             "x-go-name": "Q",
             "description": "Literal case-insensitive search of project, environment, release, or note. Maximum 1000 bytes.",
             "name": "q",
-            "in": "query"
-          },
-          {
-            "type": "integer",
-            "format": "int64",
-            "x-go-name": "ProjectID",
-            "name": "project_id",
             "in": "query"
           },
           {
@@ -11890,6 +11961,12 @@
               "$ref": "#/definitions/UnauthorizedError"
             }
           },
+          "403": {
+            "description": "ErrorResponse",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          },
           "404": {
             "description": "Not found error response.",
             "schema": {
@@ -12665,6 +12742,12 @@
               "$ref": "#/definitions/ProjectTemplateResponse"
             }
           },
+          "400": {
+            "description": "ErrorResponse",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          },
           "403": {
             "description": "Forbidden error response.",
             "schema": {
@@ -12733,6 +12816,12 @@
             "description": "ProjectResponse is the JSON shape for a project.",
             "schema": {
               "$ref": "#/definitions/ProjectResponse"
+            }
+          },
+          "400": {
+            "description": "ErrorResponse",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
             }
           },
           "403": {
@@ -13420,6 +13509,18 @@
               "$ref": "#/definitions/BadRequestError"
             }
           },
+          "403": {
+            "description": "ErrorResponse",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          },
+          "409": {
+            "description": "ErrorResponse",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          },
           "413": {
             "description": "Request body exceeds the 4 MiB encoded byte ceiling.",
             "schema": {
@@ -13466,6 +13567,12 @@
             "description": "Bad request error response.",
             "schema": {
               "$ref": "#/definitions/BadRequestError"
+            }
+          },
+          "409": {
+            "description": "ErrorResponse",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
             }
           },
           "413": {
@@ -13691,6 +13798,20 @@
             "description": "Bound structured display text to 16 KiB. Defaults to false.",
             "name": "preview",
             "in": "query"
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Replay events with an ID greater than this cursor.",
+            "name": "after",
+            "in": "query"
+          },
+          {
+            "type": "string",
+            "description": "Reconnection cursor; overrides after.",
+            "name": "Last-Event-ID",
+            "in": "header"
           }
         ],
         "responses": {
@@ -13742,6 +13863,12 @@
               "$ref": "#/definitions/BadRequestError"
             }
           },
+          "403": {
+            "description": "ErrorResponse",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          },
           "404": {
             "description": "Not found error response.",
             "schema": {
@@ -13758,6 +13885,12 @@
             "description": "Request body exceeds the 4 MiB encoded byte ceiling.",
             "schema": {
               "$ref": "#/definitions/RequestEntityTooLargeError"
+            }
+          },
+          "422": {
+            "description": "ErrorResponse",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
             }
           }
         }
@@ -14127,16 +14260,13 @@
           }
         ],
         "responses": {
+          "204": {
+            "description": "Schedule updated."
+          },
           "400": {
             "description": "Bad request error response.",
             "schema": {
               "$ref": "#/definitions/BadRequestError"
-            }
-          },
-          "413": {
-            "description": "Request body exceeds the 4 MiB encoded byte ceiling.",
-            "schema": {
-              "$ref": "#/definitions/RequestEntityTooLargeError"
             }
           },
           "401": {
@@ -14163,14 +14293,17 @@
               "$ref": "#/definitions/ConflictError"
             }
           },
+          "413": {
+            "description": "Request body exceeds the 4 MiB encoded byte ceiling.",
+            "schema": {
+              "$ref": "#/definitions/RequestEntityTooLargeError"
+            }
+          },
           "500": {
             "description": "Server error response.",
             "schema": {
               "$ref": "#/definitions/ServerError"
             }
-          },
-          "204": {
-            "description": "Schedule updated."
           }
         },
         "security": [
@@ -14215,16 +14348,13 @@
           }
         ],
         "responses": {
+          "204": {
+            "description": "Schedule updated."
+          },
           "400": {
             "description": "Bad request error response.",
             "schema": {
               "$ref": "#/definitions/BadRequestError"
-            }
-          },
-          "413": {
-            "description": "Request body exceeds the 4 MiB encoded byte ceiling.",
-            "schema": {
-              "$ref": "#/definitions/RequestEntityTooLargeError"
             }
           },
           "401": {
@@ -14251,14 +14381,17 @@
               "$ref": "#/definitions/ConflictError"
             }
           },
+          "413": {
+            "description": "Request body exceeds the 4 MiB encoded byte ceiling.",
+            "schema": {
+              "$ref": "#/definitions/RequestEntityTooLargeError"
+            }
+          },
           "500": {
             "description": "Server error response.",
             "schema": {
               "$ref": "#/definitions/ServerError"
             }
-          },
-          "204": {
-            "description": "Schedule updated."
           }
         },
         "security": [
@@ -14396,6 +14529,12 @@
             "schema": {
               "$ref": "#/definitions/RunbookDetailResponse"
             }
+          },
+          "404": {
+            "description": "ErrorResponse",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
           }
         }
       },
@@ -14447,6 +14586,12 @@
             "description": "Bad request error response.",
             "schema": {
               "$ref": "#/definitions/BadRequestError"
+            }
+          },
+          "404": {
+            "description": "ErrorResponse",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
             }
           },
           "409": {
@@ -14595,6 +14740,18 @@
               "$ref": "#/definitions/BadRequestError"
             }
           },
+          "403": {
+            "description": "ErrorResponse",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          },
+          "404": {
+            "description": "ErrorResponse",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          },
           "409": {
             "description": "Conflict error response.",
             "schema": {
@@ -14648,6 +14805,12 @@
             "schema": {
               "$ref": "#/definitions/RunbookScheduleListResponse"
             }
+          },
+          "404": {
+            "description": "ErrorResponse",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
           }
         }
       },
@@ -14699,6 +14862,12 @@
             "description": "Bad request error response.",
             "schema": {
               "$ref": "#/definitions/BadRequestError"
+            }
+          },
+          "404": {
+            "description": "ErrorResponse",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
             }
           },
           "409": {
@@ -14769,12 +14938,6 @@
               "$ref": "#/definitions/BadRequestError"
             }
           },
-          "413": {
-            "description": "Request body exceeds the 4 MiB encoded byte ceiling.",
-            "schema": {
-              "$ref": "#/definitions/RequestEntityTooLargeError"
-            }
-          },
           "401": {
             "description": "Unauthorized error response.",
             "schema": {
@@ -14797,6 +14960,12 @@
             "description": "Conflict error response.",
             "schema": {
               "$ref": "#/definitions/ConflictError"
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the 4 MiB encoded byte ceiling.",
+            "schema": {
+              "$ref": "#/definitions/RequestEntityTooLargeError"
             }
           },
           "500": {
@@ -14847,6 +15016,12 @@
             "description": "OK",
             "schema": {
               "$ref": "#/definitions/RunbookVersionResponse"
+            }
+          },
+          "404": {
+            "description": "ErrorResponse",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
             }
           }
         }
@@ -15551,6 +15726,12 @@
             "name": "id",
             "in": "path",
             "required": true
+          },
+          {
+            "type": "boolean",
+            "description": "Include managed ArgoCD targets when the project also has a ZIP package repository.",
+            "name": "include_argocd",
+            "in": "query"
           }
         ],
         "responses": {
@@ -17209,6 +17390,12 @@
               "$ref": "#/definitions/UnauthorizedError"
             }
           },
+          "404": {
+            "description": "ErrorResponse",
+            "schema": {
+              "$ref": "#/definitions/ErrorResponse"
+            }
+          },
           "413": {
             "description": "Request body exceeds the 4 MiB encoded byte ceiling.",
             "schema": {
@@ -17905,13 +18092,6 @@
         "summary": "List API tokens for the authenticated user.",
         "operationId": "listTokens",
         "parameters": [
-          {
-            "type": "integer",
-            "format": "int64",
-            "x-go-name": "UserID",
-            "name": "user_id",
-            "in": "query"
-          },
           {
             "type": "integer",
             "format": "int64",
@@ -21279,13 +21459,27 @@
       "x-go-package": "durpdeploy/internal/handler/api"
     },
     "AuditLogListResponse": {
-      "type": "array",
-      "title": "AuditLogListResponse is a list of audit log entries.",
-      "items": {
-        "$ref": "#/definitions/AuditLog"
-      },
-      "x-go-name": "swaggerAuditLogListResponse",
-      "x-go-package": "durpdeploy/internal/handler/api"
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/AuditLog"
+          }
+        },
+        "limit": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "offset": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "total": {
+          "type": "integer",
+          "format": "int64"
+        }
+      }
     },
     "AuditLogParams": {
       "type": "object",
@@ -21981,9 +22175,7 @@
           "x-go-name": "EnvironmentID"
         },
         "finished_at": {
-          "type": "integer",
-          "format": "int64",
-          "x-go-name": "FinishedAt"
+          "$ref": "#/definitions/swaggerSQLNullInteger"
         },
         "forced": {
           "type": "integer",
@@ -21996,8 +22188,7 @@
           "x-go-name": "ID"
         },
         "note": {
-          "type": "string",
-          "x-go-name": "Note"
+          "$ref": "#/definitions/swaggerSQLNullString"
         },
         "operation": {
           "description": "Distinguishes script execution from an approved ArgoCD sync request.",
@@ -22022,9 +22213,7 @@
           "x-go-name": "ReleaseID"
         },
         "started_at": {
-          "type": "integer",
-          "format": "int64",
-          "x-go-name": "StartedAt"
+          "$ref": "#/definitions/swaggerSQLNullInteger"
         },
         "status": {
           "type": "string",
@@ -22048,6 +22237,21 @@
             "$ref": "#/definitions/DeploymentStepSummary"
           },
           "x-go-name": "Steps"
+        },
+        "assigned_agent_id": {
+          "$ref": "#/definitions/swaggerSQLNullString"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "container_namespace": {
+          "$ref": "#/definitions/swaggerSQLNullString"
+        },
+        "cleanup_confirmed_at": {
+          "$ref": "#/definitions/swaggerSQLNullInteger"
+        },
+        "cleanup_overridden_at": {
+          "$ref": "#/definitions/swaggerSQLNullInteger"
         }
       },
       "x-go-name": "swaggerDeployment",
@@ -22254,8 +22458,13 @@
           "x-go-name": "Line"
         },
         "step_name": {
-          "type": "string",
-          "x-go-name": "StepName"
+          "$ref": "#/definitions/swaggerSQLNullString"
+        },
+        "step_index": {
+          "$ref": "#/definitions/swaggerSQLNullInteger"
+        },
+        "step_state": {
+          "$ref": "#/definitions/swaggerSQLNullString"
         }
       },
       "x-go-name": "swaggerDeploymentLog",
@@ -22319,14 +22528,6 @@
           "type": "integer",
           "format": "int64",
           "x-go-name": "EnvironmentID"
-        },
-        "force": {
-          "type": "boolean",
-          "x-go-name": "Force"
-        },
-        "note": {
-          "type": "string",
-          "x-go-name": "Note"
         },
         "release_id": {
           "type": "integer",
@@ -22533,6 +22734,16 @@
           "items": {
             "$ref": "#/definitions/DeploymentStepSelectionInfo"
           }
+        },
+        "window_opens_at": {
+          "type": "integer",
+          "format": "int64",
+          "description": "Unix seconds of the next opening while queued for a deployment window."
+        },
+        "window_override": {
+          "type": "integer",
+          "format": "int64",
+          "description": "1 after an administrator bypasses a window. Otherwise 0 or absent."
         }
       }
     },
@@ -22888,13 +23099,27 @@
       "x-go-package": "durpdeploy/internal/repository"
     },
     "EnvironmentListResponse": {
-      "type": "array",
-      "title": "EnvironmentListResponse is a list of environments.",
-      "items": {
-        "$ref": "#/definitions/Environment"
-      },
-      "x-go-name": "swaggerEnvironmentListResponse",
-      "x-go-package": "durpdeploy/internal/handler/api"
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Environment"
+          }
+        },
+        "limit": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "offset": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "total": {
+          "type": "integer",
+          "format": "int64"
+        }
+      }
     },
     "EnvironmentReleaseAvailability": {
       "type": "object",
@@ -23854,13 +24079,27 @@
       "x-go-package": "durpdeploy/internal/handler/api"
     },
     "LifecycleListResponse": {
-      "type": "array",
-      "title": "LifecycleListResponse is a list of lifecycles.",
-      "items": {
-        "$ref": "#/definitions/Lifecycle"
-      },
-      "x-go-name": "swaggerLifecycleListResponse",
-      "x-go-package": "durpdeploy/internal/handler/api"
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Lifecycle"
+          }
+        },
+        "limit": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "offset": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "total": {
+          "type": "integer",
+          "format": "int64"
+        }
+      }
     },
     "LifecycleRequest": {
       "type": "object",
@@ -24746,13 +24985,27 @@
       "x-go-package": "durpdeploy/internal/handler/api"
     },
     "ProjectMemberListResponse": {
-      "type": "array",
-      "title": "ProjectMemberListResponse is a list of project members.",
-      "items": {
-        "$ref": "#/definitions/ProjectMemberResponse"
-      },
-      "x-go-name": "swaggerProjectMemberListResponse",
-      "x-go-package": "durpdeploy/internal/handler/api"
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ProjectMemberResponse"
+          }
+        },
+        "limit": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "offset": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "total": {
+          "type": "integer",
+          "format": "int64"
+        }
+      }
     },
     "ProjectMemberRequest": {
       "type": "object",
@@ -25520,11 +25773,24 @@
           "description": "Next manual target or active rollout for a deployer. Execute-only tokens do not receive this field.",
           "type": "object",
           "properties": {
-            "environment_id": { "type": "integer", "format": "int64" },
-            "environment_name": { "type": "string" },
-            "rollout_id": { "type": "integer", "format": "int64" },
-            "revision": { "type": "integer", "format": "int64" },
-            "unavailable": { "type": "boolean" }
+            "environment_id": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "environment_name": {
+              "type": "string"
+            },
+            "rollout_id": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "revision": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "unavailable": {
+              "type": "boolean"
+            }
           }
         },
         "default_environment_id": {
@@ -25558,13 +25824,27 @@
       "x-go-package": "durpdeploy/internal/handler/api"
     },
     "ReleaseListResponse": {
-      "type": "array",
-      "title": "ReleaseListResponse is a list of releases.",
-      "items": {
-        "$ref": "#/definitions/Release"
-      },
-      "x-go-name": "swaggerReleaseListResponse",
-      "x-go-package": "durpdeploy/internal/handler/api"
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Release"
+          }
+        },
+        "limit": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "offset": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "total": {
+          "type": "integer",
+          "format": "int64"
+        }
+      }
     },
     "ReleaseReference": {
       "type": "object",
@@ -26154,6 +26434,9 @@
           "type": "integer",
           "format": "int64",
           "x-go-name": "Version"
+        },
+        "ansible_check_mode": {
+          "$ref": "#/definitions/swaggerSQLNullInteger"
         }
       },
       "x-go-name": "swaggerRunbookExecutionDetail",
@@ -26610,13 +26893,27 @@
       "x-go-package": "durpdeploy/internal/handler/api"
     },
     "ScheduledDeploymentListResponse": {
-      "type": "array",
-      "title": "ScheduledDeploymentListResponse is a list of scheduled deployments.",
-      "items": {
-        "$ref": "#/definitions/ScheduledDeployment"
-      },
-      "x-go-name": "swaggerScheduledDeploymentListResponse",
-      "x-go-package": "durpdeploy/internal/handler/api"
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ScheduledDeployment"
+          }
+        },
+        "limit": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "offset": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "total": {
+          "type": "integer",
+          "format": "int64"
+        }
+      }
     },
     "ServerError": {
       "type": "object",
@@ -27325,13 +27622,27 @@
       "x-go-package": "durpdeploy/internal/handler/api"
     },
     "TokenListResponse": {
-      "type": "array",
-      "title": "TokenListResponse is a list of API tokens.",
-      "items": {
-        "$ref": "#/definitions/TokenResponse"
-      },
-      "x-go-name": "swaggerTokenListResponse",
-      "x-go-package": "durpdeploy/internal/handler/api"
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/TokenResponse"
+          }
+        },
+        "limit": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "offset": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "total": {
+          "type": "integer",
+          "format": "int64"
+        }
+      }
     },
     "TokenResponse": {
       "type": "object",
@@ -27583,13 +27894,27 @@
       "x-go-package": "durpdeploy/internal/repository"
     },
     "UserListResponse": {
-      "type": "array",
-      "title": "UserListResponse is a list of users.",
-      "items": {
-        "$ref": "#/definitions/UserResponse"
-      },
-      "x-go-name": "swaggerUserListResponse",
-      "x-go-package": "durpdeploy/internal/handler/api"
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/UserResponse"
+          }
+        },
+        "limit": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "offset": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "total": {
+          "type": "integer",
+          "format": "int64"
+        }
+      }
     },
     "UserRequest": {
       "type": "object",
@@ -27883,13 +28208,27 @@
       "x-go-package": "durpdeploy/internal/handler/api"
     },
     "VariableListResponse": {
-      "type": "array",
-      "title": "VariableListResponse is a list of variables.",
-      "items": {
-        "$ref": "#/definitions/VariableResponse"
-      },
-      "x-go-name": "swaggerVariableListResponse",
-      "x-go-package": "durpdeploy/internal/handler/api"
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/VariableResponse"
+          }
+        },
+        "limit": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "offset": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "total": {
+          "type": "integer",
+          "format": "int64"
+        }
+      }
     },
     "VariableRequest": {
       "description": "On update, an empty value with secret=true keeps the stored secret\n(the API never returns secret plaintext, so clients send the masked\nread-back unchanged); set secret=false to clear it.",
@@ -28605,8 +28944,17 @@
         "rollout": {
           "type": "object",
           "properties": {
-            "manual_promotion": { "type": "integer", "enum": [0, 1] },
-            "revision": { "type": "integer", "format": "int64" }
+            "manual_promotion": {
+              "type": "integer",
+              "enum": [
+                0,
+                1
+              ]
+            },
+            "revision": {
+              "type": "integer",
+              "format": "int64"
+            }
           }
         },
         "project_name": {
@@ -28638,6 +28986,14 @@
         "total": {
           "type": "integer",
           "format": "int64"
+        }
+      }
+    },
+    "DeploymentActionStatusResponse": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "string"
         }
       }
     }

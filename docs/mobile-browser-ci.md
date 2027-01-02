@@ -6,9 +6,9 @@ It pulls the shared CI image pinned in `.gitlab-ci.yml`.
 The job runs the shared `scripts/mobile-browser-container.sh` entrypoint.
 The ordinary lint and Go test jobs do not run this suite.
 
-`Dockerfile.mobile-browser` uses `harbor.durp.info/microsoft/playwright:v1.66.0-resolute`.
-This version matches Playwright 1.66.0 in `package-lock.json`.
-It copies Go 1.26.12 and supplies the templ build cache.
+`Dockerfile.mobile-browser` uses `harbor.durp.info/microsoft/playwright:v1.66.1-resolute`.
+This version matches Playwright 1.66.1 in `package-lock.json`.
+It copies Go 1.27.5 from `golang:1.27.5-bookworm` and supplies the templ build cache (while `go.mod` and CI select toolchain `go1.26.12`).
 It installs Node dependencies with `npm ci --ignore-scripts`.
 It supplies the locked Chromium and its OS dependencies.
 In extended pipelines, `vet` compiles the tagged mobile test after it generates the assets and checks the Go packages.
@@ -54,8 +54,7 @@ make mobile-browser-container
 
 This command needs Docker and a running Docker daemon on the host. It does not
 need host Node, host Playwright, host Chromium, or a host templ installation.
-It builds `durpdeploy-mobile-browser:local`, bind-mounts the checkout at
-`/workspace`, and writes exported results to `artifacts/mobile/local-*/`.
+It builds `durpdeploy-mobile-browser:<run-id>` (removing the temporary image on exit unless `MOBILE_BROWSER_IMAGE` is set), bind-mounts the checkout at `/workspace`, and writes exported results to `artifacts/mobile/local-*/`.
 Set `MOBILE_BROWSER_IMAGE` or `MOBILE_BROWSER_RUN_ID` only to choose an image
 tag or a distinct artifact directory.
 

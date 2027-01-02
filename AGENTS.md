@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Single-binary Go app: deploy Bash, PowerShell, and Python scripts against environments with live SSE logs, using server containers or remote agents.
+Single-binary Go app: deploy Bash, PowerShell, Python, Ansible, and ArgoCD workflows against environments with live SSE logs, using server containers or remote agents.
 Stack: Go 1.26 + chi + SQLite (modernc.org/sqlite, pure Go, no CGO), PostgreSQL, or SQL Server + sqlc + goose + templ + HTMX + Alpine + Tailwind/DaisyUI.
 
 ## Dependency licenses
@@ -152,7 +152,7 @@ SonarCloud does not replace the required Go and end-to-end verification above.
 
 ## Conventions agents get wrong
 
-- **Pre-commit: run `make install-hooks` once per clone.** It copies `scripts/pre-commit` to the repository's common Git directory under `hooks/pre-commit`, shared by linked worktrees. It preserves global `core.hooksPath` dispatchers, which must forward project hooks to enforce this check. The hook runs `golines -m 80 --ignore-generated -l .` on staged Go files and blocks the commit if any line exceeds 80 cols. The Makefile target `golines-check` does the same dry-run for the whole tree. CI re-runs the same check in the `lint` stage, so `--no-verify` doesn't bypass the gate.
+- **Pre-commit: run `make install-hooks` once per clone.** It copies `scripts/pre-commit` to the repository's common Git directory under `hooks/pre-commit`, shared by linked worktrees. It preserves global `core.hooksPath` dispatchers, which must forward project hooks to enforce this check. The hook runs `go tool golines -m 80 --ignore-generated -l` on each staged Go file snapshot and blocks the commit if any line exceeds 80 cols. The Makefile target `golines-check` does the same dry-run for modified, staged, untracked, and branch-diff (`origin/main...HEAD`) Go files. CI re-runs the same check in the `lint` stage, so `--no-verify` doesn't bypass the gate.
 
 - **Add routes in `internal/server/server.go` only.** All chi routes are registered there; handlers live in `internal/handler/*`.
 - **Use migrated test schemas.** `internal/handler/logs_test.go` uses `migrate.Run`, as does `internal/db/smoke_test.go`. Do not duplicate the schema inline.

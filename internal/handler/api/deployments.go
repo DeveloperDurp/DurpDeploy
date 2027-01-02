@@ -634,14 +634,11 @@ func (h *DeploymentHandler) deploymentProjectFilter(
 //	  bearer:
 //
 //	Responses:
-//
-// 413: body:RequestEntityTooLargeError
-//
-//	200: body:Deployment
-//	400: body:BadRequestError
-//	401: body:UnauthorizedError
-//	404: body:NotFoundError
-//	500: body:ServerError
+//	  200: body:Deployment
+//	  400: body:BadRequestError
+//	  401: body:UnauthorizedError
+//	  404: body:NotFoundError
+//	  500: body:ServerError
 func (h *DeploymentHandler) GetDeployment(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -822,11 +819,12 @@ func (h *DeploymentHandler) GetDeploymentStatus(
 //
 //	Responses:
 //	  413: body:RequestEntityTooLargeError
-//	  200: body:Deployment
+//	  200: body:DeploymentActionStatusResponse
 //	  400: body:BadRequestError
 //	  401: body:UnauthorizedError
 //	  403: body:ForbiddenError
 //	  404: body:NotFoundError
+//	  409: body:ConflictError
 //	  500: body:ServerError
 func (h *DeploymentHandler) ApproveDeployment(
 	w http.ResponseWriter,
@@ -948,10 +946,12 @@ func (h *DeploymentHandler) RedeployDeployment(
 //
 //	Responses:
 //	  413: body:RequestEntityTooLargeError
-//	  200: body:Deployment
+//	  200: body:DeploymentActionStatusResponse
 //	  400: body:BadRequestError
 //	  401: body:UnauthorizedError
 //	  404: body:NotFoundError
+//	  409: body:ConflictError
+//	  422: body:ValidationError
 //	  500: body:ServerError
 func (h *DeploymentHandler) CancelDeployment(
 	w http.ResponseWriter,

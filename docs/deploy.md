@@ -15,7 +15,7 @@ For existing installations, follow the [agent port migration](agents.md#migrate-
 
 ## HTTP connection limits
 
-Both Go listeners enforce these defaults, whether a proxy is present or not.
+The browser/API listener, the mTLS agent listener, and the optional Prometheus metrics listener enforce these defaults, whether a proxy is present or not.
 Use [startup configuration](configuration.md) to change the timeouts through environment variables or optional YAML.
 
 | Phase | Default |
@@ -97,6 +97,7 @@ cat > compose.app.env <<'EOF'
 # DURPDEPLOY_OIDC_CLIENT_ID=durpdeploy-example
 # DURPDEPLOY_OIDC_CLIENT_SECRET=<secret>
 # DURPDEPLOY_OIDC_ADMIN_GROUP=durpdeploy-admin
+# DURPDEPLOY_OIDC_MAINTAINER_GROUP=durpdeploy-maintainer
 # DURPDEPLOY_OIDC_DEPLOYER_GROUP=durpdeploy-deployer
 # DURPDEPLOY_OIDC_VIEWER_GROUP=durpdeploy-viewer
 # DURPDEPLOY_OIDC_DISPLAY_NAME=SSO
@@ -144,7 +145,9 @@ docker compose run --rm --no-deps app admin create \
 
 Docker Compose [file-backed secrets](https://docs.docker.com/reference/compose-file/services/#secrets)
 ignore the declared `uid`, `gid`, and `mode`. The key must be readable by
-container UID 10001 without granting other users access. Rootless engines and
+container UID 10001 without granting other users access. Keep
+`deploy/litestream.example.yml` readable by mapped UID/GID 10001 as well,
+because the Litestream sidecar runs as `10001:10001`. Rootless engines and
 user-namespace remapping require the corresponding mapped host ownership;
 the Podman command above applies ownership inside its user namespace.
 For Podman, use `podman compose -f compose.yml -f compose.podman.yml` for all
@@ -171,7 +174,7 @@ boundary is:
 
   ```dotenv
   DURPDEPLOY_AGENT_LISTEN_ADDR=0.0.0.0:23187
-  DURPDEPLOY_AGENT_PUBLIC_URL=https://<agent-control-host>
+  DURPDEPLOY_AGENT_PUBLIC_URL=https://<agent-control-host>:23187
   DURPDEPLOY_AGENT_IDENTITY_DIR=/var/lib/durpdeploy/agent-identity
   ```
 
@@ -223,17 +226,29 @@ Keep the client secret private and restart the service after changes.
 
 ### Plain Docker (binary distribution only)
 
-If you want to run the binary behind your own reverse proxy, the image is
-also runnable directly:
+Pull the published Linux AMD64 image to run the binary behind your own reverse proxy.
+Save the generated encryption key in persistent secret storage so container recreation can decrypt the database.
+Local `docker build` uses private `harbor.durp.info/dockerhub/` base image mirrors in `Dockerfile`, so external builds must substitute a reachable registry mirror.
 
 ```bash
-docker build -t durpdeploy .
+DURPDEPLOY_SECRET_KEY=$(openssl rand -base64 32)
+# Store DURPDEPLOY_SECRET_KEY securely before starting the container.
 docker run -d --name durpdeploy -p 8080:8080 \
   -v durpdeploy-data:/data \
   -e DURPDEPLOY_DB=/data/durpdeploy.db \
-  -e DURPDEPLOY_SECRET_KEY=$(openssl rand -base64 32) \
-  durpdeploy
+  -e DURPDEPLOY_SECRET_KEY="$DURPDEPLOY_SECRET_KEY" \
+  -e DURPDEPLOY_EMBEDDED_AGENT_ENABLED=false \
+  ghcr.io/developerdurp/durpdeploy:latest
 ```
+
+Mount a runtime socket if you keep server-side container execution enabled, and persist `/var/lib/durpdeploy/agent-identity` with port `23187` if you pair remote agents.
+
+### Prometheus metrics (optional)
+
+Set `DURPDEPLOY_METRICS_LISTEN_ADDR` (for example `127.0.0.1:9090` or an internal cluster interface) to start the dedicated Prometheus `/metrics` listener.
+Enable metric export from **Admin → Metrics** (`/admin/metrics`) or through `PUT /api/v1/admin/metrics/settings`.
+Keep the metrics listener internal and do not route it through Caddy or public ingress.
+Administrators can also scrape `/api/v1/admin/metrics` with a bearer token on the main listener.
 
 You still have to bootstrap the first admin with the CLI — there is no
 env-var shortcut:
@@ -377,7 +392,7 @@ It omits connection strings, database addresses, certificate paths, and credenti
 The response describes startup configuration, not the encryption of every live pooled connection.
 Optional policies can establish TLS when the server requires encryption.
 
-Database TLS checks run during pull requests for PostgreSQL 16 and SQL Server 2022.
+Database TLS checks run on GitLab merge requests labeled `full-ci` (and on manual or scheduled `CI_FULL_TESTS=true` pipelines) for PostgreSQL 16 and SQL Server 2022.
 They verify trusted TLS, certificate rejection, supported exceptions, startup warnings, and authenticated API access.
 Run `DURPDEPLOY_TLS_BACKEND=postgres make database-tls-test` or `DURPDEPLOY_TLS_BACKEND=mssql make database-tls-test` on Linux.
 SQL Server checks require amd64.
@@ -548,8 +563,8 @@ operators must account for scripts consuming more host RAM and CPU. Limits on
 the control plane do not automatically constrain sibling step containers
 started through the runtime socket. The staging helper retains its own RAM
 and CPU limits, and temporary-filesystem byte/inode bounds remain in place.
-Remote-agent container limits are tracked separately in
-[agent issue #14](https://github.com/DeveloperDurp/durpdeploy-agent/issues/14).
+Remote agents support independent container PID, `/tmp` tmpfs, and helper resource limits through `DURPDEPLOY_AGENT_LIMITS_*` (see [independent agent limits](configuration.md#independent-agent-limits)).
+Per-workload CPU and memory ceilings remain governed by the agent runtime and are tracked in [agent issue #14](https://github.com/DeveloperDurp/durpdeploy-agent/issues/14).
 `TERM=dumb` keeps non-interactive
 logs free of terminal control codes.
 It receives its script on stdin and all compatible resolved release

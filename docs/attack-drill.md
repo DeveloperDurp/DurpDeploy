@@ -1,5 +1,19 @@
 # DurpDeploy — Attack drill
 
+Five-minute hands-on walkthrough of the most likely attacks against
+the deployed instance, with the expected failure mode for each. Run this
+after every deploy to a new VM, and again quarterly, to confirm the
+defenses are still in place.
+
+The drills assume you have a running instance reachable at
+`https://durpdeploy.example.com` and you have shell access to the server's
+SQLite database (via `sudo -u durpdeploy sqlite3 ...`). The server-side
+queries in drill 4 require shell access to the box. Drills 1, 2 and 3 only
+need `curl` for requests; drill 2 also reads the CSRF token from the server's
+SQLite database. Use a disposable project with valid release and environment
+IDs for deployment drills. Complete browser MFA when enrolled before copying
+the session cookie from the browser.
+
 ## Passkey counter warnings
 
 Use a disposable enrolled account and a fresh challenge for each assertion.
@@ -15,20 +29,6 @@ Warnings persist until credential deletion, and each successful flagged ceremony
 Repeated consumed challenges do not emit additional warning events.
 Audit insertion failures appear in server logs and do not block authentication.
 Review unexpected warnings with the account owner before replacing a passkey through the existing factor controls.
-
-Five-minute hands-on walkthrough of the most likely attacks against
-the deployed instance, with the expected failure mode for each. Run this
-after every deploy to a new VM, and again quarterly, to confirm the
-defenses are still in place.
-
-The drills assume you have a running instance reachable at
-`https://durpdeploy.example.com` and you have shell access to the server's
-SQLite database (via `sudo -u durpdeploy sqlite3 ...`). The server-side
-queries in drill 4 require shell access to the box. Drills 1, 2 and 3 only
-need `curl` for requests; drill 2 also reads the CSRF token from the server's
-SQLite database. Use a disposable project with valid release and environment
-IDs for deployment drills. Complete browser MFA when enrolled before copying
-the session cookie from the browser.
 
 ---
 
@@ -161,8 +161,9 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" \
 ```
 
 **Expected.** A valid token works within its user's role, scope, and project
-access until revocation or its configured expiry. CLI-created tokens have no
-expiry; API/web creation can set one.
+access until revocation or its configured expiry. CLI (`--expires-at`), API,
+and web creation can all set an expiry (optional for global and scoped tokens;
+required for execute-only tokens).
 
 Browser MFA does not add a factor to this API request: API tokens are single
 bearer factors. MFA reset does not revoke API tokens. Revoke the token itself
@@ -258,7 +259,7 @@ the provider. Provider tokens, authorization codes, and raw claims are not
 persisted. OIDC does not authenticate API tokens, and an OIDC-created
 empty-password account has no self-service password reset.
 
-**Verify.** Use the [OIDC guide's checklist](authentik-oidc.md#5-verify-the-complete-path).
+**Verify.** Use the [OIDC guide's checklist](authentik-oidc.md#6-verify-the-complete-path).
 Test role removal, local logout, and provider outage on a disposable instance.
 A role change must invalidate existing browser sessions. Use a separate local
 administrator for recovery; revoke leaked API tokens independently.

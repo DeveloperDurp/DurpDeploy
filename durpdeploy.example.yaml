@@ -37,6 +37,7 @@ container:
   runtime: ""
   url: ""
   namespace: "durpdeploy"
+  dockerhub_mirror: ""
 
 agent_listener:
   listen_addr: "0.0.0.0:23187"

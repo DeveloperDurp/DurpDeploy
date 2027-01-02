@@ -124,7 +124,7 @@ Release refresh still captures the current project steps and keeps its existing 
 
 ## Set up Git in Edit Project
 
-Open **Edit Project** in the project navigation bar.
+Open **More ▾ → Edit Project** in the project sub-navigation.
 Expand **Git**.
 If you are a Project Administrator, enter the repository URL, branch, and optional manifest folder.
 For a private repository, expand **HTTPS credentials**.
@@ -356,6 +356,17 @@ A missing or unreadable manifest cannot authorize deletion.
 Unfinished executions or unconfirmed cleanup block deletion and the entire import.
 Confirmed deletion disables schedules and retains history.
 Deleted names remain reserved, even after a Git revert.
+
+### Public API for Git runbooks
+
+Use `/api/v1/projects/{id}/runbooks` to automate Git runbook sync and export:
+
+| Method | Suffix | Purpose |
+| --- | --- | --- |
+| GET | `/git-preview` | Read the staged Git runbook and schedule diff, commit SHA, and preview token |
+| POST | `/git-import` | Approve and apply the reviewed Git runbook revision using the preview token |
+| GET | `/git-export` | Download a ZIP archive of current runbook definitions and schedules |
+| POST | `/git-export/push` | Push exported runbook definitions and schedules to a new Git branch |
 
 ## Create a release from GitLab CI
 

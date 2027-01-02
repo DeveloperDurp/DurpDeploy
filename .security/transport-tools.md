@@ -1,7 +1,7 @@
 # Transport verification tools
 
 The scanner image uses Debian Trixie Slim.
-Its manifest digest is `sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0`.
+Its manifest digest is `sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979`.
 The build copies the pinned Alpine CA bundle to start HTTPS package downloads.
 APT uses Debian's HTTPS repositories and verifies the indexes with Debian's archive keyring.
 The build installs Debian's `ca-certificates` package.
@@ -27,7 +27,7 @@ No host tools are installed.
 
 The fixture uses Caddy 2.11.7 under Apache-2.0.
 Its manifest digest is `sha256:eb4d35b7452d1ab6171fbdbe8d9275b2301dad6dad92115d91e19fb9b24d510f`.
-The Compose, development, and demo launchers use the same digest.
+The development and demo launchers (`dev_stack.sh`, `dev_https_proxy.sh`, and `demo.sh`) use the same digest; `compose.yml` and `compose.example.yml` separately pin `sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0`.
 
 The maintainer approved a Go TCP probe instead of Nmap for issue #50.
 Debian Nmap 7.95+dfsg-3 still includes NPSL 0.95 in its source LICENSE.

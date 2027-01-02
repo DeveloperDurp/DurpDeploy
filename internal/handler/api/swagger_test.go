@@ -507,3 +507,49 @@ func TestSwagger_ListAndGlobalNotificationsContracts(t *testing.T) {
 		)
 	}
 }
+
+func TestSwagger_UserListEnvelope(t *testing.T) {
+	spec, err := swagger.ReadSpec()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Paths map[string]map[string]struct {
+			Responses map[string]struct {
+				Schema struct {
+					Ref string `json:"$ref"`
+				} `json:"schema"`
+			} `json:"responses"`
+		} `json:"paths"`
+		Definitions map[string]struct {
+			Type       string `json:"type"`
+			Properties map[string]struct {
+				Type  string `json:"type"`
+				Items struct {
+					Ref string `json:"$ref"`
+				} `json:"items"`
+			} `json:"properties"`
+		} `json:"definitions"`
+	}
+	if err := json.Unmarshal(spec, &doc); err != nil {
+		t.Fatal(err)
+	}
+	gotRef := doc.Paths["/admin/users"]["get"].Responses["200"].Schema.Ref
+	if gotRef != "#/definitions/UserListResponse" {
+		t.Fatalf("GET /admin/users 200 schema = %q, want UserListResponse",
+			gotRef)
+	}
+	def, ok := doc.Definitions["UserListResponse"]
+	if !ok || def.Type != "object" {
+		t.Fatalf("UserListResponse missing or not object: %+v", def)
+	}
+	if got := def.Properties["items"].Items.Ref; got !=
+		"#/definitions/UserResponse" {
+		t.Fatalf("UserListResponse items.$ref = %q, want UserResponse", got)
+	}
+	for _, prop := range []string{"items", "total", "limit", "offset"} {
+		if _, exists := def.Properties[prop]; !exists {
+			t.Errorf("UserListResponse missing property %q", prop)
+		}
+	}
+}

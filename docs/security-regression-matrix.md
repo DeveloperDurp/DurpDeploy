@@ -20,6 +20,9 @@ See [roles](roles.md) for the required permissions.
 | Browser navigation and authentication | Browser sessions with valid, expired, or changed privileges | Remove viewer write controls and require authentication after expiry. | Check rendered navigation and role changes. | `TestRolePermissionsBrowserE2E`, `TestPageNavigationExpiredSessionBrowserE2E`, `TestRoleChangeRevocationBrowserE2E` |
 | `POST /logout`, `GET /projects`, and `GET /api/v1/projects` | Active, expired, logged-out, and separate valid sessions. Independent bearer token. | Reject expired and logged-out sessions. Accept the other session and bearer token. | Delete the logged-out session. Record one logout with the correct actor and subject. | `TestBrowserSessionRevocationAPIWebE2E` |
 | MFA, OIDC, and passkey journeys | Disposable browser credentials and API tokens | Apply challenge and role requirements. Reject callback replay and reauthentication with a different identity. | Check factor persistence, session revocation, and audit attribution. | `TestTransportMFACookiesAPIWebE2E`, `TestOwnPasskeyWarningsAPIWebE2E`, `TestOIDCNavigationBrowserE2E`, `TestOIDCCallback_rejectsReplayAfterIssuingOneSessionAndAudit`, `TestOIDCCallback_appliesConfiguredViewerRoleMapping`, `TestOIDCReauthCallback_rejectsDifferentSessionUserOrSubject`, `TestOIDCCallbackRoleChangeRevokesExistingSession` |
+| Access groups, project assignments, and OIDC mappings | Global admin, project admin with global maintainer role, non-admin users, and tokens with explicit role ceilings | Allow global admins to manage access groups and mappings. Reject explicit-ceiling tokens on `/api/v1/access-groups*` with 403. Resolve effective project roles as the highest active grant intersected with global role and token ceiling. | Verify audit attribution and immediate removal when mappings are disabled or deleted. | `internal/handler/access_groups_test.go`, `internal/handler/api/access_groups_e2e_test.go` |
+| Execute-only API tokens | `scope: "execute"` tokens in global, scoped, and pinned runbook modes | Enforce the deny-by-default execution allowlist. Reject authoring, secret/script reads, `/api/v1/lint`, and unrelated execution access with 403. | Verify expiry enforcement, stream closure on revocation, and execution-owner binding. | `internal/auth/token_execute_test.go`, `internal/handler/api/execute_tokens_e2e_test.go` |
+| Admin management of non-admin user preferences and tokens | Global admin sessions, unrestricted global admin tokens, restricted/scoped admin tokens, and non-admin callers | Allow global admins with a session or unrestricted global token to manage other non-admin users only. Reject targeting self or other admins, non-admin callers, and scoped or ceiling tokens with 403. | Verify target-user permission bounds and audit entries. | `internal/handler/api/admin_user_settings_e2e_test.go` |
 
 The route tests enumerate the registered router with `chi.Walk`.
 Each route inherits the authentication check for its transport.
@@ -29,7 +32,7 @@ Those tests cover the listed resource families and permission changes.
 The exception maps name each public login, discovery, health, and documentation route.
 The static asset handler is public for every registered method.
 Agent authentication uses the separate listener and its own transport checks.
-Viewer exceptions cover personal security settings, logout, own password changes, and read-only lint.
+Viewer exceptions cover personal security settings, own display preferences (`/settings/profile` and `PUT /api/v1/users/me/preferences`), logout, own password changes, and read-only lint.
 The session, password, factor, and lint tests cover those exceptions.
 
 ## Coverage gaps

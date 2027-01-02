@@ -18,7 +18,9 @@
 #        sudo chown 10001:10001 secrets/durpdeploy_key
 #      For rootless Podman, use podman unshare chown 10001:10001 instead.
 #   4. Edit deploy/litestream.example.yml, which the sidecar mounts directly.
-#      Set the S3 bucket, path, region, and credentials.
+#      Set the S3 bucket, path, region, and optional endpoint (keep AWS
+#      credentials in compose.litestream.env). Ensure the file is readable by
+#      mapped UID/GID 10001 (the litestream sidecar user).
 #   5. Set BACKEND=app:8080 in compose.caddy.env so Caddy reaches the app.
 #   6. Pull images and start the stack:
 #        docker compose up -d
@@ -29,9 +31,13 @@
 # Optional only when a CDN/load balancer is directly in front of Caddy:
 #   DURPDEPLOY_CADDY_TRUSTED_PROXIES=192.0.2.0/24 2001:db8::/32
 #
-# App env file optional:
-#   # only set if you are NOT using secrets/durpdeploy_key
+# App env file optional (compose.app.env):
+#   # DURPDEPLOY_SECRET_KEY takes precedence over /etc/durpdeploy/key.
+#   # Omit it or leave it empty to use secrets/durpdeploy_key.
 #   DURPDEPLOY_SECRET_KEY=REPLACE_WITH_BASE64_32_BYTE_KEY
+#   DURPDEPLOY_CONFIG_FILE=/path/to/durpdeploy.yaml
+#   DURPDEPLOY_DOCKERHUB_MIRROR=harbor.example.com/dockerhub
+#   DURPDEPLOY_METRICS_LISTEN_ADDR=127.0.0.1:9090
 #   DURPDEPLOY_SMTP_HOST=<host>
 #   DURPDEPLOY_SMTP_PORT=<port>
 #   DURPDEPLOY_SMTP_FROM=<from-address>
@@ -41,22 +47,26 @@
 #   DURPDEPLOY_AUDIT_RETENTION_DAYS=<days>
 #   DURPDEPLOY_LITESTREAM_CHECK_COMMAND=<healthcheck-command>
 #   DURPDEPLOY_LITESTREAM_CHECK_INTERVAL=<1h>
-#   DURPDEPLOY_AGENT_LISTEN_ADDR=0.0.0.0:23187
-#   DURPDEPLOY_AGENT_PUBLIC_URL=https://<agent-control-host>
-#   DURPDEPLOY_AGENT_IDENTITY_DIR=/var/lib/durpdeploy/agent-identity
 #
-# Server-side container steps are enabled by default through the host Docker
-# socket. Set DURPDEPLOY_EMBEDDED_AGENT_ENABLED=false to disable them.
+# Compose .env (or shell environment) interpolation for services.app.environment:
+#   # Compose `environment:` overrides `env_file:`, so set these in `.env`
+#   # rather than compose.app.env.
+#   DURPDEPLOY_AGENT_PUBLIC_URL=https://<agent-control-host>:23187
+#   # Server-side container steps are enabled by default through the host Docker
+#   # socket. Set DURPDEPLOY_EMBEDDED_AGENT_ENABLED=false in `.env` to disable them.
+#   DURPDEPLOY_EMBEDDED_AGENT_ENABLED=true
 #
-# Optional OIDC SSO (set all in compose.app.env together, or omit all):
+# Optional OIDC SSO (set the required variables together in compose.app.env,
+# or omit all; DURPDEPLOY_URL is loaded from compose.caddy.env):
 #   DURPDEPLOY_URL=https://durpdeploy.example.com
 #   DURPDEPLOY_OIDC_ISSUER=https://idp.example.com/realms/example
 #   DURPDEPLOY_OIDC_CLIENT_ID=durpdeploy-example
 #   DURPDEPLOY_OIDC_CLIENT_SECRET=REPLACE_WITH_CLIENT_SECRET
 #   DURPDEPLOY_OIDC_ADMIN_GROUP=durpdeploy-admin
-#   DURPDEPLOY_OIDC_MAINTAINER_GROUP=durpdeploy-maintainer
 #   DURPDEPLOY_OIDC_DEPLOYER_GROUP=durpdeploy-deployer
 #   DURPDEPLOY_OIDC_VIEWER_GROUP=durpdeploy-viewer
+#   # Optional OIDC overrides:
+#   DURPDEPLOY_OIDC_MAINTAINER_GROUP=durpdeploy-maintainer
 #   DURPDEPLOY_OIDC_DISPLAY_NAME=SSO
 #   DURPDEPLOY_OIDC_GROUP_CLAIM=groups
 #   DURPDEPLOY_OIDC_REQUIRE_EMAIL_VERIFIED=false  # default true

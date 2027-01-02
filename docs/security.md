@@ -1,7 +1,7 @@
 # DurpDeploy — Security Reference
 
 Current security boundaries, controls, and known gaps. Reviewed against the
-implementation on 2026-10-10. See [the attack drill](attack-drill.md) for live checks.
+implementation on 2027-01-02. See [the attack drill](attack-drill.md) for live checks.
 
 ---
 
@@ -362,8 +362,8 @@ Migration `064`, or SQL Server migration `049`, extends the database constraints
 See [roles](roles.md) for the capability matrix and upgrade behavior.
 
 The browser and API reject Viewer application writes.
-They also reject Deployer writes except existing-release deployment execution, retry, re-run, and cancellation.
-Logout and the user's own Security settings retain the existing CSRF and reauthentication checks.
+They also reject Deployer writes except existing-release deployment execution, single-step and full deployment retry, re-run, cancellation, sequential rollout actions, and ArgoCD application planning and sync.
+Logout, the user's own Security settings, and own display preferences (`/settings/profile` and `PUT /api/v1/users/me/preferences` with an unrestricted global token) retain the existing CSRF and reauthentication checks.
 
 The UI uses `CanWrite` for authoring and `CanDeploy` for deployment execution.
 Both helpers include the current project membership ceiling.
@@ -372,7 +372,7 @@ Hidden controls do not replace authorization checks.
 
 ### Per-project authorization
 
-`RequireProjectAccess` checks project coverage and applies the membership permission ceiling.
+`RequireProjectAccess` checks project coverage and applies the effective membership permission ceiling (resolved as the highest role across direct `project_members`, local access groups, and enabled OIDC access-group mappings; see [access groups](roles.md#access-groups)).
 Global administrators bypass membership and remain subject to token restrictions.
 Other users need membership to read a project.
 A missing project returns `404`.
@@ -408,7 +408,7 @@ See [roles](roles.md#shared-directory-and-environment-names) for the existing vi
 
 ### Admin-only routes
 
-Routes in `/admin/users/*` are gated by `RequireRole("admin")`. The
+Routes under `/admin/*` (users, access groups, agents, ArgoCD instances, audit log, queue maintenance, notifications, Prometheus metrics, admin tokens, and secret exports) are gated by `RequireRole("admin")`. The
 `CanWrite` templ guard is applied there too as belt-and-suspenders.
 
 ---
@@ -448,7 +448,7 @@ Session-authenticated browser routes in `internal/server/server.go` use:
 4. `audit.Middleware(repo)` — records successful state changes unless a handler
    suppresses or records them directly.
 
-The `/api/v1` group uses `auth.ApiTokenMiddleware(repo)`,
+The `/api/v1` group uses `api.LintNoStore`, `auth.ApiTokenMiddleware(repo)`,
 `auth.TokenScopeMiddleware()`, `auth.WriteBlockMiddleware()`, `api.RequestBodyLimit`, and audit middleware.
 Project and admin gates apply inside each group. The dedicated agent listener
 uses mTLS agent authentication and claim checks.
@@ -456,11 +456,12 @@ uses mTLS agent authentication and claim checks.
 Project-scoped bearer tokens intersect selected projects, a token role, and the owner's current permissions.
 Global administrators remain subject to token scope and its role ceiling.
 All-project tokens can also apply a permission ceiling to the owner's current permissions.
-Tokens with an explicit permission ceiling cannot manage API tokens or remove that ceiling themselves.
+Tokens with an explicit permission ceiling cannot manage API tokens, manage `/api/v1/access-groups*`, manage another user's preferences or tokens under `/api/v1/admin/users/{id}`, or remove their ceiling themselves.
+Execute-only tokens (`scope: "execute"`) enforce a deny-by-default execution allowlist and cannot call `/api/v1/lint`.
 API and web token creation reject ceilings above the owner's current global or selected-project authority with HTTP 422.
 Scoped `admin` ceilings preserve delegated member management for global Maintainers with Admin membership in every selected project.
 This validation does not modify existing tokens or add token-list flags.
-Scoped tokens cannot manage tokens, create projects, or use instance administration.
+Scoped tokens cannot manage tokens, manage another user's preferences or tokens, create projects, or use instance administration.
 Resource-ID routes resolve the owning project before they return data.
 Aggregate queries filter rows and totals to the same authorized projects.
 Open log streams recheck stored token grants, owner access, expiry, and revocation.
@@ -536,9 +537,9 @@ This one-shot command (`cmd/server/main.go: runSecretKey`):
 1. Loads the current key through the same resolved startup configuration as the server.
 2. Generates a fresh random 32-byte key.
 3. Re-encrypts stored server secrets in one transaction.
-   This includes project, release, lifecycle, and deployment variables, package credentials, verification targets, and retained artifact-gate chunks.
+   This includes project, release, lifecycle, and deployment variables, package credentials, verification targets, retained artifact-gate chunks, and saved retry staging chunks.
    This includes TOTP seeds, pending enrollment seeds, project templates, stored agent identities, pairing identities, and remote log scrub buffers.
-   This includes ArgoCD connection credentials and accepted synchronization credentials.
+   This includes ArgoCD instance credentials, connection and accepted synchronization credentials, package source credentials and chart bundles, and Git source credentials and ArgoCD Git snapshots.
    A failure rolls back the transaction.
 4. Prints the new key (base64) to stdout.
 
@@ -579,7 +580,7 @@ The command rejects this option when populated encrypted-only stores exist.
 `internal/runner/runner.go`, `internal/agentserver/lifecycle.go`
 
 DurpDeploy scrubs deployment logs before an SSE broadcast or a database write.
-`broadcastWriter` now delegates to a `Scrubber` (`internal/runner/scrubber.go`),
+`broadcastWriter` delegates to `logscrub.Scrubber` (`internal/logscrub/scrubber.go`),
 built once per deployment run from that environment's secret variable
 values:
 
